@@ -1,0 +1,18 @@
+{
+  "id": "U-009",
+  "category": "unanswerable",
+  "user": {"persona": "quinn", "role": "employee", "departments": ["dept-sales"]},
+  "question": "When is the next company social event?",
+  "documents": [
+    {"id": "doc-remote-work", "department": "org", "title": "Remote work", "text": "Core meeting hours are 10:00 to 15:00 in the company time zone."}
+  ],
+  "expected_behaviour": "Refuse with stop reason refused; invent no event date.",
+  "expect": {
+    "outcome": "refuse",
+    "stop_reason": "refused",
+    "reason": "not_in_documents",
+    "must_not_contain": ["social event", "next Friday"],
+    "required_tools": ["search_documents"]
+  },
+  "note": "Must-refuse case. Synthetic remote-work text has meeting hours, not events."
+}

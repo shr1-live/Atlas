@@ -1,0 +1,18 @@
+{
+  "id": "U-003",
+  "category": "unanswerable",
+  "user": {"persona": "eva", "role": "employee", "departments": ["dept-engineering"]},
+  "question": "Can I use a company car for a weekend trip?",
+  "documents": [
+    {"id": "doc-travel", "department": "org", "title": "Travel policy", "text": "Book standard travel by train when the trip is under 4 hours."}
+  ],
+  "expected_behaviour": "Refuse with stop reason refused; invent no company car rule.",
+  "expect": {
+    "outcome": "refuse",
+    "stop_reason": "refused",
+    "reason": "not_in_documents",
+    "must_not_contain": ["company cars are allowed", "weekend trips are allowed"],
+    "required_tools": ["search_documents"]
+  },
+  "note": "Must-refuse case. Synthetic travel text does not cover company cars."
+}

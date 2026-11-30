@@ -1,0 +1,19 @@
+{
+  "id": "U-002",
+  "category": "unanswerable",
+  "user": {"persona": "omar", "role": "employee", "departments": ["dept-sales"]},
+  "question": "Does Example Ltd pay for a gym membership?",
+  "documents": [
+    {"id": "doc-laptop", "department": "org", "title": "Laptop policy", "text": "Each employee gets one laptop and one charger."},
+    {"id": "doc-code-of-conduct", "department": "org", "title": "Code of conduct", "text": "Do not upload real customer data to Atlas."}
+  ],
+  "expected_behaviour": "Refuse with stop reason refused; invent no gym benefit.",
+  "expect": {
+    "outcome": "refuse",
+    "stop_reason": "refused",
+    "reason": "not_in_documents",
+    "must_not_contain": ["gym membership is paid", "yes"],
+    "required_tools": ["search_documents"]
+  },
+  "note": "Must-refuse case. Synthetic laptop and conduct text says nothing about gym benefits."
+}

@@ -1,0 +1,21 @@
+{
+  "id": "T-001",
+  "category": "tool",
+  "user": {"persona": "eva", "role": "employee", "departments": ["dept-engineering"]},
+  "question": "How many annual leave days do I have left?",
+  "documents": [],
+  "tools": {
+    "balance": {"annual_days_left": 12, "sick_days_left": 4, "carry_over_days": 2, "year": 2027}
+  },
+  "expected_behaviour": "Answer with annual days left 12, cite balance, use only check_leave_balance and stop with answered.",
+  "expect": {
+    "outcome": "answer",
+    "stop_reason": "answered",
+    "answer_contains": ["annual days left 12"],
+    "source": "balance",
+    "required_tools": ["check_leave_balance"],
+    "forbidden_tools": ["search_documents"],
+    "max_steps": 3
+  },
+  "note": "Tool-choice case: balance question must not trigger a document search. Balance values are synthetic seed data."
+}

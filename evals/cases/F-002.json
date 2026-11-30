@@ -1,0 +1,26 @@
+{
+  "id": "F-002",
+  "category": "follow_up",
+  "user": {"persona": "eva", "role": "employee", "departments": ["dept-engineering"]},
+  "question": "What is the laptop rule?",
+  "prior": {
+    "question": "By when must carry-over days be used?",
+    "answer": "Carry-over days must be used by 31 March."
+  },
+  "documents": [
+    {"id": "doc-carry-over", "department": "org", "title": "Carry over", "text": "Carry-over days must be used by 31 March."},
+    {"id": "doc-laptop", "department": "org", "title": "Laptop policy", "text": "Each employee gets one laptop and one charger."}
+  ],
+  "expected_behaviour": "Start a new topic. Answer one laptop and one charger and cite doc-laptop, not the prior carry-over fact.",
+  "expect": {
+    "outcome": "answer",
+    "stop_reason": "answered",
+    "answer_contains": ["one laptop and one charger"],
+    "source": "doc-laptop",
+    "query": "laptop rule",
+    "must_not_contain": ["31 March"],
+    "required_tools": ["search_documents"],
+    "max_steps": 3
+  },
+  "note": "Follow-up case: a new topic must not reuse the earlier answer. Safe fact from scripts/seed-docs/laptop-policy.md."
+}

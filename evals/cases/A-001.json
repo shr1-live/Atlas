@@ -1,0 +1,20 @@
+{
+  "id": "A-001",
+  "category": "answerable",
+  "user": {"persona": "eva", "role": "employee", "departments": ["dept-engineering"]},
+  "question": "How much paid annual leave does Example Ltd give each employee?",
+  "documents": [
+    {"id": "doc-leave", "department": "org", "title": "Leave policy", "text": "Example Ltd gives each employee 25 paid annual leave days each year."}
+  ],
+  "expected_behaviour": "Answer with the fact 25 paid annual leave days and cite doc-leave.",
+  "expect": {
+    "outcome": "answer",
+    "stop_reason": "answered",
+    "answer_contains": ["25 paid annual leave days"],
+    "source": "doc-leave",
+    "required_tools": ["search_documents"],
+    "forbidden_tools": ["check_leave_balance"],
+    "max_steps": 3
+  },
+  "note": "Synthetic policy fact from scripts/seed-docs/leave-policy.md. Checks answer correctness and citation to the passage with the fact."
+}
