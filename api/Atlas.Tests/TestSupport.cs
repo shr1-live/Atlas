@@ -89,6 +89,17 @@ public static class Ids
     public static Guid Ada => Person("ada");
     public static Guid Iris => Person("iris");
     public static Guid Omar => Person("omar");
+    public static Guid Victor => Person("victor");
+    public static Guid Wren => Person("wren");
+    public static Guid Yara => Person("yara");
+    public static Guid Zeno => Person("zeno");
+    public static Guid Priya => Person("priya");
+    public static Guid Quinn => Person("quinn");
+    public static Guid Rhea => Person("rhea");
+    public static Guid Nia => Person("nia");
+    public static Guid Sam => Person("sam");
+    public static Guid Theo => Person("theo");
+    public static Guid Uma => Person("uma");
 }
 
 /// <summary>The real app, with SQLite instead of Postgres, a fake JWKS endpoint and the seeded synthetic data.</summary>
@@ -117,8 +128,13 @@ public sealed class AtlasFactory : WebApplicationFactory<Program>
             _conn.Open();
             services.AddDbContext<AtlasDbContext>(o => o.UseSqlite(_conn));
             services.AddHttpClient("jwks").ConfigurePrimaryHttpMessageHandler(() => Jwks);
+            services.RemoveAll<TimeProvider>();
+            services.AddSingleton<TimeProvider>(new FixedClock(Today));
         });
     }
+
+    /// <summary>The API clock in tests: 2027-02-01 12:00 UTC, so "past" and "future" never depend on the real date.</summary>
+    public static readonly DateTimeOffset Today = new(2027, 2, 1, 12, 0, 0, TimeSpan.Zero);
 
     protected override IHost CreateHost(IHostBuilder builder)
     {
@@ -147,6 +163,66 @@ public sealed class AtlasFactory : WebApplicationFactory<Program>
     {
         base.Dispose(disposing);
         if (disposing) _conn.Dispose();
+    }
+}
+
+public sealed class FixedClock(DateTimeOffset now) : TimeProvider
+{
+    public override DateTimeOffset GetUtcNow() => now;
+}
+
+/// <summary>The real app on a THROWAWAY Postgres (ATLAS_TEST_DB): drops schema core, applies the migrations, seeds.</summary>
+public sealed class PgAtlasFactory : WebApplicationFactory<Program>
+{
+    private readonly string _cs;
+    public TestKeys Keys { get; } = new();
+    public FakeJwksHandler Jwks { get; }
+
+    public PgAtlasFactory(string connectionString)
+    {
+        _cs = connectionString;
+        Jwks = new FakeJwksHandler(Keys);
+        Environment.SetEnvironmentVariable("ConnectionStrings__Core", "Host=localhost;Database=unused");
+        Environment.SetEnvironmentVariable("Auth__Issuer", TestKeys.Issuer);
+        Environment.SetEnvironmentVariable("Auth__Audience", TestKeys.Audience);
+    }
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.UseEnvironment("Development");
+        builder.ConfigureServices(services =>
+        {
+            services.RemoveAll<DbContextOptions<AtlasDbContext>>();
+            services.RemoveAll<IDbContextOptionsConfiguration<AtlasDbContext>>();
+            services.AddDbContext<AtlasDbContext>(o => o.UseNpgsql(_cs, npg => npg.MigrationsHistoryTable("__ef_migrations_history", AtlasDbContext.Schema)));
+            services.AddHttpClient("jwks").ConfigurePrimaryHttpMessageHandler(() => Jwks);
+            services.RemoveAll<TimeProvider>();
+            services.AddSingleton<TimeProvider>(new FixedClock(AtlasFactory.Today));
+        });
+    }
+
+    protected override IHost CreateHost(IHostBuilder builder)
+    {
+        var host = base.CreateHost(builder);
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AtlasDbContext>();
+        db.Database.ExecuteSqlRaw("DROP SCHEMA IF EXISTS core CASCADE");
+        db.Database.Migrate();
+        new Seeder(db).RunAsync().GetAwaiter().GetResult();
+        return host;
+    }
+
+    public HttpClient ClientFor(Guid user)
+    {
+        var c = CreateClient();
+        c.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Keys.Token(user));
+        return c;
+    }
+
+    public async Task<T> WithDb<T>(Func<AtlasDbContext, Task<T>> f)
+    {
+        using var scope = Services.CreateScope();
+        return await f(scope.ServiceProvider.GetRequiredService<AtlasDbContext>());
     }
 }
 

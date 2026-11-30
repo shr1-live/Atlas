@@ -403,6 +403,7 @@ public class SeederTests(AtlasFactory f) : IClassFixture<AtlasFactory>
     }
 }
 
+[Collection("postgres")]
 public class PostgresIntegrationTests
 {
     /// <summary>Runs only when ATLAS_TEST_DB is set to a THROWAWAY database (it applies the migrations and seeds it).</summary>
