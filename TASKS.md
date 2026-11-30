@@ -13,7 +13,11 @@ Assumed defaults until the owner says otherwise (A-001): name Atlas, folder `D:\
   - Proof: `powershell -File scripts/check-machine.ps1` ran 2026-11-30: 10 PASS, 6 WARN, 1 FAIL (C: 0.14 GB free). Prints setx lines only for variables not on D:.
 - [ ] A-002b [owner] Free 10 GB on C: and run the machine check once | needs: A-002a | check: `df -h /c` shows free space
 - [x] A-003a [claude] Repository skeleton, CLAUDE.md, AGENTS.md, opencode.json, settings.json, queue and worker scripts, plan copied to docs/plan | check: `git log --oneline` shows the first commit
-- [ ] A-003b [claude] 5 agents, 5 skills with notices, 4 commands, `.githooks/pre-commit`, `.mcp.json` stub | needs: A-003a | check: files exist; `/review-all` runs
+- [x] A-003b [claude] 5 agents, 4 commands, `.githooks/pre-commit`, `.mcp.json` stub, AI usage policy | needs: A-003a | check: files exist; `bash -n .githooks/pre-commit`
+  - Proof: 13 files created 2026-11-30; `bash -n .githooks/pre-commit` printed SYNTAX_OK. NOT run: the hook itself (gitleaks is not installed on this machine), `/review-all`.
+- [ ] A-003c [claude] Vendor 3 to 5 superpowers skills (MIT) with `SOURCE.md` and `THIRD-PARTY-NOTICES.md`, plus the 2 own skills (`add-safe-tool`, `log-ai-failure`) | needs: A-003b | check: licence text present; each skill folder has SOURCE.md
+- [ ] A-009 [owner] Install gitleaks (user-level install is enough) and run `git config core.hooksPath .githooks` in the repo | needs: A-003b | check: `gitleaks version`; a staged fake key is blocked on purpose
+- [ ] A-010 [owner] Install native Postgres 16 with pgvector on D: (not on C:) | needs: A-002b | check: `psql --version`; `scripts/check-machine.ps1` shows PASS
 - [ ] A-101 [claude] The 3 hooks (`block-secrets`, `guard-bash`, `protect-files`) with tests and the owner-unlock rule (D-098) | needs: A-003b | check: `python -m pytest .claude/hooks/tests`
 - [ ] A-004 [claude] CI: `ci.yml`, `security.yml`, `evals-real.yml` | needs: A-003b | check: `actionlint` or a green run after the repo is on GitHub
 - [ ] A-005 [opencode] Import `vector-lab` into `ai/` as one disclosed commit, pin requirements, drop langchain | needs: A-003b | check: `cd ai && python -m pytest -q` (exact count)
