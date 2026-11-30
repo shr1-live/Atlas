@@ -40,10 +40,14 @@ See `docs/plan/00-master-plan.md` section 5 and `docs/plan/05-delivery-and-qa.md
 ## Learning coverage (ticket A-120, 2026-11-30; map in docs/evidence/LEARNING-MAP.md)
 - [x] A-120 [claude] Map every sheet topic to Atlas (built, reused, studied, gap) | check: docs/evidence/LEARNING-MAP.md lists all 25 sheet rows
 - [ ] A-121 [any] Model comparison on Atlas questions (Fake, Extractive, Gemini): tokens, latency, cost, recommendation; notes on tokens, context window, temperature, hallucination | needs: A-015, A-007 | check: evals/results/model-comparison.md
-- [ ] A-122 [any] Compare 3 versions of the ask prompt on the same cases | needs: A-030 | check: results stored under evals/results/
-- [ ] A-123 [any] ARCHITECTURE section: RAG vs fine-tuning vs long context; reranking and multimodal as Studied | needs: A-080 | check: section present, no claim of built
-- [ ] A-124 [any] Streaming note (Studied): why phases and Stop (D-049) | needs: A-080 | check: section present
-- [ ] A-125 [any] Re-embedding test: change a document, re-ingest, no duplicates, embed_model recorded | needs: A-005 | check: pytest count
+- [x] A-122 [any] Compare 3 versions of the ask prompt on the same cases | needs: A-030 | check: results stored under evals/results/
+  - Proof (2026-11-30): `python evals/compare_prompts.py --date 2026-11-30` wrote evals/results/prompt-comparison.md (33 of 40 cases; ask_v1/v2/v3 in ai/atlas_ai/prompts/, production inline prompt unchanged). FAKE/extractive model only: the extractive pass rate (16/33) is the same for all versions because it ignores the prompt; only prompt token size (avg 107.3 / 146.8 / 207.8) and structure differ. NOT done: a real-model comparison and a winner (needs A-007).
+- [x] A-123 [any] ARCHITECTURE section: RAG vs fine-tuning vs long context; reranking and multimodal as Studied | needs: A-080 | check: section present, no claim of built
+  - Proof (2026-11-30): docs/ARCHITECTURE.md sections 1 to 3 (comparison table; reranking Studied only with the 20 times slower training measurement; multimodal Studied, not built). `grep -n "^## " docs/ARCHITECTURE.md`; `python scripts/docs_check.py`.
+- [x] A-124 [any] Streaming note (Studied): why phases and Stop (D-049) | needs: A-080 | check: section present
+  - Proof (2026-11-30): docs/ARCHITECTURE.md section 4 (Studied only, D-049 / ADR-0039, what streaming would need).
+- [x] A-125 [any] Re-embedding test: change a document, re-ingest, no duplicates, embed_model recorded | needs: A-005 | check: pytest count
+  - Proof (2026-11-30): ai/vector_lab/tests/test_reembedding.py already proved old chunks gone, embed_model recorded, no duplicates (R01 to R03). Added: non-empty model name and parts 1..n assertions in R01, and R04 (other documents untouched). `cd ai/vector_lab && python -m pytest tests/test_reembedding.py -q` = 4 passed.
 
 ## Week 3 build, integration branch integration/week3-clean (2026-11-30)
 Plan numbering note: `B-0nn` here = plan ticket `A-0nn` in docs/plan/05-delivery-and-qa.md. TASKS.md `A-010` above is the owner's Postgres install and is a different ticket from plan A-010 (the .NET API, here B-010).
