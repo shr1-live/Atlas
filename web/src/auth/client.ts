@@ -1,0 +1,104 @@
+import { createClient } from "@supabase/supabase-js";
+
+export interface Session {
+  email: string;
+  accessToken: string;
+}
+
+export type AuthFailureKind = "invalid" | "rate_limited" | "network" | "not_configured" | "other";
+
+export class AuthFailure extends Error {
+  readonly kind: AuthFailureKind;
+  constructor(kind: AuthFailureKind, message: string) {
+    super(message);
+    this.name = "AuthFailure";
+    this.kind = kind;
+  }
+}
+
+export interface AuthClient {
+  /** False when the Supabase settings are missing (sign-in shows a clear notice). */
+  readonly configured: boolean;
+  getSession(): Promise<Session | null>;
+  onChange(cb: (s: Session | null) => void): () => void;
+  signInWithPassword(email: string, password: string): Promise<void>;
+  sendMagicLink(email: string): Promise<void>;
+  signOut(): Promise<void>;
+}
+
+/** Real client. Keys come only from VITE_ env vars. The session lives in localStorage (D-038). */
+export function createSupabaseAuth(url: string | undefined, anonKey: string | undefined): AuthClient {
+  if (!url || !anonKey) {
+    const fail = async (): Promise<never> => {
+      throw new AuthFailure("not_configured", "Sign-in is not set up for this site yet.");
+    };
+    return {
+      configured: false,
+      getSession: async () => null,
+      onChange: () => () => {},
+      signInWithPassword: fail,
+      sendMagicLink: fail,
+      signOut: async () => {},
+    };
+  }
+  const sb = createClient(url, anonKey, {
+    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+  });
+  const toSession = (s: { access_token: string; user: { email?: string | null } } | null): Session | null =>
+    s ? { accessToken: s.access_token, email: s.user.email ?? "" } : null;
+  const toFailure = (e: { status?: number; message?: string; name?: string }): AuthFailure => {
+    if (e.status === 429) return new AuthFailure("rate_limited", "Too many tries. Wait a minute and try again.");
+    if (e.status === 400 || e.status === 401 || /invalid/i.test(e.message ?? ""))
+      return new AuthFailure("invalid", "That email or password is not right.");
+    if (e.name === "AuthRetryableFetchError" || e.status === 0)
+      return new AuthFailure("network", "We could not reach the sign-in service. Try again.");
+    return new AuthFailure("other", "Sign-in failed. Try again.");
+  };
+  return {
+    configured: true,
+    getSession: async () => toSession((await sb.auth.getSession()).data.session),
+    onChange: (cb) => {
+      const { data } = sb.auth.onAuthStateChange((_e, s) => cb(toSession(s)));
+      return () => data.subscription.unsubscribe();
+    },
+    signInWithPassword: async (email, password) => {
+      const { error } = await sb.auth.signInWithPassword({ email, password });
+      if (error) throw toFailure(error);
+    },
+    sendMagicLink: async (email) => {
+      const { error } = await sb.auth.signInWithOtp({
+        email,
+        options: { emailRedirectTo: window.location.origin + "/ask" },
+      });
+      if (error) throw toFailure(error);
+    },
+    signOut: async () => {
+      await sb.auth.signOut();
+    },
+  };
+}
+
+/** Mock auth for VITE_MOCK=1 and tests: any email with a non-empty password signs in. */
+export function createMockAuth(initial: Session | null = null): AuthClient & { current(): Session | null } {
+  let session = initial;
+  const subs = new Set<(s: Session | null) => void>();
+  const set = (s: Session | null) => {
+    session = s;
+    subs.forEach((cb) => cb(s));
+  };
+  return {
+    configured: true,
+    current: () => session,
+    getSession: async () => session,
+    onChange: (cb) => {
+      subs.add(cb);
+      return () => subs.delete(cb);
+    },
+    signInWithPassword: async (email, password) => {
+      if (!password) throw new AuthFailure("invalid", "That email or password is not right.");
+      set({ email, accessToken: "mock-token" });
+    },
+    sendMagicLink: async () => {},
+    signOut: async () => set(null),
+  };
+}

@@ -1,0 +1,157 @@
+import { useCallback, useEffect, useState } from "react";
+import { NavLink, Navigate, Route, Routes } from "react-router-dom";
+import type { Api, Me } from "./api";
+import type { AuthClient, Session } from "./auth/client";
+import { ErrorNotice } from "./components/ErrorNotice";
+import { AppContext } from "./context";
+import { Approvals } from "./pages/Approvals";
+import { Ask } from "./pages/Ask";
+import { MyRequests } from "./pages/MyRequests";
+import { SignIn } from "./pages/SignIn";
+
+export interface AppProps {
+  auth: AuthClient;
+  api: Api;
+  mock?: boolean;
+}
+
+type ThemeChoice = "system" | "light" | "dark";
+
+function applyTheme(t: ThemeChoice) {
+  const root = document.documentElement;
+  if (t === "system") root.removeAttribute("data-theme");
+  else root.setAttribute("data-theme", t);
+  try {
+    if (t === "system") localStorage.removeItem("atlas-theme");
+    else localStorage.setItem("atlas-theme", t);
+  } catch {
+    /* storage can be blocked */
+  }
+}
+
+function readTheme(): ThemeChoice {
+  try {
+    const t = localStorage.getItem("atlas-theme");
+    return t === "light" || t === "dark" ? t : "system";
+  } catch {
+    return "system";
+  }
+}
+
+/** Role-based navigation hides what a role cannot do. The API is still the real guard. */
+export function navFor(me: Me): { to: string; label: string }[] {
+  const items = [
+    { to: "/ask", label: "Ask" },
+    { to: "/requests", label: "My requests" },
+  ];
+  if (me.role === "manager") items.push({ to: "/approvals", label: "Approvals" });
+  return items;
+}
+
+function Shell({ auth, api, session }: { auth: AuthClient; api: Api; session: Session }) {
+  const [me, setMe] = useState<Me | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [theme, setTheme] = useState<ThemeChoice>(readTheme);
+
+  const loadMe = useCallback(async () => {
+    setError(null);
+    try {
+      setMe(await api.core.me());
+    } catch (e) {
+      setError(e);
+    }
+  }, [api]);
+
+  useEffect(() => {
+    void api.wake();
+  }, [api]);
+  useEffect(() => {
+    void loadMe();
+  }, [loadMe, session.accessToken]);
+
+  if (error)
+    return (
+      <main id="main" className="center">
+        <ErrorNotice error={error} onRetry={() => void loadMe()} />
+        <button type="button" className="btn" onClick={() => void auth.signOut()}>
+          Sign out
+        </button>
+      </main>
+    );
+  if (!me)
+    return (
+      <main id="main" className="center" aria-busy="true">
+        <p role="status">Loading your account</p>
+      </main>
+    );
+
+  return (
+    <AppContext.Provider value={{ api, auth, me }}>
+      <a href="#main" className="skip">
+        Skip to content
+      </a>
+      <header className="topbar">
+        <span className="brand">Atlas</span>
+        <nav aria-label="Main">
+          <ul className="nav">
+            {navFor(me).map((n) => (
+              <li key={n.to}>
+                <NavLink to={n.to}>{n.label}</NavLink>
+              </li>
+            ))}
+          </ul>
+        </nav>
+        <div className="tools">
+          <label className="theme">
+            <span className="sr-only">Theme</span>
+            <select
+              value={theme}
+              onChange={(e) => {
+                const t = e.target.value as ThemeChoice;
+                setTheme(t);
+                applyTheme(t);
+              }}
+            >
+              <option value="system">System</option>
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+            </select>
+          </label>
+          <span className="who small muted">{me.display_name}</span>
+          <button type="button" className="btn btn-small" onClick={() => void auth.signOut()}>
+            Sign out
+          </button>
+        </div>
+      </header>
+      <Routes>
+        <Route path="/ask" element={<Ask />} />
+        <Route path="/requests" element={<MyRequests />} />
+        <Route path="/approvals" element={<Approvals />} />
+        <Route path="*" element={<Navigate to="/ask" replace />} />
+      </Routes>
+    </AppContext.Provider>
+  );
+}
+
+export function App({ auth, api, mock }: AppProps) {
+  const [session, setSession] = useState<Session | null | undefined>(undefined);
+
+  useEffect(() => {
+    let live = true;
+    void auth.getSession().then((s) => live && setSession((cur) => (cur === undefined ? s : cur)));
+    const off = auth.onChange((s) => live && setSession(s));
+    return () => {
+      live = false;
+      off();
+    };
+  }, [auth]);
+
+  if (session === undefined)
+    return (
+      <main id="main" className="center" aria-busy="true">
+        <p role="status">Loading</p>
+      </main>
+    );
+  if (session === null) return <SignIn auth={auth} mock={mock} />;
+  return <Shell auth={auth} api={api} session={session} />;
+}
