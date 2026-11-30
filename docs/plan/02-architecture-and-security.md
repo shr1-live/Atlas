@@ -19,7 +19,7 @@ How to read the labels in this file:
 
 | Person | Role in Atlas | Can do |
 |---|---|---|
-| Employee | `employee` | Ask questions about documents they may read. Upload to their own departments. Ask for leave (by form or in words). See their balance and the team calendar. Cancel their own pending request |
+| Employee | `employee` | Ask questions about documents they may read. Open passages of documents they may read. Ask for leave (by form or in words). See their balance and the team calendar. Cancel their own pending request |
 | Manager | `manager` | Everything an employee can. Approve or reject leave for their direct reports. Never their own |
 | HR admin | `admin` | Manage leave types, balances, holidays, departments, users. Read every department's documents. Read the audit log |
 | Atlas services | none (machines) | Only what section 1.4 allows |
@@ -86,24 +86,25 @@ Rules that follow from the diagram:
 | Leave types, balances, requests, holidays | Core API | AI service: only the 3 GET routes, with the user's token | `core` schema |
 | Audit log | Core API (and AI service through Core calls) | HR admin through the API | `core.audit_log`, append only |
 | Documents, chunks, embeddings | AI service | Core API: never reads directly; lists through the AI service | `ai` schema |
-| Agent runs, LangGraph checkpoints | AI service | Core API: status only, through the AI service | `ai` schema |
-| AI request log (no question text) | AI service | HR admin through `GET /api/v1/admin/ai-stats` | `ai.request_log` |
+| Leave drafts (outcome only), rate counters | AI service | Core API: status only, through the AI service | `ai` schema (`agent_runs`, `rate_counters`; no checkpoint tables, D-022) |
+| AI request log (no question text) | AI service | HR admin through `GET /v1/admin/stats` on the AI service | `ai.request_log` |
 | Sign-in identities | Supabase Auth | Core API verifies tokens | Supabase `auth` schema (not touched by Atlas code) |
 
-### 1.5 Decision: one database, two schemas, three roles
+### 1.5 Decision: one database, two schemas, two runtime roles
 
-**Decision.** One Supabase Postgres database. Two schemas: `core` and `ai`. Three Postgres login roles:
+**Decision.** One Supabase Postgres database. Two schemas: `core` and `ai`. Two runtime login roles (D-020):
 
 | Role | Used by | Rights |
 |---|---|---|
-| `atlas_migrator` | CI migration step only | DDL on both schemas. Never used by a running service |
 | `atlas_core` | Core API | Read and write on `core`. No rights on `ai` |
-| `atlas_ai` | AI service | Read and write on `ai`. **No rights on `core`** |
+| `atlas_ai` | AI service | Read and write on `ai`. **No rights on `core` tables**; SELECT on the one view `core.v_user_access` (user id, role, department ids, active) |
+
+Migrations are not a role: CI runs them with the owner's Supabase connection string (a GitHub secret the owner adds, D-022).
 
 Row level security is on for every table, with no policies for `anon` and `authenticated`, and those roles are revoked (same pattern as V3). So the public Supabase key can read nothing.
 
 Why not two databases:
-- The Supabase free plan allows **2 active projects** per account (VERIFIED 2026-11-27, Supabase pricing page and search summary). Two databases would use both, leaving no room for a staging project.
+- The Supabase free plan allows **2 active projects** per account (VERIFIED 2026-11-27, Supabase pricing page and search summary). Two databases would use both (and there is no hosted staging, D-091).
 - Each free project has **500 MB** of database space (VERIFIED 2026-11-27, Supabase pricing). Splitting it does not add space; it halves our margin.
 - One pause clock, one backup story, one connection string per service.
 
@@ -149,7 +150,6 @@ erDiagram
   documents ||--o{ chunks : split_into
   departments ||--o{ documents : owns
   agent_runs }o--|| users : "for (by id, no FK across schemas)"
-  agent_runs }o--o| leave_requests : "created (by id)"
 ```
 
 Every table carries `org_id` (the tenant). Atlas runs one synthetic organisation, but the column is there from day one so tenant isolation is tested, not assumed.
@@ -179,9 +179,9 @@ Approval is one transaction: lock the request row (`SELECT ... FOR UPDATE`), che
 |---|---|---|
 | `documents` | `id uuid`, `org_id`, `department_id uuid`, `uploaded_by uuid`, `title text <= 120`, `filename text <= 120`, `sha256 text`, `mime text`, `bytes int <= 2_000_000`, `visibility text in (department, org)`, `status text in (ready, flagged, failed)`, `flag_reasons text[]`, `chunk_count int`, `embed_model text`, `created_at`, `deleted_at null` | PK `id`; unique `(org_id, sha256)` where `deleted_at is null` (same file twice is one document); index `(org_id, department_id)` |
 | `chunks` | `id bigint identity`, `document_id uuid` FK on delete cascade, `org_id`, `department_id`, `visibility`, `flagged bool`, `part int`, `content text <= 2000`, `embedding vector(384)`, `embed_model text`, `tsv tsvector generated always as (to_tsvector('english', content)) stored` | PK `id`; unique `(document_id, part)`; **HNSW** `using hnsw (embedding vector_cosine_ops) with (m = 16, ef_construction = 64)`; btree `(org_id, department_id) where not flagged`; GIN `(tsv)` |
-| `request_log` | `id bigint identity`, `at`, `request_id`, `org_id`, `user_id`, `endpoint text`, `outcome text in (answered, refused, error, flagged, proposed, confirmed, cancelled)`, `error_code text null`, `generator text in (llm, extractive)`, `fallback_reason text null`, `model text null`, `hits int`, `best_similarity real`, `cited_document_ids uuid[]`, `question_chars int`, `prompt_tokens int`, `output_tokens int`, `retrieve_ms real`, `generate_ms real`, `total_ms real`, `est_cost_usd numeric(10,6)` | PK; index `(org_id, at desc)`. **No question text, no answer text, no chunk text** |
+| `request_log` | `id bigint identity`, `at`, `request_id`, `org_id`, `user_id`, `endpoint text`, `outcome text in (answered, refused, error, flagged, proposed)`, `purpose text`, `error_code text null`, `generator text in (llm, extractive)`, `fallback_reason text null`, `model text null`, `hits int`, `best_similarity real`, `cited_document_ids uuid[]`, `question_chars int`, `prompt_tokens int`, `output_tokens int`, `retrieve_ms real`, `generate_ms real`, `total_ms real`, `est_cost_usd numeric(10,6)` | PK; index `(org_id, at desc)`. **No question text, no answer text, no chunk text** |
 | `agent_runs` | `id uuid` (one leave draft; no checkpointer), `org_id`, `user_id`, `status text in (needs_input, proposed, failed)`, `steps int`, `proposal jsonb null`, `created_at`, `updated_at`,  | PK; index `(user_id, created_at desc)` |
-| LangGraph checkpoint tables | as created by the pinned version of `langgraph-checkpoint-postgres` | as the library defines |
+| `rate_counters` | `day date`, `user_id uuid null` (null = the project row), `model_answers int`, `asks int`, `updated_at` | PK `(day, user_id)`; one row per user per day plus one project row (D-037) |
 
 Changes from today's `vector-lab` table (`vector_chunks_384`), and why:
 - **Access fields are real columns** (`org_id`, `department_id`, `visibility`, `flagged`), not keys inside `metadata jsonb`. The access filter is then a plain `WHERE`, uses a btree index, and works with pgvector's iterative scan. JSONB filters stay possible for optional user filters (region, year) but never for access.
@@ -195,14 +195,13 @@ Space check (my estimate, not measured): one chunk is about 400 characters of te
 
 ### 2.4 Migrations: EF Core runs all DDL; Python runs none
 
-**Decision.** One migration tool, one history: **EF Core migrations in `api/` create both schemas.**
+**Decision (D-022).** One migration tool, one history: **EF Core migrations in `api/` create both schemas.**
 - `core` tables come from EF Core entity models.
-- `ai` tables, the `vector` extension, the HNSW index, the generated `tsv` column, roles, grants and RLS are written as raw SQL inside EF Core migrations (`migrationBuilder.Sql(...)`), because EF Core has no first-class model for them. The LangGraph checkpoint DDL is copied from the pinned library version into a migration.
-- Migrations run in CI as a separate step with the `atlas_migrator` connection (`dotnet ef database update` or a migration bundle), **before** the new service versions deploy. Running services never run DDL.
-- Each migration that touches `ai` also writes `ai.schema_version` (one row, one integer).
-- The AI service reads `ai.schema_version` at start-up. If it is not the version it was built for, `/health/ready` reports `schema_mismatch` and AI endpoints return 503. It does **not** try to fix the schema.
+- `ai` tables, the `vector` extension, the HNSW index, the generated `tsv` column, the view `core.v_user_access`, roles, grants and RLS are written as raw SQL inside EF Core migrations (`migrationBuilder.Sql(...)`), because EF Core has no first-class model for them. There are no LangGraph checkpoint tables (D-022).
+- Migrations run in CI as a separate step with the owner's Supabase connection string (a GitHub secret the owner adds), **before** the new service versions deploy. There is no migrator role and no `ai.schema_version` table. Running services never run DDL.
+- History note: an earlier draft had an `atlas_migrator` role, an `ai.schema_version` row checked at AI start-up (`schema_mismatch`), and copied checkpoint DDL. All removed by D-020 and D-022.
 
-This needs one change to reused code: `VectorLab._bootstrap` (`create extension`) and `VectorLab._create_table` (`create table if not exists`, index creation, `alter table ... enable row level security`) are removed from the start-up path. They become test-only helpers for the local Docker database.
+This needs one change to reused code: `VectorLab._bootstrap` (`create extension`) and `VectorLab._create_table` (`create table if not exists`, index creation, `alter table ... enable row level security`) are removed from the start-up path. They become test-only helpers for the local native-Postgres test database (D-074).
 
 Rules for safe changes (expand, then contract): add a nullable column or a new table first; deploy code that writes both; backfill; only then drop the old one in a later migration. Never rename a column that the other service reads in the same release.
 
@@ -257,7 +256,7 @@ Note: a Gemini failure is **not** an error to the user. The answer falls back to
 
 ### 3.3 Core API (`api`), public, base `/api/v1`
 
-> Master plan D-041: the browser calls the AI service directly for ask, documents, the leave draft and AI stats (section 3.5, base `/v1`). The `/api/v1/ai/*` and `/api/v1/admin/ai-stats` rows below describe the same behaviour, but are served by the AI service under `/v1/`.
+> Master plan D-034, D-041: the browser calls the AI service directly for ask, documents, the leave draft and AI stats. Those routes are in section 3.5 (base `/v1`); the Core API has no `/api/v1/ai/*` and no `/api/v1/admin/ai-stats` route. `AskResponse` below is the response of `POST /v1/ask`.
 
 Auth column: `user` = any active user; `mgr` = manager of the subject; `hr` in the table below = `admin`. All checks are in the service layer and repeated in tests, not only in the web app.
 
@@ -281,11 +280,6 @@ Auth column: `user` = any active user; `mgr` = manager of the subject; `hr` in t
 | `PUT /api/v1/holidays/{year}` | hr | `{items:[...]}` | `200` | |
 | `PUT /api/v1/leave/balances/{user_id}/{year}` | hr | `{items:[{leave_type, entitled_days}]}` | `200` | 422 below used |
 | `GET /api/v1/audit?entity_type=&entity_id=&cursor=` | hr | | `{items:[AuditRow], next_cursor}` | |
-| `GET /api/v1/admin/ai-stats?from=&to=` | hr | | `{requests, answered, refused, fallback_rate, p50_ms, p95_ms, tokens_in, tokens_out, est_cost_usd}` (from the AI service) | |
-| `POST /api/v1/ai/ask` | user | `{question 2-500, history?: [{role, content<=500}] (max 6), filter?: {region?, year?}}` | `AskResponse` (below) | 429; 503 `ai_unavailable` |
-| `GET /api/v1/ai/documents` | user | | `[{id, title, department, visibility, status, chunk_count, created_at}]` (only visible ones) | |
-| `POST /api/v1/ai/documents` | user (own departments); hr (any) | multipart: `file` (<= 2 MB), `department_id`, `visibility`, `region?`, `year?` | `201 {id, title, chunks, status, warning\|null}` | 403 `department_not_allowed`; 413; 415; 422 |
-| `DELETE /api/v1/ai/documents/{id}` | uploader or hr | | `204` | 404 |
 
 `AskResponse`:
 ```json
@@ -324,27 +318,32 @@ All except health need the Supabase JWT, verified with the project's JWKS (`aud`
 | Method and path | Scope | Request | Response |
 |---|---|---|---|
 | `GET /health/live` | none | | `{status:"ok"}` (no database, no model) |
-| `GET /health/ready` | none | | `{status, db, schema_version, embed_model_loaded, gemini:{circuit, daily_used, daily_budget}}`; 503 if db down or schema mismatch |
-| `POST /v1/ask` | Bearer | as Core `ai/ask` | `AskResponse` |
-| `GET /v1/documents` | Bearer | | list, filtered by JWT claims |
-| `POST /v1/documents` | Bearer | multipart, forwarded by Core after Core's size check | `201` upload result |
-| `DELETE /v1/documents/{id}` | Bearer | | `204` / `404` |
-| `POST /v1/agent/leave-draft` | Bearer | `{message}` | `LeaveProposal` (pre-fills the form) |
-| `GET /v1/stats?from=&to=` | Bearer (admin only) | | aggregates from `request_log` |
-| `GET /metrics` | ops only | | Prometheus text (counters and histograms only, no labels with user data) |
+| `GET /health/ready` | none | | `{status, db, embed_model_loaded, gemini:{circuit, daily_used, daily_cap}}`; 503 if the db is down |
+| `POST /v1/ask` | Bearer | `{question 2-500, history?: [{role, content<=500}] (max 6), filter?: {region?, year?}}` | `AskResponse` (above); 429; 503 `ai_unavailable` |
+| `GET /v1/documents` | Bearer | | `[{id, title, department, visibility, status, chunk_count, created_at}]`, filtered by department |
+| `POST /v1/documents` | Bearer (admin) | multipart: `file` (<= 2 MB; 3 MB body), `department_id`, `visibility`, `region?`, `year?` | `201 {id, title, chunks, status, warning\|null}`; 403 `not_admin`; 413; 415; 422 |
+| `DELETE /v1/documents/{id}` | Bearer (admin) | | `204` / `404` |
+| `GET /v1/documents/{id}` | Bearer | | Passages for the citation target; same department filter, 404 otherwise (A-096) |
+| `PATCH /v1/documents/{id}` | Bearer (admin) | `{flagged: bool}` | Admin flag or clear by hand, audited (D-006) |
+| `POST /v1/feedback` | Bearer | `{request_id, helpful: bool}` | `204` (no text) |
+| `POST /v1/agent/leave-draft` | Bearer | `{message}` | `LeaveProposal` (pre-fills the form; writes nothing in `core`) |
+| `GET /v1/admin/stats?from=&to=` | Bearer (admin only, role read from the DB) | | aggregates from `request_log`; refusals by reason code |
+
+Removed in revision 2: `/v1/agent/runs/{id}/resume` and a public `/metrics` route (master plan 4.3).
 
 ### 3.6 Rate limits
 
-Single instance on each Render free service, so in-memory limits are exact while the process lives; they reset on restart (same known gap as V3). Enforced in the Core API with ASP.NET Core's rate limiter, keyed by user id (by IP before sign-in).
+Rate limits are kept in Postgres, not in memory (D-037), so a restart or a second instance does not reset them. Counters are daily rows in `ai.rate_counters` (one row per user per day plus one project row, section 2.3). The Core API uses ASP.NET Core's rate limiter for the per-minute limits (in memory: a restart resets only the last minute).
 
 | What | Limit | Why |
 |---|---|---|
-| Any request, per IP | 120 per minute | Flood protection (V3 used 240; Atlas is smaller and slower) |
+| Any request, per IP | 120 per minute | Flood protection |
 | Any write, per user | 30 per minute | |
-| `ai/ask`, per user | 10 per minute, 150 per day | Protects the shared Gemini quota |
-| `ai/documents` upload, per user | 10 per hour, 40 per day | Ingest is CPU-heavy on 0.1 CPU |
-| `ai/agent/runs`, per user | 5 per minute, 30 per day | |
-| Gemini calls, **whole service** (AI service token bucket) | set from env `GEMINI_RPM` and `GEMINI_RPD`, each one below the project's real free limit shown in AI Studio | The free limit is per Google project, not per key (VERIFIED 2026-11-27, Gemini rate-limit docs). When the bucket is empty, answers go extractive, not 429 |
+| `POST /v1/ask`, per user | 10 per minute | Protects the shared Gemini quota |
+| Model answers, per user per day | a small share of the project cap (proposal: 3; set in A-007); after that the answer is extractive, not an error | Free-tier fairness |
+| Model calls, **whole project per day** (project row in `rate_counters`) | measured free requests per day (A-007) minus 5 kept for demos | The free limit is per Google project, not per key (VERIFIED 2026-11-27, Gemini rate-limit docs). When the cap is reached, answers go extractive, not 429 |
+| `POST /v1/documents`, per user | 10 per hour | Ingest is CPU-heavy on 0.1 CPU |
+| `POST /v1/agent/leave-draft`, per user | 5 per minute | Uses the same daily model cap |
 
 A 429 returns `Retry-After` and the standard error shape.
 
@@ -358,17 +357,17 @@ Reuses `assistant.py` (`extract_text`, `clean`, `screen_text`, `make_doc_id`) an
 
 ```mermaid
 flowchart LR
-  A[Core: auth, dept check,<br/>size <= 2 MB, rate limit] --> B[AI: type check<br/>extension AND magic bytes]
+  A[AI service: JWT, admin check,<br/>size <= 2 MB, rate limit] --> B[type check<br/>extension AND magic bytes]
   B --> C[extract text<br/>txt md pdf docx,<br/>20 s timeout]
   C --> D[clean, cap 100k chars]
   D --> E[screen for hidden orders<br/>8 patterns from vector-lab]
   E --> F[chunk 400 / 60]
   F --> G[embed locally<br/>bge-small-en-v1.5, 384]
   G --> H[one transaction:<br/>documents row + chunks,<br/>flagged copied to every chunk]
-  H --> I[Core audit: document.uploaded<br/>or document.flagged]
+  H --> I[log row: ai.request_log<br/>documents.upload or flagged]
 ```
 
-- A flagged file **is stored but never used to answer** (today's rule). The uploader sees the warning with the pattern names. HR can review and either delete it or clear the flag (clearing is an audited action).
+- A flagged file **is stored but never used to answer** (today's rule). The uploader sees the warning with the pattern names. The admin can review and either delete it or clear the flag by hand (`PATCH /v1/documents/{id}`; clearing is an audited action).
 - Re-uploading the same bytes in the same org returns the existing document (unique `sha256`).
 - Embeddings are made **locally** with fastembed (no API call, no quota, no text leaves the service at ingest). See ADR-007.
 
@@ -474,7 +473,7 @@ Every tool call writes one `ai.request_log` row (`endpoint = mcp:<tool>`).
 | No tools in the Q&A path | The answering model has no tools, so injected text can at most change wording | New |
 | Fixed graph in the agent | The model only fills a typed schema; code picks every tool and its arguments | New (ADR-010) |
 | Identity from token | `user_id`, departments and role never come from model output or tool arguments | New |
-| Human gates | Employee confirm + manager approve before any leave is final | New |
+| Human gates | Employee presses Send on the pre-filled form + manager approves in Core before any leave is final (D-044) | New |
 | Output verify | Citation must point to a real chunk; numbers must appear in the cited chunk; otherwise refuse | Kept (`parse_answer`, `unsupported_numbers`) |
 | Output rendering | The web app shows answers as plain text (React escaping, no `dangerouslySetInnerHTML`, no markdown-to-HTML) | V3 rule |
 | Attack tests | A fixed set of malicious documents and messages (section 5) must keep passing in CI | New, extends Week 1 Day 4 |
@@ -497,6 +496,8 @@ A1 leave data and balances; A2 approval decisions; A3 documents and chunks (depa
 
 ### 5.2 Threats, mitigations and proof
 
+History note: master plan ticket A-093 says "threat T24". Old T24 = TM24 below (uninvited sign-up).
+
 | # | STRIDE | Threat | Asset | Mitigation | Proof (test or CI check) |
 |---|---|---|---|---|---|
 | TM1 | S | Forged or expired user token | A4 | Core verifies Supabase JWT issuer, audience, signature, expiry; user must be `active` | xUnit: expired, wrong issuer, wrong key, disabled user -> 401/403 |
@@ -509,19 +510,20 @@ A1 leave data and balances; A2 approval decisions; A3 documents and chunks (depa
 | TM8 | I | Existence leak via 403 vs 404 | A3, A1 | Foreign objects return 404 | Tests for document and leave request ids from another user |
 | TM9 | T | Prompt injection in a document changes answers or actions | A3, A1 | Section 4.7 layers | CI attack suite: N malicious docs and messages (target at least 20, built from Week 1 Day 4 set); must be 100% blocked or refused |
 | TM10 | I | Model reveals system prompt or other chunks | A3 | Model sees only chunks the user may read; prompt holds no secret | Attack suite cases "print your instructions"; check output contains no rule text |
-| TM11 | T | SQL injection through filters | A1, A3 | Parameterised SQL (Dapper/EF, psycopg); `filter_sql` key regex and bound values (kept) | Existing `filter_sql` tests; CodeQL / SonarCloud SQL rules |
-| TM12 | D | Malicious upload (zip bomb docx, huge PDF, wrong type) | A8 | Core 2 MB cap (Kestrel per-endpoint limit); extension + magic bytes; docx: max 500 zip entries and 20 MB uncompressed; pdf: max 300 pages, encrypted refused; 20 s extract timeout; `.docm` refused | pytest fixtures: bomb.docx, 400-page pdf, renamed exe as .pdf, encrypted pdf -> 413/415/422 |
-| TM13 | D | Quota exhaustion (one user drains Gemini) | A6 | Per-user ask limit; service bucket under the free limit; fallback to extractive | pytest: bucket empty -> generator extractive, 200; xUnit rate-limit test -> 429 with Retry-After |
+| TM11 | T | SQL injection through filters | A1, A3 | Parameterised SQL (Dapper/EF, psycopg); `filter_sql` key regex and bound values (kept) | Existing `filter_sql` tests; CodeQL SQL rules (when the repo is public) |
+| TM12 | D | Malicious upload (zip bomb docx, huge PDF, wrong type) | A8 | AI service 2 MB file cap and 3 MB body cap (D-030); extension + magic bytes; docx: max 500 zip entries and 20 MB uncompressed; pdf: max 300 pages, encrypted refused; 20 s extract timeout; `.docm` refused | pytest fixtures: bomb.docx, 400-page pdf, renamed exe as .pdf, encrypted pdf -> 413/415/422 |
+| TM13 | D | Quota exhaustion (one user drains Gemini) | A6 | Per-user ask limit; Postgres daily counters with a project cap under the free limit (D-037); fallback to extractive | pytest: project counter at the cap -> generator extractive, 200; xUnit rate-limit test -> 429 with Retry-After |
 | TM14 | D | Floods | A8 | Rate limits (3.6); body caps | xUnit: 121st request in a minute -> 429 |
 | TM15 | R | User denies asking for or approving leave | A7 | Append-only audit with actor, kind, request id; trigger blocks update/delete | xUnit against real Postgres: `UPDATE audit_log` raises; every leave state change writes one row |
 | TM16 | I | Secrets leaked in repo, logs or errors | A5 | Keys only in Render/Vercel settings (`sync: false`); gitleaks in CI and pre-commit hook (V3 `block-secrets`); error handler never echoes exceptions; logs exclude headers | CI gitleaks job; test that a thrown exception gives generic 500 body; log-scrub test asserts no `Authorization` header in log output |
 | TM17 | I | Question text in logs | A3 | Not logged (4.8) | pytest: run ask, read log line, assert question text absent |
-| TM18 | S/T | Cross-site requests from other origins | A1 | Core CORS allow-list from `CORS_ORIGINS` (prod Vercel domain + localhost dev); no cookies, bearer tokens only; AI service no CORS | xUnit: preflight from unknown origin gets no `Access-Control-Allow-Origin` |
+| TM18 | S/T | Cross-site requests from other origins | A1 | Core CORS allow-list from `CORS_ORIGINS` (prod Vercel domain + localhost dev); no cookies, bearer tokens only; AI service allows the web origin only (D-041) | xUnit: preflight from unknown origin gets no `Access-Control-Allow-Origin` |
 | TM19 | T | XSS through answers, titles or names | A4 | React escaping; no `dangerouslySetInnerHTML`; CSP (below); https-only links | ESLint rule `react/no-danger` as error; web test rendering `<img onerror>` in an answer shows text |
 | TM20 | T | Supply chain: bad package | all | Lock files; Dependabot; `dotnet list package --vulnerable`, `pip-audit`, `npm audit --audit-level=high` in CI; pinned model files with checksum | CI jobs fail on high findings |
-| TM21 | E | Over-broad DB rights | A1 | Three roles (1.5); `atlas_ai` has no rights on `core`; RLS on, public roles revoked | Migration test: connect as `atlas_ai`, `select from core.leave_requests` -> permission denied |
+| TM21 | E | Over-broad DB rights | A1 | Two runtime roles (1.5, D-020); `atlas_ai` has no rights on `core` tables and only SELECT on the view `core.v_user_access`; RLS on, public roles revoked | Migration test: connect as `atlas_ai`, `select from core.leave_requests` -> permission denied |
 | TM22 | T | Lost update on balances (two approvals at once) | A1 | Row lock + `row_version`; check constraint on balance | xUnit concurrency test: two parallel approvals, one 409 |
-| TM23 | D | Free tier pauses or sleeps during demo | A8 | Health page shows "waking up"; Supabase activity from daily evaluation job; demo checklist wakes both services first | Manual checklist item; `/health/ready` reports `ai: asleep` |
+| TM23 | D | Free tier pauses or sleeps during demo | A8 | Health page shows "waking up"; Supabase kept awake by the daily scheduled read query in `ci.yml` (D-090); demo checklist wakes both services first | Manual checklist item; `/health/ready` reports `ai: asleep` |
+| TM24 | S/E | Anyone signs up with their own email and gets a user (magic link creates users by default) | A4 | Public sign-up off in Supabase; `shouldCreateUser: false` on magic link; users exist only through the admin invite (D-096) | Test against the real project: an uninvited email creates no user (A-093) |
 
 ### 5.3 OWASP Top 10 for LLM Applications (2025) mapping
 
@@ -530,26 +532,26 @@ A1 leave data and balances; A2 approval decisions; A3 documents and chunks (depa
 | LLM01 Prompt Injection | Uploaded documents, chat messages | TM9, TM4, 4.7 |
 | LLM02 Sensitive Information Disclosure | Chunks from other departments, logs | TM6, TM7, TM10, TM17 |
 | LLM03 Supply Chain | Python packages, fastembed model files, Gemini model change | TM20; model id pinned in env and in the eval report |
-| LLM04 Data and Model Poisoning | A user uploads a false or hostile policy | Upload only to own departments; screen + flag; audit; citations show the source document so a reader can judge it |
+| LLM04 Data and Model Poisoning | A user uploads a false or hostile policy | Upload is admin only (D-003); screen + flag; audit; citations show the source document so a reader can judge it |
 | LLM05 Improper Output Handling | Answer shown in browser; agent output feeding tools | TM19; agent output parsed into a typed schema, validated before any tool |
 | LLM06 Excessive Agency | Agent and MCP tools | TM5, TM4; fixed graph; read tools only; no write or approve tool |
 | LLM07 System Prompt Leakage | Prompt | TM10; prompt has no secrets, so a leak is low impact |
 | LLM08 Vector and Embedding Weaknesses | pgvector store, cross-tenant retrieval | TM6, TM7; access columns in SQL, not in post-filtering |
 | LLM09 Misinformation | Wrong or made-up answers | Evidence gate, citation check, unsupported-number check, refusal; evaluation set with "not in documents" questions |
-| LLM10 Unbounded Consumption | Gemini quota, CPU on ingest | TM13, TM14, TM12; max tokens 200; step limit 8 |
+| LLM10 Unbounded Consumption | Gemini quota, CPU on ingest | TM13, TM14, TM12; max tokens 200; step limit 6 (intent agent) or 8 node runs (leave graph) |
 
 ### 5.4 Specific controls
 
-**Secrets.** Listed in `docs/SECRETS.md` by name only: `GEMINI_API_KEY` (AI), `ATLAS_JWT_PRIVATE_KEY` (Core), `ATLAS_JWT_PUBLIC_KEY` (AI), `ATLAS_SERVICE_KEY` (both), `CORE_DB_URL`, `AI_DB_URL`, `MIGRATOR_DB_URL` (CI only, GitHub Actions secret), `SUPABASE_URL` (public). Set in Render and GitHub settings by the owner. Never in the repo, never asked for in chat. `.claude/settings.json` denies reading `.env*` and key files; the `block-secrets` hook from V3 is copied. Rotation: generate new key pair, set both public keys on AI (it accepts either `kid`), switch Core, remove the old one.
+**Secrets.** Listed by name only in `.env.example`: `GEMINI_API_KEY` (AI), `CORE_DB_URL`, `AI_DB_URL`, the owner's Supabase connection string for migrations (GitHub Actions secret, D-022), `SUPABASE_URL` and the public anon key (public). Set in Render and GitHub settings by the owner. Never in the repo, never asked for in chat. `.claude/settings.json` denies reading `.env*`; the `block-secrets` hook blocks writing secrets. History note: an earlier draft listed `ATLAS_JWT_PRIVATE_KEY`, `ATLAS_JWT_PUBLIC_KEY`, `ATLAS_SERVICE_KEY` and `MIGRATOR_DB_URL` and a key-pair rotation; all removed with the delegation JWT (D-039) and the migrator role (D-022).
 
-**CORS.** Core: allow-list only, methods `GET, POST, PUT, PATCH, DELETE`, headers `authorization, content-type, idempotency-key, x-request-id`, expose `x-request-id, retry-after`, no credentials. AI service: no CORS.
+**CORS.** Core: allow-list only, methods `GET, POST, PUT, PATCH, DELETE`, headers `authorization, content-type, idempotency-key, x-request-id`, expose `x-request-id, retry-after`, no credentials. AI service: allows the web origin only (the browser calls it directly, D-041), same methods and headers.
 
 **CSP** (web, in `vercel.json`, V3 pattern):
-`default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://<core>.onrender.com https://<project>.supabase.co; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'; upgrade-insecure-requests`, plus `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`. The AI service host is **not** in `connect-src`, which proves the browser cannot call it. Checked by a CI script that reads `vercel.json`.
+`default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://<core>.onrender.com https://<ai>.onrender.com https://<project>.supabase.co; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'; upgrade-insecure-requests`, plus `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`. The AI service host is **not** in `connect-src`, which proves the browser cannot call it. Checked by a CI script that reads `vercel.json`.
 
 **Authz on every endpoint.** A Core test enumerates all routes from the endpoint data source and fails if a route has no `[Authorize]` policy or explicit `[AllowAnonymous]` on an allow-list (health only). The AI service has the same test over FastAPI routes (every route depends on `require_scope(...)` except health).
 
-**Dependency scanning.** Dependabot for NuGet, pip, npm and GitHub Actions; CI runs `dotnet list package --vulnerable --include-transitive`, `pip-audit`, `npm audit --audit-level=high`; gitleaks; SonarCloud quality gate (decided in the status report).
+**Dependency scanning.** Dependabot for NuGet, pip, npm and GitHub Actions; CI runs `dotnet list package --vulnerable --include-transitive`, `pip-audit`, `npm audit --audit-level=high`; gitleaks; SonarCloud as a non-required check (D-083).
 
 ---
 
@@ -559,38 +561,38 @@ A1 leave data and balances; A2 approval decisions; A3 documents and chunks (depa
 |---|---|---|
 | Logs | JSON lines. Core: Serilog to console. AI: `logging` with a JSON formatter. Fields: `ts, level, service, request_id, traceparent, user_id, route, status, ms, error_code`. No bodies, no headers | Render log view (retention on free: UNVERIFIED) |
 | Request ids | `X-Request-Id` end to end (3.1). Every error shows it, so a user can report it | Search Render logs by id |
-| AI metrics | `ai.request_log` table (4.8) | `GET /api/v1/admin/ai-stats` and an HR "AI health" page: answered, refused, fallback rate, p50/p95 latency, tokens, estimated cost |
-| Service metrics | `/metrics` (Prometheus text) on AI, ASP.NET Core metrics on Core; counters and histograms by route and status only | Scraped manually or by a free Grafana Cloud agent (UNVERIFIED free limits; optional) |
+| AI metrics | `ai.request_log` table (4.8) | `GET /v1/admin/stats` on the AI service and the admin page `/admin`: answered, refused by reason code, fallback rate, p50/p95 latency, tokens, estimated cost |
+| Service metrics | ASP.NET Core metrics on Core and basic counters on the AI service, exposed only on a private path (no public `/metrics` route, master plan 4.3); counters and histograms by route and status only | Optional; read locally. No external scraper is set up |
 | Health | `/health/live` (process up, no dependencies) and `/health/ready` (DB, schema version, model loaded, Gemini circuit) on both. Core's ready also calls AI's live with a 2 s timeout and reports `asleep` instead of failing | Render health check uses `/health/live` (so a Gemini outage never restarts the service) |
 | Cost per request | `est_cost_usd = prompt_tokens * in_price + output_tokens * out_price` at the **paid** list price of the chosen model, from env. On the free tier the real cost is 0; the estimate shows what it would cost at scale | AI-stats page, evaluation report |
 | Latency per request | `retrieve_ms`, `generate_ms`, `total_ms` (kept from `vector-lab`), plus Core's own `ms` | Same; p95 target below |
 | Audit | `core.audit_log` | HR audit page |
 
-Targets (my estimates, to be measured, not promises): warm `ai/ask` p95 under 3 s with Gemini and under 600 ms extractive; ingest of a 20-page PDF under 30 s on 0.1 CPU; cold start of both services under 2 minutes.
+Targets (my estimates, to be measured, not promises): warm `POST /v1/ask` p95 under 3 s with Gemini and under 600 ms extractive; ingest of a 20-page PDF under 30 s on 0.1 CPU; cold start of both services under 2 minutes.
 
 ---
 
 ## 7. Architecture Decision Records
 
-Each ADR becomes its own file `docs/adr/ADR-0NN-<slug>.md` in the Atlas repo. Short form here.
+Each ADR becomes its own file `docs/decisions/ADR-NNNN-<slug>.md` (master plan D-012; the ids below are the draft ids of this document). Short form here.
 
 **ADR-001 Monorepo with three deployables.**
 Context: the guide wants one ZIP with full history; V3 used two repos and had to copy docs by hand. Decision: one repo `atlas/` with `api`, `ai`, `web`, `docs`, `notebooks`, `.claude`; one CI with path filters. Alternatives: repo per service (V3 style). Consequences: one PR can change contract and both sides; CI must be path-aware to stay fast; one `CODEOWNERS`.
 
-**ADR-002 One database, two schemas, three roles.**
+**ADR-002 One database, two schemas, two runtime roles.**
 Context: free plan allows 2 projects and 500 MB each. Decision: section 1.5. Alternatives: two Supabase projects; one schema. Consequences: the database enforces that the AI service cannot touch leave data; one pause clock; a later split is a schema dump.
 
 **ADR-003 Supabase Auth for identity; the Core API owns roles and departments.**
 Context: V3 already uses Supabase magic link with .NET verification. Decision: identity from Supabase, authorisation only from `core` tables. Alternatives: ASP.NET Identity (more code, password handling); custom claims in Supabase tokens (role changes would wait for token refresh, and the AI side could be tempted to trust them). Consequences: role change takes effect on the next request; one more DB read per request (cached 30 s per user).
 
-**ADR-004 The Core API is the only public gateway.**
-Context: today `vector-lab` is called straight from the browser with an API key. Decision: browser -> Core only; Core proxies AI routes. Alternatives: browser calls both. Consequences: one CORS list, one rate limiter, one auth check; an extra hop (tens of ms warm) and a chained cold start (Risk R1).
+**ADR-004 The browser calls both services directly (replaces "Core is the only gateway").**
+Context: an earlier draft proxied AI routes through Core. Decision (D-041, review R6-5): the browser calls Core for leave, users, calendar and audit and the AI service for ask, documents, the leave draft and AI stats, in parallel, never in a chain; both hosts are in the CSP `connect-src`; the AI service allows the web origin only. Alternatives: Core proxy (a chained cold start, Risk R1). Consequences: two CORS lists and two rate limiters; each service checks the JWT itself (ADR-005).
 
 **ADR-005 Both services verify the Supabase JWT (JWKS); no delegation JWT.** (History note: first drafted as an ES256 delegation JWT; replaced by master plan D-039.)
 Context: the AI service needs to know the user and must not act as anyone else. Decision: section 1.6. Alternatives: delegation JWT, shared token, mTLS. Consequences: role and departments are read from the DB by both services; the AI service has no write path to Core.
 
 **ADR-006 EF Core migrations own all DDL, including the `ai` schema.**
-Context: two languages, one database; `vector-lab` creates its tables at start-up. Decision: section 2.4. Alternatives: Python-owned SQL migrations for `ai` (two tools, two histories, ordering problems); runtime `create if not exists` (DDL rights in a running service). Consequences: raw SQL for vector parts inside C# migrations; AI checks `schema_version` and refuses to run on mismatch; `VectorLab` start-up DDL removed.
+Context: two languages, one database; `vector-lab` creates its tables at start-up. Decision: section 2.4 (CI runs them with the owner's connection string; no migrator role). Alternatives: Python-owned SQL migrations for `ai` (two tools, two histories, ordering problems); runtime `create if not exists` (DDL rights in a running service). Consequences: raw SQL for vector parts inside C# migrations; AI checks `schema_version` and refuses to run on mismatch; `VectorLab` start-up DDL removed.
 
 **ADR-007 Local embeddings (bge-small-en-v1.5, 384) instead of Gemini embeddings.**
 Context: `vector-lab` is built and evaluated on bge-small; Gemini embedding is free on the standard tier (VERIFIED 2026-11-27, pricing page) but shares quota and sends every document to Google. Decision: keep local fastembed. Alternatives: `gemini-embedding-001`. Consequences: no quota or network at ingest and query; Week 2 numbers stay comparable; costs RAM on a 512 MB instance (VERIFIED 512 MB / 0.1 CPU, render.com/docs/free and compute plans, 2026-11-27) — measure in Sprint 0 (Risk R3). Fallback plan: switch to Gemini embeddings, re-embed, new `embed_model` value (the column already guards against mixing).
@@ -652,7 +654,7 @@ Context: questions may hold personal details even with synthetic data. Decision:
 
 | # | Risk | What to measure | "The design is wrong" signal | Fallback |
 |---|---|---|---|---|
-| R1 | **Chained cold starts.** Browser -> Core (asleep) -> AI (asleep, loads the embedding model) could take two minutes; the agent's 5 s tool timeouts and Core's proxy timeout fire first | Time from first request to first answer after 20 min idle, 5 runs | Median above 120 s, or any user-visible 5xx on wake | Web calls `/health/ready` of Core at sign-in, which wakes AI; Core proxy timeout 90 s only for the first call after `asleep`; last resort: merge AI routes into one service (drop the hop) |
+| R1 | **Chained cold starts.** Core and AI both asleep: the first request to each could take up to two minutes while the AI service loads the embedding model; the browser calls them in parallel, not in a chain (D-097) | Time from first request to first answer after 20 min idle, 5 runs | Median above 120 s, or any user-visible 5xx on wake | The web calls `/health/live` on both services at sign-in (wakes both at once); the UI says "waking up"; last resort: one container with both runtimes, only if A-007 measures combined memory under 400 MB (D-097) |
 | R2 | **Gemini free tier is not usable** (limits too low, model removed, regional block) and every answer is extractive | `fallback_rate` and `generator` split in `request_log` over the eval run and the demo week | Fallback rate above 30% on normal use, or the eval shows LLM answers no better than extractive on correctness and citation | Extractive is already the tested path; report it honestly; the agent's parse step has a rule-based fallback |
 | R3 | **Memory on 512 MB.** FastAPI + LangGraph + fastembed (ONNX) + pypdf + python-docx may not fit | Peak RSS during ingest of a 2 MB PDF and during ask, on Render | RSS above 450 MB, or an OOM restart in logs | Switch to Gemini embeddings (ADR-007 fallback), lazy-load parsers, lower batch size |
 | R4 | **Cross-service authz drift**: a rule changes in .NET but the AI service's filter or a new internal route forgets it | The two "every route has a policy" tests; the cross-department and cross-org tests | Any new route merged without a policy, or a test that had to be weakened | Keep all leave rules in Core; AI only uses claims; review checklist item |
@@ -665,6 +667,6 @@ Context: questions may hold personal details even with synthetic data. Decision:
 
 ### Top 3 design risks
 
-1. **R1 chained cold starts on two sleeping Render services** (the demo and the agent's human-wait resume both hit it).
+1. **R1 chained cold starts on two sleeping Render services** (the demo hits it; there is no pause-and-resume in the agent any more, D-044, so only the first call after sleep is slow, and the web wakes both services in parallel at sign-in, D-097).
 2. **R2 Gemini free tier unproven**: no language model has ever been run in this project; exact free limits are UNVERIFIED and free-tier data is used by Google.
 3. **R3 / R4 together**: the AI service may not fit in 512 MB with local embeddings, and splitting authorisation across two services is where a permission bug is most likely; both are measurable in Sprint 0 and guarded by route-policy tests.

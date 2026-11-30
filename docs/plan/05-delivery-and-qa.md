@@ -157,14 +157,14 @@ Programme task: a stateful workflow with branching and recoverable failures (Lan
 - Evidence: test counts; OpenAPI updated.
 
 **A-021 LangGraph leave workflow.** Est. 2 / 0. Depends: A-016, A-020. Review: ar, cr.
-- Acceptance: nodes parse request, validate, check balance, branch (enough or not enough: the "not enough" branch explains and offers fewer days), create draft, **interrupt for human approval**, save, notify; checkpoints stored in Postgres (LangGraph Postgres checkpointer); retry with backoff on transient API errors (3 tries); the idempotency key is made once per workflow run and stored in the state, so a resumed run reuses it.
+- Acceptance (master plan D-043, D-044): 4 fixed nodes `parse -> validate -> check_balance -> propose`; branching (missing dates -> "needs input", 1 round; low balance -> a warning that offers fewer days); the model only fills a typed form in `parse`; at most 8 node runs; a failing Core call is retried (3 tries with backoff) and then ends with a clear message. **No pause inside the graph and no checkpointer:** the graph only proposes, and writes nothing in `core`. Gate 1 is the employee pressing Send on the pre-filled form (the normal `POST /api/v1/leave/requests` with `source = agent` and an `Idempotency-Key` made by the web); gate 2 is the manager approving in Core.
 - Evidence: graph picture exported to `docs/evidence/w3d3/graph.png` (Mermaid from LangGraph).
 
-**A-022 Failure and resume tests.** Est. 1 / 0. Depends: A-021. Review: qa.
-- Acceptance: both branches shown by tests; a simulated 503 on save, then the process is "killed" and resumed from the checkpoint, and exactly **one** leave request exists afterwards (counted in the database); a permanent 400 ends the run with a clear message, no retry storm.
-- Evidence: test output; the execution trace of the resumed run.
+**A-022 Failure and retry tests.** Est. 1 / 0. Depends: A-021. Review: qa.
+- Acceptance: both branches shown by tests; a simulated Core timeout is retried and then succeeds (the trace shows the retry); a permanent 400 ends the run with a clear message, no retry storm; a test shows that no leave row exists in `core` after the graph runs (nothing saved before Send).
+- Evidence: test output; the execution trace of the retried run.
 
-**A-023 Day evidence W3 D3.** Est. 0.5 / 1. Topics: state machines (Built), graph orchestration (Built), branching (Built), retry and timeouts (Built), checkpoints and resume (Built), persisting state (Built), idempotency (Built), failure recovery and end-to-end tests (Built).
+**A-023 Day evidence W3 D3.** Est. 0.5 / 1. Topics: state machines (Built), graph orchestration (Built), branching (Built), retry and timeouts (Built), retry then success (Built), idempotency (Built), failure recovery and end-to-end tests (Built).
 
 ---
 
@@ -424,7 +424,7 @@ Cut from the top first:
 7. Follow-up questions; admin charts (keep the raw log table).
 8. Playwright journeys on staging (keep them on the local stack and keep vitest).
 9. Mutation testing beyond the two most important modules (approval and document access).
-10. MCP over HTTP (keep stdio only); LangGraph checkpointer in memory instead of Postgres (keep the resume test).
+10. MCP over HTTP (keep stdio only; D-048). There is no LangGraph checkpointer (D-022, D-044).
 
 **Never cut:** manager approval and "AI cannot approve", server-side role checks, document access by department, the injection tests, the evaluation set and its CI gate, the request log, deployment, the guide's documents, the disclosure, the video.
 

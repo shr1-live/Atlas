@@ -125,7 +125,7 @@ Not allowed (fails): `--text-3` on any `-soft` fill in light mode is not measure
 
 ### 2.2 Type, spacing, radius, elevation, focus, motion
 
-- **Font**: Inter 400/500/600/700 from Google Fonts, system stack fallback; `tabular-nums` for dates, counts, scores and timings.
+- **Font**: Inter 400/500/600/700, self-hosted (D-062), system stack fallback; `tabular-nums` for dates, counts, scores and timings.
 - **Scale** (size / line height in px): xs 12/16 badges; sm 13/20 meta, table cells; md 14/20 controls, nav; base 15/24 body and answers; lg 17/26 card titles; xl 20/28 h2; 2xl 26/32 h1. Inputs are 16 px on touch screens so iOS Safari does not zoom.
 - **Spacing**: 4 px base (4, 8, 12, 16, 20, 24, 32, 40, 48).
 - **Radius**: 6 inputs and buttons, 10 cards and menus, 14 dialogs and sheets, full for chips.
@@ -1061,8 +1061,8 @@ The UI is not a security boundary: the API checks identity, role, team and docum
 1. **https-only links.** Every link built from data (document source URLs, help links) goes through `SafeLink`, which renders a link only for `https:` URLs or internal app routes (`/documents/...`); anything else (`http:`, `javascript:`, `data:`, `mailto:` unless on a fixed allow-list) renders as plain text. External links get `rel="noopener noreferrer"` and `target="_blank"` with "(opens in a new tab)" in the accessible name.
 2. **No `dangerouslySetInnerHTML`.** Answers, passages, file names, reasons and audit details are rendered as React text. Citation markers are parsed into components (`lib/citations.ts`), highlighting uses `<mark>` around split text. ESLint `react/no-danger: "error"` in CI. If Markdown is ever needed, use `react-markdown` without `rehype-raw`, with an element allow-list and the same https-only URL check.
 3. **Text from documents and the model is data, never instructions to the UI.** It cannot create buttons, links or dialogs; dialog wording comes only from the app's own copy and structured fields.
-4. **CSP-friendly.** No inline scripts (theme init is a file), no `eval`, no inline event handlers; React `style` props are fine (set through the CSSOM) but prefer classes. Example header in `vercel.json`: `default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://<api-host> https://<project>.supabase.co; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'`, plus `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`. Playwright test 39 catches violations.
-5. **No secrets in the bundle.** Only public values use the `VITE_` prefix: API base URL, Supabase URL, Supabase anon key (public by design; row-level security and the API protect the data). The Gemini key and the Supabase service-role key live only on the server. A CI step greps `dist/` for `service_role`, `AIza` (Google key prefix), `sk-` and `BEGIN PRIVATE KEY` and fails the build if found; gitleaks runs on every push.
+4. **CSP-friendly.** No inline scripts (theme init is a file), no `eval`, no inline event handlers; React `style` props are fine (set through the CSSOM) but prefer classes. Example header in `vercel.json`: `default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://<core-host> https://<ai-host> https://<project>.supabase.co; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'`, plus `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`. Playwright test 39 catches violations.
+5. **No secrets in the bundle.** Only public values use the `VITE_` prefix: Core API base URL, AI service base URL, Supabase URL, Supabase anon key (public by design; row-level security and the API protect the data). The Gemini key and the Supabase service-role key live only on the server. A CI step greps `dist/` for `service_role`, `AIza` (Google key prefix), `sk-` and `BEGIN PRIVATE KEY` and fails the build if found; gitleaks runs on every push.
 6. **Uploads.** The client checks type and size for fast feedback only; the server re-checks. File names are shown as text. Original files are never rendered in the page (no PDF iframe); a download, if added, comes from the API with `Content-Disposition: attachment`.
 7. **Errors never leak internals.** The UI shows plain words and a request id, never stack traces, SQL or raw model output. Forbidden and missing records show the same message.
 8. **Privacy in the browser.** Conversation history is kept in memory only, not in `localStorage`; the admin "Recent requests" hides question text until asked, and that reveal is audited.
@@ -1070,7 +1070,7 @@ The UI is not a security boundary: the API checks identity, role, team and docum
 
 ### 9.1 Token storage decision
 
-**Decision: keep the Supabase Auth session where `supabase-js` puts it by default (`localStorage`), with a short access-token life (1 hour, the Supabase default) and refresh-token rotation on; send the access token as a `Bearer` header to the API. Do not put tokens in URLs or in `sessionStorage`.**
+**Decision: keep the Supabase Auth session where `supabase-js` puts it by default (`localStorage`), with a short access-token life (1 hour, the Supabase default) and refresh-token rotation on; send the access token as a `Bearer` header to both the Core API and the AI service (D-038, D-041). Do not put tokens in URLs or in `sessionStorage`.**
 
 Why, compared with the options:
 
