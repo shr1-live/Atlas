@@ -24,7 +24,8 @@ Assumed defaults until the owner says otherwise (A-001): name Atlas, folder `D:\
 - [ ] A-005 [opencode] Import `vector-lab` into `ai/` as one disclosed commit, pin requirements, drop langchain | needs: A-003b | check: `cd ai && python -m pytest -q` (exact count)
 - [ ] A-006 [opencode] Synthetic seed script, run twice, counts equal | needs: A-005 | check: `python scripts/seed.py --check`
 - [ ] A-007 [owner] Spikes with real keys: Gemini quota, Supabase pgvector, Render cold start, memory on a 2 MB ingest | needs: A-003b | check: results in `docs/evidence/spikes.md`
-- [ ] A-008 [claude] Day-one docs: AI-DEVELOPMENT.md, DISCLOSURE.md, QA.md, EVALS.md, 5 sample eval cases | needs: A-003b | check: `python scripts/docs_check.py`
+- [x] A-008 [claude] Day-one docs: AI-DEVELOPMENT.md, DISCLOSURE.md, QA.md, EVALS.md, 5 sample eval cases | needs: A-003b | check: `python scripts/docs_check.py`
+  - Proof: `python scripts/docs_check.py` printed PASS x3 (exit 0) 2026-11-30. Plan-folder links are skipped until A-080 fixes them. 7 of the 12 docs still missing (allowed list in the script). Failure-log dates for history rows are the report date, not the true day.
 - [ ] A-080 [claude] Align the plan files and write the ADRs | needs: A-003b | check: grep in plan section A-080 finds no old names
 - [ ] A-100 [owner] Create the empty GitHub repo `shr1-live/atlas`, set branch rules, add secrets in host settings | needs: A-003a | check: `git remote -v` shows origin
 

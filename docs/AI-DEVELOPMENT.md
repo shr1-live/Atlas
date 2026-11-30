@@ -1,0 +1,80 @@
+Owner: shr1-live (repo owner)
+Last updated: 2026-11-30
+Update when: an AI tool, agent, context file or guardrail changes; every time an AI failure is found (same day).
+
+# How AI is used to build Atlas
+
+Atlas is built by the owner working with AI agents. The owner decides scope and merges every change. This page says what is true today, not what is planned. Planned items are marked NOT BUILT.
+
+## 1. Tools
+
+| Tool | Role | State on 2026-11-30 |
+|---|---|---|
+| Claude Code (main session) | Plans, writes code and docs, reads worker output, runs checks | Working |
+| Background worker agents (Claude) | Take one ticket each from the queue in `scripts/pipeline/`, in their own git worktree | Working (see `PIPELINE.md`) |
+| Reviewers `code-reviewer`, `security-reviewer`, `qa-engineer` | Read the diff before every push (files in `.claude/agents/`) | Files exist. Use before each push is a rule in `CLAUDE.md`, not enforced by a hook |
+| OpenCode (second tool) | Meant to take the tickets marked `[opencode]` | NOT WORKING. Its API key has expired. The owner must make a new key. No ticket has been done with it. Source: `plan/07-opencode-setup.md` |
+
+Other agents in `.claude/agents/`: `architect`, `dev`.
+
+## 2. Context files (what the AI reads)
+
+- `CLAUDE.md`: 10 rules, definition of done, layout.
+- `AGENTS.md`: instructions for other tools.
+- `TASKS.md`: the ticket queue. A ticket is ticked only with proof next to it.
+- `plan/00-master-plan.md`: the plan that wins when plan files disagree.
+- `AI-USAGE-POLICY.md`: what data may go to which model.
+- `.claude/agents/*.md` and `.claude/commands/`: agent and command definitions.
+
+## 3. Guardrails
+
+| Guardrail | State |
+|---|---|
+| Rules in `CLAUDE.md` (no secrets, synthetic data only, AI cannot approve leave, log failures same day) | Written rules only. Nothing enforces them yet |
+| `.githooks/pre-commit` (gitleaks) | File exists. NOT RUN: gitleaks is not installed (A-009). Only the syntax was checked |
+| `.claude/settings.json` | Exists |
+| Hooks `block-secrets`, `guard-bash`, `protect-files` and the owner-unlock rule | NOT BUILT. Ticket A-101 |
+| CI (tests, eval gate, gitleaks) | NOT BUILT. Ticket A-004 |
+| Branch rules, required checks | NOT BUILT. Owner step A-100 |
+
+Until A-101 is done, rule 10 ("do not edit `.claude/`") depends on the AI following it.
+
+## 4. Review loop
+
+1. One ticket, one branch.
+2. The worker does the work and runs the ticket's check command.
+3. The main session reads the real output. It does not trust the worker's summary.
+4. The three reviewers run on the diff. Findings are fixed or written down.
+5. The ticket is ticked with proof. The owner merges.
+
+## 5. Failure log
+
+Rule: log each AI failure on the day it is found. Each row names a concrete change.
+
+| Date | What the AI got wrong | How it was found | Fix | Ticket |
+|---|---|---|---|---|
+| 2026-11-27 | A patch script turned `\b` in a regex into a backspace character, so a follow-up rule never matched (history, training repo) | A test failed | Regex written with a real backslash; a test covers it | Training repo |
+| 2026-11-27 | The follow-up rule glued a new, unrelated question to the old one ("dress code" answered with the laptop policy) (history) | A real browser run | Rule narrowed; test with complete new questions added | Training repo |
+| 2026-11-27 | The Day 4 guardrail downgraded a good candidate and missed the hidden order (history) | Running the notebook | Guardrail rewritten; before and after 1 of 4 and 4 of 4 | Training repo |
+| 2026-11-27 | A patch script with nested quotes crashed and the notebook stayed unchanged (history) | The output looked the same as before | Changes made with direct edits | Training repo |
+| 2026-11-27 | The portal said "Not Found" because an older service copy held port 8100 (history) | Checking the endpoint directly (404) | Tested on another port; old copy left alone | Training repo |
+| 2026-11-27 | Tests errored with model-loading failures. First blamed on extra servers; the C: drive was 100% full (history) | Reading the error text, then the disk | Servers stopped; owner told to free space | A-002b (open) |
+| 2026-11-27 | Hybrid search did not help and the similarity gate trades one error for another (history) | Measured tables | Reported as negative results, not hidden | Training repo |
+| 2026-11-27 | A real language model could not run (out of memory) (history) | Ollama error log | Model path tested with a fake model only and labelled unrun | Training repo |
+| 2026-11-27 | The AI did not run the three reviewers on the Day 4, Day 5 and Colab changes, and left its task file stale (history) | The AI's own review of the session | Rules 1 to 3 in `CLAUDE.md` here. Still only written rules | Training repo |
+| 2026-11-30 | A worker's machine-check script printed `setx` lines for variables that were already on D: | The main session read the script output | Script fixed: it prints `setx` only for variables not on D: | A-002a |
+| 2026-11-30 | Postgres tests could not start because C: was full: 21 passed, 60 errored. The errors were reported, not hidden | The test run output | Not fixed. The owner must free space on C:. Counts stay reported as 21 passed, 60 errored | A-002b (open) |
+| 2026-11-30 | Day 4 and Day 5 evidence claims were unsupported: 11 tests claimed where 15 were counted; a latency table that did not match the results file; "errors share one shape" was false | QA review (`qa-engineer` agent) | Claims to be corrected against command output. The evidence pages are in the training repo, not here. Do not reuse those numbers until checked | Training repo |
+
+Sources: the 2026-11-27 rows come from section 6 of the status report `CAPSTONE-STATUS-REPORT.md` (training repo `FDE-Learning-Tracker-api`, docs folder). The 2026-11-30 rows come from the work session that day.
+
+## 6. Patterns so far
+
+- Claims made without running a check (rows 9 and 12).
+- Script output not read closely (rows 4 and 10).
+- Machine limits (full C: drive) hiding real test results (rows 6 and 11).
+
+## 7. Not done yet
+
+- Counts of commits with the AI trailer, agent runs and cost: nothing is counted yet.
+- Proof that each guardrail blocks what it should: no guardrail exists yet.
