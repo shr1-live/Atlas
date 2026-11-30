@@ -1,6 +1,6 @@
 # Atlas tasks
 
-Last updated: 2026-11-30 (skeleton created, queue and worker written)
+Last updated: 2026-11-30 (A-080 done on branch ticket/A-080)
 Task count: see `python scripts/pipeline/queue.py status` (counted from the checkboxes; recount after every change)
 
 Format: `- [ ] ID [worker] title | needs: IDs | check: command`. Workers: `claude`, `opencode`, `owner`, `any`. Detail for every ticket: `docs/plan/05-delivery-and-qa.md` and `docs/plan/00-master-plan.md` section 6. Tick a ticket only with proof written below it.
@@ -28,7 +28,8 @@ Assumed defaults until the owner says otherwise (A-001): name Atlas, folder `D:\
 - [ ] A-007 [owner] Spikes with real keys: Gemini quota, Supabase pgvector, Render cold start, memory on a 2 MB ingest | needs: A-003b | check: results in `docs/evidence/spikes.md`
 - [x] A-008 [claude] Day-one docs: AI-DEVELOPMENT.md, DISCLOSURE.md, QA.md, EVALS.md, 5 sample eval cases | needs: A-003b | check: `python scripts/docs_check.py`
   - Proof: `python scripts/docs_check.py` printed PASS x3 (exit 0) 2026-11-30. Plan-folder links are skipped until A-080 fixes them. 7 of the 12 docs still missing (allowed list in the script). Failure-log dates for history rows are the report date, not the true day.
-- [ ] A-080 [claude] Align the plan files and write the ADRs | needs: A-003b | check: grep in plan section A-080 finds no old names
+- [x] A-080 [claude] Align the plan files and write the ADRs | needs: A-003b | check: grep in plan section A-080 finds no old names
+  - Proof (2026-11-30): 74 ADRs in docs/decisions (index README.md); plan docs 01-05 and PIPELINE aligned to the master plan; `python scripts/docs_check.py` PASS x3; acceptance grep (excluding 00-master-plan.md and 06-independent-review.md) leaves only labelled History notes; code-reviewer and security review findings applied. Open for the owner: audit rows written by the AI service (doc 02), streaming wording in doc 03 (D-049).
 - [ ] A-100 [owner] Create the empty GitHub repo `shr1-live/atlas`, set branch rules, add secrets in host settings | needs: A-003a | check: `git remote -v` shows origin
 
 ## Week 3 onwards

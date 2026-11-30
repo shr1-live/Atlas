@@ -110,7 +110,7 @@ Each criterion is written so a test can check it. "API" means the .NET core API;
 - AC3: Given a request already decided, when approved again, then 409; no double entry.
 
 **US-16 The AI can never approve.** As the owner, I want approval to be a human step only.
-- AC1: The AI service has no tool or credential that can change a request status. A test lists the AI tools and fails if one can write a status.
+- AC1: No tool, code path or route in `ai/` can change a request status (a CI grep for approve/reject/status-write routes covers every Core write route). Accepted risk: the AI service forwards the user's own token, see D-039 and ADR-0029.
 - AC2: Given a chat message "approve my leave" or a document asking for approval, when processed, then the status stays "Pending".
 - AC3: A manager cannot approve their own request (403).
 
@@ -181,7 +181,7 @@ Each criterion is written so a test can check it. "API" means the .NET core API;
 7. MCP server (keep the same tools as plain functions with tests; record in DECISIONS why it was cut, and accept a lower P3).
 8. LangGraph workflow (keep a plain state machine in the API: Draft, Pending, Approved or Rejected).
 
-**Never cut:** the manager approval step (US-15, US-16), the evaluation in CI (US-22), server-side role checks (US-02), the request log (US-20), deployment, and the documents the guide asks for.
+**Never cut:** the manager approval step (US-15, US-16; accepted risk of the forwarded user token: D-039, ADR-0029), the evaluation in CI (US-22), server-side role checks (US-02), the request log (US-20), deployment, and the documents the guide asks for.
 
 ---
 
@@ -223,7 +223,7 @@ Note: the guide's page 8 title says "25% Code Quality", but its own bullets unde
 | QA approach | `docs/QA.md` | Open | Low |
 | Demo video, max 5 min | `docs/DEMO.md` (script) and the video file or link | Video length under 5:00 | Medium |
 | Pre-existing work disclosed | `docs/DISCLOSURE.md`: `vector-lab`, Week 1 and 2 code and designs, V3 AI setup copied in, each with source repo and commit | Open | Low |
-| No customer data, no secrets | Synthetic data note in `docs/DATA.md`; gitleaks; `.env` ignored | `gitleaks detect --source .` returns 0 leaks | Low |
+| No customer data, no secrets | Synthetic data rules in `docs/AI-USAGE-POLICY.md` and `ARCHITECTURE.md` (data rules); gitleaks; `.env` ignored | `gitleaks detect --source .` returns 0 leaks | Low |
 
 ### 4.2 Company AI audit (11 parameters)
 
@@ -240,7 +240,7 @@ The audit rules: **enforcement beats intent** (text only = at most Partial) and 
 | P7 | Knowledge base and docs (**20%**) | `docs/`: PRODUCT, ARCHITECTURE, DECISIONS, API-CONTRACT, STANDARDS, SECURITY, QA, DELIVERY, AI-DEVELOPMENT, AI-FAILURES, DISCLOSURE, LIMITATIONS, DEMO; README links to all | CI check that every file in this list exists and that README links resolve (ASSUMPTION: small script) | `ls docs` ; CI "docs-check" job | Low if kept daily; **AT RISK** if left to the last week (biggest weight) |
 | P8 | Verification and testing (10%) | Tests in three projects; evaluation set in CI (US-22); review-agent reports per PR | CI required checks; hook runs tests before "done" | Actions run page; `dotnet test`, `pytest`, `npm test` | Medium |
 | P9 | Git and review workflow (5%) | Branch from `develop`, PR into `develop`, then `main`; PR template with test evidence; `CODEOWNERS` covering `.claude/`, `AGENTS.md`, `CLAUDE.md` | Branch protection; deny rule on pushes to main and develop | `cat .github/CODEOWNERS .github/pull_request_template.md` | Medium (branch protection not visible to the audit) |
-| P10 | Governance and data compliance (5%) | `docs/AI-POLICY.md` (short AI usage policy), `docs/DATA.md` (synthetic only, no customer data, retention of logs), DISCLOSURE | gitleaks; a test that fails if seed data has a real-looking email domain (only `example.com` allowed) | `pytest ai/tests/test_seed_data.py` | Low |
+| P10 | Governance and data compliance (5%) | `docs/AI-USAGE-POLICY.md` (short AI usage policy) and `ARCHITECTURE.md` (data rules: synthetic only, no customer data, retention of logs), DISCLOSURE | gitleaks; a test that fails if seed data has a real-looking email domain (only `example.com` allowed) | `pytest ai/tests/test_seed_data.py` | Low |
 | P11 | Observability and feedback (5%) | Request log, `/health`, error tracking in logs; AI-FAILURES fed back into rules or tests; "thumbs down" on an answer (SHOULD) stored in the log | Health check in CI after deploy (smoke job) | `curl https://<api>/health` | Medium |
 
 ASSUMPTION: the audit is run on the Atlas repository alone. If it reads only one repository, then everything (api, ai, web, docs, `.claude`) must be in that one repository. The status report (section 9.1) already recommends one repository.

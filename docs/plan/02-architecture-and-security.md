@@ -250,7 +250,7 @@ Kept from `vector-lab` (`server.py`, `AssistantError`), because it is already te
 | 415 | Wrong file type | `unsupported_type` |
 | 422 | Well-formed but cannot be processed | `insufficient_balance`, `no_text`, `encrypted`, `unreadable` |
 | 429 | Rate limit | `rate_limited` (with `Retry-After`) |
-| 503 | Dependency down | `ai_unavailable`, `schema_mismatch`, `db_unavailable` |
+| 503 | Dependency down | `ai_unavailable`, `db_unavailable` |
 
 Note: a Gemini failure is **not** an error to the user. The answer falls back to extractive and says so (section 4.3). `model_unavailable` from today's code is removed from the user path.
 
@@ -369,7 +369,7 @@ flowchart LR
 
 - A flagged file **is stored but never used to answer** (today's rule). The uploader sees the warning with the pattern names. The admin can review and either delete it or clear the flag by hand (`PATCH /v1/documents/{id}`; clearing is an audited action).
 - Re-uploading the same bytes in the same org returns the existing document (unique `sha256`).
-- Embeddings are made **locally** with fastembed (no API call, no quota, no text leaves the service at ingest). See ADR-007.
+- Embeddings are made **locally** with fastembed (no API call, no quota, no text leaves the service at ingest). See DN-7.
 
 ### 4.2 Retrieval and the evidence gate
 
@@ -423,7 +423,7 @@ Prompts are versioned files (`ai/prompts/answer_v1.txt`), with the version writt
 
 ### 4.5 The leave-action agent (LangGraph)
 
-Key decision (ADR-010, master plan D-043): **the model never chooses a tool.** The graph is 4 fixed nodes, `parse -> validate -> check_balance -> propose`. The model is used in `parse` only, to turn the user's words into a typed form. Every tool call is made by code, with arguments from that validated object and from the Supabase JWT, never from free model text. There is no interrupt and no checkpointer.
+Key decision (DN-10, master plan D-043): **the model never chooses a tool.** The graph is 4 fixed nodes, `parse -> validate -> check_balance -> propose`. The model is used in `parse` only, to turn the user's words into a typed form. Every tool call is made by code, with arguments from that validated object and from the Supabase JWT, never from free model text. There is no interrupt and no checkpointer.
 
 ```mermaid
 stateDiagram-v2
@@ -471,7 +471,7 @@ Every tool call writes one `ai.request_log` row (`endpoint = mcp:<tool>`).
 | Upload screen | 8 regex patterns flag files with hidden orders; flagged chunks are never retrieved | Kept (`screen_text`) |
 | Data tags + rule | Documents sit inside `<documents>` with "data, not instructions" | Kept idea (Week 1 Day 2), new tags |
 | No tools in the Q&A path | The answering model has no tools, so injected text can at most change wording | New |
-| Fixed graph in the agent | The model only fills a typed schema; code picks every tool and its arguments | New (ADR-010) |
+| Fixed graph in the agent | The model only fills a typed schema; code picks every tool and its arguments | New (DN-10) |
 | Identity from token | `user_id`, departments and role never come from model output or tool arguments | New |
 | Human gates | Employee presses Send on the pre-filled form + manager approves in Core before any leave is final (D-044) | New |
 | Output verify | Citation must point to a real chunk; numbers must appear in the cited chunk; otherwise refuse | Kept (`parse_answer`, `unsupported_numbers`) |
@@ -502,9 +502,9 @@ History note: master plan ticket A-093 says "threat T24". Old T24 = TM24 below (
 |---|---|---|---|---|---|
 | TM1 | S | Forged or expired user token | A4 | Core verifies Supabase JWT issuer, audience, signature, expiry; user must be `active` | xUnit: expired, wrong issuer, wrong key, disabled user -> 401/403 |
 | TM2 | S | Someone calls the AI service directly | A3, A6 | Supabase JWT verified with JWKS (`aud`, `exp`); CORS allows the web origin only | pytest: no token, forged or expired token, wrong aud -> 401 |
-| TM3 | S | AI service (or attacker with its secrets) acts at Core | A1 | The AI service has no write route to Core; its Core client is a fixed list of 3 GET routes called with the user's own token; user rules re-applied by Core | pytest: client route list equals the 3 GET routes; xUnit: user B's token asking for user A's balance -> 404 |
+| TM3 | S | AI service (or attacker with its secrets) acts at Core | A1 | The AI service has no write route to Core; its Core client is a fixed list of 3 GET routes called with the user's own token; user rules re-applied by Core | pytest: client route list equals the 3 GET routes; pytest: every outbound call from the AI service to Core goes through the single fixed client (a test fails if any other HTTP client call to the Core host exists); DB test: the `atlas_ai` role cannot INSERT, UPDATE or DELETE any `core` table; xUnit: user B's token asking for user A's balance -> 404 |
 | TM4 | T | Leave request created without the user's consent (injection, bug) | A1, A2 | Nothing is saved before the employee presses Send on the pre-filled form; the AI service has no create route | xUnit: create only through `POST /api/v1/leave/requests` with the user's token; pytest: `ai/` has no create call |
-| TM5 | E | Agent or MCP approves leave | A2 | No approve tool, no approve call in `ai/`; approve needs manager of requester, not self | xUnit: CI test greps `ai/` for approve/reject routes; self-approval -> 403; non-manager -> 403 |
+| TM5 | E | Agent or MCP approves leave | A2 | No approve tool, no approve call in `ai/`; approve needs manager of requester, not self | xUnit: CI test greps `ai/` for approve/reject routes; pytest: `PATCH /v1/documents/{id}` and `POST /v1/documents` return 403 for a non-admin on the AI service; self-approval -> 403; non-manager -> 403 |
 | TM6 | E | Employee reads another department's document through ask, list or MCP | A3 | Access filter built from token claims in SQL; user filter only ANDed | pytest (kept from vector-lab, 18 assistant tests): cross-department ask returns refusal; list hides; delete -> 404. Mutation check on `answer_filter` kept |
 | TM7 | I | Tenant leak across `org_id` | A1, A3 | `org_id` in every WHERE; repository base method requires it | pytest + xUnit: two orgs seeded, every list endpoint checked for zero foreign rows |
 | TM8 | I | Existence leak via 403 vs 404 | A3, A1 | Foreign objects return 404 | Tests for document and leave request ids from another user |
@@ -515,7 +515,7 @@ History note: master plan ticket A-093 says "threat T24". Old T24 = TM24 below (
 | TM13 | D | Quota exhaustion (one user drains Gemini) | A6 | Per-user ask limit; Postgres daily counters with a project cap under the free limit (D-037); fallback to extractive | pytest: project counter at the cap -> generator extractive, 200; xUnit rate-limit test -> 429 with Retry-After |
 | TM14 | D | Floods | A8 | Rate limits (3.6); body caps | xUnit: 121st request in a minute -> 429 |
 | TM15 | R | User denies asking for or approving leave | A7 | Append-only audit with actor, kind, request id; trigger blocks update/delete | xUnit against real Postgres: `UPDATE audit_log` raises; every leave state change writes one row |
-| TM16 | I | Secrets leaked in repo, logs or errors | A5 | Keys only in Render/Vercel settings (`sync: false`); gitleaks in CI and pre-commit hook (V3 `block-secrets`); error handler never echoes exceptions; logs exclude headers | CI gitleaks job; test that a thrown exception gives generic 500 body; log-scrub test asserts no `Authorization` header in log output |
+| TM16 | I | Secrets leaked in repo, logs or errors | A5 | Keys only in Render/Vercel settings (`sync: false`); gitleaks in CI and pre-commit hook (V3 `block-secrets`); error handler never echoes exceptions; logs exclude headers; the `Authorization` header is never logged or persisted in either service | CI gitleaks job; test that a thrown exception gives generic 500 body; log-scrub test asserts no `Authorization` header in log output, run against the AI service (which forwards the user's token) and Core |
 | TM17 | I | Question text in logs | A3 | Not logged (4.8) | pytest: run ask, read log line, assert question text absent |
 | TM18 | S/T | Cross-site requests from other origins | A1 | Core CORS allow-list from `CORS_ORIGINS` (prod Vercel domain + localhost dev); no cookies, bearer tokens only; AI service allows the web origin only (D-041) | xUnit: preflight from unknown origin gets no `Access-Control-Allow-Origin` |
 | TM19 | T | XSS through answers, titles or names | A4 | React escaping; no `dangerouslySetInnerHTML`; CSP (below); https-only links | ESLint rule `react/no-danger` as error; web test rendering `<img onerror>` in an answer shows text |
@@ -547,7 +547,7 @@ History note: master plan ticket A-093 says "threat T24". Old T24 = TM24 below (
 **CORS.** Core: allow-list only, methods `GET, POST, PUT, PATCH, DELETE`, headers `authorization, content-type, idempotency-key, x-request-id`, expose `x-request-id, retry-after`, no credentials. AI service: allows the web origin only (the browser calls it directly, D-041), same methods and headers.
 
 **CSP** (web, in `vercel.json`, V3 pattern):
-`default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://<core>.onrender.com https://<ai>.onrender.com https://<project>.supabase.co; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'; upgrade-insecure-requests`, plus `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`. The AI service host is **not** in `connect-src`, which proves the browser cannot call it. Checked by a CI script that reads `vercel.json`.
+`default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://<core>.onrender.com https://<ai>.onrender.com https://<project>.supabase.co; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'; upgrade-insecure-requests`, plus `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`. A CI script reads `vercel.json` and checks that `connect-src` lists exactly `'self'`, the Core host, the AI host and the Supabase host.
 
 **Authz on every endpoint.** A Core test enumerates all routes from the endpoint data source and fails if a route has no `[Authorize]` policy or explicit `[AllowAnonymous]` on an allow-list (health only). The AI service has the same test over FastAPI routes (every route depends on `require_scope(...)` except health).
 
@@ -563,7 +563,7 @@ History note: master plan ticket A-093 says "threat T24". Old T24 = TM24 below (
 | Request ids | `X-Request-Id` end to end (3.1). Every error shows it, so a user can report it | Search Render logs by id |
 | AI metrics | `ai.request_log` table (4.8) | `GET /v1/admin/stats` on the AI service and the admin page `/admin`: answered, refused by reason code, fallback rate, p50/p95 latency, tokens, estimated cost |
 | Service metrics | ASP.NET Core metrics on Core and basic counters on the AI service, exposed only on a private path (no public `/metrics` route, master plan 4.3); counters and histograms by route and status only | Optional; read locally. No external scraper is set up |
-| Health | `/health/live` (process up, no dependencies) and `/health/ready` (DB, schema version, model loaded, Gemini circuit) on both. Core's ready also calls AI's live with a 2 s timeout and reports `asleep` instead of failing | Render health check uses `/health/live` (so a Gemini outage never restarts the service) |
+| Health | `/health/live` (process up, no dependencies) and `/health/ready` (DB, model loaded, Gemini circuit) on both. Core's ready also calls AI's live with a 2 s timeout and reports `asleep` instead of failing | Render health check uses `/health/live` (so a Gemini outage never restarts the service) |
 | Cost per request | `est_cost_usd = prompt_tokens * in_price + output_tokens * out_price` at the **paid** list price of the chosen model, from env. On the free tier the real cost is 0; the estimate shows what it would cost at scale | AI-stats page, evaluation report |
 | Latency per request | `retrieve_ms`, `generate_ms`, `total_ms` (kept from `vector-lab`), plus Core's own `ms` | Same; p95 target below |
 | Audit | `core.audit_log` | HR audit page |
@@ -572,56 +572,56 @@ Targets (my estimates, to be measured, not promises): warm `POST /v1/ask` p95 un
 
 ---
 
-## 7. Architecture Decision Records
+## 7. Design notes (DN-1 to DN-16) and the ADRs
 
-Each ADR becomes its own file `docs/decisions/ADR-NNNN-<slug>.md` (master plan D-012; the ids below are the draft ids of this document). Short form here.
+The decisions below are design notes DN-1 to DN-16 (short form). The real ADRs are the files `docs/decisions/ADR-NNNN-<slug>.md` (master plan D-012), numbered from the master plan decision table.
 
-**ADR-001 Monorepo with three deployables.**
+**DN-1 Monorepo with three deployables.**
 Context: the guide wants one ZIP with full history; V3 used two repos and had to copy docs by hand. Decision: one repo `atlas/` with `api`, `ai`, `web`, `docs`, `notebooks`, `.claude`; one CI with path filters. Alternatives: repo per service (V3 style). Consequences: one PR can change contract and both sides; CI must be path-aware to stay fast; one `CODEOWNERS`.
 
-**ADR-002 One database, two schemas, two runtime roles.**
+**DN-2 One database, two schemas, two runtime roles.**
 Context: free plan allows 2 projects and 500 MB each. Decision: section 1.5. Alternatives: two Supabase projects; one schema. Consequences: the database enforces that the AI service cannot touch leave data; one pause clock; a later split is a schema dump.
 
-**ADR-003 Supabase Auth for identity; the Core API owns roles and departments.**
+**DN-3 Supabase Auth for identity; the Core API owns roles and departments.**
 Context: V3 already uses Supabase magic link with .NET verification. Decision: identity from Supabase, authorisation only from `core` tables. Alternatives: ASP.NET Identity (more code, password handling); custom claims in Supabase tokens (role changes would wait for token refresh, and the AI side could be tempted to trust them). Consequences: role change takes effect on the next request; one more DB read per request (cached 30 s per user).
 
-**ADR-004 The browser calls both services directly (replaces "Core is the only gateway").**
-Context: an earlier draft proxied AI routes through Core. Decision (D-041, review R6-5): the browser calls Core for leave, users, calendar and audit and the AI service for ask, documents, the leave draft and AI stats, in parallel, never in a chain; both hosts are in the CSP `connect-src`; the AI service allows the web origin only. Alternatives: Core proxy (a chained cold start, Risk R1). Consequences: two CORS lists and two rate limiters; each service checks the JWT itself (ADR-005).
+**DN-4 The browser calls both services directly (replaces "Core is the only gateway").**
+Context: an earlier draft proxied AI routes through Core. Decision (D-041, review R6-5): the browser calls Core for leave, users, calendar and audit and the AI service for ask, documents, the leave draft and AI stats, in parallel, never in a chain; both hosts are in the CSP `connect-src`; the AI service allows the web origin only. Alternatives: Core proxy (a chained cold start, Risk R1). Consequences: two CORS lists and two rate limiters; each service checks the JWT itself (DN-5).
 
-**ADR-005 Both services verify the Supabase JWT (JWKS); no delegation JWT.** (History note: first drafted as an ES256 delegation JWT; replaced by master plan D-039.)
+**DN-5 Both services verify the Supabase JWT (JWKS); no delegation JWT.** (History note: first drafted as an ES256 delegation JWT; replaced by master plan D-039.)
 Context: the AI service needs to know the user and must not act as anyone else. Decision: section 1.6. Alternatives: delegation JWT, shared token, mTLS. Consequences: role and departments are read from the DB by both services; the AI service has no write path to Core.
 
-**ADR-006 EF Core migrations own all DDL, including the `ai` schema.**
+**DN-6 EF Core migrations own all DDL, including the `ai` schema.**
 Context: two languages, one database; `vector-lab` creates its tables at start-up. Decision: section 2.4 (CI runs them with the owner's connection string; no migrator role). Alternatives: Python-owned SQL migrations for `ai` (two tools, two histories, ordering problems); runtime `create if not exists` (DDL rights in a running service). Consequences: raw SQL for vector parts inside C# migrations; AI checks `schema_version` and refuses to run on mismatch; `VectorLab` start-up DDL removed.
 
-**ADR-007 Local embeddings (bge-small-en-v1.5, 384) instead of Gemini embeddings.**
+**DN-7 Local embeddings (bge-small-en-v1.5, 384) instead of Gemini embeddings.**
 Context: `vector-lab` is built and evaluated on bge-small; Gemini embedding is free on the standard tier (VERIFIED 2026-11-27, pricing page) but shares quota and sends every document to Google. Decision: keep local fastembed. Alternatives: `gemini-embedding-001`. Consequences: no quota or network at ingest and query; Week 2 numbers stay comparable; costs RAM on a 512 MB instance (VERIFIED 512 MB / 0.1 CPU, render.com/docs/free and compute plans, 2026-11-27) — measure in Sprint 0 (Risk R3). Fallback plan: switch to Gemini embeddings, re-embed, new `embed_model` value (the column already guards against mixing).
 
-**ADR-008 Access fields as real columns; filter inside the vector query.**
+**DN-8 Access fields as real columns; filter inside the vector query.**
 Context: Week 2 Day 3 found selective filters can starve HNSW results before pgvector 0.8. Decision: `org_id`, `department_id`, `visibility`, `flagged` as columns on `chunks`, used in the same SQL as the ORDER BY distance, with iterative scan. Alternatives: JSONB metadata (today); post-filter in Python (leaks top-k slots, may return foreign rows into memory). Consequences: denormalised columns must be updated if a document's department changes (one UPDATE, in a transaction).
 
-**ADR-009 Gemini free tier with extractive fallback and a circuit breaker.**
+**DN-9 Gemini free tier with extractive fallback and a circuit breaker.**
 Context: no language model has been run yet (status report); free-tier limits are per project and change. Decision: section 4.3; model id in env. Alternatives: extractive only (weaker answers); paid model (rule: free tiers only); local model (out of memory on this machine). Consequences: answers vary in quality when quota runs out, and the UI says so; free-tier data may be used by Google, so data must stay synthetic.
 
-**ADR-010 The model never selects a tool; the agent graph is fixed.**
+**DN-10 The model never selects a tool; the agent graph is fixed.**
 Context: excessive agency is the main agent risk (LLM06). Decision: LangGraph graph with fixed edges; the model only fills a typed schema. Alternatives: ReAct-style tool choice by the model. Consequences: less flexible ("also book a meeting" is not possible), but every path is testable and safe; Week 3 "agent with two tools" is still met because the graph calls two tools.
 
-**ADR-011 Two human gates; approval lives only in the Core API.**
+**DN-11 Two human gates; approval lives only in the Core API.**
 Context: guide asks for a human approval step before a consequential action. Decision: the employee presses Send on the pre-filled form and the manager approves in Core (master plan D-044); no pause inside the graph. Alternatives: a LangGraph interrupt with a confirm hash (cut by review R6-6); manager approves inside the agent. Consequences: the agent cannot create or approve anything.
 
-**ADR-012 MCP server: 3 read tools, no write tool; stdio only.**
+**DN-12 MCP server: 3 read tools, no write tool; stdio only.**
 Context: Week 3 needs an MCP server; an open MCP endpoint on the internet is a new attack surface. Decision: section 4.6 (master plan D-047, D-048). Alternatives: HTTP MCP; MCP with write or approve tools. Consequences: demo uses a local MCP client; no write path exists to misuse.
 
-**ADR-013 One error shape `{error:{code,message,request_id,details?}}`.**
+**DN-13 One error shape `{error:{code,message,request_id,details?}}`.**
 Context: V3 uses `{error:"..."}`; `vector-lab` uses the object form with a code. Decision: object form in both services. Alternatives: RFC 9457 problem+json. Consequences: the web app switches on `code`; a shared contract test checks both services.
 
-**ADR-014 Store extracted text only, not raw files.**
+**DN-14 Store extracted text only, not raw files.**
 Context: 500 MB free database; uploads are an attack surface. Decision: no file storage. Alternatives: Supabase Storage bucket. Consequences: no "download original"; re-upload needed to re-index after a chunking change.
 
-**ADR-015 Semantic retrieval by default; hybrid only for evaluation.**
+**DN-15 Semantic retrieval by default; hybrid only for evaluation.**
 Context: Week 2 Day 4 measured that hybrid did not help and the filter did. Decision: default `semantic`. Alternatives: keep `hybrid` default (today's `ask()`). Consequences: one fewer query per ask; revisit if Atlas's own evaluation shows keyword wins (e.g. exact policy codes).
 
-**ADR-016 No question text in logs.**
+**DN-16 No question text in logs.**
 Context: questions may hold personal details even with synthetic data. Decision: section 4.8; remove `VECTOR_LAB_LOG_TEXT`. Alternatives: log with redaction. Consequences: debugging a bad answer needs the user's own report or a reproduction from the evaluation set.
 
 ---
@@ -656,13 +656,13 @@ Context: questions may hold personal details even with synthetic data. Decision:
 |---|---|---|---|---|
 | R1 | **Chained cold starts.** Core and AI both asleep: the first request to each could take up to two minutes while the AI service loads the embedding model; the browser calls them in parallel, not in a chain (D-097) | Time from first request to first answer after 20 min idle, 5 runs | Median above 120 s, or any user-visible 5xx on wake | The web calls `/health/live` on both services at sign-in (wakes both at once); the UI says "waking up"; last resort: one container with both runtimes, only if A-007 measures combined memory under 400 MB (D-097) |
 | R2 | **Gemini free tier is not usable** (limits too low, model removed, regional block) and every answer is extractive | `fallback_rate` and `generator` split in `request_log` over the eval run and the demo week | Fallback rate above 30% on normal use, or the eval shows LLM answers no better than extractive on correctness and citation | Extractive is already the tested path; report it honestly; the agent's parse step has a rule-based fallback |
-| R3 | **Memory on 512 MB.** FastAPI + LangGraph + fastembed (ONNX) + pypdf + python-docx may not fit | Peak RSS during ingest of a 2 MB PDF and during ask, on Render | RSS above 450 MB, or an OOM restart in logs | Switch to Gemini embeddings (ADR-007 fallback), lazy-load parsers, lower batch size |
+| R3 | **Memory on 512 MB.** FastAPI + LangGraph + fastembed (ONNX) + pypdf + python-docx may not fit | Peak RSS during ingest of a 2 MB PDF and during ask, on Render | RSS above 450 MB, or an OOM restart in logs | Switch to Gemini embeddings (DN-7 fallback), lazy-load parsers, lower batch size |
 | R4 | **Cross-service authz drift**: a rule changes in .NET but the AI service's filter or a new internal route forgets it | The two "every route has a policy" tests; the cross-department and cross-org tests | Any new route merged without a policy, or a test that had to be weakened | Keep all leave rules in Core; AI only uses claims; review checklist item |
 | R5 | **Evidence gate tuned on Week 2 data** does not fit Atlas documents | False refusal rate and hallucination count on Atlas's own eval set (target at least 30 questions, 25% not in documents) | False refusals above 15% or any hallucination on the "not in documents" set | Re-tune the threshold per embedding model; record before and after |
 | R6 | **pgvector below 0.8** on Supabase | `extversion`; recall of filtered queries for a small department | Filtered queries return fewer than k when more exist | Raise `ef_search` for filtered queries; or a partial HNSW index per large department |
 | R7 | **Supabase pause** between work sessions | Days since last DB activity | A pause email during the build | Daily CI evaluation job touches the DB (real use, not a fake pinger) |
 | R8 | **Scope**: two languages, three deployables for one person | Days spent on plumbing vs features in the daily log | Sprint 0 + W3 D1 end without one ask going browser -> Core -> AI -> answer | Cut order from the status report: calendar writes, external integration, MCP HTTP transport. Never cut approval or evaluation |
-| R9 | **Delegation token too short** for slow cold-start hops | Count of 401 `token_expired` at AI | Any in normal use | Raise `exp` to 120 s; never above 300 s |
+| R9 | **JWKS fetch or clock skew** makes valid tokens fail on a cold service | Count of 401 `token_invalid` at either service right after a wake-up | Any in normal use | Cache the JWKS with a short refresh and a retry on a key miss; allow 60 s of clock skew; never accept an expired token |
 | R10 | **Regex injection screen** misses attacks | Attack suite pass rate, plus new cases from the AI QA review | A crafted document changes an answer's facts while passing the screen | Accept for Q&A (answers are verified and cited); the agent is safe by structure; add a second screen with the model only if the eval shows harm |
 
 ### Top 3 design risks

@@ -2,7 +2,7 @@
 
 What this page proves: the three Claude Code hooks block what they should and allow normal work, **when they are run the way Claude Code runs them** (a subprocess with the hook JSON on stdin). What it does **not** prove yet: that the hooks fire inside a live Claude Code session. That needs the owner check at the end.
 
-Decisions: D-075 (3 tested hooks) and D-098 (owner unlock file, no `ATLAS_OWNER_OVERRIDE`) in `docs/plan/00-master-plan.md`. The master plan wins over doc 04 (doc 04 still describes Node hooks and the old override variable).
+Decisions: D-075 (3 tested hooks) and D-098 (owner unlock file, no `ATLAS_OWNER_OVERRIDE`) in `docs/plan/00-master-plan.md`. The master plan wins over doc 04.
 
 ## Files
 

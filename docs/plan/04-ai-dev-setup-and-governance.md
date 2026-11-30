@@ -336,7 +336,7 @@ Every agent file has front matter `name`, `description`, `tools`, `model`, and e
 | `dev` | sonnet | Read, Grep, Glob, Edit, Write, Bash | One implementation agent. Follows the folder `CLAUDE.md` of the area it touches: .NET layers and xUnit in `api/`; FastAPI, LangGraph, MCP and pytest in `ai/`; React, tokens and accessibility in `web/`. TDD: failing test first, show it fail, then code | One agent instead of three keeps the setup explainable (D-071) |
 | `qa-engineer` | sonnet | Read, Grep, Glob, Edit, Write, Bash | Runs all suites; writes missing edge and negative tests (only under `*/tests/` and `web/e2e/`); Playwright + axe in light, dark, phone | Independent test pass |
 | `code-reviewer` | opus | Read, Grep, Glob, Bash | Diff `origin/develop...HEAD`: correctness, edge cases, tests that would catch the bug, simplicity. Each finding: file:line, failing scenario, fix, severity | Fresh-context review |
-| `security-reviewer` | opus | Read, Grep, Glob, Bash | Auth and roles (IDOR, manager-of-own-team only), SQL and prompt injection, tool-argument validation, no AI approve route, secrets, CORS and CSP, data leaks in logs | Security pass |
+| `security-reviewer` | opus | Read, Grep, Glob, Bash | Auth and roles (IDOR, manager-of-own-team only), SQL and prompt injection, tool-argument validation, no AI approve route (and the accepted risk that the AI service forwards the user's own token: D-039, ADR-0029), secrets, CORS and CSP, data leaks in logs | Security pass |
 
 History note: an earlier draft had 10 agents (`dotnet-dev`, `python-ai-dev`, `web-dev`, `eval-engineer`, `docs-writer`, `task-manager` and more). Cut to 5 in D-071.
 

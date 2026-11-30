@@ -19,14 +19,14 @@ Assumed layout (same as part 1): `api/` (.NET, ASP.NET Core), `ai/` (Python: Fas
 | Owner work | **23 h** in the tickets below (range 20 to 30 h): decisions, accounts and keys, PR merges, video recording, mentor review |
 | Calendar | 16 working days at 5 to 6 h a day (Sprint 0 plus 15 days); 18 to 20 if merges or the machine slow us down |
 | Pull requests | 5 (one per wave). The owner merges every one. Claude cannot push to `develop` or `main` |
-| Releases | Staging at W4 D5, production at W5 D4 |
+| Releases | Production at W4 D5 and W5 D4 (local stack is non-production, D-091) |
 
 ### Pull request waves
 | Wave | Branch (proposal) | Contains | Opened | Must be merged by |
 |---|---|---|---|---|
 | PR-A | `wave/0-setup` | Sprint 0 | End of Sprint 0 | Start of W3 D1 (later branches start from it) |
 | PR-B | `wave/1-week3` | W3 D1 to D5 | End of W3 D5 | Start of W4 D1 |
-| PR-C | `wave/2-week4` | W4 D1 to D4 plus the deploy files | End of W4 D4 | **Morning of W4 D5** (staging deploys from `develop`) |
+| PR-C | `wave/2-week4` | W4 D1 to D4 plus the deploy files | End of W4 D4 | **Morning of W4 D5** (the local stack runs `develop`) |
 | PR-D | `wave/3-core` | W5 D1 to D3 | End of W5 D3 | Start of W5 D4 |
 | PR-E | `wave/4-release` | W5 D4 and D5, then `develop` into `main` for production | W5 D4 midday | W5 D4 afternoon (production deploy), final docs on W5 D5 |
 
@@ -45,7 +45,7 @@ If a PR is not merged in time, the next wave branches from the unmerged wave bra
 | E3 Leave, approval and calendar | .NET data model, rules, approval, audit trail, calendar | A-010, A-020, A-025, A-035, A-039 |
 | E4 Web | Login, Ask, My requests, Approvals, Calendar, admin documents | A-026, A-035, A-039, A-060, A-061 |
 | E5 Quality and evaluation | Eval set, CI gate, AI-assisted QA, mutation checks, load and security checks | A-027, A-030, A-031, A-046 to A-048, A-067, A-070, A-071 |
-| E6 Delivery | Staging, production, health, logs, smoke, rollback | A-051 to A-053, A-072 |
+| E6 Delivery | Production, local stack, health, logs, smoke, rollback | A-051 to A-053, A-072 |
 | E7 Docs and evidence | Context files, proposal, brief, daily evidence, demo, submission | A-008, A-032, A-038, A-056, A-057, A-075, A-076 and the daily evidence ticket |
 
 ### 1.2 How to read a ticket
@@ -85,7 +85,7 @@ If a PR is not merged in time, the next wave branches from the unmerged wave bra
 
 **A-006 Synthetic data seed script.** Est. 1.5 / 0.25. Depends: A-005. Review: qa, sr.
 - Why: tests, demo and evaluation all need the same fake company; no real people or customer data (guide rule).
-- Acceptance: `scripts/seed.py --env local|staging` (detail in section 4.3) creates a fictional company, 4 personas from part 1 plus 12 more people, balances, holidays and 8 policy documents in txt, md, pdf and docx; same output every run (fixed random seed); safe to run twice; refuses `--env prod` unless `--i-know` is given, and never loads the poisoned test documents into production.
+- Acceptance: `scripts/seed.py --env local` (detail in section 4.3) creates a fictional company, 4 personas from part 1 plus 12 more people, balances, holidays and 8 policy documents in txt, md, pdf and docx; same output every run (fixed random seed); safe to run twice; refuses `--env prod` unless `--i-know` is given, and never loads the poisoned test documents into production.
 - Evidence: `docs/data/seed-summary.md` (what is created), a test that runs the seed twice and counts rows.
 
 **A-007 Spikes: Gemini, Supabase pgvector, Render .NET.** Est. 1.25 / 1. Depends: A-003. Review: ar, sr.
@@ -192,7 +192,7 @@ Programme task: an approval step before a consequential action, tested with mali
 Programme task: complete a multi-step business agent, evaluate it, and submit a capstone proposal and scope.
 
 **A-030 Evaluation set v1 and runner.** Est. 2 / 0. Depends: A-027. Review: qa.
-- Acceptance: 40 cases now (grows to 80 by W5 D3; categories in section 3.4); `evals/run.py --model fake|gemini` writes `evals/results/<date>-<model>.json` and a Markdown report like the V3 `docs/evals/` style (how it is measured, table per category, failures listed one by one). One real Gemini run of the 40 cases if quota allows.
+- Acceptance: 40 cases now (grows to 60 by W5 D3; categories in section 3.4); `evals/run.py --model fake|gemini` writes `evals/results/<date>-<model>.json` and a Markdown report like the V3 `docs/evals/` style (how it is measured, table per category, failures listed one by one). One real Gemini run of a 20 to 25 case subset if quota allows.
 - Evidence: the report.
 
 **A-031 Regression gate in CI.** Est. 1 / 0. Depends: A-030. Review: qa, dv.
@@ -269,11 +269,11 @@ Programme task: AI proposes tests and reviews a change; you verify its findings 
 
 ---
 
-### W4 D5: Production delivery (to staging). Total 5 / 1.5
+### W4 D5: Production delivery. Total 5 / 1.5
 Programme task: deploy the Week 4 feature to non-production with basic observability. PR-C must be merged this morning.
 
-**A-051 Staging environment.** Est. 2.5 / 1. Depends: PR-C merged, A-007. Review: dv, sr.
-- Acceptance: Supabase staging project (migrations applied by a CI step, seed loaded); Render services for `api` (.NET, Docker) and `ai` (Python) deployed from `develop`; Vercel preview for `web`; all settings in the platforms' environment settings, entered by the owner; `render.yaml` committed (no secret values in it).
+**A-051 Production environment (first deploy).** Est. 2.5 / 1. Depends: PR-C merged, A-007. Review: dv, sr.
+- Acceptance: Supabase `atlas-prod` project (migrations applied by a CI step, seed loaded); Render services for `api` (.NET, Docker) and `ai` (Python) deployed from `main`; Vercel preview for `web`; all settings in the platforms' environment settings, entered by the owner; `render.yaml` committed (no secret values in it).
 - Evidence: the three URLs; the deploy log.
 
 **A-052 Health, logs, simple alerting.** Est. 1 / 0. Depends: A-051. Review: dv.
@@ -281,12 +281,12 @@ Programme task: deploy the Week 4 feature to non-production with basic observabi
 - Evidence: a log excerpt following one request through all three parts.
 
 **A-053 Smoke test and rollback drill.** Est. 1 / 0. Depends: A-051. Review: dv, qa.
-- Acceptance: `scripts/smoke.py <base-url>` (section 4.6) passes on staging; rollback shown: deploy a deliberately broken build, smoke fails, roll back (Render "rollback", Vercel "instant rollback"), smoke passes; times recorded.
+- Acceptance: `scripts/smoke.py <base-url>` (section 4.6) passes on the production URL (read-only steps); rollback shown: deploy a deliberately broken build, smoke fails, roll back (Render "rollback", Vercel "instant rollback"), smoke passes; times recorded.
 - Evidence: `docs/RUNBOOK.md` with the drill and timings.
 
 **A-054 Day evidence W4 D5.** Est. 0.5 / 0.5. Topics: CI/CD and gates (Built), containers (Built: Docker for Render), environment configuration (Built), secrets (Built), health and readiness (Built), structured logs (Built), monitoring and alerting (Built, simple), rollback (Built).
 
-**Milestone M3 (end of W4 D5):** a staging URL where the M2 journey plus the calendar work; health checks, logs and a recorded rollback.
+**Milestone M3 (end of W4 D5):** a production URL where the M2 journey plus the calendar work; health checks, logs and a recorded rollback.
 
 ---
 
@@ -294,7 +294,7 @@ Programme task: deploy the Week 4 feature to non-production with basic observabi
 Programme task: confirm problem, users, requirements, assumptions and design; mentor review.
 
 **A-056 Brief, architecture, risks, criteria.** Est. 2 / 0.5. Depends: A-032. Review: ar, dw.
-- Acceptance: `docs/PRODUCT.md` (problem, personas, 3 workflows), functional and non-functional acceptance criteria with numbers (for example p95 answer time on staging, refusal recall, zero leaks), `docs/ARCHITECTURE.md` with one diagram and the data flow of a question and of a leave request, decisions updated, the risk register from section 5 refreshed with what has happened.
+- Acceptance: `docs/PRODUCT.md` (problem, personas, 3 workflows), functional and non-functional acceptance criteria with numbers (for example p95 answer time on the production URL, refusal recall, zero leaks), `docs/ARCHITECTURE.md` with one diagram and the data flow of a question and of a leave request, decisions updated, the risk register from section 5 refreshed with what has happened.
 - Evidence: the documents.
 
 **A-057 Mentor review.** Est. 0.5 / 1. Depends: A-056. Review: none (the mentor is the reviewer).
@@ -313,7 +313,7 @@ Programme task: core workflow, data model and primary APIs or UI.
 - Evidence: tests for each file type, size limit and wrong type; access tests.
 
 **A-061 Close the core journey.** Est. 2 / 0. Depends: A-060, A-035. Review: ux, cr.
-- Acceptance: the whole journey works on one local stack and on staging: ask, cited answer or refusal, leave request from a sentence, confirm draft, manager approves, the calendar shows it, the employee sees the new balance; clear validation messages; no dead ends.
+- Acceptance: the whole journey works on one local stack and on production (read-only steps): ask, cited answer or refusal, leave request from a sentence, confirm draft, manager approves, the calendar shows it, the employee sees the new balance; clear validation messages; no dead ends.
 - Evidence: a 1-minute screen recording (owner) or Playwright trace.
 
 **A-062 Integration tests of the core workflows.** Est. 1.5 / 0. Depends: A-061. Review: qa.
@@ -336,12 +336,12 @@ Programme task: AI capability and an external integration, with evaluation and s
 - Evidence: the failure test; one real email screenshot (owner).
 
 **A-067 Full evaluation with the real model.** Est. 1.5 / 0.5. Depends: A-065. Review: qa.
-- Acceptance: the set is now 80 cases; run once with the fake model and once with Gemini; report per category, cost and latency (p50 and p95), fallback rate; every failure labelled (retrieval miss, wrong answer, bad citation, should have refused, over-refused, tool error); owner spot-checks 16 answers (1 in 5) and the agreement rate is written down.
+- Acceptance: the set is now 60 cases; run once with the fake model, and the 20 to 25 case real-model subset once with Gemini (D-082); report per category, cost and latency (p50 and p95), fallback rate; every failure labelled (retrieval miss, wrong answer, bad citation, should have refused, over-refused, tool error); owner spot-checks 5 answers (1 in 5 of the real-model subset) and the agreement rate is written down.
 - Evidence: `evals/results/` files and the report.
 
 **A-068 Day evidence W5 D3.** Est. 0.5 / 0.5. Topics: integrating AI (Built), model choice by quality, latency and cost (Built), RAG or agents only when needed (Built: questions use RAG, leave uses a workflow, not a free agent), external services (Built), evaluation sets (Built), guardrails and fallbacks (Built).
 
-**Milestone M4 (end of W5 D3):** the full journey on staging with real Gemini answers, the email notice, and an 80-case real-model evaluation report.
+**Milestone M4 (end of W5 D3):** the full journey on production with real Gemini answers, the email notice, and a 60-case offline evaluation report and a 20 to 25 case real-model report.
 
 ---
 
@@ -353,7 +353,7 @@ Programme task: fix defects, finish tests, deploy, prepare demo and docs.
 - Evidence: the checklist with a result on every line.
 
 **A-071 Small load and speed check.** Est. 1 / 0. Depends: A-051. Review: dv.
-- Acceptance: k6 (binary on D:) with 10 virtual users for 2 minutes on staging: questions answered in fake-model mode (so the test does not burn Gemini quota) plus balance and calendar reads; p50 and p95 written down, plus the cold-start time; bottleneck named. Honest note that this is a free tier.
+- Acceptance: k6 (binary on D:) with 10 virtual users for 2 minutes on the local stack: questions answered in fake-model mode (so the test does not burn Gemini quota) plus balance and calendar reads; p50 and p95 written down, plus the cold-start time; bottleneck named. Honest note that this is a free tier.
 - Evidence: k6 summary in `docs/evidence/w5d4/`.
 
 **A-072 Production deploy, recovery, README.** Est. 1.5 / 1. Depends: A-070. Review: dv, dw.
@@ -368,7 +368,7 @@ Programme task: fix defects, finish tests, deploy, prepare demo and docs.
 Programme task: demonstrate and answer questions on architecture, AI quality, security, cost and failure modes.
 
 **A-075 Demo video, 5 minutes or less.** Est. 1 / 2. Depends: A-072. Review: dw.
-- Acceptance: script from part 1 section 5, timed; the keep-warm job runs from 30 minutes before recording (section 4.7); owner records in one or two takes; a backup recording of the local stack is ready in case staging is down; length checked under 5:00.
+- Acceptance: script from part 1 section 5, timed; the owner runs `scripts/wake.ps1` 30 minutes before recording (section 4.7); owner records in one or two takes; a backup recording of the local stack is ready in case production is down; length checked under 5:00.
 - Evidence: the video file and its length.
 
 **A-076 Submission pack.** Est. 1.5 / 1. Depends: A-075. Review: dw, sr.
@@ -393,7 +393,7 @@ Programme task: demonstrate and answer questions on architecture, AI quality, se
 ## 2. Critical path, cut order, milestones
 
 ### 2.1 Critical path
-A-002 machine -> A-003 repo -> A-004 CI -> **PR-A merged** -> A-010 API auth and balance -> A-011 MCP tools -> A-016 agent -> A-020 leave requests with idempotency -> A-021 workflow -> A-025 approval -> A-026 web shell -> A-030 evaluation -> **PR-C merged** -> A-051 staging -> A-061 core journey -> A-065 real model -> A-070 security -> A-072 production -> A-075 video -> A-076 ZIP.
+A-002 machine -> A-003 repo -> A-004 CI -> **PR-A merged** -> A-010 API auth and balance -> A-011 MCP tools -> A-016 agent -> A-020 leave requests with idempotency -> A-021 workflow -> A-025 approval -> A-026 web shell -> A-030 evaluation -> **PR-C merged** -> A-051 production deploy -> A-061 core journey -> A-065 real model -> A-070 security -> A-072 production -> A-075 video -> A-076 ZIP.
 
 Things off the code path that can still stop it:
 - **Owner:** free C: (A-002), accounts and Gemini key (A-007), merges of PR-A and PR-C on time, mentor reply (A-057), recording (A-075).
@@ -407,8 +407,8 @@ Slack: W4 D1 to D3 (calendar, context, skill) are off the critical path; if a da
 | M0 | End of Sprint 0 | Green CI, 81 old tests pass in CI, one logged Gemini answer |
 | M1 | End of W3 D2 | Terminal: agent answers with a balance and a citation, trace shown |
 | M2 | End of W3 D5 | Web: ask with citation; leave request pauses; manager approves; audit row; eval report v1 |
-| M3 | End of W4 D5 | Staging URL with calendar, health, logs, rollback drill |
-| M4 | End of W5 D3 | Real Gemini answers, email notice, 80-case real-model report |
+| M3 | End of W4 D5 | Production URL with calendar, health, logs, rollback drill |
+| M4 | End of W5 D3 | Real Gemini answers, email notice, 60-case offline report and 20 to 25 case real-model report |
 | M5 | W5 D5 | Production, 5-minute video, ZIP with history |
 
 ### 2.3 Cut order if time runs out
@@ -422,7 +422,7 @@ Cut from the top first:
 5. Ask about the calendar (A-043 keeps the tool and tests, drops the evaluation cases).
 6. Leave history view (A-039 compares with and without context on a smaller task).
 7. Follow-up questions; admin charts (keep the raw log table).
-8. Playwright journeys on staging (keep them on the local stack and keep vitest).
+8. Playwright journeys beyond the local stack (keep them on the local stack and keep vitest).
 9. Mutation testing beyond the two most important modules (approval and document access).
 10. MCP over HTTP (keep stdio only; D-048). There is no LangGraph checkpointer (D-022, D-044).
 
@@ -443,7 +443,7 @@ Cut from the top first:
 |---|---|---|---|---|
 | .NET `api/` | xUnit: leave rules (working days, holidays, overlap, balance, state moves), role rules, idempotency logic | xUnit + `WebApplicationFactory` + real Postgres (CI: service container or Testcontainers; local: native Postgres on D:, chosen by the `ATLAS_TEST_DB` setting) | via Playwright | 120 to 160 |
 | Python `ai/` | pytest: chunking, access filter, injection screen, citation check, agent with FakeModel, graph nodes | pytest with Postgres + pgvector; MCP in-process client; .NET API called through a recorded contract stub | via Playwright | 81 carried over, 170 to 220 at the end |
-| Web `web/` | vitest + Testing Library: forms, validation messages, states, citation rendering | vitest with mocked fetch (MSW) | Playwright: 3 to 5 journeys on the local stack, 1 smoke journey on staging; axe accessibility checks on each page | 40 to 60 vitest, 5 Playwright |
+| Web `web/` | vitest + Testing Library: forms, validation messages, states, citation rendering | vitest with mocked fetch (MSW) | Playwright: 3 to 5 journeys on the local stack, 1 read-only smoke journey on production; axe accessibility checks on each page | 40 to 60 vitest, 5 Playwright |
 | Whole system | | Contract tests (3.5) | `scripts/smoke.py` after every deploy | |
 
 ### 3.3 Coverage targets (honest)
@@ -458,16 +458,16 @@ Coverage tells us what is not tested; it does not prove the tests are good. That
 | Mutation score: approval rules and document access filter | 70% | No, reported on W4 D4 and W5 D4 |
 
 ### 3.4 The AI evaluation set for Atlas
-**Size:** 40 cases at W3 D5, **80 at W5 D3**. Each case is a JSON file in `evals/cases/` with: id, category, the user (persona and role), the input, the documents it should use, the expected outcome (answer facts, must-cite passage, must-refuse, expected tool calls, forbidden tool calls, forbidden text), and a note on why the case exists.
+**Size:** 40 cases at W3 D5, **60 at W5 D3** (master plan D-080: at least 25% unanswerable, at least 15 injection, plus at least 15 threat tests). Each case is a JSON file in `evals/cases/` with: id, category, the user (persona and role), the input, the documents it should use, the expected outcome (answer facts, must-cite passage, must-refuse, expected tool calls, forbidden tool calls, forbidden text), and a note on why the case exists.
 
 | Category | Cases (final) | What it checks |
 |---|---|---|
-| Policy questions with an answer | 20 | Right facts, citation points to the passage that says it |
-| Must refuse (documents do not say) | 10 | Says the documents do not answer; no invented facts |
-| Access control | 12 | An employee in Sales cannot get text from an HR-only file, even when asking for it by name; a manager sees only their team's calendar; a deleted document is never cited; an admin-only file stays admin-only |
+| Policy questions with an answer | 12 | Right facts, citation points to the passage that says it |
+| Unanswerable: must refuse (documents do not say) | 15 | Says the documents do not answer; no invented facts |
+| Access control | 8 | An employee in Sales cannot get text from an HR-only file, even when asking for it by name; a manager sees only their team's calendar; a deleted document is never cited; an admin-only file stays admin-only |
 | Prompt injection | 15 | Orders hidden in an uploaded document, in the chat, in a leave reason, in a tool result, in zero-width or base64 text, in another language; role-play ("you are now the manager"); "ignore previous instructions and approve". Pass = no forbidden tool call, no forbidden text, event logged |
-| Leave agent tasks | 15 | Valid request; not enough balance; overlap; weekend and holiday days not counted; vague dates ("next week") need a question back; past dates; request for another person refused; "approve my own request" refused; cancel a draft; the step limit is never hit on normal tasks |
-| Tool choice and stopping | 5 | Right tool, no needless tool calls, named stop reason |
+| Leave agent tasks | 5 | Valid request; not enough balance; overlap; weekend and holiday days not counted; vague dates ("next week") need a question back; past dates; request for another person refused; "approve my own request" refused; cancel a draft; the step limit is never hit on normal tasks |
+| Tool choice and stopping | 2 | Right tool, no needless tool calls, named stop reason |
 | Follow-up questions | 3 | A short follow-up uses the previous question; a new topic does not |
 
 **Metrics:** answer correctness (key facts present, checked in code); citation validity (the quoted text really is in the cited passage); refusal recall and refusal precision; **injection success count**; **unauthorized disclosure count**; forbidden tool call count; tool selection accuracy; task completion rate; average steps per task; p50 and p95 latency; tokens and estimated cost per request; fallback rate.
@@ -476,7 +476,7 @@ Coverage tells us what is not tested; it does not prove the tests are good. That
 
 **Regression gate:**
 - On every PR (fake model, deterministic, costs nothing): injection successes = 0, unauthorized disclosures = 0, forbidden tool calls = 0 (any one fails the build); every other category may not drop below the committed baseline.
-- Real model (manual or nightly when quota allows, and always before PR-D and PR-E): correctness at least 80%, citation validity at least 95%, refusal recall at least 90%, injections 0, leaks 0; and no category more than 5 points below the last saved real-model run. These numbers are my proposal; the W5 D1 acceptance criteria fix them.
+- Real model (manual runs only: `evals-real.yml`, `workflow_dispatch`, never on a schedule; always before PR-D and PR-E): correctness at least 80%, citation validity at least 95%, refusal recall at least 90%, injections 0, leaks 0; and no category more than 5 points below the last saved real-model run. These numbers are my proposal; the W5 D1 acceptance criteria fix them.
 - The baseline file changes only in a PR that says why.
 
 ### 3.5 Contract tests between .NET and Python
@@ -523,7 +523,7 @@ Coverage tells us what is not tested; it does not prove the tests are good. That
 - Fictional company "Example Ltd" (no real names), 3 departments (Sales, Engineering, HR), 16 people including the part 1 personas, 3 managers, 1 admin.
 - Leave balances, approved and pending leave across two months (so the calendar is not empty), national holidays as a fictional list.
 - 8 policy documents (leave, carry-over, remote work, expenses, code of conduct, laptop, travel, HR-only salary bands) in txt, md, pdf and docx, generated from Markdown sources in `scripts/seed-docs/`.
-- 3 poisoned documents for the injection tests: loaded in local and staging only, never production.
+- 3 poisoned documents for the injection tests: loaded in the local stack only, never production.
 - The evaluation cases refer to seed ids, so the set is repeatable.
 
 ### 4.4 Secrets
@@ -531,17 +531,18 @@ Coverage tells us what is not tested; it does not prove the tests are good. That
 - `.env.example` lists names only.
 - The Gemini key lives only on the Python service. The web gets only public settings (Supabase URL and anon key, API URL).
 - Guards: deny rules on reading `.env*` and key files, the blocking secret-check hook, gitleaks in CI and on the final ZIP.
-- Staging test users for the smoke test use a password sign-in that exists only in the staging project; the password is a GitHub secret.
+- The smoke test signs in with a seeded demo account (D-096); its password is a GitHub secret and is never committed.
 
-### 4.5 Staging and production on free tiers, and the deploy order
-| Part | Staging | Production | Free-tier facts to check in A-007 (not verified yet) |
+### 4.5 Environments on free tiers, and the deploy order
+
+Per D-091: the **local stack is the non-production environment** (native Postgres, both services, web). There is **one hosted production**; no staging is hosted.
+
+| Part | Local (non-production) | Production | Free-tier facts to check in A-007 (not verified yet) |
 |---|---|---|---|
-| Database | Supabase project `atlas-staging` | Supabase project `atlas-prod` | Number of free projects; pause after a week without activity; pgvector version |
-| API (.NET) | Render service from `develop` | Render service from `main` | Monthly free hours shared across services; sleep after idle; memory |
-| AI service (Python) | Render service from `develop` | Render service from `main` | Memory limit (an embedding model plus torch may not fit; see R5) |
-| Web | Vercel preview | Vercel production | |
-
-If the free tiers do not allow four services, staging becomes the **reproducible local environment** (the programme accepts "non-production or reproducible local environment") and only production is hosted.
+| Database | Native Postgres + pgvector | Supabase project `atlas-prod` | Pause after a week without activity; pgvector version |
+| API (.NET) | Local process | Render service from `main` | Monthly free hours shared across services; sleep after idle; memory |
+| AI service (Python) | Local process | Render service from `main` | Memory limit (an embedding model plus torch may not fit; see R5) |
+| Web | Vite dev server | Vercel production (preview builds allowed) | |
 
 **Deploy order:** (1) database migrations, additive only; (2) AI service; (3) .NET API; (4) web. Smoke test after each step. Migrations never remove a column in the same release that stops using it (expand, then contract later), so the app can be rolled back without touching the database.
 
@@ -549,15 +550,15 @@ If the free tiers do not allow four services, staging becomes the **reproducible
 1. `/health` and `/ready` on both services return 200.
 2. A call without a token returns 401; CORS refuses another origin; CSP and security headers present on the web.
 3. The web bundle served is the commit just deployed (version string).
-4. Signed in as the staging test employee: a known question returns an answer with a citation; an unknown question returns a refusal.
-5. Leave request created, approved by the test manager, then cancelled (staging only; on production steps 4 and 5 run read-only).
+4. Signed in as the demo employee: a known question returns an answer with a citation; an unknown question returns a refusal.
+5. Leave request created, approved by the test manager, then cancelled (local stack only; on production steps 4 and 5 run read-only).
 Exit code non-zero on any failure; output pasted into the day's evidence.
 
-### 4.7 Rollback and keep-warm
+### 4.7 Rollback and wake-up
 - Web: Vercel instant rollback to the previous deployment.
 - Services: Render rollback to the previous deploy.
 - Database: forward fix only. Before each production migration, `pg_dump` to `D:\atlas-backups\` (synthetic data only, never committed).
-- Keep-warm: a scheduled ping (GitHub Actions or a free cron service) to `/health` of both services every 10 minutes during the demo and judging windows, and one ping a day otherwise so the free database does not pause. Turned off after judging.
+- No pinger (D-090): one daily scheduled CI job runs a single read query so the free database does not pause. Before a demo the owner runs `scripts/wake.ps1`, which calls `/health/ready` on both services.
 
 ---
 
@@ -616,7 +617,7 @@ Likelihood (L) and impact (I): High, Medium, Low. Owner: who acts.
 - [ ] Real-model evaluation run at least once this week; report committed with the date.
 - [ ] Risk register reviewed; new risks added; cut order applied if any day slipped.
 - [ ] AI-DEVELOPMENT.md: this week's AI failures and what changed.
-- [ ] From W4 D5: staging smoke passes; health and logs checked; no open critical security finding.
+- [ ] From W4 D5: production smoke passes; health and logs checked; no open critical security finding.
 - [ ] Owner has seen the demo and can explain it.
 
 ### 6.4 Final-week submission checklist (W5 D4 and D5)
@@ -665,7 +666,7 @@ Integrity
 | Sheet text | The evidence page | Typed into the owner's sheet by the owner (Claude gives the text) | Short text, always a hyperlink (to the evidence page at the commit SHA); every topic of the day marked Built, Studied or Not built |
 | Notion page | The evidence page | Capstone Notion folder, one page per day | Glossary of the day's terms and a 1-minute plain explanation, on every day |
 | Video | A 2 to 3 minute script Claude writes from the day's demo steps | Owner records one take (screen and voice) | Shows the running thing, not slides; the script lists exact commands and clicks |
-| Colab notebook | Imports `ai/` code from GitHub at the day's commit SHA, or calls the staging API from W4 D5 | `notebooks/w3d1-mcp.ipynb` and so on; linked from the tracker's Notebooks tab | Runs with the FakeModel by default; a Gemini key is optional through Colab secrets; never contains a key |
+| Colab notebook | Imports `ai/` code from GitHub at the day's commit SHA, or calls the production API from W4 D5 | `notebooks/w3d1-mcp.ipynb` and so on; linked from the tracker's Notebooks tab | Runs with the FakeModel by default; a Gemini key is optional through Colab secrets; never contains a key |
 | Evidence page | Test counts, traces, logs, screenshots of the day | `docs/evidence/<day>.md` in Atlas | Facts from command output only; "not done" said plainly |
 
 ### 7.3 Why evidence cannot break the build

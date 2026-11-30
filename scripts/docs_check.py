@@ -35,7 +35,6 @@ ALLOWED_MISSING = {
     "docs/README.md",
     "docs/PRODUCT.md",
     "docs/ARCHITECTURE.md",
-    "docs/decisions/README.md",
     "docs/API-CONTRACT.md",
     "SECURITY.md",
     "docs/RUNBOOK.md",

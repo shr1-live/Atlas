@@ -30,7 +30,7 @@ One number series. Written from the decision table in `docs/plan/00-master-plan.
 | [0024](ADR-0024-api-paths.md) | D-034 | API paths | Accepted |
 | [0025](ADR-0025-reject-reason.md) | D-035 | Reject reason | Accepted |
 | [0026](ADR-0026-idempotency.md) | D-036 | Idempotency | Accepted |
-| [0027](ADR-0027-rate-limits.md) | D-037 | Rate limits | Accepted |
+| [0027](ADR-0027-rate-limits.md) | D-037 | Rate limits | Accepted (numbers set in A-007) |
 | [0028](ADR-0028-token-storage.md) | D-038 | Token storage | Accepted |
 | [0029](ADR-0029-service-trust.md) | D-039 | Service trust | Accepted |
 | [0030](ADR-0030-gemini-call.md) | D-040 | Gemini call | Accepted |
@@ -62,19 +62,19 @@ One number series. Written from the decision table in `docs/plan/00-master-plan.
 | [0056](ADR-0056-licence.md) | D-078 | Licence | Proposed (owner to confirm) |
 | [0057](ADR-0057-eval-set-size.md) | D-080 | Eval set size | Accepted |
 | [0058](ADR-0058-eval-gate-every-pr-fake-model.md) | D-081 | Eval gate (every PR, fake model) | Accepted |
-| [0059](ADR-0059-real-model-targets.md) | D-082 | Real-model targets | Accepted |
+| [0059](ADR-0059-real-model-targets.md) | D-082 | Real-model targets | Accepted (proposal until W5 D1) |
 | [0060](ADR-0060-coverage.md) | D-083 | Coverage | Accepted |
 | [0061](ADR-0061-real-model-runs.md) | D-084 | Real-model runs | Accepted |
 | [0062](ADR-0062-ui-tests.md) | D-085 | UI tests | Accepted |
-| [0063](ADR-0063-test-sizes-estimate.md) | D-086 | Test sizes (estimate) | Accepted |
+| [0063](ADR-0063-test-sizes-estimate.md) | D-086 | Test sizes (estimate) | Accepted (estimate) |
 | [0064](ADR-0064-keep-warm.md) | D-090 | Keep-warm | Accepted |
 | [0065](ADR-0065-environments.md) | D-091 | Environments | Accepted |
 | [0066](ADR-0066-repo-name-and-folder.md) | D-092 | Repo name and folder | Proposed (owner to confirm) |
 | [0067](ADR-0067-deadline.md) | D-093 | Deadline | Proposed (owner to confirm) |
 | [0068](ADR-0068-hours.md) | D-094 | Hours | Proposed (owner to confirm) |
 | [0069](ADR-0069-seed-data.md) | D-095 | Seed data | Accepted |
-| [0070](ADR-0070-sign-in-new.md) | D-096 | Sign-in **[new]** | Proposed (owner to confirm) |
-| [0071](ADR-0071-topology-and-cold-start-new.md) | D-097 | Topology and cold start **[new]** | Accepted |
-| [0072](ADR-0072-owner-unlock-new.md) | D-098 | Owner unlock **[new]** | Accepted |
-| [0073](ADR-0073-estimate-and-cut-order-new.md) | D-099 | Estimate and cut order **[new]** | Accepted |
-| [0074](ADR-0074-runtime-versions-new.md) | D-100 | Runtime versions **[new]** | Accepted |
+| [0070](ADR-0070-sign-in.md) | D-096 | Sign-in | Accepted (SMTP sender: owner to confirm) |
+| [0071](ADR-0071-topology-and-cold-start.md) | D-097 | Topology and cold start | Accepted |
+| [0072](ADR-0072-owner-unlock.md) | D-098 | Owner unlock | Accepted |
+| [0073](ADR-0073-estimate-and-cut-order.md) | D-099 | Estimate and cut order | Accepted |
+| [0074](ADR-0074-runtime-versions.md) | D-100 | Runtime versions | Accepted |
