@@ -6,35 +6,42 @@ The Atlas MCP server is local and uses stdio only. HTTP transport was cut in dec
 
 | Tool | Arguments | Result | Notes |
 |---|---|---|---|
-| `search_documents` | `query` (string), `top_k` (integer 1 to 5, default 3) | Matching synthetic document passages | Calls the `vector_lab` code through `VectorLabSearchAdapter`. Real search needs Postgres. |
+| `search_documents` | `query` (string, stripped, 1 to 500 characters), `top_k` (integer 1 to 5, default 3) | Matching synthetic document passages | Calls the `vector_lab` code through `VectorLabSearchAdapter`. Real search needs Postgres. |
 | `check_leave_balance` | none | Caller's leave balance | Calls the Core client with `GET /leave/balance`. It uses the caller's token only. |
 
-Both tools are marked `readOnlyHint: true`. There is no write tool and no approval tool. A `user_id` sent in tool arguments is ignored. Each call has a 10 second timeout. Errors come back as MCP errors without stack traces.
+Both tools are marked `readOnlyHint: true`. There is no write tool and no approval tool. Neither input schema has a `user_id` field. A `user_id` sent in tool arguments is ignored. Each call has a 10 second timeout; `create_server` clamps a larger `timeout_seconds` to 10. A backend `TimeoutError` is reported as a Core API error, not as the tool deadline. Errors come back as MCP errors without stack traces.
+
+## Search corpus
+
+The search corpus is synthetic and public. It contains no customer or employer data. `VectorLabSearchAdapter` has no caller scoping yet: any caller can search the same corpus. The department filter arrives with the AI service in W5. Do not treat search results as caller-scoped until that work lands.
 
 ## Identity and startup
 
-The server reads caller identity from `ATLAS_MCP_USER_TOKEN`. If that is empty, it uses `ATLAS_MCP_USER_ID`. If neither is set, tool calls return a clean MCP error. The server refuses to start when `ATLAS_ENV=production`.
+The server reads caller identity from `ATLAS_MCP_USER_TOKEN`. If that is empty, it uses `ATLAS_MCP_USER_ID` as a demo-only fallback. That fallback is refused unless `ATLAS_ENV` is `local`, `test`, `development`, or unset. If neither value is set, tool calls return a clean MCP error.
+
+The server refuses to start when `ATLAS_ENV` is `production` or `prod`, after trimming spaces and ignoring case. The `environment=` argument of `create_server` is test-only; tests use it to override the environment check. Production startup always reads `ATLAS_ENV`.
+
+`HttpCoreClient` requires an HTTPS base URL. Plain HTTP is allowed only for `localhost` and `127.0.0.1`, for local testing. Redirects are refused.
 
 Real search needs `VECTOR_LAB_DB_URL`. Real balance calls need `ATLAS_CORE_URL`. Keep those values in local host settings, not in the repository. Never read `.env` files for this server.
 
 ## Claude Code
 
-Install the pinned packages in the virtual environment:
+Install the pinned packages with the Python interpreter from your local virtual environment:
 
 ```powershell
-D:/Temp/atlas-venv/Scripts/python.exe -m pip install -r ai/requirements.txt
+python -m pip install -r ai/requirements.txt
 ```
 
-Add this block to your local `.mcp.json`. It is an example only. Do not add a real token to a tracked file.
+Add this block to your local `.mcp.json`. It is an example only. Do not add a real token to a tracked file. Start Claude Code from the `ai/` folder so `atlas_ai` is found without `PYTHONPATH`.
 
 ```json
 {
   "mcpServers": {
     "atlas-tools": {
-      "command": "D:/Temp/atlas-venv/Scripts/python.exe",
+      "command": "python",
       "args": ["-m", "atlas_ai.mcp_server"],
       "env": {
-        "PYTHONPATH": "ai",
         "ATLAS_ENV": "local",
         "ATLAS_MCP_USER_ID": "demo-user"
       }
@@ -47,22 +54,23 @@ Restart Claude Code and confirm the connection with `/mcp`. Claude Code should l
 
 ## MCP Inspector
 
-Run the Inspector from the repository root in PowerShell. Use local, synthetic values. The database and Core API variables are only needed for the real backends.
+Run the Inspector from the `ai/` folder in PowerShell. Use local, synthetic values. The database and Core API variables are only needed for the real backends.
 
 ```powershell
-$env:PYTHONPATH = "ai"
+cd ai
 $env:ATLAS_ENV = "local"
 $env:ATLAS_MCP_USER_ID = "demo-user"
 $env:VECTOR_LAB_DB_URL = "<local-connection-string>"
 $env:ATLAS_CORE_URL = "<core-api-base-url>"
-npx @modelcontextprotocol/inspector D:/Temp/atlas-venv/Scripts/python.exe -m atlas_ai.mcp_server
+npx @modelcontextprotocol/inspector python -m atlas_ai.mcp_server
 ```
 
-Choose stdio transport in the Inspector, list tools, then call either tool. A real stdio call log with fake backends is in [docs/evidence/w3d1/mcp-call-log.md](evidence/w3d1/mcp-call-log.md).
+Choose stdio transport in the Inspector, list tools, then call either tool. A real stdio call log with fake backends is in [docs/evidence/w3d1/mcp-call-log.md](evidence/w3d1/mcp-call-log.md). The committed client script is [docs/evidence/w3d1/fake_stdio_client.py](evidence/w3d1/fake_stdio_client.py).
 
 ## Tests
 
+Run this from the repository root. `PYTHONPATH` is not needed.
+
 ```powershell
-$env:PYTHONPATH = "ai"
-D:/Temp/atlas-venv/Scripts/python.exe -m pytest -q ai/tests/test_mcp_server.py
+python -m pytest ai/tests -q
 ```

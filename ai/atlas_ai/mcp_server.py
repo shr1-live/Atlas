@@ -4,25 +4,39 @@ import asyncio
 import json
 import os
 import sys
-from typing import Annotated, Any, Protocol
+from typing import Annotated, Any, NoReturn, Protocol
 from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
+from urllib.parse import urlparse
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 import anyio.to_thread
 from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import ToolAnnotations
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 TOOL_TIMEOUT_SECONDS = 10.0
+MAX_QUERY_LENGTH = 500
 SERVER_NAME = "atlas-tools"
 CORE_ROUTES: tuple[str, ...] = ("/leave/balance",)
+DEMO_ENVIRONMENTS = frozenset({"local", "test", "development"})
+FORBIDDEN_ENVIRONMENTS = frozenset({"production", "prod"})
+LOCAL_HTTP_HOSTS = frozenset({"localhost", "127.0.0.1"})
 READ_ONLY = ToolAnnotations(
     readOnlyHint=True,
     destructiveHint=False,
     idempotentHint=True,
     openWorldHint=False,
 )
+QueryText = Annotated[
+    str,
+    StringConstraints(
+        strict=True,
+        strip_whitespace=True,
+        min_length=1,
+        max_length=MAX_QUERY_LENGTH,
+    ),
+]
 
 
 class ServerConfigurationError(Exception):
@@ -78,10 +92,32 @@ class VectorLabSearchAdapter:
         ]
 
 
+class _RefuseRedirects(HTTPRedirectHandler):
+    def redirect_request(
+        self,
+        req: Request,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: Any,
+        newurl: str,
+    ) -> NoReturn:
+        raise URLError("redirect refused")
+
+
 class HttpCoreClient:
     def __init__(self, base_url: str, timeout_seconds: float = TOOL_TIMEOUT_SECONDS) -> None:
+        parsed = urlparse(base_url)
+        if not parsed.hostname or not (
+            parsed.scheme == "https"
+            or (parsed.scheme == "http" and parsed.hostname in LOCAL_HTTP_HOSTS)
+        ):
+            raise ServerConfigurationError(
+                "ATLAS_CORE_URL must use https; http is allowed only for localhost or 127.0.0.1"
+            )
         self._base_url = base_url.rstrip("/")
-        self._timeout_seconds = min(timeout_seconds, TOOL_TIMEOUT_SECONDS)
+        self._timeout_seconds = _effective_timeout(timeout_seconds)
+        self._opener = build_opener(_RefuseRedirects())
 
     def get_leave_balance(self, user_token: str) -> dict[str, Any]:
         request = Request(
@@ -90,7 +126,7 @@ class HttpCoreClient:
             method="GET",
         )
         try:
-            with urlopen(request, timeout=self._timeout_seconds) as response:
+            with self._opener.open(request, timeout=self._timeout_seconds) as response:
                 payload = json.load(response)
         except (HTTPError, URLError, TimeoutError, OSError, ValueError):
             raise CoreClientError("Core API unavailable") from None
@@ -99,19 +135,43 @@ class HttpCoreClient:
         return payload
 
 
+def _effective_timeout(timeout_seconds: float) -> float:
+    return min(timeout_seconds, TOOL_TIMEOUT_SECONDS)
+
+
+def _normalized_environment(environment: str | None) -> str:
+    return (environment or "").strip().lower()
+
+
 def _check_environment(environment: str | None) -> None:
-    if (environment or "").strip().lower() == "production":
+    if _normalized_environment(environment) in FORBIDDEN_ENVIRONMENTS:
         raise ServerConfigurationError("Atlas MCP server refuses to start with ATLAS_ENV=production")
 
 
-def _caller_token() -> str:
+def _caller_token(environment: str | None) -> str:
     token = os.environ.get("ATLAS_MCP_USER_TOKEN", "").strip()
     if token:
         return token
     user_id = os.environ.get("ATLAS_MCP_USER_ID", "").strip()
-    if user_id:
-        return user_id
-    raise ServerConfigurationError("No caller identity configured")
+    if not user_id:
+        raise ServerConfigurationError("No caller identity configured")
+    normalized = _normalized_environment(environment)
+    if normalized and normalized not in DEMO_ENVIRONMENTS:
+        raise ServerConfigurationError(
+            "ATLAS_MCP_USER_ID is demo-only; set ATLAS_ENV to local, test or development"
+        )
+    return user_id
+
+
+async def _call_core(core_client: CoreClient, user_token: str) -> dict[str, Any]:
+    try:
+        return await anyio.to_thread.run_sync(
+            core_client.get_leave_balance,
+            user_token,
+            abandon_on_cancel=True,
+        )
+    except TimeoutError:
+        raise CoreClientError("Core API unavailable") from None
 
 
 def default_search_backend() -> VectorLabSearchAdapter:
@@ -137,21 +197,23 @@ def create_server(
     timeout_seconds: float = TOOL_TIMEOUT_SECONDS,
     environment: str | None = None,
 ) -> FastMCP:
-    _check_environment(os.environ.get("ATLAS_ENV") if environment is None else environment)
+    resolved_environment = os.environ.get("ATLAS_ENV") if environment is None else environment
+    _check_environment(resolved_environment)
+    effective_timeout = _effective_timeout(timeout_seconds)
     server = FastMCP(SERVER_NAME, instructions="Read-only Atlas tools for synthetic data.")
 
     @server.tool(name="search_documents", annotations=READ_ONLY, structured_output=True)
     async def search_documents(
-        query: Annotated[str, Field(strict=True, min_length=1)],
+        query: Annotated[QueryText, Field(strict=True)],
         top_k: Annotated[int, Field(strict=True, ge=1, le=5)] = 3,
     ) -> SearchResult:
         try:
             hits = await asyncio.wait_for(
                 anyio.to_thread.run_sync(search_backend.search, query, top_k, abandon_on_cancel=True),
-                timeout=timeout_seconds,
+                timeout=effective_timeout,
             )
         except TimeoutError:
-            raise ToolError(f"search_documents timed out after {timeout_seconds:g} seconds") from None
+            raise ToolError(f"search_documents timed out after {effective_timeout:g} seconds") from None
         except Exception:
             raise ToolError("search_documents failed: search backend unavailable") from None
         try:
@@ -162,16 +224,18 @@ def create_server(
     @server.tool(name="check_leave_balance", annotations=READ_ONLY, structured_output=True)
     async def check_leave_balance() -> LeaveBalanceResult:
         try:
-            token = _caller_token()
+            token = _caller_token(resolved_environment)
         except ServerConfigurationError as exc:
             raise ToolError(str(exc)) from None
         try:
             balance = await asyncio.wait_for(
-                anyio.to_thread.run_sync(core_client.get_leave_balance, token, abandon_on_cancel=True),
-                timeout=timeout_seconds,
+                _call_core(core_client, token),
+                timeout=effective_timeout,
             )
         except TimeoutError:
-            raise ToolError(f"check_leave_balance timed out after {timeout_seconds:g} seconds") from None
+            raise ToolError(f"check_leave_balance timed out after {effective_timeout:g} seconds") from None
+        except CoreClientError as exc:
+            raise ToolError(f"check_leave_balance failed: {exc}") from None
         except Exception:
             raise ToolError("check_leave_balance failed: Core API unavailable") from None
         try:

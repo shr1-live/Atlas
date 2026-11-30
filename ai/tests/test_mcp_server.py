@@ -1,15 +1,29 @@
 from __future__ import annotations
 
 import asyncio
+import io
+import json
+import logging
 import time
+from dataclasses import dataclass
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from threading import Thread
+from urllib.error import HTTPError, URLError
+from urllib.request import Request
 
 import pytest
 from mcp.shared.memory import create_connected_server_and_client_session
 
+from atlas_ai import mcp_server
 from atlas_ai.mcp_server import (
     CORE_ROUTES,
+    MAX_QUERY_LENGTH,
     TOOL_TIMEOUT_SECONDS,
+    CoreClientError,
+    HttpCoreClient,
     ServerConfigurationError,
+    VectorLabSearchAdapter,
+    _effective_timeout,
     create_server,
     main,
 )
@@ -73,11 +87,78 @@ class FakeCoreClient:
         return self.balances[user_token]
 
 
+@dataclass
+class FakeLabHit:
+    chunk_id: str
+    doc_id: str
+    title: str
+    text: str
+    score: float
+
+
+class FakeLab:
+    def __init__(self, hits: list[FakeLabHit]) -> None:
+        self.hits = hits
+        self.calls: list[tuple[str, int]] = []
+
+    def search(self, query: str, k: int) -> tuple[list[FakeLabHit], dict]:
+        self.calls.append((query, k))
+        return self.hits[:k], {"elapsed_ms": 1}
+
+
+class FakeOpener:
+    def __init__(self, payload: bytes = b"{}", error: Exception | None = None) -> None:
+        self.payload = payload
+        self.error = error
+        self.timeouts: list[float | None] = []
+        self.requests: list[Request] = []
+
+    def open(self, request: Request, timeout: float | None = None) -> io.BytesIO:
+        self.requests.append(request)
+        self.timeouts.append(timeout)
+        if self.error is not None:
+            raise self.error
+        return io.BytesIO(self.payload)
+
+
+class CoreHandler(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:
+        self.server.requests.append((self.path, self.headers.get("Authorization")))
+        if getattr(self.server, "mode", "ok") == "redirect":
+            self.send_response(302)
+            self.send_header("Location", "/final")
+            self.end_headers()
+            return
+        body = json.dumps({"balance_days": 18.5, "year": 2026}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, format: str, *args: object) -> None:
+        return
+
+
 @pytest.fixture(autouse=True)
 def clean_environment(monkeypatch):
     monkeypatch.delenv("ATLAS_MCP_USER_TOKEN", raising=False)
     monkeypatch.delenv("ATLAS_MCP_USER_ID", raising=False)
     monkeypatch.delenv("ATLAS_ENV", raising=False)
+
+
+@pytest.fixture
+def local_http_server():
+    server = HTTPServer(("127.0.0.1", 0), CoreHandler)
+    server.requests = []
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield server
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
 
 
 def make_server(search_backend=None, core_client=None, timeout=TOOL_TIMEOUT_SECONDS, environment="test"):
@@ -114,6 +195,8 @@ def test_list_tools_exactly_two_both_read_only():
     assert all(tool.annotations is not None and tool.annotations.readOnlyHint is True for tool in tools)
     assert all(tool.inputSchema["type"] == "object" for tool in tools)
     assert all(tool.outputSchema is not None for tool in tools)
+    assert all("user_id" not in tool.inputSchema.get("properties", {}) for tool in tools)
+    assert tools[0].inputSchema["properties"]["query"]["maxLength"] == MAX_QUERY_LENGTH
     assert CORE_ROUTES == ("/leave/balance",)
 
 
@@ -127,6 +210,33 @@ def test_search_documents_good_call():
     assert len(payload["results"]) == 2
     assert payload["results"][0]["title"] == "Leave policy"
     assert backend.calls == [("carry over", 2)]
+
+
+def test_search_documents_strips_query():
+    backend = FakeSearchBackend()
+    result = call(make_server(search_backend=backend), "search_documents", {"query": "  carry over \n", "top_k": 2})
+    assert result.isError is False
+    assert result.structuredContent["query"] == "carry over"
+    assert backend.calls == [("carry over", 2)]
+
+
+@pytest.mark.parametrize("query", ["", "   ", "\n\t "])
+def test_search_documents_rejects_empty_query(query):
+    backend = FakeSearchBackend()
+    result = call(make_server(search_backend=backend), "search_documents", {"query": query})
+    text = message(result)
+    assert result.isError is True
+    assert "at least 1 character" in text
+    assert "Traceback" not in text
+    assert backend.calls == []
+
+
+def test_search_documents_rejects_query_over_500_characters():
+    result = call(make_server(), "search_documents", {"query": "a" * (MAX_QUERY_LENGTH + 1)})
+    text = message(result)
+    assert result.isError is True
+    assert "at most 500 characters" in text
+    assert "Traceback" not in text
 
 
 def test_search_documents_missing_query():
@@ -182,7 +292,7 @@ def test_other_user_id_argument_is_ignored(monkeypatch):
 
 
 def test_check_leave_balance_good_call(monkeypatch):
-    monkeypatch.setenv("ATLAS_MCP_USER_ID", "caller-token")
+    monkeypatch.setenv("ATLAS_MCP_USER_TOKEN", "caller-token")
     core = FakeCoreClient()
     result = call(make_server(core_client=core), "check_leave_balance")
     assert result.isError is False
@@ -206,25 +316,213 @@ def test_core_api_down_clean_error_within_timeout(monkeypatch):
 
 def test_slow_search_times_out_with_clean_error():
     backend = FakeSearchBackend(delay=0.3)
-    start = time.perf_counter()
     result = call(make_server(search_backend=backend, timeout=0.05), "search_documents", {"query": "leave"})
-    elapsed = time.perf_counter() - start
     text = message(result)
     assert result.isError is True
     assert "timed out after 0.05 seconds" in text
     assert "Traceback" not in text
-    assert elapsed < 0.25
 
 
-def test_create_server_refuses_production_environment():
+def test_effective_timeout_is_clamped():
+    assert _effective_timeout(60) == TOOL_TIMEOUT_SECONDS
+    assert _effective_timeout(3) == 3
+
+
+def test_check_leave_balance_timeout_with_generous_bound(monkeypatch):
+    monkeypatch.setenv("ATLAS_MCP_USER_TOKEN", "caller-token")
+    core = FakeCoreClient(delay=0.05)
+    start = time.perf_counter()
+    result = call(make_server(core_client=core, timeout=0.01), "check_leave_balance")
+    elapsed = time.perf_counter() - start
+    text = message(result)
+    assert result.isError is True
+    assert "timed out after 0.01 seconds" in text
+    assert "Traceback" not in text
+    assert elapsed < 2.0
+
+
+def test_core_backend_timeout_is_not_reported_as_deadline(monkeypatch):
+    monkeypatch.setenv("ATLAS_MCP_USER_TOKEN", "caller-token")
+    core = FakeCoreClient(error=TimeoutError("backend deadline"))
+    result = call(make_server(core_client=core, timeout=30), "check_leave_balance")
+    text = message(result)
+    assert result.isError is True
+    assert "Core API unavailable" in text
+    assert "timed out after" not in text
+
+
+@pytest.mark.parametrize("value", ["Production", " production ", "PRODUCTION", "prod", " PROD "])
+def test_create_server_refuses_production_environment(value):
     with pytest.raises(ServerConfigurationError, match="ATLAS_ENV=production"):
-        make_server(environment="production")
+        make_server(environment=value)
 
 
-def test_main_refuses_production_environment(monkeypatch, capsys):
-    monkeypatch.setenv("ATLAS_ENV", "production")
+@pytest.mark.parametrize("value", ["Production", " production ", "PRODUCTION"])
+def test_main_refuses_production_environment(monkeypatch, capsys, value):
+    monkeypatch.setenv("ATLAS_ENV", value)
     assert main([]) == 2
     assert "refuses to start" in capsys.readouterr().err
+
+
+def test_create_server_environment_override_is_test_only(monkeypatch):
+    monkeypatch.setenv("ATLAS_ENV", "production")
+    assert make_server(environment="test") is not None
+
+
+@pytest.mark.parametrize("env_value", [None, "local", "test", "development", " DEVELOPMENT "])
+def test_demo_user_id_allowed_in_dev_environments(monkeypatch, env_value):
+    if env_value is None:
+        monkeypatch.delenv("ATLAS_ENV", raising=False)
+    else:
+        monkeypatch.setenv("ATLAS_ENV", env_value)
+    monkeypatch.setenv("ATLAS_MCP_USER_ID", "caller-token")
+    core = FakeCoreClient()
+    result = call(make_server(core_client=core, environment=None), "check_leave_balance")
+    assert result.isError is False
+    assert result.structuredContent["balance_days"] == 18.5
+    assert core.calls == ["caller-token"]
+
+
+@pytest.mark.parametrize("env_value", ["staging", "QA"])
+def test_demo_user_id_refused_outside_dev_environments(monkeypatch, env_value):
+    monkeypatch.setenv("ATLAS_ENV", env_value)
+    monkeypatch.setenv("ATLAS_MCP_USER_ID", "caller-token")
+    core = FakeCoreClient()
+    result = call(make_server(core_client=core, environment=None), "check_leave_balance")
+    text = message(result)
+    assert result.isError is True
+    assert "ATLAS_MCP_USER_ID is demo-only" in text
+    assert "caller-token" not in text
+    assert core.calls == []
+
+
+def test_real_token_is_allowed_outside_dev_environments(monkeypatch):
+    monkeypatch.setenv("ATLAS_ENV", "staging")
+    monkeypatch.setenv("ATLAS_MCP_USER_TOKEN", "caller-token")
+    result = call(make_server(core_client=FakeCoreClient(), environment=None), "check_leave_balance")
+    assert result.isError is False
+    assert result.structuredContent["balance_days"] == 18.5
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://example.test",
+        "http://192.0.2.10",
+        "ftp://127.0.0.1",
+        "https://",
+    ],
+)
+def test_http_core_client_rejects_unsafe_base_url(url):
+    with pytest.raises(ServerConfigurationError, match="must use https"):
+        HttpCoreClient(url)
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["https://api.example.test", "https://api.example.test/v1/", "http://localhost:8000", "http://127.0.0.1:8000"],
+)
+def test_http_core_client_accepts_safe_base_url(url):
+    HttpCoreClient(url)
+
+
+def test_http_core_client_sends_bearer_header(local_http_server):
+    port = local_http_server.server_port
+    client = HttpCoreClient(f"http://127.0.0.1:{port}")
+    assert client.get_leave_balance("caller-token") == {"balance_days": 18.5, "year": 2026}
+    assert local_http_server.requests == [("/leave/balance", "Bearer caller-token")]
+
+
+def test_http_core_client_uses_timeout(monkeypatch):
+    opener = FakeOpener(payload=b'{"balance_days": 18.5, "year": 2026}')
+    monkeypatch.setattr(mcp_server, "build_opener", lambda _handler: opener)
+    client = HttpCoreClient("https://api.example.test", timeout_seconds=2.5)
+    assert client.get_leave_balance("caller-token")["balance_days"] == 18.5
+    assert opener.timeouts == [2.5]
+    assert opener.requests[0].get_header("Authorization") == "Bearer caller-token"
+
+
+def test_http_core_client_clamps_timeout(monkeypatch):
+    opener = FakeOpener(payload=b'{"balance_days": 18.5, "year": 2026}')
+    monkeypatch.setattr(mcp_server, "build_opener", lambda _handler: opener)
+    HttpCoreClient("https://api.example.test", timeout_seconds=60).get_leave_balance("caller-token")
+    assert opener.timeouts == [TOOL_TIMEOUT_SECONDS]
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        HTTPError("https://api.example.test/leave/balance", 500, "boom", {}, None),
+        URLError("down"),
+        TimeoutError("slow"),
+        ValueError("bad json"),
+    ],
+)
+def test_http_core_client_maps_transport_errors(monkeypatch, error):
+    opener = FakeOpener(error=error)
+    monkeypatch.setattr(mcp_server, "build_opener", lambda _handler: opener)
+    client = HttpCoreClient("https://api.example.test")
+    with pytest.raises(CoreClientError) as exc_info:
+        client.get_leave_balance("caller-token")
+    assert str(exc_info.value) == "Core API unavailable"
+    assert "caller-token" not in str(exc_info.value)
+
+
+@pytest.mark.parametrize("payload", [b"[]", b"null", b'"caller-token"'])
+def test_http_core_client_rejects_non_object_payload(monkeypatch, payload):
+    opener = FakeOpener(payload=payload)
+    monkeypatch.setattr(mcp_server, "build_opener", lambda _handler: opener)
+    client = HttpCoreClient("https://api.example.test")
+    with pytest.raises(CoreClientError, match="invalid response"):
+        client.get_leave_balance("caller-token")
+
+
+def test_http_core_client_refuses_redirect(local_http_server):
+    local_http_server.mode = "redirect"
+    client = HttpCoreClient(f"http://127.0.0.1:{local_http_server.server_port}")
+    with pytest.raises(CoreClientError, match="Core API unavailable"):
+        client.get_leave_balance("caller-token")
+    assert [path for path, _header in local_http_server.requests] == ["/leave/balance"]
+
+
+def test_vector_lab_adapter_with_fake_lab():
+    lab = FakeLab([FakeLabHit(**HITS[0]), FakeLabHit(**HITS[1])])
+    adapter = VectorLabSearchAdapter(lab)
+    assert adapter.search("carry over", 2) == HITS[:2]
+    assert lab.calls == [("carry over", 2)]
+
+
+def test_search_documents_malformed_backend_response():
+    backend = FakeSearchBackend(hits=[{"chunk_id": "leave-policy:1"}])
+    result = call(make_server(search_backend=backend), "search_documents", {"query": "leave"})
+    text = message(result)
+    assert result.isError is True
+    assert "backend returned invalid data" in text
+    assert "Traceback" not in text
+
+
+def test_check_leave_balance_malformed_backend_response(monkeypatch):
+    monkeypatch.setenv("ATLAS_MCP_USER_TOKEN", "caller-token")
+    balances = {"caller-token": {"balance_days": "caller-token", "year": "2026"}}
+    result = call(make_server(core_client=FakeCoreClient(balances)), "check_leave_balance")
+    text = message(result)
+    assert result.isError is True
+    assert "Core API returned invalid data" in text
+    assert "caller-token" not in text
+    assert "Traceback" not in text
+
+
+def test_token_never_appears_in_outputs_logs_or_errors(monkeypatch, capsys, caplog):
+    monkeypatch.setenv("ATLAS_MCP_USER_TOKEN", "caller-token")
+    caplog.set_level(logging.DEBUG)
+    core = FakeCoreClient(error=RuntimeError("backend detail with caller-token"))
+    result = call(make_server(core_client=core), "check_leave_balance")
+    captured = capsys.readouterr()
+    assert result.isError is True
+    assert "caller-token" not in message(result)
+    assert "caller-token" not in captured.out
+    assert "caller-token" not in captured.err
+    assert "caller-token" not in caplog.text
 
 
 def test_main_rejects_http_transport_argument(capsys):

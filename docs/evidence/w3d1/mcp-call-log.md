@@ -4,7 +4,7 @@ Date: 2026-11-30.
 
 This is a real stdio client call. The client launched the server as a child process and exchanged MCP messages over stdin and stdout.
 
-**This run used fakes.** The launcher built the server with `FakeSearchBackend()` and `FakeCoreClient()` from `ai/tests/test_mcp_server.py`. No Postgres database and no .NET Core API were contacted. All names, documents, token values and balances are synthetic.
+**This run used fakes.** The launcher built the server with `FakeSearchBackend()` and `FakeCoreClient()` from `ai/tests/test_mcp_server.py`. No Postgres database and no .NET Core API were contacted. All names, documents, identity values and balances are synthetic.
 
 Server launcher:
 
@@ -16,13 +16,13 @@ server = create_server(FakeSearchBackend(), FakeCoreClient(), environment="local
 server.run(transport="stdio")
 ```
 
-Client command:
+Client command, from the repository root:
 
 ```text
-D:/Temp/atlas-venv/Scripts/python.exe D:/Temp/opencode/fake_stdio_client.py
+python docs/evidence/w3d1/fake_stdio_client.py
 ```
 
-The child process received `ATLAS_ENV=local` and the synthetic identity `ATLAS_MCP_USER_TOKEN=caller-token`.
+The child process received `ATLAS_ENV=local` and a synthetic identity in `ATLAS_MCP_USER_TOKEN`. `PYTHONPATH` was removed from the child environment.
 
 ## Captured output
 
@@ -35,6 +35,7 @@ Processing request of type CallToolRequest
 Processing request of type CallToolRequest
 Processing request of type CallToolRequest
 Processing request of type CallToolRequest
+Processing request of type CallToolRequest
 Tool 'approve_leave' not listed, no validation will be performed
 ```
 
@@ -42,7 +43,7 @@ Client log:
 
 ```json
 {
-  "time": "2026-11-30T09:13:03+00:00",
+  "time": "2026-11-30T09:33:32+00:00",
   "event": "initialize",
   "data": {
     "protocolVersion": "2025-11-25",
@@ -56,7 +57,7 @@ Client log:
   }
 }
 {
-  "time": "2026-11-30T09:13:03+00:00",
+  "time": "2026-11-30T09:33:32+00:00",
   "event": "list_tools",
   "data": [
     {
@@ -65,6 +66,7 @@ Client log:
       "inputSchema": {
         "properties": {
           "query": {
+            "maxLength": 500,
             "minLength": 1,
             "title": "Query",
             "type": "string"
@@ -175,7 +177,7 @@ Client log:
   ]
 }
 {
-  "time": "2026-11-30T09:13:03+00:00",
+  "time": "2026-11-30T09:33:32+00:00",
   "event": "call_tool",
   "data": {
     "name": "search_documents",
@@ -208,7 +210,7 @@ Client log:
   }
 }
 {
-  "time": "2026-11-30T09:13:03+00:00",
+  "time": "2026-11-30T09:33:32+00:00",
   "event": "call_tool",
   "data": {
     "name": "check_leave_balance",
@@ -222,7 +224,7 @@ Client log:
   }
 }
 {
-  "time": "2026-11-30T09:13:03+00:00",
+  "time": "2026-11-30T09:33:32+00:00",
   "event": "call_tool",
   "data": {
     "name": "check_leave_balance",
@@ -238,7 +240,21 @@ Client log:
   }
 }
 {
-  "time": "2026-11-30T09:13:03+00:00",
+  "time": "2026-11-30T09:33:32+00:00",
+  "event": "call_tool",
+  "data": {
+    "name": "search_documents",
+    "arguments": {
+      "query": "   ",
+      "top_k": 3
+    },
+    "isError": true,
+    "structuredContent": null,
+    "text": "Error executing tool search_documents: 1 validation error for search_documentsArguments\nquery\n  String should have at least 1 character [type=string_too_short, input_value='   ', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.14/v/string_too_short"
+  }
+}
+{
+  "time": "2026-11-30T09:33:32+00:00",
   "event": "call_tool",
   "data": {
     "name": "search_documents",
@@ -252,7 +268,7 @@ Client log:
   }
 }
 {
-  "time": "2026-11-30T09:13:03+00:00",
+  "time": "2026-11-30T09:33:32+00:00",
   "event": "call_tool",
   "data": {
     "name": "approve_leave",
@@ -266,8 +282,9 @@ Client log:
 
 ## What the log shows
 
-- Exactly two tools are listed, both with `readOnlyHint: true`.
-- `search_documents` returns two synthetic passages with `top_k=2`.
+- Exactly two tools are listed, both with `readOnlyHint: true`; neither input schema has a `user_id` field.
+- `search_documents` returns two synthetic passages with `top_k=2`; whitespace-only queries are rejected and the query schema has `maxLength: 500`.
 - `check_leave_balance` returns only the caller's balance. Passing `user_id=other-token` does not change it.
 - `top_k=500` is rejected as an MCP error with no stack trace.
 - `approve_leave` is not a tool.
+- The synthetic token value does not appear in the captured stdout, stderr or error text.
