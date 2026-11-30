@@ -3,6 +3,8 @@ import io
 import uuid
 from pathlib import Path
 
+import pytest
+
 from pypdf import PdfWriter
 
 from atlas_ai.service.seed import CORPUS, SEED_DIR
@@ -71,6 +73,9 @@ def test_only_clean_text_is_stored(env):
     doc = env.store.list_all()[-1]
     assert all(isinstance(p, str) for p in doc.passages)
     assert not hasattr(doc, "raw") and not hasattr(doc, "data") and b"%PDF" not in "".join(doc.passages).encode()
+
+
+@pytest.mark.threat
 
 
 def test_oversize_file_413(env):
@@ -155,6 +160,9 @@ def test_upload_needs_valid_department_and_file(env):
     assert r.status_code == 422
 
 
+@pytest.mark.threat
+
+
 def test_injection_upload_is_auto_flagged_and_excluded(env):
     for p in sorted((SEED_DIR / "poisoned").glob("*.md")):
         r = env.upload(p.name, p.read_bytes(), department="hr")
@@ -184,6 +192,9 @@ def test_open_document_passages_and_404s(env):
     assert hidden.status_code == 404 == missing.status_code
     assert hidden.json()["error"]["code"] == missing.json()["error"]["code"] == "not_found"
     assert env.client.get("/v1/documents/not-a-uuid", headers=env.h()).status_code == 404
+
+
+@pytest.mark.threat
 
 
 def test_direct_open_of_other_department_seed_document_is_404(env):
@@ -227,6 +238,9 @@ def test_patch_bad_action_and_missing_doc(env):
     assert env.client.patch(f"/v1/documents/{d}", json={"action": "x"}, headers=env.h("u-admin")).status_code == 422
     assert env.client.patch(f"/v1/documents/{uuid.uuid4()}", json={"action": "flag"},
                             headers=env.h("u-admin")).status_code == 404
+
+
+@pytest.mark.threat
 
 
 def test_no_route_can_create_approve_or_reject_leave(env):

@@ -1,6 +1,6 @@
 # Atlas tasks
 
-Last updated: 2026-11-30 (Week 3 build merged on integration/week3-clean)
+Last updated: 2026-11-30 (B-027 threat suite on ticket/w4-threats)
 Task count: see `python scripts/pipeline/queue.py status` (counted from the checkboxes; recount after every change)
 
 Format: `- [ ] ID [worker] title | needs: IDs | check: command`. Workers: `claude`, `opencode`, `owner`, `any`. Detail for every ticket: `docs/plan/05-delivery-and-qa.md` and `docs/plan/00-master-plan.md` section 6. Tick a ticket only with proof written below it.
@@ -59,7 +59,7 @@ Proof on the merged branch (run 2026-11-30): `pytest ai/tests scripts/tests` 344
 - [x] B-017 Agent tests | proof: ai/tests/test_agent.py (19+ tests)
 - [x] B-020 Leave requests with idempotency + B-025 approval with audit | proof: dotnet test 142 passed incl. 5 Postgres race and RLS tests; docs/evidence/w3d3/api-requests-notes.md
 - [x] B-021 Leave-draft workflow + B-022 failure and resume tests | proof: ai/tests/test_leave_workflow.py 28 passed; Core and model are fakes until the API is wired
-- [ ] B-027 Threat tests (15+ across API, AI service, web) | partly covered by service and API tests; not yet assembled as one threat suite
+- [x] B-027 Threat tests (15+ across API, AI service, web) | proof: 40 tagged threat tests pass (pytest -m threat 16, dotnet --filter Category=Threat 11 with Postgres, vitest -t "threat:" 13); 25 named threats mapped in docs/evidence/threat-suite.md; only the web link tests are new
 - [x] B-026 Web shell (sign-in, Ask, My requests, Approvals, mock mode) | proof: web tsc clean, build ok, 32 tests; NOT yet viewed in a browser (no screenshots, axe or 375 px check)
 - [x] B-030 Eval set v1 (40 cases) and runner | proof: evals/run_evals.py gate PASS; fake model, so it proves the runner, not model quality
 - [ ] B-031 Regression gate in CI with a red run of a deliberately broken branch | needs: B-030, A-100

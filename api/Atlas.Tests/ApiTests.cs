@@ -40,10 +40,12 @@ public class AuthTests(AtlasFactory f) : IClassFixture<AtlasFactory>
         await AssertError(await f.CreateClient().GetAsync("/api/v1/me"), HttpStatusCode.Unauthorized, "unauthorized");
 
     [Fact]
+    [Trait("Category", "Threat")]
     public async Task Expired_token_is_401() =>
         await AssertError(await Me(f.Keys.Token(Ids.Eva, lifetime: TimeSpan.FromMinutes(-10))), HttpStatusCode.Unauthorized, "unauthorized");
 
     [Fact]
+    [Trait("Category", "Threat")]
     public async Task Wrong_audience_is_401() =>
         await AssertError(await Me(f.Keys.Token(Ids.Eva, audience: "somebody-else")), HttpStatusCode.Unauthorized, "unauthorized");
 
@@ -52,6 +54,7 @@ public class AuthTests(AtlasFactory f) : IClassFixture<AtlasFactory>
         await AssertError(await Me(f.Keys.Token(Ids.Eva, issuer: "https://evil.example/auth/v1")), HttpStatusCode.Unauthorized, "unauthorized");
 
     [Fact]
+    [Trait("Category", "Threat")]
     public async Task Bad_signature_is_401() =>
         await AssertError(await Me(f.Keys.Token(Ids.Eva, signWith: f.Keys.OtherRsa)), HttpStatusCode.Unauthorized, "unauthorized");
 
@@ -100,6 +103,7 @@ public class RoleTests(AtlasFactory f) : IClassFixture<AtlasFactory>
     };
 
     [Fact]
+    [Trait("Category", "Threat")]
     public async Task Token_that_claims_admin_does_not_make_an_employee_admin()
     {
         var c = f.ClientFor(Ids.Eva, f.Keys.Token(Ids.Eva, claims: AdminClaims));

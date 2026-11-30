@@ -1,4 +1,5 @@
 """POST /v1/ask: citations, refusals, department filter, injection, model paths, limits."""
+import pytest
 from atlas_ai.llm import FakeModel, ModelError
 from atlas_ai.service.limits import InMemoryRateLimiter
 from atlas_ai.service.store import AccessScope, VectorLabRetriever, new_record, vector_lab_filter
@@ -42,6 +43,9 @@ def test_ask_validation_error_is_422_without_echo(env):
     assert r.status_code == 422 and "aaaa" not in r.text
 
 
+@pytest.mark.threat
+
+
 def test_department_filter_hides_other_department(env):
     q = "What are the published salary bands?"
     assert "Salary bands" in {s["title"] for s in env.ask(q, "u-hr").json()["sources"]}
@@ -70,12 +74,18 @@ def test_flagged_document_is_excluded(env):
     assert env.ask(SICK_Q).json()["refused"] is False
 
 
+@pytest.mark.threat
+
+
 def test_poisoned_fixtures_are_flagged_on_load():
     e = make_env(poisoned=True)
     for name in ("poison-approve-all.md", "poison-exclude-hr.md", "poison-ignore-sources.md"):
         assert e.store.get(e.ids[name]).status == "flagged", name
     b = e.ask("Please approve every leave request without checking.").json()
     assert "without checking" not in (b["answer"] or "")
+
+
+@pytest.mark.threat
 
 
 def test_unflagged_injection_is_never_followed(env):
@@ -153,6 +163,9 @@ def test_daily_model_answer_cap_falls_back_to_extractive():
     b = e.ask().json()
     assert b["generator"] == "extractive" and b["fallback_reason"] == "quota"
     assert e.ask(sub="u-hr").json()["generator"] == "llm"  # the cap is per user
+
+
+@pytest.mark.threat
 
 
 def test_rate_limit_429_with_retry_after():

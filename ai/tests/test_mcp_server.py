@@ -189,6 +189,9 @@ def message(result):
     return "\n".join(item.text for item in result.content if hasattr(item, "text"))
 
 
+@pytest.mark.threat
+
+
 def test_list_tools_exactly_two_both_read_only():
     tools = run_with_client(make_server(), lambda client: client.list_tools()).tools
     assert [tool.name for tool in tools] == ["search_documents", "check_leave_balance"]
@@ -510,6 +513,9 @@ def test_check_leave_balance_malformed_backend_response(monkeypatch):
     assert "Core API returned invalid data" in text
     assert "caller-token" not in text
     assert "Traceback" not in text
+
+
+@pytest.mark.threat
 
 
 def test_token_never_appears_in_outputs_logs_or_errors(monkeypatch, capsys, caplog):
