@@ -410,8 +410,10 @@ public class PostgresIntegrationTests
     public async Task Migrations_apply_seed_loads_and_the_audit_log_is_append_only()
     {
         var cs = Environment.GetEnvironmentVariable("ATLAS_TEST_DB")!;
-        var opts = new DbContextOptionsBuilder<AtlasDbContext>().UseNpgsql(cs).Options;
+        var opts = new DbContextOptionsBuilder<AtlasDbContext>().UseNpgsql(cs, npg => npg.MigrationsHistoryTable("__ef_migrations_history", AtlasDbContext.Schema)).Options;
         await using var db = new AtlasDbContext(opts);
+        // fresh start so the test can run twice in a row (the history table lives in the core schema)
+        await db.Database.ExecuteSqlRawAsync("DROP SCHEMA IF EXISTS core CASCADE");
         await db.Database.MigrateAsync();
         await new Seeder(db).RunAsync();
         Assert.Equal(16, await db.Users.CountAsync());
@@ -422,6 +424,9 @@ public class PostgresIntegrationTests
 
         db.AuditLogs.Add(new AuditLog { OrgId = (await db.Orgs.FirstAsync()).Id, ActorKind = "system", Action = "test.append", EntityType = "test", EntityId = "1" });
         await db.SaveChangesAsync();
-        await Assert.ThrowsAnyAsync<Exception>(() => db.Database.ExecuteSqlRawAsync("update core.audit_log set action = 'x'"));
+        var ex = await Assert.ThrowsAnyAsync<Exception>(() => db.Database.ExecuteSqlRawAsync("update core.audit_log set action = 'x'"));
+        Assert.Contains("append only", ex.ToString());
+        var ex2 = await Assert.ThrowsAnyAsync<Exception>(() => db.Database.ExecuteSqlRawAsync("delete from core.audit_log"));
+        Assert.Contains("append only", ex2.ToString());
     }
 }

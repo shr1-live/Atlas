@@ -15,9 +15,6 @@ namespace Atlas.Api.Data.Migrations
             migrationBuilder.EnsureSchema(
                 name: "core");
 
-            migrationBuilder.AlterDatabase()
-                .Annotation("Npgsql:PostgresExtension:citext", ",,");
-
             migrationBuilder.CreateTable(
                 name: "audit_log",
                 schema: "core",
@@ -135,7 +132,7 @@ namespace Atlas.Api.Data.Migrations
                 {
                     id = table.Column<Guid>(type: "uuid", nullable: false),
                     org_id = table.Column<Guid>(type: "uuid", nullable: false),
-                    email = table.Column<string>(type: "citext", maxLength: 254, nullable: false),
+                    email = table.Column<string>(type: "character varying(254)", maxLength: 254, nullable: false),
                     display_name = table.Column<string>(type: "character varying(80)", maxLength: 80, nullable: false),
                     role = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
                     manager_id = table.Column<Guid>(type: "uuid", nullable: true),
@@ -277,6 +274,10 @@ namespace Atlas.Api.Data.Migrations
                 table: "users",
                 columns: new[] { "org_id", "email" },
                 unique: true);
+
+            // Case-insensitive uniqueness without citext (no contrib extension needed): unique index on lower(email).
+            if (migrationBuilder.ActiveProvider == "Npgsql.EntityFrameworkCore.PostgreSQL")
+                migrationBuilder.Sql("CREATE UNIQUE INDEX ux_users_org_id_lower_email ON core.users (org_id, lower(email));");
 
             migrationBuilder.CreateIndex(
                 name: "ix_users_org_id_manager_id",

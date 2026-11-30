@@ -5,7 +5,7 @@ namespace Atlas.Api.Data;
 
 /// <summary>
 /// Core schema (D-020). Tables live in schema "core" on Postgres. The model is provider neutral so logic
-/// tests can run on SQLite; Postgres-only details (citext, jsonb, schema) are applied only for Npgsql.
+/// tests can run on SQLite; Postgres-only details (jsonb, schema) are applied only for Npgsql.
 /// Table names follow doc 02 (users, departments, holidays), not doc 05 (master plan C-13).
 /// </summary>
 public class AtlasDbContext(DbContextOptions<AtlasDbContext> options) : DbContext(options)
@@ -24,7 +24,6 @@ public class AtlasDbContext(DbContextOptions<AtlasDbContext> options) : DbContex
     protected override void OnModelCreating(ModelBuilder b)
     {
         var pg = Database.IsNpgsql();
-        if (pg) b.HasPostgresExtension("citext");
 
         b.Entity<Org>(e =>
         {
@@ -52,8 +51,8 @@ public class AtlasDbContext(DbContextOptions<AtlasDbContext> options) : DbContex
                 t.HasCheckConstraint("ck_users_manager_not_self", "manager_id is null or manager_id <> id");
             });
             e.HasKey(x => x.Id);
-            var email = e.Property(x => x.Email).HasMaxLength(254).IsRequired();
-            if (pg) email.HasColumnType("citext");
+            // Case-insensitive uniqueness on Postgres comes from a unique index on lower(email) added in the InitialCore migration (no citext, no contrib).
+            e.Property(x => x.Email).HasMaxLength(254).IsRequired();
             e.Property(x => x.DisplayName).HasMaxLength(80).IsRequired();
             e.Property(x => x.Role).HasMaxLength(20).IsRequired();
             e.Property(x => x.Status).HasMaxLength(20).IsRequired();

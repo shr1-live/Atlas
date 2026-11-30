@@ -66,4 +66,15 @@ This writes `contracts/atlas-api.openapi.json` from the app's routes (generated,
 - No `row_version` (xmin) column yet; it comes with the first write route (A-020, A-025).
 - Role, status and manager are loaded from `core.users` on every request. The token gives only `sub`.
 - Algorithms allowed: ES256 and RS256. A shared-secret (HS256) token is refused. If the Supabase project still uses the older shared secret, that is the A-099 record.
-- The migration `CoreAccessControl` is raw SQL for Postgres only (roles `atlas_core` and `atlas_ai` as NOLOGIN, the view `core.v_user_access`, RLS, append-only audit trigger). It has not run against a real Postgres yet.
+- The migration `CoreAccessControl` is raw SQL for Postgres only (roles `atlas_core` and `atlas_ai` as NOLOGIN, the view `core.v_user_access`, RLS, append-only audit trigger). It has run against a real Postgres 16 (see below). No contrib extension is needed: e-mail is `varchar(254)` with a unique index on `(org_id, lower(email))` (no `citext`).
+
+## Integration test against a local Postgres
+
+The test applies the migrations, loads the seed and proves that `core.audit_log` is append-only. It drops the `core` schema first, so use a THROWAWAY database only; it can run twice in a row.
+
+```
+cd api
+ATLAS_TEST_DB="Host=127.0.0.1;Port=<port>;Database=postgres;Username=postgres" dotnet test Atlas.sln --filter "FullyQualifiedName~Postgres"
+```
+
+Without `ATLAS_TEST_DB` the test is skipped. 2026-11-30: passed against Postgres 16 (pgserver, no contrib extensions), twice in a row.
