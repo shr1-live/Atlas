@@ -1,7 +1,7 @@
 """Supabase JWT check (JWKS, ES256/RS256 only) and the UserAccess lookup.
 
 The token proves who the caller is (sub). Role and departments come from UserAccess, which
-reads `core.v_user_access` in production. Nothing about access is read from the token body.
+reads `core.v_user_access` in production (through Core's /me, see core_access.py). Nothing about access is read from the token body.
 """
 from __future__ import annotations
 
@@ -120,7 +120,9 @@ class Authenticator:
         sub = claims.get("sub")
         if not isinstance(sub, str) or not _SUB.fullmatch(sub):
             raise _unauth()
-        rec = self._access.lookup(sub)
+        # A Core-backed lookup needs the caller's own token (GET /me); the dev stand-in does not.
+        with_token = getattr(self._access, "lookup_with_token", None)
+        rec = with_token(sub, token) if with_token is not None else self._access.lookup(sub)
         role = LEGACY_ROLES.get(rec.role, rec.role) if rec is not None else None
         if rec is None or not rec.active or role not in ROLES:
             raise ApiError(403, "account_disabled", "This account has no access.")

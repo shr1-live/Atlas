@@ -245,8 +245,11 @@ def test_patch_bad_action_and_missing_doc(env):
 
 def test_no_route_can_create_approve_or_reject_leave(env):
     paths = [getattr(r, "path", "") for r in env.client.app.routes]
-    assert paths and not any(w in p.lower() for p in paths for w in ("leave", "approve", "reject"))
-    for p in ("/v1/leave/requests", "/v1/leave/requests/1/approve", "/v1/agent/leave-draft"):
+    assert paths and not any(w in p.lower() for p in paths for w in ("approve", "reject"))
+    # D-7: the only leave route is the read-only draft (a proposal, saved false); nothing creates or decides.
+    assert [p for p in paths if "leave" in p.lower()] == ["/v1/leave/draft"]
+    for p in ("/v1/leave/requests", "/v1/leave/requests/1/approve", "/v1/agent/leave-draft",
+              "/v1/leave/draft/approve", "/v1/leave/approve"):
         assert env.client.post(p, headers=env.h("u-admin"), json={}).status_code in (404, 405)
 
 

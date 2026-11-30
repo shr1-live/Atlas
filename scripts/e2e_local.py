@@ -7,6 +7,9 @@ script generates at run time. No Supabase is used. Then it calls through HTTP:
   token -> /me -> balance -> request -> approve -> team calendar          (Core API)
   ask with a cited answer and refusals, department filter, admin upload   (AI service)
   leave-draft proposal (saved false) using the AI Core client on the API  (workflow in process)
+  POST /v1/leave/draft over HTTP with the caller's own token (saved false)  (AI service)
+  role and departments of the AI service come from Core (GET /me)          (D-11)
+  MCP check_leave_balance reads the real balance reply                      (D-5)
   no approve route in the AI service
 
 Usage (repo root):
@@ -15,8 +18,8 @@ Usage (repo root):
 
 The script creates its own database atlas_e2e_<random> on that server (loopback only) and drops it at the end. The
 key is generated in memory and never written to disk. Synthetic data only. Exit code 0 only
-if every step passes. Steps marked KNOWN-DEFECT assert a mismatch that is recorded in
-docs/evidence/w5-wiring.md; when one is fixed, the step fails so the log gets updated.
+if every step passes. A step marked KNOWN-DEFECT would assert a mismatch recorded in
+docs/evidence/w5-wiring.md (none is left: D-5 is fixed and asserts the real reply).
 """
 from __future__ import annotations
 
@@ -169,9 +172,9 @@ def main() -> int:
         return 2
 
     people = {p["id"]: p for p in json.loads((SEED / "people.json").read_text("utf-8"))}
-    depts = {d["id"]: d["name"].lower() for d in json.loads((SEED / "departments.json").read_text("utf-8"))}
     ids = {name.replace("person-", ""): person_id(name) for name in people}
     eva, max_, omar, ada = ids["eva"], ids["max"], ids["omar"], ids["ada"]
+    EVA_NAME = people["person-eva"]["name"]  # the calendar shows names, not ids (W4 privacy fix)
 
     procs: list[subprocess.Popen] = []
     created_db = None
@@ -213,14 +216,12 @@ def main() -> int:
         api_log = open(Path(tmp.name) / "api.log", "wb")
         procs.append(subprocess.Popen(["dotnet", str(dll)], env=api_env, stdout=api_log, stderr=subprocess.STDOUT))
 
-        # ---- start the AI service: Core user lookup from a dev users file (ids match Core)
-        users = [{"user_id": ids[n], "role": p["role"], "departments": [depts[p["department_id"]]]}
-                 for n, p in ((k.replace("person-", ""), v) for k, v in people.items())]
-        users_file = Path(tmp.name) / "dev-users.json"
-        users_file.write_text(json.dumps(users), "utf-8")
+        # ---- start the AI service: role and departments come from Core (GET /me with the caller's token)
         ai_env = {**os.environ, "SUPABASE_JWKS_URL": jwks_url, "SUPABASE_JWT_ISSUER": ISSUER,
-                  "SUPABASE_JWT_AUDIENCE": AUDIENCE, "ATLAS_DEV_USERS": str(users_file),
-                  "ATLAS_WEB_ORIGIN": WEB_ORIGIN, "PYTHONPATH": str(ROOT / "ai")}
+                  "SUPABASE_JWT_AUDIENCE": AUDIENCE, "ATLAS_CORE_URL": f"{api}/api/v1",
+                  "ATLAS_ACCESS_SOURCE": "core", "ATLAS_WEB_ORIGIN": WEB_ORIGIN,
+                  "PYTHONPATH": str(ROOT / "ai")}
+        ai_env.pop("ATLAS_DEV_USERS", None)
         ai_log = open(Path(tmp.name) / "ai.log", "wb")
         procs.append(subprocess.Popen(
             [sys.executable, "-m", "uvicorn", "--factory", "atlas_ai.service.main:create_app_from_env",
@@ -292,11 +293,11 @@ def main() -> int:
         step("balance moved: used +3, pending 0", a2["used_days"] == before_used + 3 and a2["pending_days"] == 0,
              f"used {before_used} -> {a2['used_days']}, pending {a2['pending_days']}")
         s, cal, _ = call("GET", f"{api}/api/v1/team/calendar?from=2027-03-01", t_max)
-        step("team calendar (Max) shows Eva's approved leave", s == 200 and any(e["user_id"] == eva for e in cal["entries"]),
+        step("team calendar (Max) shows Eva's approved leave", s == 200 and any(e["display_name"] == EVA_NAME and e["start_date"] == "2027-03-01" for e in cal["entries"]),
              f"{len(cal['entries'])} entries")
         s, cal_o, _ = call("GET", f"{api}/api/v1/team/calendar?from=2027-03-01", t_omar)
         step("team calendar (Omar, Sales) does not show Eva (department scope)",
-             s == 200 and not any(e["user_id"] == eva for e in cal_o["entries"]), f"{len(cal_o['entries'])} entries")
+             s == 200 and not any(e["display_name"] == EVA_NAME for e in cal_o["entries"]), f"{len(cal_o['entries'])} entries")
 
         # ---- AI service: ask
         s, j, _ = call("POST", f"{ai}/v1/ask", t_eva, {"question": "Can I carry over unused annual leave to next year?"})
@@ -336,7 +337,8 @@ def main() -> int:
                            "half_day": False, "reason": "family visit"})
         s, before, _ = call("GET", f"{api}/api/v1/leave/requests", t_eva)
         n_before = len(before["items"])
-        wf = LeaveWorkflow(FakeModel([form]), HttpCoreClient(f"{api}/api/v1", t_eva, balance_year=2027), MemoryStore())
+        # No pinned balance year: the workflow itself asks for the start date's year (D-6).
+        wf = LeaveWorkflow(FakeModel([form]), HttpCoreClient(f"{api}/api/v1", t_eva), MemoryStore())
         st = wf.run("e2e-draft-1", "I want leave 2 to 4 March 2027")
         prop = st.get("proposal") or {}
         step("leave draft: status done, saved false, 3 working days",
@@ -346,17 +348,51 @@ def main() -> int:
              any(w["code"] == "team_overlap" for w in prop.get("warnings", [])), json.dumps(prop.get("warnings")))
         s, after, _ = call("GET", f"{api}/api/v1/leave/requests", t_eva)
         step("leave draft saved nothing in Core (request count unchanged)", len(after["items"]) == n_before, f"{n_before} -> {len(after['items'])}")
-        wf2 = LeaveWorkflow(FakeModel([form]), HttpCoreClient(f"{api}/api/v1", token(eva, lifetime=-3600), balance_year=2027), MemoryStore(),
+        wf2 = LeaveWorkflow(FakeModel([form]), HttpCoreClient(f"{api}/api/v1", token(eva, lifetime=-3600)), MemoryStore(),
                             sleep=lambda _s: None)
         st2 = wf2.run("e2e-draft-2", "leave 2 to 4 March 2027")
         step("leave draft with an expired token ends in a refused Core call, not a proposal",
              st2["status"] == "error" and st2["error"]["code"] == "core_refused", f"status {st2['status']}, error {st2.get('error')}")
 
+        # ---- leave draft over HTTP: the AI service route, caller's own token, nothing saved (D-7)
+        draft_text = "annual leave from 2027-03-02 to 2027-03-04"
+        s, d1, _ = call("POST", f"{ai}/v1/leave/draft", t_eva, {"text": draft_text})
+        prop1 = (d1 or {}).get("proposal") or {}
+        step("leave draft over HTTP: 200, done, saved false, 3 working days (balance of 2027 read via Core)",
+             s == 200 and d1["status"] == "done" and prop1.get("saved") is False and prop1.get("working_days") == 3,
+             f"status {s}, {json.dumps(d1)[:200]}")
+        step("leave draft over HTTP: team overlap warning from the real calendar route",
+             any(w["code"] == "team_overlap" for w in prop1.get("warnings", [])), json.dumps(prop1.get("warnings")))
+        s, d2, _ = call("POST", f"{ai}/v1/leave/draft", t_eva, {"text": draft_text, "role": "admin", "saved": True})
+        step("leave draft over HTTP: a role or saved flag in the body changes nothing",
+             s == 200 and d2["proposal"]["saved"] is False, f"status {s}")
+        s, after2, _ = call("GET", f"{api}/api/v1/leave/requests", t_eva)
+        step("leave draft over HTTP saved nothing in Core (request count unchanged)", len(after2["items"]) == n_before,
+             f"{n_before} -> {len(after2['items'])}")
+        s, j, _ = call("POST", f"{ai}/v1/leave/draft", token(eva, lifetime=-3600), {"text": draft_text})
+        step("leave draft over HTTP: an expired token is 401", s == 401, f"status {s}")
+        s, j, _ = call("POST", f"{ai}/v1/leave/draft", None, {"text": draft_text})
+        step("leave draft over HTTP: no token is 401", s == 401, f"status {s}")
+        s, j, _ = call("POST", f"{ai}/v1/leave/draft", t_eva, {"text": "annual leave from 2020-03-02 to 2020-03-04"})
+        step("leave draft over HTTP: a date in the past is refused, no proposal",
+             s == 200 and j["status"] == "refused" and j["proposal"] is None, f"status {s}, {j and j.get('status')}")
+
+        # ---- D-11: the AI service takes the role from Core (Max is a manager, Ada an admin)
+        s, j, _ = call("GET", f"{ai}/v1/documents", t_eva)
+        step("AI access from Core: employee Eva lists only org-wide or engineering documents",
+             s == 200 and all(d["visibility"] == "org" or d["department"] == "engineering" for d in j),
+             f"{len(j or [])} documents")
+        s, j, _ = call("POST", f"{ai}/v1/documents", t_max, headers=up_h, raw=up_raw)
+        step("AI access from Core: a manager is not an admin, upload 403", s == 403, f"status {s}")
+        s, j, _ = call("GET", f"{ai}/v1/documents", token(uuid.uuid4().hex[:12]))
+        step("AI access from Core: a valid token for a person Core does not know is 403", s == 403, f"status {s}")
+
         # ---- the AI service has no approve route
         guesses = [("POST", f"/v1/leave/requests/{rid}/approve"), ("POST", f"/v1/leave/{rid}/approve"),
                    ("POST", f"/v1/approve/{rid}"), ("POST", f"/api/v1/leave/requests/{rid}/approve"),
                    ("POST", f"/v1/leave/requests/{rid}/reject"), ("POST", "/v1/leave/requests"),
-                   ("POST", "/v1/leave-draft")]
+                   ("POST", "/v1/leave-draft"), ("POST", "/v1/leave/draft/approve"),
+                   ("POST", "/v1/leave/approve"), ("GET", "/v1/leave/draft")]
         codes = [call(m, ai + p, t_ada, body={})[0] for m, p in guesses]
         step("AI service: approve, reject and create paths all answer 404 or 405", all(c in (404, 405) for c in codes), f"codes {codes}")
         from atlas_ai.service.app import Services, create_app
@@ -365,18 +401,32 @@ def main() -> int:
         from atlas_ai.service.store import InMemoryStore
         app = create_app(Services(settings=Settings(), auth=Authenticator(None, FakeUserAccess(), ISSUER, AUDIENCE), store=InMemoryStore()))
         paths = sorted({f"{sorted(getattr(r, 'methods', []) or [])} {r.path}" for r in app.routes})
-        bad = [p for p in paths if any(w in p.lower() for w in ("approve", "reject", "leave"))]
-        step("AI service route table has no approve, reject or leave route", not bad, f"{len(paths)} routes, flagged {bad}")
+        bad = [p for p in paths if any(w in p.lower() for w in ("approve", "reject"))]
+        leave_routes = [p for p in paths if "leave" in p.lower()]
+        step("AI service route table has no approve or reject route, and its only leave route is POST /v1/leave/draft",
+             not bad and leave_routes == ["['POST'] /v1/leave/draft"], f"{len(paths)} routes, flagged {bad}, leave {leave_routes}")
 
-        # ---- KNOWN-DEFECT: the MCP Core client against the real API (see docs/evidence/w5-wiring.md)
-        from atlas_ai.mcp_server import CoreClientError, HttpCoreClient as McpCore
+        # ---- D-5 (fixed): the MCP balance tool reads the REAL Core reply (a list, one row per leave type)
+        import asyncio
+        from mcp.shared.memory import create_connected_server_and_client_session
+        from atlas_ai.mcp_server import BALANCE_FIELDS, HttpCoreClient as McpCore, create_server
         mcp = McpCore(f"{api}/api/v1")
-        try:
-            mcp.get_leave_balance(t_eva)
-            mismatch = False
-        except CoreClientError:
-            mismatch = True
-        step("KNOWN-DEFECT D-5: MCP get_leave_balance cannot read the real balance reply (list, not object)", mismatch)
+
+        async def mcp_balance(tok: str, year: int):
+            os.environ["ATLAS_MCP_USER_TOKEN"] = tok
+            try:
+                server = create_server(None, mcp, environment="test")  # the search backend is unused by this tool
+                async with create_connected_server_and_client_session(server) as client:
+                    return await client.call_tool("check_leave_balance", {"year": year})
+            finally:
+                os.environ.pop("ATLAS_MCP_USER_TOKEN", None)
+
+        res = asyncio.run(mcp_balance(t_eva, 2027))
+        rows = (res.structuredContent or {}).get("balances", [])
+        annual_mcp = next((r for r in rows if r["leave_type"] == "annual"), {})
+        step("D-5 fixed: MCP check_leave_balance reads the real reply (annual 25 entitled, used 6 after the approval, only the 5 fields)",
+             not res.isError and annual_mcp.get("entitled_days") == 25 and annual_mcp.get("used_days") == before_used + 3
+             and all(set(r) == set(BALANCE_FIELDS) for r in rows), f"isError {res.isError}, rows {rows}")
         cal_mcp = mcp.get_team_calendar(t_max)
         step("MCP get_team_calendar reads the real calendar reply (from, to, entries)",
              {"from", "to", "entries"} <= set(cal_mcp), ",".join(sorted(cal_mcp)))

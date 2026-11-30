@@ -16,10 +16,11 @@ SEED_DIR = Path(__file__).resolve().parents[3] / "scripts" / "seed-docs"
 
 # file name -> (title, department, visibility). Synthetic data only.
 CORPUS: dict[str, tuple[str, str, str]] = {
-    "expenses.md": ("Expenses policy", "finance", "org"),
-    "travel-policy.md": ("Travel policy", "finance", "org"),
+    # Departments are Core's three (engineering, sales, hr); the old finance and it do not exist there (D-11).
+    "expenses.md": ("Expenses policy", "hr", "org"),
+    "travel-policy.md": ("Travel policy", "hr", "org"),
     "remote-work.md": ("Remote work policy", "hr", "org"),
-    "laptop-policy.md": ("Laptop policy", "it", "org"),
+    "laptop-policy.md": ("Laptop policy", "engineering", "org"),
     "leave-policy.md": ("Leave policy", "hr", "org"),
     "carry-over.md": ("Leave carry-over", "hr", "org"),
     "code-of-conduct.md": ("Code of conduct", "hr", "org"),

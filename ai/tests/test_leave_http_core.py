@@ -46,6 +46,36 @@ def test_balance_maps_list_to_days_left_and_sends_token_and_year(core):
     assert core.seen == [("/api/v1/leave/balance?year=2027", "Bearer tok-1")]
 
 
+def test_balance_year_argument_is_sent_and_beats_the_pinned_year(core):
+    core.reply = (200, [{"leave_type": "annual", "available_days": 22.0}])
+    client(core, balance_year=2026).get_balance(2028)
+    client(core, balance_year=2026).get_balance()
+    client(core).get_balance()
+    assert [p for p, _ in core.seen] == ["/api/v1/leave/balance?year=2028", "/api/v1/leave/balance?year=2026",
+                                          "/api/v1/leave/balance"]
+
+
+def test_routes_match_the_openapi_contract_and_the_client_calls_them(core):
+    # D-4: ROUTES names the real paths; drift from the contract file fails here.
+    from pathlib import Path
+
+    from atlas_ai.leave import API_PREFIX, ROUTES
+
+    doc = json.loads((Path(__file__).parents[2] / "contracts" / "atlas-api.openapi.json").read_text("utf-8"))
+    for r in ROUTES:
+        method, path = r.split(" ", 1)
+        assert method == "GET" and path.startswith(API_PREFIX + "/")
+        assert path in doc["paths"] and "get" in doc["paths"][path], path
+    core.reply = (200, [{"leave_type": "annual", "available_days": 1}])
+    client(core).get_balance()
+    core.reply = (200, {"working_days": 1})
+    client(core).get_working_days("2027-03-01", "2027-03-01", False)
+    core.reply = (200, {"entries": []})
+    client(core).get_calendar("2027-03-01", "2027-03-02")
+    called = {p.split("?")[0] for p, _ in core.seen}
+    assert called == {r.split(" ", 1)[1] for r in ROUTES}
+
+
 def test_working_days_half_day_is_half(core):
     core.reply = (200, {"working_days": 1})
     assert client(core).get_working_days("2027-03-01", "2027-03-01", True)["working_days"] == 0.5

@@ -388,16 +388,6 @@
               }
             }
           },
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LeaveRequestDto"
-                }
-              }
-            }
-          },
           "401": {
             "description": "No token, or a token that is expired, has the wrong issuer or audience, or a bad signature (code unauthorized)."
           },

@@ -179,7 +179,10 @@ class LeaveWorkflow:
         days = wd.get("working_days") if isinstance(wd, dict) else None
         if isinstance(days, bool) or not isinstance(days, (int, float)) or days < 0:
             raise _Stop("error", "bad_core_reply", "Core sent an unexpected working-days reply.")
-        bal = self._call(st, "balance", deadline, self._core.get_balance)
+        # The balance of the YEAR OF THE START DATE (Core defaults to the current year, which is wrong
+        # for a request in next year).
+        year = _iso(f["start_date"]).year
+        bal = self._call(st, "balance", deadline, lambda: self._core.get_balance(year))
         cal = self._call(st, "calendar", deadline,
                          lambda: self._core.get_calendar(f["start_date"], f["end_date"]))
         warnings = st["warnings"] = []

@@ -29,7 +29,7 @@ public static class LeaveRequestEndpoints
     {
         var g = api.MapGroup("/leave/requests").WithTags("leave-requests");
         g.MapPost("/", Create).WithName("CreateLeaveRequest")
-            .Produces<LeaveRequestDto>(201).Produces<LeaveRequestDto>(200);
+            .Produces<LeaveRequestDto>(201); // a replay of the same Idempotency-Key is also 201, with header Idempotent-Replay: true
         g.MapGet("/", List).WithName("ListLeaveRequests").Produces<Page<LeaveRequestDto>>();
         g.MapGet("/{id:guid}", Get).WithName("GetLeaveRequest").Produces<LeaveRequestDto>();
         g.MapPost("/{id:guid}/cancel", Cancel).WithName("CancelLeaveRequest").Produces<LeaveRequestDto>();

@@ -1,7 +1,9 @@
 """FastAPI app factory. All collaborators are injected so tests use fakes (no DB, no keys).
 
 Routes (master plan 4.3): health, ask, documents (list, upload, open, delete, flag/clear),
-feedback. There is no route that creates, approves or rejects leave.
+feedback, and one leave DRAFT route (POST /v1/leave/draft: a proposal only, saved is always false).
+There is no route that creates, approves or rejects leave; the draft route reaches Core with the
+caller's own token on three read-only GET routes and nothing else.
 """
 from __future__ import annotations
 
@@ -11,6 +13,7 @@ import re
 import time
 import uuid
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Callable
 
 from fastapi import Depends, FastAPI, Request
@@ -21,6 +24,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.cors import CORSMiddleware
 
+from ..leave import CoreClient, HttpCoreClient, LeaveConfig, LeaveWorkflow, MemoryStore
+from ..leave.rule_model import RuleFormModel
 from ..llm import Model
 from .ask import AskPipeline
 from .auth import Authenticator, Caller, KeyFetcher, UserAccess
@@ -60,6 +65,10 @@ class Services:
     feedback: FeedbackStore = field(default_factory=FeedbackStore)
     ready_check: Callable[[], dict] = lambda: {"db": "fake"}
     auth_failures: FailureLimiter | None = None  # built from settings when not given
+    # Leave draft: token -> read-only Core client. Built from settings.core_url when not given.
+    leave_core: Callable[[str], CoreClient] | None = None
+    leave_today: Callable[[], date] = date.today
+    leave_config: LeaveConfig = field(default_factory=LeaveConfig)
 
 
 class _BodyTooLarge(Exception):
@@ -157,6 +166,25 @@ class _Middleware:
 class AskBody(BaseModel):
     # Unknown fields (for example "departments" or "role") are ignored, never used.
     question: str = Field(min_length=2, max_length=500)
+
+
+class LeaveDraftBody(BaseModel):
+    # Unknown fields (a role, a user id, a status) are ignored, never used.
+    text: str = Field(min_length=2, max_length=500)
+    key: str | None = Field(default=None, pattern=r"^[A-Za-z0-9-]{8,64}$")  # to continue a "needs_input" round
+
+
+class _BoundedStore(MemoryStore):
+    """Checkpoints in memory, oldest dropped past `max_keys` (a local stand-in for a database table)."""
+
+    def __init__(self, max_keys: int = 500) -> None:
+        super().__init__()
+        self._max = max_keys
+
+    def save(self, key: str, state: dict) -> None:
+        super().save(key, state)
+        while len(self._d) > self._max:
+            self._d.pop(next(iter(self._d)))
 
 
 class FeedbackBody(BaseModel):
@@ -291,6 +319,40 @@ def create_app(svc: Services) -> FastAPI:
             tokens_in=out.tokens_in, tokens_out=out.tokens_out,
             cited_document_ids=[x["document_id"] for x in out.sources])
         return out.body(request.state.request_id)
+
+    # ---------- leave draft (a proposal only; nothing is saved, approved or rejected) ----------
+    leave_store = _BoundedStore()
+    core_factory = svc.leave_core
+    if core_factory is None and s.core_url:
+        core_factory = lambda token: HttpCoreClient(s.core_url, token)  # noqa: E731
+
+    @app.post("/v1/leave/draft")
+    def leave_draft(body: LeaveDraftBody, request: Request, c: Caller = Depends(caller_of)):
+        # The caller's own token goes to Core's GET routes only (so Core decides what this person may
+        # see). The role and departments here come from Core's /me, never from the body.
+        limited(c, "leave_draft", s.leave_draft_per_minute)
+        if core_factory is None:
+            raise ApiError(503, "core_not_configured", "The leave draft is not available here.")
+        token = (request.headers.get("authorization") or "")[7:].strip()
+        model = svc.model if svc.model is not None and svc.daily.try_take(
+            f"leave_draft:{c.user_id}", s.daily_model_answers) else RuleFormModel()
+        key = body.key or uuid.uuid4().hex
+        wf = LeaveWorkflow(model, core_factory(token), leave_store, config=svc.leave_config,
+                           today=svc.leave_today)
+        st = wf.run(f"{c.user_id}:{key}", body.text)
+        request.state.log["outcome"] = st["status"]
+        if st["status"] == "error":
+            err = st.get("error") or {}
+            status = 503 if err.get("code") in ("core_unavailable", "deadline") else 502
+            raise ApiError(status, err.get("code", "core_error"),
+                           err.get("message", "Core did not answer. Try again."),
+                           details={"key": key})
+        proposal = st.get("proposal")
+        if proposal is not None:
+            proposal = {**proposal, "saved": False}
+        return {"status": st["status"], "key": key, "proposal": proposal,
+                "question": st.get("question"), "refusal": st.get("refusal"),
+                "injection_suspected": bool(st.get("injection_suspected"))}
 
     # ---------- documents ----------
     @app.get("/v1/documents")

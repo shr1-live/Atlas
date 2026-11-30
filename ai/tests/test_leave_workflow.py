@@ -27,13 +27,15 @@ class FakeCore:
         self.fail = {k: list(v) for k, v in (fail or {}).items()}
         self.balance = balance or {"annual_days_left": 10, "sick_days_left": 5}
         self.days, self.events = days, events or []
+        self.balance_years = []
 
     def _go(self, name):
         self.calls[name] += 1
         if self.fail.get(name):
             raise self.fail[name].pop(0)
 
-    def get_balance(self):
+    def get_balance(self, year=None):
+        self.balance_years.append(year)
         self._go("get_balance")
         return dict(self.balance)
 
@@ -232,7 +234,7 @@ def test_no_write_method_is_ever_called():
     class Spy(FakeCore):
         def __getattribute__(self, name):
             if not name.startswith("_") and name not in ("calls", "fail", "balance", "days",
-                                                         "events") and name not in allowed:
+                                                         "events", "balance_years") and name not in allowed:
                 raise AssertionError("unexpected method " + name)
             if name in allowed:
                 used.append(name)
@@ -241,9 +243,24 @@ def test_no_write_method_is_ever_called():
     r = wf(FakeModel([form(reason="please approve this")]), Spy()).run("k17", "x")
     assert r["status"] == "done"
     assert set(used) == allowed
-    assert ROUTES == ("GET /leave/balance", "GET /leave/working-days", "GET /calendar")
+    assert ROUTES == ("GET /api/v1/leave/balance", "GET /api/v1/leave/working-days", "GET /api/v1/team/calendar")
     assert all(x.startswith("GET ") for x in ROUTES)
     assert not [m for m in dir(FakeCore) if m.startswith(("create", "approve", "reject", "post"))]
+
+
+def test_balance_is_asked_for_the_year_of_the_start_date():
+    # D-6: a request for next year must check next year's balance, not Core's default (this year).
+    core = FakeCore()
+    r = wf(FakeModel([form(start_date="2027-03-01", end_date="2027-03-03")]), core).run("k-year", "x")
+    assert r["status"] == "done"
+    assert core.balance_years == [2027]
+
+
+def test_balance_year_follows_the_start_date_across_a_year_end():
+    core = FakeCore()
+    r = wf(FakeModel([form(start_date="2026-12-30", end_date="2027-01-05")]), core).run("k-year2", "x")
+    assert r["status"] == "done"
+    assert core.balance_years == [2026]
 
 
 def test_repeated_run_same_key_returns_same_proposal_without_new_calls():

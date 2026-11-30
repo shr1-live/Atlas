@@ -5,9 +5,9 @@ calls and nothing else: no create, approve or reject. It acts as the signed-in p
 caller's own token is sent on every call, so Core decides what that person may see.
 
 Maps the Core replies to the shapes the workflow reads:
- - GET /leave/balance        list of {leave_type, available_days, ...}  ->  {annual_days_left, sick_days_left}
- - GET /leave/working-days   {working_days, ...}                        ->  same (half day: see below)
- - GET /team/calendar        {entries: [...]}                           ->  {events: [...]} (clipped to the range)
+ - GET /api/v1/leave/balance  list of {leave_type, available_days, ...}  ->  {annual_days_left, sick_days_left}
+ - GET /api/v1/leave/working-days {working_days, ...}                        ->  same (half day: see below)
+ - GET /api/v1/team/calendar  {entries: [...]}                           ->  {events: [...]} (clipped to the range)
 `base_url` is the Core root including the API prefix, for example http://127.0.0.1:5080/api/v1.
 http is allowed only for localhost or 127.0.0.1.
 """
@@ -20,7 +20,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlparse
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from .core import CorePermanentError, CoreTransientError
+from .core import CorePermanentError, CoreTransientError, route_path
 
 LOCAL_HTTP_HOSTS = frozenset({"localhost", "127.0.0.1"})
 TRANSIENT_STATUS = frozenset({408, 429, 500, 502, 503, 504})
@@ -42,15 +42,17 @@ class HttpCoreClient:
             raise ValueError("a caller token is required")
         self._base = base_url.rstrip("/")
         self._token = token.strip()
-        # None = Core's own default (the current year). The workflow asks for the balance
-        # without a year; a caller may pin the year of the request being drafted.
+        # None = Core's own default (the current year). The workflow passes the start date's
+        # year on each call; a pinned year is only the fallback when the call has none.
         self._year = balance_year
         self._timeout = timeout_seconds
         self._opener = build_opener(_RefuseRedirects())
 
     # ---- the three GET calls ------------------------------------------------------------
-    def get_balance(self) -> dict:
-        rows = self._get("/leave/balance", {"year": self._year} if self._year else {})
+    def get_balance(self, year: int | None = None) -> dict:
+        # The year of the request being drafted wins; else the pinned year; else Core's default (this year).
+        year = year or self._year
+        rows = self._get(route_path(0), {"year": year} if year else {})
         if not isinstance(rows, list):
             raise CorePermanentError("balance reply is not a list")
         out: dict[str, Any] = {}
@@ -60,7 +62,7 @@ class HttpCoreClient:
         return out
 
     def get_working_days(self, start_date: str, end_date: str, half_day: bool) -> dict:
-        out = self._get("/leave/working-days", {"start_date": start_date, "end_date": end_date})
+        out = self._get(route_path(1), {"start_date": start_date, "end_date": end_date})
         if not isinstance(out, dict):
             raise CorePermanentError("working-days reply is not an object")
         days = out.get("working_days")
@@ -70,7 +72,7 @@ class HttpCoreClient:
         return out
 
     def get_calendar(self, start_date: str, end_date: str) -> dict:
-        out = self._get("/team/calendar", {"from": start_date})
+        out = self._get(route_path(2), {"from": start_date})
         if not isinstance(out, dict) or not isinstance(out.get("entries"), list):
             raise CorePermanentError("calendar reply has no entries list")
         try:
