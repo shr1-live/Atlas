@@ -748,6 +748,22 @@ public class LeaveReadTests(AtlasFactory f) : IClassFixture<AtlasFactory>, IAsyn
         foreach (var a in new[] { "cancel", "approve", "reject" })
             Assert.True(paths.GetProperty($"/api/v1/leave/requests/{{id}}/{a}").TryGetProperty("post", out _));
     }
+
+    [Fact]
+    public async Task Create_documents_201_only_because_an_idempotent_replay_is_also_201()
+    {
+        // D-8: the replay returns the stored 201 plus Idempotent-Replay: true (see the replay test), so a 200 entry would be wrong.
+        var dir = AppContext.BaseDirectory;
+        while (dir is not null && !File.Exists(Path.Combine(dir, "contracts", "atlas-api.openapi.json"))) dir = Path.GetDirectoryName(dir);
+        var committed = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(dir!, "contracts", "atlas-api.openapi.json"))).RootElement;
+        var live = await f.CreateClient().GetFromJsonAsync<JsonElement>("/openapi/v1.json");
+        foreach (var doc in new[] { committed, live })
+        {
+            var responses = doc.GetProperty("paths").GetProperty("/api/v1/leave/requests").GetProperty("post").GetProperty("responses");
+            Assert.True(responses.TryGetProperty("201", out _));
+            Assert.False(responses.TryGetProperty("200", out _));
+        }
+    }
 }
 
 public static class BalanceExt

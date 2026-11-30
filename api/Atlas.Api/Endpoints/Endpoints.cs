@@ -46,14 +46,9 @@ public static class AtlasEndpoints
             {
                 if (!auth.Value.IsConfigured)
                     return Fail(ctx, "auth_not_configured", "Sign-in settings are missing.");
-                bool dbUp;
-                try
-                {
-                    using var cts = CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted);
-                    cts.CancelAfter(TimeSpan.FromSeconds(3));
-                    dbUp = await db.Database.CanConnectAsync(cts.Token);
-                }
-                catch { dbUp = false; }
+                // Up to 3 tries of 3 s: the first connection after a cold start can be slow (D-10).
+                var dbUp = await Readiness.ProbeWithRetryAsync(t => db.Database.CanConnectAsync(t), 3,
+                    TimeSpan.FromSeconds(3), TimeSpan.FromMilliseconds(500), ctx.RequestAborted);
                 if (!dbUp) return Fail(ctx, "db_unavailable", "The database is not reachable.");
 
                 // The AI service is optional here: probe it only when its health url is configured.

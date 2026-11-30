@@ -7,7 +7,15 @@ from __future__ import annotations
 
 from typing import Protocol
 
-ROUTES = ("GET /leave/balance", "GET /leave/working-days", "GET /calendar")
+# The real Core paths (contracts/atlas-api.openapi.json). A test compares this list with the contract,
+# so a renamed or moved route fails a test instead of drifting.
+API_PREFIX = "/api/v1"
+ROUTES = ("GET /api/v1/leave/balance", "GET /api/v1/leave/working-days", "GET /api/v1/team/calendar")
+
+
+def route_path(index: int) -> str:
+    """Path of ROUTES[index] relative to the Core base URL (which already ends in API_PREFIX)."""
+    return ROUTES[index].split(" ", 1)[1].removeprefix(API_PREFIX)
 
 
 class CoreTransientError(Exception):
@@ -19,7 +27,7 @@ class CorePermanentError(Exception):
 
 
 class CoreClient(Protocol):
-    def get_balance(self) -> dict: ...
+    def get_balance(self, year: int | None = None) -> dict: ...
 
     def get_working_days(self, start_date: str, end_date: str, half_day: bool) -> dict: ...
 

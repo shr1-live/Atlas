@@ -6,7 +6,7 @@ import os
 import sys
 from typing import Annotated, Any, NoReturn, Protocol
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlparse
+from urllib.parse import urlencode, urlparse
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 import anyio.to_thread
@@ -52,7 +52,7 @@ class SearchBackend(Protocol):
 
 
 class CoreClient(Protocol):
-    def get_leave_balance(self, user_token: str) -> dict[str, Any]: ...
+    def get_leave_balance(self, user_token: str, year: int | None = None) -> list[dict[str, Any]]: ...
 
     def get_team_calendar(self, user_token: str) -> dict[str, Any]: ...
 
@@ -71,9 +71,21 @@ class SearchResult(BaseModel):
     results: list[SearchHit]
 
 
+BALANCE_FIELDS = ("leave_type", "entitled_days", "used_days", "pending_days", "available_days")
+
+
+class LeaveBalanceRow(BaseModel):
+    # Only these five fields reach the model; any other field Core adds is dropped (extra="ignore").
+    leave_type: str
+    entitled_days: float
+    used_days: float
+    pending_days: float
+    available_days: float
+
+
 class LeaveBalanceResult(BaseModel):
-    balance_days: float
-    year: int
+    # Core's real reply is a list with one row per leave type (GET /api/v1/leave/balance).
+    balances: list[LeaveBalanceRow]
 
 
 class TeamLeaveEntry(BaseModel):
@@ -138,15 +150,22 @@ class HttpCoreClient:
         self._timeout_seconds = _effective_timeout(timeout_seconds)
         self._opener = build_opener(_RefuseRedirects())
 
-    def get_leave_balance(self, user_token: str) -> dict[str, Any]:
-        return self._get(CORE_ROUTES[0], user_token)
+    def get_leave_balance(self, user_token: str, year: int | None = None) -> list[dict[str, Any]]:
+        # No year: Core answers for the current year. The year is a plain integer, never user text.
+        payload = self._get(CORE_ROUTES[0], user_token, {"year": year} if year is not None else None)
+        if not isinstance(payload, list) or not all(isinstance(row, dict) for row in payload):
+            raise CoreClientError("Core API returned an invalid response")
+        return payload
 
     def get_team_calendar(self, user_token: str) -> dict[str, Any]:
-        return self._get(CORE_ROUTES[1], user_token)
+        payload = self._get(CORE_ROUTES[1], user_token)
+        if not isinstance(payload, dict):
+            raise CoreClientError("Core API returned an invalid response")
+        return payload
 
-    def _get(self, route: str, user_token: str) -> dict[str, Any]:
+    def _get(self, route: str, user_token: str, query: dict[str, int] | None = None) -> Any:
         request = Request(
-            f"{self._base_url}{route}",
+            f"{self._base_url}{route}" + (f"?{urlencode(query)}" if query else ""),
             headers={"Authorization": f"Bearer {user_token}"},
             method="GET",
         )
@@ -155,8 +174,6 @@ class HttpCoreClient:
                 payload = json.load(response)
         except (HTTPError, URLError, TimeoutError, OSError, ValueError):
             raise CoreClientError("Core API unavailable") from None
-        if not isinstance(payload, dict):
-            raise CoreClientError("Core API returned an invalid response")
         return payload
 
 
@@ -188,11 +205,12 @@ def _caller_token(environment: str | None) -> str:
     return user_id
 
 
-async def _call_core(core_client: CoreClient, user_token: str, method: str = "get_leave_balance") -> dict[str, Any]:
+async def _call_core(core_client: CoreClient, user_token: str, method: str = "get_leave_balance", *args: Any) -> Any:
     try:
         return await anyio.to_thread.run_sync(
             getattr(core_client, method),
             user_token,
+            *args,
             abandon_on_cancel=True,
         )
     except TimeoutError:
@@ -247,14 +265,16 @@ def create_server(
             raise ToolError("search_documents failed: backend returned invalid data") from None
 
     @server.tool(name="check_leave_balance", annotations=READ_ONLY, structured_output=True)
-    async def check_leave_balance() -> LeaveBalanceResult:
+    async def check_leave_balance(
+        year: Annotated[int | None, Field(strict=True, ge=2000, le=2100)] = None,
+    ) -> LeaveBalanceResult:
         try:
             token = _caller_token(resolved_environment)
         except ServerConfigurationError as exc:
             raise ToolError(str(exc)) from None
         try:
             balance = await asyncio.wait_for(
-                _call_core(core_client, token),
+                _call_core(core_client, token, "get_leave_balance", *(() if year is None else (year,))),
                 timeout=effective_timeout,
             )
         except TimeoutError:
@@ -264,7 +284,9 @@ def create_server(
         except Exception:
             raise ToolError("check_leave_balance failed: Core API unavailable") from None
         try:
-            return LeaveBalanceResult(**balance)
+            if not isinstance(balance, list):
+                raise ValueError("balance reply is not a list")
+            return LeaveBalanceResult(balances=[LeaveBalanceRow(**row) for row in balance])
         except Exception:
             raise ToolError("check_leave_balance failed: Core API returned invalid data") from None
 

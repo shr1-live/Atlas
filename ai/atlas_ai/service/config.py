@@ -29,6 +29,9 @@ class Settings:
     auth_failures_per_minute: int = 20   # failed sign-ins per client IP, checked before auth
     feedback_per_minute: int = 30
     documents_per_minute: int = 60
+    leave_draft_per_minute: int = 10     # same budget as ask
+    core_url: str = ""               # ATLAS_CORE_URL: Core root incl. /api/v1 (https, or http on localhost)
+    access_source: str = "dev"       # ATLAS_ACCESS_SOURCE: "core" (GET /me) or "dev" (ATLAS_DEV_USERS file)
 
     @staticmethod
     def from_env() -> "Settings":
@@ -38,7 +41,13 @@ class Settings:
         origin = e.get("ATLAS_WEB_ORIGIN", "")
         if not origin and env != "production":
             origin = d.web_origin  # local dev default; production must set it (create_app checks)
+        core_url = e.get("ATLAS_CORE_URL", "").strip()
+        source = e.get("ATLAS_ACCESS_SOURCE", "").strip().lower() or ("core" if core_url else "dev")
+        if source not in ("core", "dev"):
+            raise RuntimeError("ATLAS_ACCESS_SOURCE must be core or dev.")
         return Settings(
+            core_url=core_url,
+            access_source=source,
             jwt_issuer=e.get("SUPABASE_JWT_ISSUER", d.jwt_issuer),
             jwt_audience=e.get("SUPABASE_JWT_AUDIENCE", d.jwt_audience),
             jwks_url=e.get("SUPABASE_JWKS_URL", d.jwks_url),
