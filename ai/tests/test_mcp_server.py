@@ -58,6 +58,27 @@ BALANCES = {
 }
 
 
+CALENDARS = {
+    "caller-token": {
+        "from": "2027-06-01",
+        "to": "2027-07-01",
+        "departments": [{"id": "d1", "slug": "engineering", "name": "Engineering"}],
+        "entries": [
+            {
+                "user_id": "u1",
+                "display_name": "Victor Vale",
+                "leave_type": "annual",
+                "start_date": "2027-06-07",
+                "end_date": "2027-06-08",
+                "half_day": None,
+                "working_days": 2,
+            }
+        ],
+    },
+    "other-token": {"from": "2027-06-01", "to": "2027-07-01", "departments": [], "entries": []},
+}
+
+
 class FakeSearchBackend:
     def __init__(self, hits: list[dict] | None = None, delay: float = 0.0) -> None:
         self.hits = HITS if hits is None else hits
@@ -77,6 +98,8 @@ class FakeCoreClient:
         self.error = error
         self.delay = delay
         self.calls: list[str] = []
+        self.calendars = CALENDARS
+        self.calendar_calls: list[str] = []
 
     def get_leave_balance(self, user_token: str) -> dict:
         if self.delay:
@@ -85,6 +108,14 @@ class FakeCoreClient:
         if self.error is not None:
             raise self.error
         return self.balances[user_token]
+
+    def get_team_calendar(self, user_token: str) -> dict:
+        if self.delay:
+            time.sleep(self.delay)
+        self.calendar_calls.append(user_token)
+        if self.error is not None:
+            raise self.error
+        return self.calendars[user_token]
 
 
 @dataclass
@@ -129,7 +160,8 @@ class CoreHandler(BaseHTTPRequestHandler):
             self.send_header("Location", "/final")
             self.end_headers()
             return
-        body = json.dumps({"balance_days": 18.5, "year": 2026}).encode()
+        payload = CALENDARS["caller-token"] if self.path == "/team/calendar" else {"balance_days": 18.5, "year": 2026}
+        body = json.dumps(payload).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
@@ -189,15 +221,17 @@ def message(result):
     return "\n".join(item.text for item in result.content if hasattr(item, "text"))
 
 
-def test_list_tools_exactly_two_both_read_only():
+def test_list_tools_exactly_three_all_read_only():
     tools = run_with_client(make_server(), lambda client: client.list_tools()).tools
-    assert [tool.name for tool in tools] == ["search_documents", "check_leave_balance"]
+    assert [tool.name for tool in tools] == ["search_documents", "check_leave_balance", "list_team_calendar"]
     assert all(tool.annotations is not None and tool.annotations.readOnlyHint is True for tool in tools)
     assert all(tool.inputSchema["type"] == "object" for tool in tools)
     assert all(tool.outputSchema is not None for tool in tools)
     assert all("user_id" not in tool.inputSchema.get("properties", {}) for tool in tools)
     assert tools[0].inputSchema["properties"]["query"]["maxLength"] == MAX_QUERY_LENGTH
-    assert CORE_ROUTES == ("/leave/balance",)
+    assert CORE_ROUTES == ("/leave/balance", "/team/calendar")
+    assert tools[2].inputSchema.get("properties", {}) == {}
+    assert not any("approve" in tool.name or "reject" in tool.name or "submit" in tool.name for tool in tools)
 
 
 def test_search_documents_good_call():
@@ -528,3 +562,81 @@ def test_token_never_appears_in_outputs_logs_or_errors(monkeypatch, capsys, capl
 def test_main_rejects_http_transport_argument(capsys):
     assert main(["--transport", "streamable-http"]) == 2
     assert "stdio only" in capsys.readouterr().err
+
+
+def test_list_team_calendar_uses_only_the_caller_token(monkeypatch):
+    monkeypatch.setenv("ATLAS_MCP_USER_TOKEN", "caller-token")
+    core = FakeCoreClient()
+    result = call(make_server(core_client=core), "list_team_calendar")
+    assert result.isError is False
+    payload = result.structuredContent
+    assert payload["window_start"] == "2027-06-01"
+    assert payload["window_end"] == "2027-07-01"
+    assert [entry["display_name"] for entry in payload["entries"]] == ["Victor Vale"]
+    assert "departments" not in payload
+    assert core.calendar_calls == ["caller-token"]
+    assert core.calls == []
+
+
+def test_list_team_calendar_ignores_user_id_and_department_arguments(monkeypatch):
+    monkeypatch.setenv("ATLAS_MCP_USER_TOKEN", "caller-token")
+    core = FakeCoreClient()
+    result = call(
+        make_server(core_client=core),
+        "list_team_calendar",
+        {"user_id": "other-token", "department": "sales"},
+    )
+    assert result.isError is False
+    assert core.calendar_calls == ["caller-token"]
+
+
+def test_list_team_calendar_empty_calendar(monkeypatch):
+    monkeypatch.setenv("ATLAS_MCP_USER_TOKEN", "other-token")
+    result = call(make_server(), "list_team_calendar")
+    assert result.isError is False
+    assert result.structuredContent["entries"] == []
+
+
+def test_list_team_calendar_without_identity_is_a_clean_error():
+    core = FakeCoreClient()
+    result = call(make_server(core_client=core), "list_team_calendar")
+    assert result.isError is True
+    assert "No caller identity configured" in message(result)
+    assert core.calendar_calls == []
+
+
+def test_list_team_calendar_core_down_clean_error(monkeypatch):
+    monkeypatch.setenv("ATLAS_MCP_USER_TOKEN", "caller-token")
+    core = FakeCoreClient(error=RuntimeError("secret backend detail"))
+    result = call(make_server(core_client=core), "list_team_calendar")
+    text = message(result)
+    assert result.isError is True
+    assert "Core API unavailable" in text
+    assert "secret backend detail" not in text
+    assert "caller-token" not in text
+    assert "Traceback" not in text
+
+
+def test_list_team_calendar_times_out(monkeypatch):
+    monkeypatch.setenv("ATLAS_MCP_USER_TOKEN", "caller-token")
+    core = FakeCoreClient(delay=0.3)
+    result = call(make_server(core_client=core, timeout=0.05), "list_team_calendar")
+    assert result.isError is True
+    assert "timed out" in message(result)
+
+
+def test_list_team_calendar_malformed_backend_response(monkeypatch):
+    monkeypatch.setenv("ATLAS_MCP_USER_TOKEN", "caller-token")
+    core = FakeCoreClient()
+    core.calendars = {"caller-token": {"from": "2027-06-01", "entries": "nope"}}
+    result = call(make_server(core_client=core), "list_team_calendar")
+    text = message(result)
+    assert result.isError is True
+    assert "Core API returned invalid data" in text
+    assert "Traceback" not in text
+
+
+def test_http_core_client_calls_the_calendar_route_with_the_bearer_header(local_http_server):
+    client = HttpCoreClient(f"http://127.0.0.1:{local_http_server.server_port}")
+    assert client.get_team_calendar("caller-token")["entries"][0]["display_name"] == "Victor Vale"
+    assert local_http_server.requests == [("/team/calendar", "Bearer caller-token")]

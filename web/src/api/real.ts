@@ -15,6 +15,7 @@ export function createRealApi(
     me: (o) => core("GET", "/api/v1/me", o),
     leaveTypes: (o) => core("GET", "/api/v1/leave/types", o),
     balance: (o) => core("GET", `/api/v1/leave/balance?year=${year}`, o),
+    teamCalendar: (o) => core("GET", "/api/v1/team/calendar", o),
     listRequests: (scope, status, o) =>
       core<Page<LeaveRequest>>(
         "GET",

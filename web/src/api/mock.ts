@@ -1,6 +1,17 @@
 // Built-in mock mode (VITE_MOCK=1): fake data from the seed names, example.com addresses only.
 import { ApiError } from "./errors";
-import type { Api, AskResponse, BalanceRow, CallOptions, LeaveRequest, LeaveType, Me, Role } from "./types";
+import type {
+  Api,
+  AskResponse,
+  BalanceRow,
+  CallOptions,
+  HalfDay,
+  LeaveRequest,
+  LeaveType,
+  Me,
+  Role,
+  TeamCalendar,
+} from "./types";
 
 const TYPES: LeaveType[] = [
   { id: "t1", code: "annual", name: "Annual leave", max_days_per_request: 20, needs_approval: true },
@@ -189,6 +200,28 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
           { leave_type: "annual", entitled_days: 25, used_days: 7, pending_days: pending, available_days: 18 - pending },
           { leave_type: "sick", entitled_days: 10, used_days: 1, pending_days: 0, available_days: 9 },
         ];
+      },
+      teamCalendar: async (o): Promise<TeamCalendar> => {
+        await wait(delayMs, o?.signal);
+        const entry = (id: string, name: string, type: string, from: number, to: number, days: number, half: HalfDay = null) => ({
+          user_id: id,
+          display_name: name,
+          leave_type: type,
+          start_date: futureIso(from),
+          end_date: futureIso(to),
+          half_day: half,
+          working_days: days,
+        });
+        return {
+          from: futureIso(0),
+          to: futureIso(30),
+          departments: me().departments,
+          entries: [
+            entry("u-ana", "Ana Costa", "sick", 2, 2, 0.5, "am"),
+            entry("u-sam", "Sam Lee", "annual", 9, 11, 3),
+            entry("u-ben", "Ben Okoye", "annual", 20, 24, 5),
+          ],
+        };
       },
       listRequests: async (scope, status, o) => {
         await wait(delayMs, o?.signal);

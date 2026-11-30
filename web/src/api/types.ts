@@ -45,6 +45,24 @@ export interface LeaveRequest {
   row_version: string;
 }
 
+export interface TeamLeaveEntry {
+  user_id: string;
+  display_name: string;
+  leave_type: string; // code
+  start_date: string;
+  end_date: string;
+  half_day: HalfDay;
+  working_days: number;
+}
+
+/** Approved leave of people in the caller's own department(s), 31 days (GET /api/v1/team/calendar). */
+export interface TeamCalendar {
+  from: string;
+  to: string;
+  departments: { id: string; slug: string; name: string }[];
+  entries: TeamLeaveEntry[];
+}
+
 export interface CreateLeaveBody {
   leave_type: string;
   start_date: string;
@@ -102,6 +120,7 @@ export interface CoreApi {
   me(o?: CallOptions): Promise<Me>;
   leaveTypes(o?: CallOptions): Promise<LeaveType[]>;
   balance(o?: CallOptions): Promise<BalanceRow[]>;
+  teamCalendar(o?: CallOptions): Promise<TeamCalendar>;
   listRequests(scope: "mine" | "team", status?: RequestStatus, o?: CallOptions): Promise<Page<LeaveRequest>>;
   createRequest(body: CreateLeaveBody, idempotencyKey: string, o?: CallOptions): Promise<LeaveRequest>;
   cancel(id: string, rowVersion: string, o?: CallOptions): Promise<LeaveRequest>;

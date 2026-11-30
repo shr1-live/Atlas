@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field, StringConstraints
 TOOL_TIMEOUT_SECONDS = 10.0
 MAX_QUERY_LENGTH = 500
 SERVER_NAME = "atlas-tools"
-CORE_ROUTES: tuple[str, ...] = ("/leave/balance",)
+CORE_ROUTES: tuple[str, ...] = ("/leave/balance", "/team/calendar")
 DEMO_ENVIRONMENTS = frozenset({"local", "test", "development"})
 FORBIDDEN_ENVIRONMENTS = frozenset({"production", "prod"})
 LOCAL_HTTP_HOSTS = frozenset({"localhost", "127.0.0.1"})
@@ -54,6 +54,8 @@ class SearchBackend(Protocol):
 class CoreClient(Protocol):
     def get_leave_balance(self, user_token: str) -> dict[str, Any]: ...
 
+    def get_team_calendar(self, user_token: str) -> dict[str, Any]: ...
+
 
 class SearchHit(BaseModel):
     chunk_id: str
@@ -72,6 +74,23 @@ class SearchResult(BaseModel):
 class LeaveBalanceResult(BaseModel):
     balance_days: float
     year: int
+
+
+class TeamLeaveEntry(BaseModel):
+    user_id: str
+    display_name: str
+    leave_type: str
+    start_date: str
+    end_date: str
+    half_day: str | None = None
+    working_days: float
+
+
+class TeamCalendarResult(BaseModel):
+    # Core already limits this to approved leave in the caller's own departments; the tool adds no scope of its own.
+    window_start: str
+    window_end: str
+    entries: list[TeamLeaveEntry]
 
 
 class VectorLabSearchAdapter:
@@ -120,8 +139,14 @@ class HttpCoreClient:
         self._opener = build_opener(_RefuseRedirects())
 
     def get_leave_balance(self, user_token: str) -> dict[str, Any]:
+        return self._get(CORE_ROUTES[0], user_token)
+
+    def get_team_calendar(self, user_token: str) -> dict[str, Any]:
+        return self._get(CORE_ROUTES[1], user_token)
+
+    def _get(self, route: str, user_token: str) -> dict[str, Any]:
         request = Request(
-            f"{self._base_url}{CORE_ROUTES[0]}",
+            f"{self._base_url}{route}",
             headers={"Authorization": f"Bearer {user_token}"},
             method="GET",
         )
@@ -163,10 +188,10 @@ def _caller_token(environment: str | None) -> str:
     return user_id
 
 
-async def _call_core(core_client: CoreClient, user_token: str) -> dict[str, Any]:
+async def _call_core(core_client: CoreClient, user_token: str, method: str = "get_leave_balance") -> dict[str, Any]:
     try:
         return await anyio.to_thread.run_sync(
-            core_client.get_leave_balance,
+            getattr(core_client, method),
             user_token,
             abandon_on_cancel=True,
         )
@@ -242,6 +267,32 @@ def create_server(
             return LeaveBalanceResult(**balance)
         except Exception:
             raise ToolError("check_leave_balance failed: Core API returned invalid data") from None
+
+    @server.tool(name="list_team_calendar", annotations=READ_ONLY, structured_output=True)
+    async def list_team_calendar() -> TeamCalendarResult:
+        try:
+            token = _caller_token(resolved_environment)
+        except ServerConfigurationError as exc:
+            raise ToolError(str(exc)) from None
+        try:
+            calendar = await asyncio.wait_for(
+                _call_core(core_client, token, "get_team_calendar"),
+                timeout=effective_timeout,
+            )
+        except TimeoutError:
+            raise ToolError(f"list_team_calendar timed out after {effective_timeout:g} seconds") from None
+        except CoreClientError as exc:
+            raise ToolError(f"list_team_calendar failed: {exc}") from None
+        except Exception:
+            raise ToolError("list_team_calendar failed: Core API unavailable") from None
+        try:
+            return TeamCalendarResult(
+                window_start=calendar["from"],
+                window_end=calendar["to"],
+                entries=[TeamLeaveEntry(**entry) for entry in calendar["entries"]],
+            )
+        except Exception:
+            raise ToolError("list_team_calendar failed: Core API returned invalid data") from None
 
     return server
 

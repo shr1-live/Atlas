@@ -8,8 +8,9 @@ The Atlas MCP server is local and uses stdio only. HTTP transport was cut in dec
 |---|---|---|---|
 | `search_documents` | `query` (string, stripped, 1 to 500 characters), `top_k` (integer 1 to 5, default 3) | Matching synthetic document passages | Calls the `vector_lab` code through `VectorLabSearchAdapter`. Real search needs Postgres. |
 | `check_leave_balance` | none | Caller's leave balance | Calls the Core client with `GET /leave/balance`. It uses the caller's token only. |
+| `list_team_calendar` | none | Approved leave in the caller's own department(s) for 31 days from today: `window_start`, `window_end`, and `entries` (person, leave type, dates, half day, working days) | Calls the Core client with `GET /team/calendar`. It uses the caller's token only. Core decides the department from the database; the tool has no department or user argument, and one sent anyway is ignored. Pending, rejected and cancelled leave and leave reasons are never returned. |
 
-Both tools are marked `readOnlyHint: true`. There is no write tool and no approval tool. Neither input schema has a `user_id` field. A `user_id` sent in tool arguments is ignored. Each call has a 10 second timeout; `create_server` clamps a larger `timeout_seconds` to 10. A backend `TimeoutError` is reported as a Core API error, not as the tool deadline. Errors come back as MCP errors without stack traces.
+All three tools are marked `readOnlyHint: true`. There is no write tool and no approval tool. No input schema has a `user_id` field. A `user_id` sent in tool arguments is ignored. Each call has a 10 second timeout; `create_server` clamps a larger `timeout_seconds` to 10. A backend `TimeoutError` is reported as a Core API error, not as the tool deadline. Errors come back as MCP errors without stack traces.
 
 ## Search corpus
 
@@ -23,7 +24,7 @@ The server refuses to start when `ATLAS_ENV` is `production` or `prod`, after tr
 
 `HttpCoreClient` requires an HTTPS base URL. Plain HTTP is allowed only for `localhost` and `127.0.0.1`, for local testing. Redirects are refused.
 
-Real search needs `VECTOR_LAB_DB_URL`. Real balance calls need `ATLAS_CORE_URL`. Keep those values in local host settings, not in the repository. Never read `.env` files for this server.
+Real search needs `VECTOR_LAB_DB_URL`. Real balance and calendar calls need `ATLAS_CORE_URL` (the base URL includes `/api/v1`). Keep those values in local host settings, not in the repository. Never read `.env` files for this server.
 
 ## Claude Code
 
@@ -50,7 +51,7 @@ Add this block to your local `.mcp.json`. It is an example only. Do not add a re
 }
 ```
 
-Restart Claude Code and confirm the connection with `/mcp`. Claude Code should list `search_documents` and `check_leave_balance`. The real file `.mcp.json` in this repository is not changed by this ticket.
+Restart Claude Code and confirm the connection with `/mcp`. Claude Code should list `search_documents`, `check_leave_balance` and `list_team_calendar`. The real file `.mcp.json` in this repository is not changed by this ticket.
 
 ## MCP Inspector
 
@@ -65,7 +66,7 @@ $env:ATLAS_CORE_URL = "<core-api-base-url>"
 npx @modelcontextprotocol/inspector python -m atlas_ai.mcp_server
 ```
 
-Choose stdio transport in the Inspector, list tools, then call either tool. A real stdio call log with fake backends is in [docs/evidence/w3d1/mcp-call-log.md](evidence/w3d1/mcp-call-log.md). The committed client script is [docs/evidence/w3d1/fake_stdio_client.py](evidence/w3d1/fake_stdio_client.py).
+Choose stdio transport in the Inspector, list tools, then call any tool. A real stdio call log with fake backends is in [docs/evidence/w3d1/mcp-call-log.md](evidence/w3d1/mcp-call-log.md). The committed client script is [docs/evidence/w3d1/fake_stdio_client.py](evidence/w3d1/fake_stdio_client.py).
 
 ## Tests
 
