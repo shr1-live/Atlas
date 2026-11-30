@@ -7,6 +7,7 @@ import { AppContext } from "./context";
 import { Approvals } from "./pages/Approvals";
 import { Ask } from "./pages/Ask";
 import { MyRequests } from "./pages/MyRequests";
+import { TeamCalendarPage } from "./pages/TeamCalendar";
 import { SignIn } from "./pages/SignIn";
 
 export interface AppProps {
@@ -43,6 +44,7 @@ export function navFor(me: Me): { to: string; label: string }[] {
   const items = [
     { to: "/ask", label: "Ask" },
     { to: "/requests", label: "My requests" },
+    { to: "/calendar", label: "Team calendar" },
   ];
   if (me.role === "manager") items.push({ to: "/approvals", label: "Approvals" });
   return items;
@@ -126,6 +128,7 @@ function Shell({ auth, api, session }: { auth: AuthClient; api: Api; session: Se
       <Routes>
         <Route path="/ask" element={<Ask />} />
         <Route path="/requests" element={<MyRequests />} />
+        <Route path="/calendar" element={<TeamCalendarPage />} />
         <Route path="/approvals" element={<Approvals />} />
         <Route path="*" element={<Navigate to="/ask" replace />} />
       </Routes>

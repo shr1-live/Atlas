@@ -77,3 +77,7 @@ Proof on the merged branch (run 2026-11-30): `pytest ai/tests scripts/tests` 344
   - Proof: page written with 3 tasks and cited commits (ee8c73a, 6a53e86, c000dea). It is REASONED, not measured: no paired agent run was done. Open until a real run.
 - [ ] A-040 [claude] Day evidence W4 D2 | check: docs_check PASS
   - Proof: see A-039 page. Token count of context files NOT measured; owner explanation not done.
+
+## Week 4 D1/D3 team calendar (branch ticket/w4-calendar, 2026-11-30)
+- [x] A-035 [claude] Read-only team calendar: Core route `GET /api/v1/team/calendar`, approved leave of the caller's own department(s), 31 days, no migration | proof: api/Atlas.Tests/TeamCalendarTests.cs 16 tests incl. cross-department leak both ways, pending/rejected/cancelled hidden, no reason in output; `dotnet test api/Atlas.sln` 158 passed, 0 skipped (with scratch Postgres on port 64085); `contracts/atlas-api.openapi.json` regenerated (120 lines added, drift test passes). NOT run: the new route against Postgres specifically (only the SQLite factory runs it).
+- [x] A-044 [claude] MCP third read-only tool `list_team_calendar` + docs/mcp.md + web Calendar page (mock client) | proof: `pytest ai/tests scripts/tests` 352 passed (was 344; ai/tests/test_mcp_server.py 68 passed, 2 existing assertions changed from two tools to three); web `tsc --noEmit` clean, `npm test` 36 passed (was 32), `npm run build` ok; notes in docs/evidence/w4d1/notes.md. NOT done: pending leave toggle for managers (ADR-0044), browser/axe pass, real stdio call log for the third tool.

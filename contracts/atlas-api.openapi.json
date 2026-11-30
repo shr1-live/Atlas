@@ -306,6 +306,46 @@
         ]
       }
     },
+    "/api/v1/team/calendar": {
+      "get": {
+        "tags": [
+          "team"
+        ],
+        "operationId": "GetTeamCalendar",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamCalendarDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or a token that is expired, has the wrong issuer or audience, or a bad signature (code unauthorized)."
+          },
+          "403": {
+            "description": "Signed in but not allowed: no Atlas account (no_account), disabled account (account_disabled), or the role lacks the action (forbidden)."
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
     "/api/v1/leave/requests": {
       "post": {
         "tags": [
@@ -1057,6 +1097,83 @@
           }
         }
       },
+      "TeamCalendarDto": {
+        "required": [
+          "from",
+          "to",
+          "departments",
+          "entries"
+        ],
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          },
+          "departments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DepartmentDto"
+            }
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TeamLeaveEntryDto"
+            }
+          }
+        }
+      },
+      "TeamLeaveEntryDto": {
+        "required": [
+          "user_id",
+          "display_name",
+          "leave_type",
+          "start_date",
+          "end_date",
+          "half_day",
+          "working_days"
+        ],
+        "type": "object",
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "leave_type": {
+            "type": "string"
+          },
+          "start_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "end_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "half_day": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "working_days": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          }
+        }
+      },
       "WorkingDaysDto": {
         "required": [
           "start_date",
@@ -1111,6 +1228,9 @@
     },
     {
       "name": "audit"
+    },
+    {
+      "name": "team"
     },
     {
       "name": "leave-requests"
