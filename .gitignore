@@ -1,0 +1,17 @@
+.env
+.env.*
+!.env.example
+CLAUDE.local.md
+.claude/settings.local.json
+.worktrees/
+.pipeline-state/
+node_modules/
+dist/
+bin/
+obj/
+__pycache__/
+.venv/
+*.pyc
+.pytest_cache/
+data/pg/
+*.log

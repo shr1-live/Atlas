@@ -1,0 +1,26 @@
+# Atlas tasks
+
+Last updated: 2026-11-30 (skeleton created, queue and worker written)
+Task count: see `python scripts/pipeline/queue.py status` (counted from the checkboxes; recount after every change)
+
+Format: `- [ ] ID [worker] title | needs: IDs | check: command`. Workers: `claude`, `opencode`, `owner`, `any`. Detail for every ticket: `docs/plan/05-delivery-and-qa.md` and `docs/plan/00-master-plan.md` section 6. Tick a ticket only with proof written below it.
+Owner gates (a worker stops here): `[owner]` tickets, merges, secrets, GitHub and host settings.
+Assumed defaults until the owner says otherwise (A-001): name Atlas, folder `D:\Downloads\atlas`, repo `shr1-live/atlas` (default branch `develop`), MIT licence (not yet added), 5 to 6 Claude hours per day.
+
+## Sprint 0 (setup)
+- [ ] A-001 [owner] Confirm decisions: deadline and evaluator, public or private repo, licence, hours per day (plan section 7) | check: owner replies in chat; Claude writes the answers here
+- [ ] A-002a [claude] Write `scripts/check-machine.ps1` (disk, memory, tools, cache moves to D:) | needs: none | check: file exists and runs read-only
+- [ ] A-002b [owner] Free 10 GB on C: and run the machine check once | needs: A-002a | check: `df -h /c` shows free space
+- [x] A-003a [claude] Repository skeleton, CLAUDE.md, AGENTS.md, opencode.json, settings.json, queue and worker scripts, plan copied to docs/plan | check: `git log --oneline` shows the first commit
+- [ ] A-003b [claude] 5 agents, 5 skills with notices, 4 commands, `.githooks/pre-commit`, `.mcp.json` stub | needs: A-003a | check: files exist; `/review-all` runs
+- [ ] A-101 [claude] The 3 hooks (`block-secrets`, `guard-bash`, `protect-files`) with tests and the owner-unlock rule (D-098) | needs: A-003b | check: `python -m pytest .claude/hooks/tests`
+- [ ] A-004 [claude] CI: `ci.yml`, `security.yml`, `evals-real.yml` | needs: A-003b | check: `actionlint` or a green run after the repo is on GitHub
+- [ ] A-005 [opencode] Import `vector-lab` into `ai/` as one disclosed commit, pin requirements, drop langchain | needs: A-003b | check: `cd ai && python -m pytest -q` (exact count)
+- [ ] A-006 [opencode] Synthetic seed script, run twice, counts equal | needs: A-005 | check: `python scripts/seed.py --check`
+- [ ] A-007 [owner] Spikes with real keys: Gemini quota, Supabase pgvector, Render cold start, memory on a 2 MB ingest | needs: A-003b | check: results in `docs/evidence/spikes.md`
+- [ ] A-008 [claude] Day-one docs: AI-DEVELOPMENT.md, DISCLOSURE.md, QA.md, EVALS.md, 5 sample eval cases | needs: A-003b | check: `python scripts/docs_check.py`
+- [ ] A-080 [claude] Align the plan files and write the ADRs | needs: A-003b | check: grep in plan section A-080 finds no old names
+- [ ] A-100 [owner] Create the empty GitHub repo `shr1-live/atlas`, set branch rules, add secrets in host settings | needs: A-003a | check: `git remote -v` shows origin
+
+## Week 3 onwards
+See `docs/plan/00-master-plan.md` section 5 and `docs/plan/05-delivery-and-qa.md`. Add each programme day's tickets here before starting it.
