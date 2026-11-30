@@ -1,6 +1,6 @@
 # Atlas tasks
 
-Last updated: 2026-11-30 (A-006 done on branch ticket/A-006)
+Last updated: 2026-11-30 (Week 3 build merged on integration/week3-clean)
 Task count: see `python scripts/pipeline/queue.py status` (counted from the checkboxes; recount after every change)
 
 Format: `- [ ] ID [worker] title | needs: IDs | check: command`. Workers: `claude`, `opencode`, `owner`, `any`. Detail for every ticket: `docs/plan/05-delivery-and-qa.md` and `docs/plan/00-master-plan.md` section 6. Tick a ticket only with proof written below it.
@@ -44,3 +44,24 @@ See `docs/plan/00-master-plan.md` section 5 and `docs/plan/05-delivery-and-qa.md
 - [ ] A-123 [any] ARCHITECTURE section: RAG vs fine-tuning vs long context; reranking and multimodal as Studied | needs: A-080 | check: section present, no claim of built
 - [ ] A-124 [any] Streaming note (Studied): why phases and Stop (D-049) | needs: A-080 | check: section present
 - [ ] A-125 [any] Re-embedding test: change a document, re-ingest, no duplicates, embed_model recorded | needs: A-005 | check: pytest count
+
+## Week 3 build, integration branch integration/week3-clean (2026-11-30)
+Plan numbering note: `B-0nn` here = plan ticket `A-0nn` in docs/plan/05-delivery-and-qa.md. TASKS.md `A-010` above is the owner's Postgres install and is a different ticket from plan A-010 (the .NET API, here B-010).
+Proof on the merged branch (run 2026-11-30): `pytest ai/tests scripts/tests` 344 passed; `ai/vector_lab` 97 passed; `dotnet test` 142 passed with Postgres 16 (0 skipped), 0 warnings; web `tsc` clean, `npm test` 32 passed; `docs_check.py` PASS x3; `evals/run_evals.py` gate PASS (fake model).
+- [x] B-010 .NET API base: JWT, DB roles, balance, health, OpenAPI | proof: dotnet test 142 passed incl. Postgres migration test; contracts/atlas-api.openapi.json drift test
+- [x] B-011 MCP server, 2 read-only tools (stdio) + B-012 MCP tests | proof: ai/tests/test_mcp_server.py, 60 tests in ai/tests at that branch; docs/mcp.md; call log used fakes
+- [x] B-015 Model interface (Fake, Extractive, Gemini mocked) | proof: ai/tests/test_llm.py; NO live Gemini call yet (needs A-007)
+- [ ] B-016 Agent with limits | built and tested (ai/tests/test_agent.py) but the plan evidence is a REAL Gemini trace: open until A-007; docs/evidence/w3d2/trace.fake.json is scripted
+- [x] B-017 Agent tests | proof: ai/tests/test_agent.py (19+ tests)
+- [x] B-020 Leave requests with idempotency + B-025 approval with audit | proof: dotnet test 142 passed incl. 5 Postgres race and RLS tests; docs/evidence/w3d3/api-requests-notes.md
+- [x] B-021 Leave-draft workflow + B-022 failure and resume tests | proof: ai/tests/test_leave_workflow.py 28 passed; Core and model are fakes until the API is wired
+- [ ] B-027 Threat tests (15+ across API, AI service, web) | partly covered by service and API tests; not yet assembled as one threat suite
+- [x] B-026 Web shell (sign-in, Ask, My requests, Approvals, mock mode) | proof: web tsc clean, build ok, 32 tests; NOT yet viewed in a browser (no screenshots, axe or 375 px check)
+- [x] B-030 Eval set v1 (40 cases) and runner | proof: evals/run_evals.py gate PASS; fake model, so it proves the runner, not model quality
+- [ ] B-031 Regression gate in CI with a red run of a deliberately broken branch | needs: B-030, A-100
+- [x] B-050 AI service: ask, documents, flagging, auth, limits | proof: ai/tests/test_service_*.py 120 passed after review fixes; Gemini, Postgres and JWKS are fakes until keys and DB
+- [x] B-013 Day evidence W3 D1 to D3 pages | docs/evidence/w3d1.md, w3d2.md, w3d3.md (owner explains in own words)
+- [x] B-130 Core docs: README, PRODUCT, SECURITY, RUNBOOK | docs_check PASS
+- [ ] B-140 Wire the web, API and AI service together end to end with real sign-in | needs: A-007, A-100 (Supabase project)
+- [ ] B-141 Browser pass on the web shell: screenshots at 375 px and laptop, keyboard, axe | needs: a browser run
+- [ ] B-142 Pgvector-backed retrieval in the AI service (department filter in SQL), JWKS against a real Supabase project, daily counters in Postgres | needs: A-007, A-010
