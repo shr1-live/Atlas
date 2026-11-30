@@ -60,7 +60,9 @@ def test_R01_changed_text_replaces_old_chunks(url, emb):
         assert emb.calls - calls_before == n_new
         assert len(ids) == len(set(ids)) == n_new
         assert lab.count() == n_new
+        assert emb.model_name and isinstance(emb.model_name, str)
         assert all(r[3] == emb.model_name for r in rows)
+        assert [r[1] for r in rows] == list(range(1, n_new + 1)), "parts are 1..n, no leftovers"
         assert all("apples" not in r[2] and "buses" not in r[2] and "orange" not in r[2] for r in rows)
         assert not lab.search("apples buses oranges", "keyword", 5)[0]
     finally:
@@ -97,4 +99,20 @@ def test_R03_delete_removes_every_chunk(url, emb):
         assert _rows(lab, doc_id) == []
         assert lab.delete(doc_id) == 0
     finally:
+        lab.close()
+
+
+def test_R04_reingest_leaves_other_documents_untouched(url, emb):
+    lab = fresh(url, emb)
+    try:
+        n_other = lab.ingest("reembed-other", "Other", OLD_TEXT, region="All", year=2025)
+        other_before = [(r[0], r[2], r[3]) for r in _rows(lab, "reembed-other")]
+        lab.ingest("reembed-target", "Doc", OLD_TEXT, region="All", year=2025)
+        n_new = lab.ingest("reembed-target", "Doc", NEW_TEXT, region="All", year=2025)
+
+        assert [(r[0], r[2], r[3]) for r in _rows(lab, "reembed-other")] == other_before
+        assert lab.count() == n_other + n_new
+    finally:
+        lab.delete("reembed-other")
+        lab.delete("reembed-target")
         lab.close()
