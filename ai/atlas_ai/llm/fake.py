@@ -1,4 +1,4 @@
-"""FakeModel (scripted, deterministic), ExtractiveModel (fallback) and FallbackModel."""
+"""FakeModel (scripted, deterministic) and ExtractiveModel (fallback)."""
 from __future__ import annotations
 
 from .base import (ModelError, ModelResult, Passage, estimate_tokens, log_call, log_failure,
@@ -20,7 +20,8 @@ class FakeModel:
         self.calls = 0
 
     def generate(self, prompt: str, *, prompt_version: str,
-                 passages: tuple[Passage, ...] = ()) -> ModelResult:
+                 passages: tuple[Passage, ...] = (),
+                 deadline: float | None = None) -> ModelResult:
         t0 = now_ms()
         self.calls += 1
         if self._i >= len(self._script):
@@ -46,32 +47,16 @@ class ExtractiveModel:
     name = "extractive"
 
     def generate(self, prompt: str, *, prompt_version: str,
-                 passages: tuple[Passage, ...] = ()) -> ModelResult:
+                 passages: tuple[Passage, ...] = (),
+                 deadline: float | None = None) -> ModelResult:
         t0 = now_ms()
-        if not passages:
+        usable = [p for p in passages if p.text.strip()]
+        if not usable:
             log_failure(self.name, prompt_version, now_ms() - t0, "no_passages")
             raise ModelError("no passages to extract from")
-        best = max(passages, key=lambda p: p.score)
+        best = max(usable, key=lambda p: p.score)
         text = f"{best.text} [source: {best.source}]"
         res = ModelResult(text, self.name, prompt_version, 0, 0, now_ms() - t0, 0.0, "ok",
                           meta={"passage_id": best.id})
         log_call(res)
         return res
-
-
-class FallbackModel:
-    """Try the primary model; on ModelError use the extractive answer."""
-
-    def __init__(self, primary, fallback=None):
-        self.primary = primary
-        self.fallback = fallback or ExtractiveModel()
-        self.name = primary.name
-
-    def generate(self, prompt: str, *, prompt_version: str,
-                 passages: tuple[Passage, ...] = ()) -> ModelResult:
-        try:
-            return self.primary.generate(prompt, prompt_version=prompt_version, passages=passages)
-        except ModelError:
-            res = self.fallback.generate(prompt, prompt_version=prompt_version, passages=passages)
-            res.meta["fallback_from"] = self.primary.name
-            return res

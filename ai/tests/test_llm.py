@@ -1,10 +1,12 @@
+import http.client
 import json
 import logging
+import threading
+import time
 
 import pytest
 
-from atlas_ai.llm import (ExtractiveModel, FakeModel, FallbackModel, GeminiModel, ModelError,
-                          Passage)
+from atlas_ai.llm import ExtractiveModel, FakeModel, GeminiModel, ModelError, Passage
 
 OK = {"candidates": [{"content": {"parts": [{"text": "hi"}]}}],
       "usageMetadata": {"promptTokenCount": 10, "candidatesTokenCount": 3}}
@@ -84,13 +86,6 @@ def test_gemini_missing_key_fails_without_call(monkeypatch):
     assert not t.calls
 
 
-def test_gemini_failure_falls_back_to_extractive():
-    m, _, _ = gem([429])
-    ps = (Passage("p1", "policy text", "Doc A", 0.8),)
-    r = FallbackModel(m).generate("q", prompt_version="v1", passages=ps)
-    assert r.model == "extractive" and "Doc A" in r.text and r.meta["fallback_from"] == "m-test"
-
-
 def test_call_log_has_metadata_and_never_prompt_or_key(caplog):
     m, _, _ = gem([200])
     with caplog.at_level(logging.INFO, logger="atlas_ai.llm"):
@@ -102,3 +97,118 @@ def test_call_log_has_metadata_and_never_prompt_or_key(caplog):
     assert "SECRET-PROMPT-TEXT" not in line and KEY not in line
     assert "text" not in caplog.records[0].model_call
     json.dumps(caplog.records[0].model_call)
+
+
+def test_extractive_skips_empty_passages_and_refuses_when_none_left():
+    ps = (Passage("a", "  ", "S1", 0.99), Passage("b", "real", "S2", 0.1))
+    assert "real" in ExtractiveModel().generate("q", prompt_version="v", passages=ps).text
+    with pytest.raises(ModelError):
+        ExtractiveModel().generate("q", prompt_version="v", passages=(ps[0],))
+
+
+def test_gemini_requests_json_mime_type():
+    bodies = []
+
+    def t(url, headers, body, timeout):
+        bodies.append(json.loads(body))
+        return 200, OK
+    GeminiModel(transport=t, api_key=KEY, model_id="m").generate("q", prompt_version="v")
+    assert bodies[0]["generationConfig"]["responseMimeType"] == "application/json"
+
+
+@pytest.mark.parametrize("bad", ["a/b", "m?key=x", "m 1", "../x", "m#"])
+def test_gemini_rejects_unsafe_model_id(bad):
+    t = seq_transport([200])
+    with pytest.raises(ModelError):
+        GeminiModel(transport=t, api_key=KEY, model_id=bad).generate("q", prompt_version="v")
+    assert not t.calls
+
+
+@pytest.mark.parametrize("exc", [http.client.IncompleteRead(b"x"), ConnectionResetError(),
+                                 ValueError("bad json"), http.client.RemoteDisconnected()])
+def test_gemini_transport_errors_are_retried_then_model_error(exc):
+    calls = []
+
+    def t(url, headers, body, timeout):
+        calls.append(1)
+        raise exc
+    sleeps = []
+    m = GeminiModel(transport=t, sleep=sleeps.append, api_key=KEY, model_id="m")
+    with pytest.raises(ModelError):
+        m.generate("q", prompt_version="v")
+    assert len(calls) == 3 and sleeps == [1.0, 2.0]
+
+
+def test_gemini_transport_error_then_ok():
+    state = {"n": 0}
+
+    def t(url, headers, body, timeout):
+        state["n"] += 1
+        if state["n"] == 1:
+            raise http.client.IncompleteRead(b"")
+        return 200, OK
+    r = GeminiModel(transport=t, sleep=lambda s: None, api_key=KEY,
+                    model_id="m").generate("q", prompt_version="v")
+    assert r.outcome == "retried_ok"
+
+
+def test_gemini_slow_transport_is_cut_at_the_deadline():
+    release = threading.Event()
+
+    def t(url, headers, body, timeout):
+        release.wait(5)
+        return 200, OK
+    m = GeminiModel(transport=t, api_key=KEY, model_id="m", timeout_s=30)
+    t0 = time.monotonic()
+    try:
+        with pytest.raises(ModelError):
+            m.generate("q", prompt_version="v", deadline=time.monotonic() + 0.2)
+    finally:
+        release.set()
+    assert time.monotonic() - t0 < 1.0
+
+
+def test_gemini_timeout_is_clamped_to_remaining_time():
+    seen = []
+
+    def t(url, headers, body, timeout):
+        seen.append(timeout)
+        return 200, OK
+    GeminiModel(transport=t, api_key=KEY, model_id="m", timeout_s=15).generate(
+        "q", prompt_version="v", deadline=time.monotonic() + 2)
+    assert seen[0] <= 2.0
+
+
+def test_gemini_backoff_never_sleeps_past_the_budget():
+    sleeps = []
+    m = GeminiModel(transport=seq_transport([503]), sleep=sleeps.append, api_key=KEY,
+                    model_id="m", backoff_s=10.0)
+    with pytest.raises(ModelError):
+        m.generate("q", prompt_version="v", deadline=time.monotonic() + 1)
+    assert sleeps == []
+
+
+def test_gemini_expired_deadline_makes_no_call():
+    t = seq_transport([200])
+    with pytest.raises(ModelError):
+        GeminiModel(transport=t, api_key=KEY, model_id="m").generate(
+            "q", prompt_version="v", deadline=time.monotonic() - 1)
+    assert not t.calls
+
+
+def test_urllib_transport_closes_http_error_response(monkeypatch):
+    import urllib.error
+    import urllib.request
+
+    from atlas_ai.llm import gemini
+    closed = []
+
+    class E(urllib.error.HTTPError):
+        def close(self):
+            closed.append(1)
+
+    def boom(*a, **k):
+        raise E("u", 500, "x", {}, None)
+    monkeypatch.setattr(urllib.request, "urlopen", boom)
+    assert gemini.urllib_transport("https://x", {}, b"", 1) == (500, {})
+    assert closed == [1]

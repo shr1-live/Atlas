@@ -1,6 +1,6 @@
-from .base import Model, ModelError, ModelResult, Passage
-from .fake import ExtractiveModel, FakeModel, FallbackModel
+from .base import CallTimeout, Model, ModelError, ModelResult, Passage, call_with_timeout
+from .fake import ExtractiveModel, FakeModel
 from .gemini import GeminiModel
 
-__all__ = ["Model", "ModelError", "ModelResult", "Passage", "FakeModel", "ExtractiveModel",
-           "FallbackModel", "GeminiModel"]
+__all__ = ["CallTimeout", "Model", "ModelError", "ModelResult", "Passage", "call_with_timeout",
+           "FakeModel", "ExtractiveModel", "GeminiModel"]

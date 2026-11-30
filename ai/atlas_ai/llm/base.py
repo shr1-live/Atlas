@@ -6,8 +6,9 @@ from __future__ import annotations
 
 import logging
 import time
+from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import asdict, dataclass, field
-from typing import Protocol
+from typing import Callable, Protocol, TypeVar
 
 log = logging.getLogger("atlas_ai.llm")
 
@@ -49,11 +50,40 @@ class ModelResult:
         return d
 
 
+class CallTimeout(Exception):
+    """A call did not finish before its deadline."""
+
+
+T = TypeVar("T")
+
+
+def call_with_timeout(fn: Callable[[], T], timeout: float) -> T:
+    """Run fn in a worker thread and give up after `timeout` seconds.
+
+    The worker cannot be killed: a call that never returns keeps its thread until it ends
+    (we do not wait for it). Exceptions raised by fn are re-raised here.
+    """
+    if timeout <= 0:
+        raise CallTimeout("no time left")
+    ex = ThreadPoolExecutor(max_workers=1)
+    fut = ex.submit(fn)
+    try:
+        done, _ = wait([fut], timeout=timeout)
+    finally:
+        ex.shutdown(wait=False, cancel_futures=True)
+    if not done:
+        raise CallTimeout("deadline reached")
+    return fut.result()
+
+
 class Model(Protocol):
     name: str
 
     def generate(self, prompt: str, *, prompt_version: str,
-                 passages: tuple[Passage, ...] = ()) -> ModelResult: ...
+                 passages: tuple[Passage, ...] = (),
+                 deadline: float | None = None) -> ModelResult:
+        """deadline is an absolute time.monotonic() value; never run past it."""
+        ...
 
 
 def log_call(result: ModelResult) -> None:

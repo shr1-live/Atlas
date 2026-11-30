@@ -41,7 +41,7 @@ def main() -> None:
            "stop_reason": result.stop_reason, "answer": result.answer,
            "citations": result.citations, "steps_used": result.steps_used,
            "trace": [asdict(t) for t in result.trace]}
-    path = ROOT / "docs" / "evidence" / "w3d2" / "trace.json"
+    path = ROOT / "docs" / "evidence" / "w3d2" / "trace.fake.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(out, indent=2), encoding="utf-8")
     print(json.dumps(out, indent=2))
