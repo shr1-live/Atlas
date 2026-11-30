@@ -32,6 +32,7 @@ public static class AtlasEndpoints
         api.MapGet("/leave/working-days", GetWorkingDays).WithName("GetWorkingDays").WithTags("leave");
         api.MapGet("/holidays", GetHolidays).WithName("GetHolidays").WithTags("leave");
         api.MapGet("/audit", GetAudit).WithName("GetAudit").WithTags("audit");
+        api.MapLeaveRequests();
     }
 
     private static void MapHealth(WebApplication app)

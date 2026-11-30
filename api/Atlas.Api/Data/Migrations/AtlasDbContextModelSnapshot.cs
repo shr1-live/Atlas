@@ -170,6 +170,47 @@ namespace Atlas.Api.Data.Migrations
                     b.ToTable("holidays", "core");
                 });
 
+            modelBuilder.Entity("Atlas.Api.Domain.IdempotencyRecord", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<string>("Key")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("key");
+
+                    b.Property<string>("Endpoint")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("endpoint");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("RequestHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("request_hash");
+
+                    b.Property<string>("ResponseBody")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("response_body");
+
+                    b.Property<int>("ResponseStatus")
+                        .HasColumnType("integer")
+                        .HasColumnName("response_status");
+
+                    b.HasKey("UserId", "Key", "Endpoint")
+                        .HasName("pk_idempotency");
+
+                    b.ToTable("idempotency", "core");
+                });
+
             modelBuilder.Entity("Atlas.Api.Domain.LeaveBalance", b =>
                 {
                     b.Property<Guid>("UserId")
@@ -198,6 +239,13 @@ namespace Atlas.Api.Data.Migrations
                         .HasColumnType("numeric(5,1)")
                         .HasColumnName("pending_days");
 
+                    b.Property<long>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L)
+                        .HasColumnName("row_version");
+
                     b.Property<decimal>("UsedDays")
                         .HasPrecision(5, 1)
                         .HasColumnType("numeric(5,1)")
@@ -214,6 +262,139 @@ namespace Atlas.Api.Data.Migrations
                             t.HasCheckConstraint("ck_leave_balances_days", "entitled_days >= 0 and used_days >= 0 and pending_days >= 0 and used_days + pending_days <= entitled_days");
 
                             t.HasCheckConstraint("ck_leave_balances_year", "year between 2020 and 2100");
+                        });
+                });
+
+            modelBuilder.Entity("Atlas.Api.Domain.LeaveRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("AgentRunId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("agent_run_id");
+
+                    b.Property<Guid?>("ApproverId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("approver_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset?>("DecidedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("decided_at");
+
+                    b.Property<string>("DecisionNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("decision_note");
+
+                    b.Property<DateOnly>("EndDate")
+                        .HasColumnType("date")
+                        .HasColumnName("end_date");
+
+                    b.Property<string>("HalfDay")
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)")
+                        .HasColumnName("half_day");
+
+                    b.Property<string>("IdempotencyKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("idempotency_key");
+
+                    b.Property<Guid>("LeaveTypeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("leave_type_id");
+
+                    b.Property<Guid>("OrgId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("org_id");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<long>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L)
+                        .HasColumnName("row_version");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("source");
+
+                    b.Property<DateOnly>("StartDate")
+                        .HasColumnType("date")
+                        .HasColumnName("start_date");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<decimal>("WorkingDays")
+                        .HasPrecision(4, 1)
+                        .HasColumnType("numeric(4,1)")
+                        .HasColumnName("working_days");
+
+                    b.HasKey("Id")
+                        .HasName("pk_leave_requests");
+
+                    b.HasIndex("ApproverId")
+                        .HasDatabaseName("ix_leave_requests_approver_id");
+
+                    b.HasIndex("LeaveTypeId")
+                        .HasDatabaseName("ix_leave_requests_leave_type_id");
+
+                    b.HasIndex("UserId", "IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("ix_leave_requests_user_id_idempotency_key");
+
+                    b.HasIndex("UserId", "StartDate")
+                        .HasDatabaseName("ix_leave_requests_user_id_start_date");
+
+                    b.HasIndex("OrgId", "Status", "StartDate")
+                        .HasDatabaseName("ix_leave_requests_org_id_status_start_date");
+
+                    b.ToTable("leave_requests", "core", t =>
+                        {
+                            t.HasCheckConstraint("ck_leave_requests_approver_not_self", "approver_id is null or approver_id <> user_id");
+
+                            t.HasCheckConstraint("ck_leave_requests_dates", "end_date >= start_date");
+
+                            t.HasCheckConstraint("ck_leave_requests_days", "working_days > 0");
+
+                            t.HasCheckConstraint("ck_leave_requests_half_day", "half_day is null or half_day in ('am','pm')");
+
+                            t.HasCheckConstraint("ck_leave_requests_key_len", "length(idempotency_key) between 8 and 64");
+
+                            t.HasCheckConstraint("ck_leave_requests_note_len", "decision_note is null or length(decision_note) <= 500");
+
+                            t.HasCheckConstraint("ck_leave_requests_reason_len", "reason is null or length(reason) <= 500");
+
+                            t.HasCheckConstraint("ck_leave_requests_source", "source in ('web','agent')");
+
+                            t.HasCheckConstraint("ck_leave_requests_status", "status in ('pending','approved','rejected','cancelled')");
                         });
                 });
 
@@ -282,6 +463,74 @@ namespace Atlas.Api.Data.Migrations
                         .HasName("pk_orgs");
 
                     b.ToTable("orgs", "core");
+                });
+
+            modelBuilder.Entity("Atlas.Api.Domain.OutboxMessage", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("EntityId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("entity_id");
+
+                    b.Property<string>("EntityType")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("entity_type");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("kind");
+
+                    b.Property<Guid>("OrgId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("org_id");
+
+                    b.Property<string>("Payload")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("payload");
+
+                    b.Property<Guid>("RecipientId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("recipient_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.HasKey("Id")
+                        .HasName("pk_outbox");
+
+                    b.HasIndex("OrgId")
+                        .HasDatabaseName("ix_outbox_org_id");
+
+                    b.HasIndex("RecipientId")
+                        .HasDatabaseName("ix_outbox_recipient_id");
+
+                    b.HasIndex("Status", "CreatedAt")
+                        .HasDatabaseName("ix_outbox_status_created_at");
+
+                    b.ToTable("outbox", "core", t =>
+                        {
+                            t.HasCheckConstraint("ck_outbox_status", "status in ('would_send','sent')");
+                        });
                 });
 
             modelBuilder.Entity("Atlas.Api.Domain.User", b =>
@@ -397,6 +646,16 @@ namespace Atlas.Api.Data.Migrations
                         .HasConstraintName("fk_holidays_org_id");
                 });
 
+            modelBuilder.Entity("Atlas.Api.Domain.IdempotencyRecord", b =>
+                {
+                    b.HasOne("Atlas.Api.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_idempotency_user_id");
+                });
+
             modelBuilder.Entity("Atlas.Api.Domain.LeaveBalance", b =>
                 {
                     b.HasOne("Atlas.Api.Domain.LeaveType", null)
@@ -414,6 +673,35 @@ namespace Atlas.Api.Data.Migrations
                         .HasConstraintName("fk_leave_balances_user_id");
                 });
 
+            modelBuilder.Entity("Atlas.Api.Domain.LeaveRequest", b =>
+                {
+                    b.HasOne("Atlas.Api.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("ApproverId")
+                        .HasConstraintName("fk_leave_requests_approver_id");
+
+                    b.HasOne("Atlas.Api.Domain.LeaveType", null)
+                        .WithMany()
+                        .HasForeignKey("LeaveTypeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_leave_requests_leave_type_id");
+
+                    b.HasOne("Atlas.Api.Domain.Org", null)
+                        .WithMany()
+                        .HasForeignKey("OrgId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_leave_requests_org_id");
+
+                    b.HasOne("Atlas.Api.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_leave_requests_user_id");
+                });
+
             modelBuilder.Entity("Atlas.Api.Domain.LeaveType", b =>
                 {
                     b.HasOne("Atlas.Api.Domain.Org", null)
@@ -422,6 +710,23 @@ namespace Atlas.Api.Data.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_leave_types_org_id");
+                });
+
+            modelBuilder.Entity("Atlas.Api.Domain.OutboxMessage", b =>
+                {
+                    b.HasOne("Atlas.Api.Domain.Org", null)
+                        .WithMany()
+                        .HasForeignKey("OrgId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_outbox_org_id");
+
+                    b.HasOne("Atlas.Api.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("RecipientId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_outbox_recipient_id");
                 });
 
             modelBuilder.Entity("Atlas.Api.Domain.User", b =>

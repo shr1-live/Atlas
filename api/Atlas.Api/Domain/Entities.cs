@@ -70,6 +70,8 @@ public class LeaveBalance
     public decimal EntitledDays { get; set; }
     public decimal UsedDays { get; set; }
     public decimal PendingDays { get; set; }
+    /// <summary>Optimistic concurrency token, raised by one on every update.</summary>
+    public long RowVersion { get; set; }
 }
 
 public class Holiday
@@ -95,4 +97,71 @@ public class AuditLog
     public string? Before { get; set; }
     public string? After { get; set; }
     public string? IpHash { get; set; }
+}
+
+public static class LeaveStatus
+{
+    public const string Pending = "pending";
+    public const string Approved = "approved";
+    public const string Rejected = "rejected";
+    public const string Cancelled = "cancelled";
+    public static readonly string[] All = [Pending, Approved, Rejected, Cancelled];
+}
+
+public static class LeaveSource
+{
+    public const string Web = "web";
+    public const string Agent = "agent";
+    public static readonly string[] All = [Web, Agent];
+}
+
+/// <summary>A leave request (doc 02). Pending days of the balance are reserved while it is pending (D-045).</summary>
+public class LeaveRequest
+{
+    public Guid Id { get; set; }
+    public Guid OrgId { get; set; }
+    public Guid UserId { get; set; }
+    public Guid LeaveTypeId { get; set; }
+    public DateOnly StartDate { get; set; }
+    public DateOnly EndDate { get; set; }
+    public string? HalfDay { get; set; }
+    public decimal WorkingDays { get; set; }
+    public string? Reason { get; set; }
+    public string Status { get; set; } = LeaveStatus.Pending;
+    public string Source { get; set; } = LeaveSource.Web;
+    public Guid? AgentRunId { get; set; }
+    public Guid? ApproverId { get; set; }
+    public DateTimeOffset? DecidedAt { get; set; }
+    public string? DecisionNote { get; set; }
+    public string IdempotencyKey { get; set; } = "";
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+    /// <summary>Optimistic concurrency token: raised by one on every update (works on Postgres and SQLite).</summary>
+    public long RowVersion { get; set; }
+}
+
+/// <summary>First response of a create call, kept so a retry with the same key gets the same answer (D-036).</summary>
+public class IdempotencyRecord
+{
+    public Guid UserId { get; set; }
+    public string Key { get; set; } = "";
+    public string Endpoint { get; set; } = "";
+    public string RequestHash { get; set; } = "";
+    public int ResponseStatus { get; set; }
+    public string ResponseBody { get; set; } = "";
+    public DateTimeOffset CreatedAt { get; set; }
+}
+
+/// <summary>Notice that would be sent. There is no e-mail service (D-052): the row is the proof.</summary>
+public class OutboxMessage
+{
+    public long Id { get; set; }
+    public Guid OrgId { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public string Kind { get; set; } = "";
+    public Guid RecipientId { get; set; }
+    public string EntityType { get; set; } = "";
+    public string EntityId { get; set; } = "";
+    public string Payload { get; set; } = "{}";
+    public string Status { get; set; } = "would_send";
 }
