@@ -9,7 +9,8 @@ Assumed defaults until the owner says otherwise (A-001): name Atlas, folder `D:\
 
 ## Sprint 0 (setup)
 - [ ] A-001 [owner] Confirm decisions: deadline and evaluator, public or private repo, licence, hours per day (plan section 7) | check: owner replies in chat; Claude writes the answers here
-- [ ] A-002a [claude] Write `scripts/check-machine.ps1` (disk, memory, tools, cache moves to D:) | needs: none | check: file exists and runs read-only
+- [x] A-002a [claude] Write `scripts/check-machine.ps1` (disk, memory, tools, cache moves to D:) | needs: none | check: file exists and runs read-only
+  - Proof: `powershell -File scripts/check-machine.ps1` ran 2026-11-30: 10 PASS, 6 WARN, 1 FAIL (C: 0.14 GB free). Prints setx lines only for variables not on D:.
 - [ ] A-002b [owner] Free 10 GB on C: and run the machine check once | needs: A-002a | check: `df -h /c` shows free space
 - [x] A-003a [claude] Repository skeleton, CLAUDE.md, AGENTS.md, opencode.json, settings.json, queue and worker scripts, plan copied to docs/plan | check: `git log --oneline` shows the first commit
 - [ ] A-003b [claude] 5 agents, 5 skills with notices, 4 commands, `.githooks/pre-commit`, `.mcp.json` stub | needs: A-003a | check: files exist; `/review-all` runs
