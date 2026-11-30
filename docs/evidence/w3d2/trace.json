@@ -1,0 +1,40 @@
+{
+  "note": "FAKE MODEL AND FAKE TOOLS. Not a real Gemini run.",
+  "question": "How many leave days do I have left, and can I carry them over?",
+  "stop_reason": "answered",
+  "answer": "You have 12 annual days left. Up to 5 can carry over if used by 31 March.",
+  "citations": [
+    "balance",
+    "p1"
+  ],
+  "steps_used": 2,
+  "trace": [
+    {
+      "step": 1,
+      "tool": "search_documents",
+      "arguments": {
+        "query": "annual leave carry over",
+        "top_k": 4
+      },
+      "result_size": 1,
+      "reason": "needs balance and policy",
+      "note": ""
+    },
+    {
+      "step": 1,
+      "tool": "check_leave_balance",
+      "arguments": {},
+      "result_size": 2,
+      "reason": "needs balance and policy",
+      "note": ""
+    },
+    {
+      "step": 2,
+      "tool": "(answer)",
+      "arguments": {},
+      "result_size": 73,
+      "reason": "balance and policy found",
+      "note": ""
+    }
+  ]
+}
