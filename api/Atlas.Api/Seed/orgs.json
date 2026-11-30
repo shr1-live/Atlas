@@ -1,0 +1,9 @@
+[
+  {
+    "description": "A fictional company used only for Atlas tests and demos.",
+    "id": "org-example-ltd",
+    "name": "Example Ltd",
+    "synthetic": true,
+    "time_zone": "Europe/London"
+  }
+]

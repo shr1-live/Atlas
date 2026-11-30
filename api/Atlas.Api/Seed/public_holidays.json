@@ -1,0 +1,44 @@
+[
+  {
+    "id": "holiday-001",
+    "name": "First Light Day",
+    "on_date": "2027-01-01",
+    "org_id": "org-example-ltd",
+    "region": "national"
+  },
+  {
+    "id": "holiday-002",
+    "name": "Founders Day",
+    "on_date": "2027-01-18",
+    "org_id": "org-example-ltd",
+    "region": "national"
+  },
+  {
+    "id": "holiday-003",
+    "name": "Winter Rest Day",
+    "on_date": "2027-02-15",
+    "org_id": "org-example-ltd",
+    "region": "national"
+  },
+  {
+    "id": "holiday-004",
+    "name": "Spring Delivery Day",
+    "on_date": "2027-05-03",
+    "org_id": "org-example-ltd",
+    "region": "national"
+  },
+  {
+    "id": "holiday-005",
+    "name": "Atlas Day",
+    "on_date": "2027-08-16",
+    "org_id": "org-example-ltd",
+    "region": "national"
+  },
+  {
+    "id": "holiday-006",
+    "name": "Year End Rest",
+    "on_date": "2027-12-20",
+    "org_id": "org-example-ltd",
+    "region": "national"
+  }
+]
