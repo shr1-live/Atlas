@@ -10,7 +10,7 @@ Atlas was built by the owner working with AI agents (Claude Code). The owner des
 
 | Work | Where it came from | How it is used |
 |---|---|---|
-| `vector-lab`: document search with pgvector, upload of txt/md/pdf/docx, access by person and department, citations, refusals, request log, evaluation harness (81 tests recorded in the status report, not re-run here) | `FDE-Learning-Tracker-api/vector-lab` | To be copied into `ai/` as one commit named as pre-existing work (ticket A-005). NOT copied yet |
+| `vector-lab`: document search with pgvector, upload of txt/md/pdf/docx, access by person and department, citations, refusals, request log, evaluation harness (81 tests recorded in the status report, not re-run here) | `FDE-Learning-Tracker-api/vector-lab` | Copied into `ai/vector_lab/` on 2026-11-30 as one commit named as pre-existing work (ticket A-005); langchain and langgraph removed, details in `ai/HISTORY-vector-lab.md`. 81 tests re-run on import: 81 passed |
 | Week 1 and Week 2 code and notebooks (training) | `FDE-Learning-Tracker-api` | Ideas, prompt rules and test structure are reused. Week 1 C# code is not reused as code |
 | The plan documents | `docs/plan/` in this repo | Written before the build with AI help. Copied here in the first commit |
 | AI setup pattern (agents, hook, docs structure) | `fde-tracker-apiv2`, `fde-tracker-appv2` | Copied and changed |
