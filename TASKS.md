@@ -34,3 +34,11 @@ Assumed defaults until the owner says otherwise (A-001): name Atlas, folder `D:\
 
 ## Week 3 onwards
 See `docs/plan/00-master-plan.md` section 5 and `docs/plan/05-delivery-and-qa.md`. Add each programme day's tickets here before starting it.
+
+## Learning coverage (ticket A-120, 2026-11-30; map in docs/evidence/LEARNING-MAP.md)
+- [x] A-120 [claude] Map every sheet topic to Atlas (built, reused, studied, gap) | check: docs/evidence/LEARNING-MAP.md lists all 25 sheet rows
+- [ ] A-121 [any] Model comparison on Atlas questions (Fake, Extractive, Gemini): tokens, latency, cost, recommendation; notes on tokens, context window, temperature, hallucination | needs: A-015, A-007 | check: evals/results/model-comparison.md
+- [ ] A-122 [any] Compare 3 versions of the ask prompt on the same cases | needs: A-030 | check: results stored under evals/results/
+- [ ] A-123 [any] ARCHITECTURE section: RAG vs fine-tuning vs long context; reranking and multimodal as Studied | needs: A-080 | check: section present, no claim of built
+- [ ] A-124 [any] Streaming note (Studied): why phases and Stop (D-049) | needs: A-080 | check: section present
+- [ ] A-125 [any] Re-embedding test: change a document, re-ingest, no duplicates, embed_model recorded | needs: A-005 | check: pytest count
