@@ -13,15 +13,15 @@ Status words (same rule as the daily evidence pages): **Built** = code and a tes
 | W1 D2 Prompt engineering | zero/one/few-shot, roles, structure, templates, injection, iteration | Versioned prompt files `ai/atlas_ai/prompts/<purpose>_vN.md`, version in every log line (D-015); injection tests (A-027) | Built (versions, injection); Reused (7-version study); **Gap**: 3-version comparison on the Atlas ask prompt with stored results | A-122 |
 | W1 D3 Structured output, tool calling | JSON schema, validation, tool workflow, errors, permissions | Intent agent fills a typed intent and code calls tools (A-016); leave `parse` node fills a typed form (A-021); MCP schemas (A-011) | Built | none |
 | W1 D4 Evaluation, guardrails | test sets, categories, injection, before/after, regression | Eval set 40 then 60 with the fake model, runner and CI gate (A-030, A-031); real-model set of 20 to 25 (D-082) | Built (planned W3 D5 and W5 D3) | none |
-| W1 D5 End-to-end LLM app | frontend to backend, history, streaming, loading, retries, logs, deploy | Whole Atlas: web, API and AI service; phases and Stop instead of streaming (D-049) | Built (planned); streaming Studied | A-124 |
+| W1 D5 End-to-end LLM app | frontend to backend, history, streaming, loading, retries, logs, deploy | Whole Atlas: web, API and AI service; phases and Stop instead of streaming (D-049) | Built (planned); streaming Studied; written, see docs/ARCHITECTURE.md | A-124 |
 
 ## Week 2: RAG (Atlas imports and extends vector-lab, A-005)
 
 | Sheet row | Topics | Where Atlas shows it | Status | Gap ticket |
 |---|---|---|---|---|
-| W2 D1 RAG architecture | ingest, retrieve, generate, citations, fallback, RAG vs fine-tuning vs long context | `/v1/ask` with sources or a clear refusal; architecture in `docs/ARCHITECTURE.md` | Built; **Gap**: written comparison of RAG, fine-tuning and long context | A-123 |
+| W2 D1 RAG architecture | ingest, retrieve, generate, citations, fallback, RAG vs fine-tuning vs long context | `/v1/ask` with sources or a clear refusal; architecture in `docs/ARCHITECTURE.md` | Built; written, see docs/ARCHITECTURE.md | A-123 |
 | W2 D2 Chunking, embeddings | strategies, size and overlap, metadata, embedding choice, re-embedding | `ai/vector_lab` (paragraph and fixed window, configurable, 94 tests, imported); bge-small embeddings, model name stored per row (D-051) | Reused (18-setting comparison); **Gap**: re-embedding on change is stated, not tested | A-125 |
-| W2 D3 Vector search | similarity, Top-K, filters, keyword vs hybrid, HNSW, reranking | pgvector HNSW, hybrid RRF, metadata and department filter in SQL | Reused; reranking **Studied only** (20 times slower in the training test) | A-123 |
+| W2 D3 Vector search | similarity, Top-K, filters, keyword vs hybrid, HNSW, reranking | pgvector HNSW, hybrid RRF, metadata and department filter in SQL | Reused; reranking **Studied only** (20 times slower in the training test); written, see docs/ARCHITECTURE.md | A-123 |
 | W2 D4 RAG evaluation | retrieval vs answer quality, groundedness, unanswerable, improvement | Eval runner with failure labels, citation validity, refusal recall (D-082); vector-lab `run_rag_eval.py` | Reused and Built (planned) | none |
 | W2 D5 RAG application | upload, Q&A, citations, permissions, injection, tests, report | Document admin upload (admin only), department filter, flagging, poisoned test documents (A-006), threat tests | Built (planned W5 D2) | none |
 
@@ -60,8 +60,8 @@ Status words (same rule as the daily evidence pages): **Built** = code and a tes
 - **A-120** This map.
 - **A-121** Model comparison on Atlas's own questions: Fake, Extractive and Gemini (and one local model if available): tokens, latency, cost, recommendation with reasons. Plus short notes on tokens and context window, temperature, hallucination. Needs A-007 for the Gemini numbers.
 - **A-122** Three versions of the `ask` prompt compared on the same cases, results stored under `evals/results/`, the winner explained.
-- **A-123** `docs/ARCHITECTURE.md` section: RAG vs fine-tuning vs long context, reranking (Studied), multimodal overview (Studied, not built, said openly).
-- **A-124** Streaming (Studied): why v1 shows phases and Stop (D-049), and what streaming would need.
+- **A-123** written, see docs/ARCHITECTURE.md.
+- **A-124** written, see docs/ARCHITECTURE.md.
 - **A-125** Re-embedding test: change a document, re-ingest, old chunks gone, `embed_model` recorded, no duplicates.
 
 Honesty rule: a topic marked Studied or Gap is never described as built in the demo or the sheet cells.
