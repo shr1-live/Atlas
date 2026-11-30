@@ -21,4 +21,4 @@ Each worker's permissions come from `.claude/settings.json` and `opencode.json`.
 
 ## Checked on 2026-11-30
 - `queue.py` parsing and the exclusive lock: see `docs/evidence/pipeline-selftest.md`.
-- `worker.sh` and a real unattended agent run: NOT yet run. OpenCode needs a new key (T57 in the tracker).
+- `worker.sh` and a real unattended agent run: NOT yet run. OpenCode needs a new key (old ticket; the real-key spikes are A-007).

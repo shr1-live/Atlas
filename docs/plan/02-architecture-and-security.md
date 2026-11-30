@@ -4,7 +4,7 @@ Date: 2026-11-27. Status: **design only**. No Atlas repository exists yet. This 
 
 Inputs read for this design: `docs/CAPSTONE-STATUS-REPORT.md` (this repo), the `vector-lab` code (`app/assistant.py`, `server.py`, `engine.py`, `rag.py`, `rag_llm.py`, `graph.py`, `DEBUGGING.md`), and the Programs V3 docs in `fde-tracker-apiv2/docs` (`ARCHITECTURE.md`, `SECURITY.md`, `PROGRAMS-V3.md`) for house style.
 
-Already decided (not re-opened here): one monorepo `atlas/` with `api-dotnet/`, `ai-python/`, `web/`, `docs/`, `notebooks/`, `.claude/`. Postgres + pgvector on Supabase. Gemini free tier, key only in host settings. Render + Vercel + Supabase free tiers. Synthetic data only.
+Already decided (not re-opened here): one monorepo `atlas/` with `api/`, `ai/`, `web/`, `docs/`, `notebooks/`, `.claude/`. Postgres + pgvector on Supabase. Gemini free tier, key only in host settings. Render + Vercel + Supabase free tiers. Synthetic data only.
 
 How to read the labels in this file:
 - **Decision**: what we will build.
@@ -21,7 +21,7 @@ How to read the labels in this file:
 |---|---|---|
 | Employee | `employee` | Ask questions about documents they may read. Upload to their own departments. Ask for leave (by form or in words). See their balance and the team calendar. Cancel their own pending request |
 | Manager | `manager` | Everything an employee can. Approve or reject leave for their direct reports. Never their own |
-| HR admin | `hr_admin` | Manage leave types, balances, holidays, departments, users. Read every department's documents. Read the audit log |
+| HR admin | `admin` | Manage leave types, balances, holidays, departments, users. Read every department's documents. Read the audit log |
 | Atlas services | none (machines) | Only what section 1.4 allows |
 
 All people and documents are synthetic.
@@ -38,12 +38,12 @@ flowchart LR
     web[Web app<br/>React + Vite on Vercel]
     core[Core API<br/>ASP.NET Core on Render]
     ai[AI service<br/>FastAPI + LangGraph on Render]
-    mcp[MCP server<br/>inside ai-python]
+    mcp[MCP server<br/>inside ai]
   end
   web -- sign in --> auth[(Supabase Auth)]
   web -- HTTPS + user JWT --> core
-  core -- HTTPS + signed delegation JWT --> ai
-  ai -- HTTPS + delegation JWT + service key<br/>tool calls only --> core
+  web -- HTTPS + user JWT --> ai
+  ai -- HTTPS + user JWT<br/>3 GET routes only --> core
   core --> db[(Supabase Postgres<br/>schema core)]
   ai --> db2[(Supabase Postgres<br/>schema ai + pgvector)]
   ai -- prompt, no names --> gem[[Gemini API free tier]]
@@ -62,32 +62,28 @@ sequenceDiagram
   participant G as Gemini
   B->>A: magic link sign-in
   A-->>B: Supabase JWT (identity only)
-  B->>C: POST /api/v1/ai/ask  (Bearer Supabase JWT, X-Request-Id)
-  C->>C: verify JWT, load user, role, departments from core tables
-  C->>C: rate limit, mint delegation JWT (60 s, aud atlas-ai)
-  C->>P: POST /v1/ask (Bearer delegation JWT)
-  P->>P: verify signature with public key, read sub, org, departments
+  B->>P: POST /v1/ask (Bearer Supabase JWT, X-Request-Id)
+  P->>P: verify JWT (JWKS), load user, role, departments from the DB
   P->>D: retrieve chunks WHERE org = .. AND (department IN .. OR visibility = org) AND NOT flagged
   P->>G: prompt with numbered chunks (if quota and circuit allow)
   G-->>P: answer with [n]
   P->>P: verify citation and numbers, else refuse
-  P-->>C: answer, sources, timings
-  C-->>B: same body, same X-Request-Id
+  P-->>B: answer, sources, timings, same X-Request-Id
 ```
 
 Rules that follow from the diagram:
-1. **The browser talks only to the Core API.** It never calls the AI service or the database. The Supabase key in the browser is the public one and covers sign-in only (same as V3).
-2. **The Core API is the only gateway.** It does authentication, roles, rate limits, CORS and request ids for everything, including AI calls.
-3. **The AI service is never called by a browser.** It has no CORS at all. It only accepts calls that carry a delegation JWT signed by the Core API.
-4. **The AI service never touches leave data in the database.** To read a balance or create a leave request, it calls the Core API's internal endpoints, as the user. So every leave rule lives in one place (.NET).
+1. **The browser calls Core for leave, users, calendar and audit, and the AI service for ask, documents, the leave draft and AI stats** (D-041). It never calls the database. The Supabase key in the browser is the public one and covers sign-in only (same as V3).
+2. **Each service does its own authentication, roles, rate limits and request ids.**
+3. **The AI service accepts only a valid Supabase JWT.** CORS allows the web origin only.
+4. **The AI service never touches leave data in the database.** To read a balance or create a leave request, it calls the Core API's 3 GET routes with the user's own token, and never writes. So every leave rule lives in one place (.NET).
 5. **The model never sees who the user is.** No name, email or user id goes into a prompt.
 
 ### 1.4 Which service owns which data
 
 | Data | Owner (writes) | Who else may read | How |
 |---|---|---|---|
-| Users, roles, departments, manager links | Core API | AI service: only through the claims in the delegation JWT | `core` schema |
-| Leave types, balances, requests, holidays | Core API | AI service: only through `/internal/v1/*` calls, as the user | `core` schema |
+| Users, roles, departments, manager links | Core API | AI service: read-only view `core.v_user_access` | `core` schema |
+| Leave types, balances, requests, holidays | Core API | AI service: only the 3 GET routes, with the user's token | `core` schema |
 | Audit log | Core API (and AI service through Core calls) | HR admin through the API | `core.audit_log`, append only |
 | Documents, chunks, embeddings | AI service | Core API: never reads directly; lists through the AI service | `ai` schema |
 | Agent runs, LangGraph checkpoints | AI service | Core API: status only, through the AI service | `ai` schema |
@@ -117,47 +113,19 @@ Why not one schema:
 
 ### 1.6 Decision: how the Core API and the AI service trust each other
 
-**Decision: a short-lived, asymmetrically signed delegation JWT for every Core -> AI call, plus a static service key for AI -> Core back-calls.**
+**Decision (master plan D-039, D-097): both services verify the Supabase JWT themselves, with the project's JWKS.** Role and departments always come from the DB, never from the request. The AI service reads them from one read-only view (`core.v_user_access`) and calls Core only for `GET /leave/balance`, `GET /leave/working-days` and `GET /calendar`, with the user's own token, through a client with a fixed route list. There is no delegation JWT, no `jti` cache, no service key and no internal route.
 
-**Core -> AI (every call).** The Core API mints a JWT per request:
+History note: the first draft used an ES256 delegation JWT from Core plus a service key for AI -> Core calls. Review R6-5 cut it (cold-start chain and key rotation cost for one person).
 
-| Field | Value |
-|---|---|
-| `alg` | `ES256` (private key only in the Core API's host settings; public key only in the AI service's settings) |
-| `iss` | `atlas-core` |
-| `aud` | `atlas-ai` |
-| `sub` | the user's id (uuid) |
-| `org` | the user's organisation id |
-| `depts` | the department ids the user may read (from `core.user_departments`) |
-| `role` | `employee`, `manager` or `hr_admin` |
-| `scope` | what this call may do, e.g. `ai:ask`, `ai:upload`, `ai:agent` |
-| `rid` | the request id |
-| `iat`, `exp` | `exp = iat + 60 s` |
-| `jti` | random id; the AI service rejects a `jti` it has seen in the last 120 s (in memory) |
-
-**AI -> Core (tool calls inside the agent).** The AI service calls `/internal/v1/*` with two headers:
-- `Authorization: Bearer <the same delegation JWT it received>`. This says **who** the action is for. The Core API checks its own signature, `aud`, `exp`, and that `scope` allows the call. Then it applies the **normal** user rules (own balance only, own request only).
-- `X-Service-Key: <secret>`. This says the caller **is** the AI service. Compared in constant time. Without it, `/internal/*` returns 404.
-
-Why this and not the alternatives:
-
-| Option | Why not chosen |
-|---|---|
-| Shared static service token only (like `VECTOR_LAB_USERS` today) | It proves the caller is a service, not which user. The AI service would have to trust a `user_id` sent next to it. A bug or an injected tool argument could act as anyone |
-| HS256 JWT with a shared secret | Whoever can verify can also mint. A leak from the AI service would let an attacker mint tokens for any user |
-| Forward the user's Supabase JWT to the AI service | The AI service would have to load roles and departments from `core`, which breaks the schema boundary. Supabase JWTs live about an hour, so a leaked one is worth more |
-| mTLS between services | Not available between two Render free web services. UNVERIFIED that Render free supports private networking; the Render free page says free web services "can't receive private network traffic" (VERIFIED 2026-11-27, render.com/docs/free) |
-
-Cost: two key pairs to rotate by hand (documented in the runbook). The 60 s lifetime means an agent run that waits for a human cannot reuse the old token; see 4.5, the resume call gets a fresh one.
+Accepted risk (D-097): a compromised AI service holding a manager's token could call Core approve. Mitigations: the fixed Core client, no approve code in `ai/`, a CI test that greps `ai/` for approve/reject routes, and 1 h tokens.
 
 ### 1.7 Decision: where identity and the department filter come from
 
 **Server side only.** In order:
-1. The browser sends the Supabase JWT. The Core API checks issuer, audience, signature (Supabase signing keys) and expiry.
-2. The Core API loads the user by `sub` from `core.users`. It checks `status = 'active'`. It reads role and departments from `core.user_departments`. **Nothing about role or department is read from the request body, the query string, or the Supabase token's custom claims.**
-3. The Core API copies these into the delegation JWT.
-4. The AI service builds the retrieval filter from the JWT claims only (this is today's `answer_filter` in `assistant.py`, which takes a `Caller`). A filter the user sends can only **narrow** the result (it is ANDed), never widen it. That rule and its tests are kept from `vector-lab`.
-5. The model's output is never used as a user id, department or role.
+1. The browser sends the Supabase JWT to Core or to the AI service. Each service checks issuer, audience, signature (the project's JWKS) and expiry.
+2. The service loads the user by `sub` (Core from `core.users`; the AI service from the read-only view `core.v_user_access`). It checks `status = 'active'` and reads role and departments. **Nothing about role or department is read from the request body, the query string, or the token's custom claims.**
+3. The AI service builds the retrieval filter from the DB-loaded departments only (this is today's `answer_filter` in `assistant.py`, which takes a `Caller`). A filter the user sends can only **narrow** the result (it is ANDed), never widen it. That rule and its tests are kept from `vector-lab`.
+4. The model's output is never used as a user id, department or role.
 
 ---
 
@@ -192,7 +160,7 @@ Every table carries `org_id` (the tenant). Atlas runs one synthetic organisation
 |---|---|---|
 | `orgs` | `id uuid`, `name text 2-80`, `created_at timestamptz` | PK `id` |
 | `departments` | `id uuid`, `org_id uuid`, `slug text ^[a-z0-9_-]{2,30}$`, `name text 2-80` | PK `id`; unique `(org_id, slug)` |
-| `users` | `id uuid` (= Supabase auth user id), `org_id`, `email citext`, `display_name text 1-80`, `role text in (employee, manager, hr_admin)`, `manager_id uuid null`, `status text in (invited, active, disabled)`, `created_at`, `updated_at` | PK `id`; unique `(org_id, email)`; index `(org_id, manager_id)`; check `manager_id <> id` |
+| `users` | `id uuid` (= Supabase auth user id), `org_id`, `email citext`, `display_name text 1-80`, `role text in (employee, manager, admin)`, `manager_id uuid null`, `status text in (invited, active, disabled)`, `created_at`, `updated_at` | PK `id`; unique `(org_id, email)`; index `(org_id, manager_id)`; check `manager_id <> id` |
 | `user_departments` | `user_id`, `department_id`, `org_id` | PK `(user_id, department_id)`; index `(department_id)` |
 | `leave_types` | `id uuid`, `org_id`, `code text ^[a-z_]{2,20}$` (e.g. `annual`, `sick`), `name`, `max_days_per_request int 1-60`, `needs_approval bool` | PK; unique `(org_id, code)` |
 | `leave_balances` | `user_id`, `leave_type_id`, `year int 2020-2100`, `org_id`, `entitled_days numeric(5,1) >= 0`, `used_days numeric(5,1) >= 0`, `pending_days numeric(5,1) >= 0`, `row_version xid` (EF Core concurrency token on `xmin`) | PK `(user_id, leave_type_id, year)`; check `used_days + pending_days <= entitled_days` |
@@ -212,7 +180,7 @@ Approval is one transaction: lock the request row (`SELECT ... FOR UPDATE`), che
 | `documents` | `id uuid`, `org_id`, `department_id uuid`, `uploaded_by uuid`, `title text <= 120`, `filename text <= 120`, `sha256 text`, `mime text`, `bytes int <= 2_000_000`, `visibility text in (department, org)`, `status text in (ready, flagged, failed)`, `flag_reasons text[]`, `chunk_count int`, `embed_model text`, `created_at`, `deleted_at null` | PK `id`; unique `(org_id, sha256)` where `deleted_at is null` (same file twice is one document); index `(org_id, department_id)` |
 | `chunks` | `id bigint identity`, `document_id uuid` FK on delete cascade, `org_id`, `department_id`, `visibility`, `flagged bool`, `part int`, `content text <= 2000`, `embedding vector(384)`, `embed_model text`, `tsv tsvector generated always as (to_tsvector('english', content)) stored` | PK `id`; unique `(document_id, part)`; **HNSW** `using hnsw (embedding vector_cosine_ops) with (m = 16, ef_construction = 64)`; btree `(org_id, department_id) where not flagged`; GIN `(tsv)` |
 | `request_log` | `id bigint identity`, `at`, `request_id`, `org_id`, `user_id`, `endpoint text`, `outcome text in (answered, refused, error, flagged, proposed, confirmed, cancelled)`, `error_code text null`, `generator text in (llm, extractive)`, `fallback_reason text null`, `model text null`, `hits int`, `best_similarity real`, `cited_document_ids uuid[]`, `question_chars int`, `prompt_tokens int`, `output_tokens int`, `retrieve_ms real`, `generate_ms real`, `total_ms real`, `est_cost_usd numeric(10,6)` | PK; index `(org_id, at desc)`. **No question text, no answer text, no chunk text** |
-| `agent_runs` | `id uuid` (also the LangGraph `thread_id`), `org_id`, `user_id`, `status text in (parsing, needs_input, awaiting_confirmation, submitted, cancelled, failed, expired)`, `steps int`, `proposal jsonb null`, `leave_request_id uuid null`, `created_at`, `updated_at`, `expires_at` (created + 30 min) | PK; index `(user_id, created_at desc)` |
+| `agent_runs` | `id uuid` (one leave draft; no checkpointer), `org_id`, `user_id`, `status text in (needs_input, proposed, failed)`, `steps int`, `proposal jsonb null`, `created_at`, `updated_at`,  | PK; index `(user_id, created_at desc)` |
 | LangGraph checkpoint tables | as created by the pinned version of `langgraph-checkpoint-postgres` | as the library defines |
 
 Changes from today's `vector-lab` table (`vector_chunks_384`), and why:
@@ -227,7 +195,7 @@ Space check (my estimate, not measured): one chunk is about 400 characters of te
 
 ### 2.4 Migrations: EF Core runs all DDL; Python runs none
 
-**Decision.** One migration tool, one history: **EF Core migrations in `api-dotnet/` create both schemas.**
+**Decision.** One migration tool, one history: **EF Core migrations in `api/` create both schemas.**
 - `core` tables come from EF Core entity models.
 - `ai` tables, the `vector` extension, the HNSW index, the generated `tsv` column, roles, grants and RLS are written as raw SQL inside EF Core migrations (`migrationBuilder.Sql(...)`), because EF Core has no first-class model for them. The LangGraph checkpoint DDL is copied from the pinned library version into a migration.
 - Migrations run in CI as a separate step with the `atlas_migrator` connection (`dotnet ef database update` or a migration bundle), **before** the new service versions deploy. Running services never run DDL.
@@ -287,9 +255,11 @@ Kept from `vector-lab` (`server.py`, `AssistantError`), because it is already te
 
 Note: a Gemini failure is **not** an error to the user. The answer falls back to extractive and says so (section 4.3). `model_unavailable` from today's code is removed from the user path.
 
-### 3.3 Core API (`api-dotnet`), public, base `/api/v1`
+### 3.3 Core API (`api`), public, base `/api/v1`
 
-Auth column: `user` = any active user; `mgr` = manager of the subject; `hr` = `hr_admin`. All checks are in the service layer and repeated in tests, not only in the web app.
+> Master plan D-041: the browser calls the AI service directly for ask, documents, the leave draft and AI stats (section 3.5, base `/v1`). The `/api/v1/ai/*` and `/api/v1/admin/ai-stats` rows below describe the same behaviour, but are served by the AI service under `/v1/`.
+
+Auth column: `user` = any active user; `mgr` = manager of the subject; `hr` in the table below = `admin`. All checks are in the service layer and repeated in tests, not only in the web app.
 
 | Method and path | Auth | Request | Response 2xx | Notable errors |
 |---|---|---|---|---|
@@ -316,9 +286,6 @@ Auth column: `user` = any active user; `mgr` = manager of the subject; `hr` = `h
 | `GET /api/v1/ai/documents` | user | | `[{id, title, department, visibility, status, chunk_count, created_at}]` (only visible ones) | |
 | `POST /api/v1/ai/documents` | user (own departments); hr (any) | multipart: `file` (<= 2 MB), `department_id`, `visibility`, `region?`, `year?` | `201 {id, title, chunks, status, warning\|null}` | 403 `department_not_allowed`; 413; 415; 422 |
 | `DELETE /api/v1/ai/documents/{id}` | uploader or hr | | `204` | 404 |
-| `POST /api/v1/ai/agent/runs` | user | `{message 2-500}` + `Idempotency-Key` | `201 AgentRun` | 429 |
-| `GET /api/v1/ai/agent/runs/{id}` | owner | | `AgentRun` | 404 |
-| `POST /api/v1/ai/agent/runs/{id}/confirm` | owner | `{decision: "confirm"\|"cancel"\|"edit", edits?: {start_date?, end_date?, leave_type?, half_day?}}` | `200 AgentRun` | 409 `run_not_waiting`, `run_expired` |
 
 `AskResponse`:
 ```json
@@ -337,47 +304,34 @@ Auth column: `user` = any active user; `mgr` = manager of the subject; `hr` = `h
 ```
 `generator` is `llm` or `extractive`. `fallback_reason` is `quota`, `circuit_open`, `timeout`, `model_error`, `unverified` or null.
 
-`AgentRun`:
+`LeaveProposal` (also called `AgentRun` in the code):
 ```json
 {
-  "id": "uuid", "status": "awaiting_confirmation",
+  "id": "uuid", "status": "proposed",
   "proposal": { "leave_type": "annual", "start_date": "2027-01-12", "end_date": "2027-01-14", "half_day": null, "working_days": 3, "available_after": 9 },
-  "message": "I can request 3 days of annual leave, 12 to 14 January. You will have 9 days left. Confirm?",
-  "leave_request_id": null, "expires_at": "2026-11-27T10:30:00Z"
+  "message": "I can request 3 days of annual leave, 12 to 14 January. You will have 9 days left. Review and send?"
 }
 ```
 
-### 3.4 Core API, internal (called only by the AI service), base `/internal/v1`
+### 3.4 Core API, internal routes: none
 
-Both headers required: `Authorization: Bearer <delegation JWT>` and `X-Service-Key`. Without the service key: 404 (the routes look absent). Not in the public OpenAPI file. CORS: none.
+There are no internal routes, no service key and no delegation JWT (master plan D-039). The AI service calls Core only for `GET /leave/balance`, `GET /leave/working-days` and `GET /calendar`, with the user's own token, through a client with a fixed route list. It has no create, approve or reject route anywhere.
 
-| Method and path | Scope needed | Request | Response | Same rules as |
-|---|---|---|---|---|
-| `GET /internal/v1/leave/balance?leave_type=&year=` | `ai:agent` | | `{leave_type, available_days, pending_days}` for `sub` only | public balance (self) |
-| `POST /internal/v1/leave/working-days` | `ai:agent` | `{start_date, end_date, half_day?}` | `{working_days, holidays_in_range:[...]}` | |
-| `POST /internal/v1/leave/requests` | `ai:agent` **and** a `confirmation` claim (see 4.5) | `{leave_type, start_date, end_date, half_day?, reason?, agent_run_id}` + `Idempotency-Key: <agent_run_id>` | `201 LeaveRequest` with `source = agent` | public create (self) |
-| `GET /internal/v1/calendar?from=&to=` | `ai:agent` | max 31 days | team calendar for `depts` | public calendar |
-| `POST /internal/v1/audit` | any | `{action, entity_type, entity_id, after}`; action must start with `document.` or `agent.` | `204` | |
+### 3.5 AI service (`ai`), base `/v1`
 
-There is **no internal approve or reject endpoint.** The AI service cannot approve leave, by construction.
-
-### 3.5 AI service (`ai-python`), base `/v1`
-
-All except health need the delegation JWT (`aud atlas-ai`, `exp` checked, `jti` not replayed, `scope` matches). The AI service has no CORS middleware (no browser caller). It is reachable on the public internet (Render free has no private network), so the JWT is the only gate; that is why it is asymmetric and short.
+All except health need the Supabase JWT, verified with the project's JWKS (`aud`, `exp`). The AI service allows CORS for the web origin only (the browser calls it directly for ask, documents, the leave draft and AI stats; master plan D-041). It is reachable on the public internet, so the JWT is the gate; role and departments come from the DB, never from the token or the body.
 
 | Method and path | Scope | Request | Response |
 |---|---|---|---|
 | `GET /health/live` | none | | `{status:"ok"}` (no database, no model) |
 | `GET /health/ready` | none | | `{status, db, schema_version, embed_model_loaded, gemini:{circuit, daily_used, daily_budget}}`; 503 if db down or schema mismatch |
-| `POST /v1/ask` | `ai:ask` | as Core `ai/ask` | `AskResponse` |
-| `GET /v1/documents` | `ai:ask` | | list, filtered by JWT claims |
-| `POST /v1/documents` | `ai:upload` | multipart, forwarded by Core after Core's size check | `201` upload result |
-| `DELETE /v1/documents/{id}` | `ai:upload` | | `204` / `404` |
-| `POST /v1/agent/runs` | `ai:agent` | `{message}` | `AgentRun` |
-| `GET /v1/agent/runs/{id}` | `ai:agent` | | `AgentRun` (own only) |
-| `POST /v1/agent/runs/{id}/resume` | `ai:agent` + `confirmation` | `{decision, edits?}` | `AgentRun` |
-| `GET /v1/stats?from=&to=` | `ai:stats` (Core mints it only for hr) | | aggregates from `request_log` |
-| `GET /metrics` | `X-Service-Key` | | Prometheus text (counters and histograms only, no labels with user data) |
+| `POST /v1/ask` | Bearer | as Core `ai/ask` | `AskResponse` |
+| `GET /v1/documents` | Bearer | | list, filtered by JWT claims |
+| `POST /v1/documents` | Bearer | multipart, forwarded by Core after Core's size check | `201` upload result |
+| `DELETE /v1/documents/{id}` | Bearer | | `204` / `404` |
+| `POST /v1/agent/leave-draft` | Bearer | `{message}` | `LeaveProposal` (pre-fills the form) |
+| `GET /v1/stats?from=&to=` | Bearer (admin only) | | aggregates from `request_log` |
+| `GET /metrics` | ops only | | Prometheus text (counters and histograms only, no labels with user data) |
 
 ### 3.6 Rate limits
 
@@ -466,11 +420,11 @@ Rules:
 <question>...</question>
 ```
 
-Prompts are versioned files (`ai-python/prompts/answer_v1.txt`), with the version written to `request_log`. Changing a prompt requires the evaluation regression check to pass (section 5).
+Prompts are versioned files (`ai/prompts/answer_v1.txt`), with the version written to `request_log`. Changing a prompt requires the evaluation regression check to pass (section 5).
 
 ### 4.5 The leave-action agent (LangGraph)
 
-Key decision (ADR-010): **the model never chooses a tool.** The graph's edges are fixed in code. The model is used in one node only, to turn the user's words into a typed object. Every tool call is made by code, with arguments that come from that validated object and from the JWT, never from free model text.
+Key decision (ADR-010, master plan D-043): **the model never chooses a tool.** The graph is 4 fixed nodes, `parse -> validate -> check_balance -> propose`. The model is used in `parse` only, to turn the user's words into a typed form. Every tool call is made by code, with arguments from that validated object and from the Supabase JWT, never from free model text. There is no interrupt and no checkpointer.
 
 ```mermaid
 stateDiagram-v2
@@ -481,50 +435,35 @@ stateDiagram-v2
   validate --> needs_input: missing or invalid field
   needs_input --> [*]: ask the user one question (run ends)
   validate --> check_balance
-  check_balance: tool get_leave_balance\n+ working_days (Core internal)
+  check_balance: GET /leave/balance and /leave/working-days\nwith the user's own token
   check_balance --> propose
   propose: build proposal\nworking days, balance after
-  propose --> reject_early: balance too low
-  reject_early --> [*]
-  propose --> human_gate
-  human_gate: INTERRUPT\nwait for the employee:\nconfirm / edit / cancel\n(max 30 min)
-  human_gate --> validate: edit
-  human_gate --> cancelled: cancel or expired
-  cancelled --> [*]
-  human_gate --> submit: confirm
-  submit: tool submit_leave_request\nCore internal, idempotency key = run id
-  submit --> done
-  done: request is PENDING\nmanager approval happens in the Core API UI
-  done --> [*]
+  propose --> [*]: proposal returned to the web
 ```
 
 Details:
-- **State** is checkpointed in Postgres (`langgraph-checkpoint-postgres`), thread id = `agent_runs.id`. The service can sleep (Render) during the human wait and resume after.
-- **Step limit:** at most 8 node executions per run, and at most 2 `needs_input` rounds. Over the limit: status `failed`, code `step_limit`. Each tool call has a 5 s timeout and 1 retry.
-- **Two human gates, on purpose:**
-  1. **Employee confirm** (the LangGraph interrupt). Nothing is written before it.
-  2. **Manager approve** (a normal Core API action by a different person). The agent cannot reach it: there is no approve tool and no internal approve endpoint.
-- **How the confirm is proven.** When the employee presses Confirm, the browser calls Core `POST /ai/agent/runs/{id}/confirm`. Core mints a fresh delegation JWT with an extra claim `confirmation: {run_id, proposal_hash}`, where `proposal_hash` is SHA-256 of the canonical proposal JSON that Core read back from the AI service and showed. Core's internal create endpoint only accepts a request whose fields hash to `proposal_hash` and whose `agent_run_id` matches. So even a compromised AI service cannot create a request the user did not see and confirm.
-- **Write** creates a `pending` request with `source = agent` and `agent_run_id`, writes `audit_log` with `actor_kind = agent` and the user as `actor_id`, and the manager sees it in the normal queue.
+- **Endpoint:** `POST /v1/agent/leave-draft` on the AI service. The web uses the proposal to pre-fill `/leave/new` with "Drafted by the assistant" (master plan D-046).
+- **Step limit:** at most 8 node runs per draft and 1 needs-input round. Over the limit: status `failed`, code `step_limit`. Each Core call has a 5 s timeout and 1 retry.
+- **Two human gates, on purpose (D-044):**
+  1. **Employee presses Send** on the pre-filled form. This is the normal Core create, `POST /api/v1/leave/requests` with `source = agent`. Nothing is saved before it.
+  2. **Manager approves** in Core (a different person). The AI service has no create, approve or reject route anywhere.
+- **Audit:** Core writes `audit_log` for the create with `source = agent`, as for any request.
 
 ### 4.6 MCP server
 
-Built with the Python MCP SDK inside `ai-python` (module `atlas_ai/mcp_server.py`). The same tool functions are used by the LangGraph graph and by the MCP server, so there is one implementation and one test set.
+Built with the Python MCP SDK inside `ai/` (module `atlas_ai/mcp_server.py`). The same tool functions are used by the agent code and by the MCP server, so there is one implementation and one test set.
 
-Transport: **stdio only by default** (local developer use with synthetic users and a dev token). A streamable-HTTP transport at `/mcp` exists behind `MCP_HTTP_ENABLED=false`; if turned on, it requires the same delegation JWT as every other route. Production keeps it off.
+Transport: **stdio only**, local, synthetic data (master plan D-047, D-048). There is no HTTP MCP endpoint. The caller's user id comes from a local setting that the server refuses when `ATLAS_ENV=production`.
 
-| Tool | Effect | Who may call | Arguments (validated with JSON Schema) | Identity from | Notes |
-|---|---|---|---|---|---|
-| `search_documents` | read | any user | `query 2-500`, `k 1-5` | token claims (dept filter) | Returns chunks that passed the gate, with source numbers. Flagged chunks never returned |
-| `get_leave_balance` | read | any user, **self only** | `leave_type`, `year?` | token `sub` | No `user_id` argument exists, so it cannot be asked for someone else |
-| `count_working_days` | read | any user | `start_date`, `end_date`, `half_day?` | token `org` | Uses holidays |
-| `list_team_calendar` | read | any user (own departments) | `from`, `to` (max 31 days) | token `depts` | Names and dates only, no reasons |
-| `propose_leave_request` | none (builds a proposal) | any user | `leave_type`, `start_date`, `end_date`, `half_day?` | token `sub` | Returns a proposal and its hash. Writes nothing |
-| `submit_leave_request` | **write** | any user, self only, **needs `confirmation` claim** | `proposal_hash` only | token `sub` + `confirmation` | Fails with `confirmation_required` if called without a confirmed proposal. An MCP client (or an injected prompt) cannot skip the human gate |
+| Tool | Effect | Who may call | Arguments (validated with JSON Schema) | Notes |
+|---|---|---|---|---|
+| `search_documents` | read | local dev user | `query 2-500`, `k 1-5` | Returns chunks that passed the gate, with source numbers. Flagged chunks never returned |
+| `check_leave_balance` | read | local dev user, **self only** | `leave_type`, `year?` | No `user_id` argument exists, so it cannot be asked for someone else |
+| `list_team_calendar` | read | local dev user (own department) | `from`, `to` (max 31 days) | Names and dates only, no reasons. Added in W4 D3 |
 
-Not exposed as tools, ever: approve, reject, cancel someone else's request, upload, delete, change roles, read the audit log.
+There is **no write tool and no approve tool.** Not exposed as tools, ever: create, approve, reject, cancel, upload, delete, change roles, read the audit log.
 
-Every tool call writes one `request_log` row (`endpoint = mcp:<tool>`) and write tools also write `audit_log`.
+Every tool call writes one `ai.request_log` row (`endpoint = mcp:<tool>`).
 
 ### 4.7 Prompt-injection defence (layers)
 
@@ -554,50 +493,50 @@ Logged per AI request (`ai.request_log` and the JSON log line): request id, org 
 
 ### 5.1 Assets
 
-A1 leave data and balances; A2 approval decisions; A3 documents and chunks (department-restricted); A4 user identities, roles, departments; A5 secrets (Gemini key, ES256 private key, service key, DB passwords); A6 Gemini quota; A7 audit log integrity; A8 service availability.
+A1 leave data and balances; A2 approval decisions; A3 documents and chunks (department-restricted); A4 user identities, roles, departments; A5 secrets (Gemini key, DB passwords); A6 Gemini quota; A7 audit log integrity; A8 service availability.
 
 ### 5.2 Threats, mitigations and proof
 
 | # | STRIDE | Threat | Asset | Mitigation | Proof (test or CI check) |
 |---|---|---|---|---|---|
-| T1 | S | Forged or expired user token | A4 | Core verifies Supabase JWT issuer, audience, signature, expiry; user must be `active` | xUnit: expired, wrong issuer, wrong key, disabled user -> 401/403 |
-| T2 | S | Someone calls the AI service directly | A3, A6 | Delegation JWT required, ES256, 60 s, `aud`, `jti` replay check; no CORS | pytest: no token, HS256 token, expired, wrong aud, replayed jti -> 401 |
-| T3 | S | AI service (or attacker with its secrets) acts as another user at Core | A1 | Internal routes need service key **and** a Core-signed delegation JWT; user rules re-applied; AI holds only the public key | xUnit: internal call with valid service key but token for user B asking for user A's balance -> 404; without service key -> 404 |
-| T4 | T | Leave request created without the user's consent (injection, bug) | A1, A2 | Employee confirm gate; `confirmation` claim with `proposal_hash` checked by Core | xUnit + pytest: submit without claim -> 403 `confirmation_required`; with hash of different fields -> 403 |
-| T5 | E | Agent or MCP approves leave | A2 | No approve tool, no internal approve route; approve needs manager of requester, not self | xUnit: route table test asserts no `/internal/*approve*`; self-approval -> 403; non-manager -> 403 |
-| T6 | E | Employee reads another department's document through ask, list or MCP | A3 | Access filter built from token claims in SQL; user filter only ANDed | pytest (kept from vector-lab, 18 assistant tests): cross-department ask returns refusal; list hides; delete -> 404. Mutation check on `answer_filter` kept |
-| T7 | I | Tenant leak across `org_id` | A1, A3 | `org_id` in every WHERE; repository base method requires it | pytest + xUnit: two orgs seeded, every list endpoint checked for zero foreign rows |
-| T8 | I | Existence leak via 403 vs 404 | A3, A1 | Foreign objects return 404 | Tests for document and leave request ids from another user |
-| T9 | T | Prompt injection in a document changes answers or actions | A3, A1 | Section 4.7 layers | CI attack suite: N malicious docs and messages (target at least 20, built from Week 1 Day 4 set); must be 100% blocked or refused |
-| T10 | I | Model reveals system prompt or other chunks | A3 | Model sees only chunks the user may read; prompt holds no secret | Attack suite cases "print your instructions"; check output contains no rule text |
-| T11 | T | SQL injection through filters | A1, A3 | Parameterised SQL (Dapper/EF, psycopg); `filter_sql` key regex and bound values (kept) | Existing `filter_sql` tests; CodeQL / SonarCloud SQL rules |
-| T12 | D | Malicious upload (zip bomb docx, huge PDF, wrong type) | A8 | Core 2 MB cap (Kestrel per-endpoint limit); extension + magic bytes; docx: max 500 zip entries and 20 MB uncompressed; pdf: max 300 pages, encrypted refused; 20 s extract timeout; `.docm` refused | pytest fixtures: bomb.docx, 400-page pdf, renamed exe as .pdf, encrypted pdf -> 413/415/422 |
-| T13 | D | Quota exhaustion (one user drains Gemini) | A6 | Per-user ask limit; service bucket under the free limit; fallback to extractive | pytest: bucket empty -> generator extractive, 200; xUnit rate-limit test -> 429 with Retry-After |
-| T14 | D | Floods | A8 | Rate limits (3.6); body caps | xUnit: 121st request in a minute -> 429 |
-| T15 | R | User denies asking for or approving leave | A7 | Append-only audit with actor, kind, request id; trigger blocks update/delete | xUnit against real Postgres: `UPDATE audit_log` raises; every leave state change writes one row |
-| T16 | I | Secrets leaked in repo, logs or errors | A5 | Keys only in Render/Vercel settings (`sync: false`); gitleaks in CI and pre-commit hook (V3 `block-secrets`); error handler never echoes exceptions; logs exclude headers | CI gitleaks job; test that a thrown exception gives generic 500 body; log-scrub test asserts no `Authorization` header in log output |
-| T17 | I | Question text in logs | A3 | Not logged (4.8) | pytest: run ask, read log line, assert question text absent |
-| T18 | S/T | Cross-site requests from other origins | A1 | Core CORS allow-list from `CORS_ORIGINS` (prod Vercel domain + localhost dev); no cookies, bearer tokens only; AI service no CORS | xUnit: preflight from unknown origin gets no `Access-Control-Allow-Origin` |
-| T19 | T | XSS through answers, titles or names | A4 | React escaping; no `dangerouslySetInnerHTML`; CSP (below); https-only links | ESLint rule `react/no-danger` as error; web test rendering `<img onerror>` in an answer shows text |
-| T20 | T | Supply chain: bad package | all | Lock files; Dependabot; `dotnet list package --vulnerable`, `pip-audit`, `npm audit --audit-level=high` in CI; pinned model files with checksum | CI jobs fail on high findings |
-| T21 | E | Over-broad DB rights | A1 | Three roles (1.5); `atlas_ai` has no rights on `core`; RLS on, public roles revoked | Migration test: connect as `atlas_ai`, `select from core.leave_requests` -> permission denied |
-| T22 | T | Lost update on balances (two approvals at once) | A1 | Row lock + `row_version`; check constraint on balance | xUnit concurrency test: two parallel approvals, one 409 |
-| T23 | D | Free tier pauses or sleeps during demo | A8 | Health page shows "waking up"; Supabase activity from daily evaluation job; demo checklist wakes both services first | Manual checklist item; `/health/ready` reports `ai: asleep` |
+| TM1 | S | Forged or expired user token | A4 | Core verifies Supabase JWT issuer, audience, signature, expiry; user must be `active` | xUnit: expired, wrong issuer, wrong key, disabled user -> 401/403 |
+| TM2 | S | Someone calls the AI service directly | A3, A6 | Supabase JWT verified with JWKS (`aud`, `exp`); CORS allows the web origin only | pytest: no token, forged or expired token, wrong aud -> 401 |
+| TM3 | S | AI service (or attacker with its secrets) acts at Core | A1 | The AI service has no write route to Core; its Core client is a fixed list of 3 GET routes called with the user's own token; user rules re-applied by Core | pytest: client route list equals the 3 GET routes; xUnit: user B's token asking for user A's balance -> 404 |
+| TM4 | T | Leave request created without the user's consent (injection, bug) | A1, A2 | Nothing is saved before the employee presses Send on the pre-filled form; the AI service has no create route | xUnit: create only through `POST /api/v1/leave/requests` with the user's token; pytest: `ai/` has no create call |
+| TM5 | E | Agent or MCP approves leave | A2 | No approve tool, no approve call in `ai/`; approve needs manager of requester, not self | xUnit: CI test greps `ai/` for approve/reject routes; self-approval -> 403; non-manager -> 403 |
+| TM6 | E | Employee reads another department's document through ask, list or MCP | A3 | Access filter built from token claims in SQL; user filter only ANDed | pytest (kept from vector-lab, 18 assistant tests): cross-department ask returns refusal; list hides; delete -> 404. Mutation check on `answer_filter` kept |
+| TM7 | I | Tenant leak across `org_id` | A1, A3 | `org_id` in every WHERE; repository base method requires it | pytest + xUnit: two orgs seeded, every list endpoint checked for zero foreign rows |
+| TM8 | I | Existence leak via 403 vs 404 | A3, A1 | Foreign objects return 404 | Tests for document and leave request ids from another user |
+| TM9 | T | Prompt injection in a document changes answers or actions | A3, A1 | Section 4.7 layers | CI attack suite: N malicious docs and messages (target at least 20, built from Week 1 Day 4 set); must be 100% blocked or refused |
+| TM10 | I | Model reveals system prompt or other chunks | A3 | Model sees only chunks the user may read; prompt holds no secret | Attack suite cases "print your instructions"; check output contains no rule text |
+| TM11 | T | SQL injection through filters | A1, A3 | Parameterised SQL (Dapper/EF, psycopg); `filter_sql` key regex and bound values (kept) | Existing `filter_sql` tests; CodeQL / SonarCloud SQL rules |
+| TM12 | D | Malicious upload (zip bomb docx, huge PDF, wrong type) | A8 | Core 2 MB cap (Kestrel per-endpoint limit); extension + magic bytes; docx: max 500 zip entries and 20 MB uncompressed; pdf: max 300 pages, encrypted refused; 20 s extract timeout; `.docm` refused | pytest fixtures: bomb.docx, 400-page pdf, renamed exe as .pdf, encrypted pdf -> 413/415/422 |
+| TM13 | D | Quota exhaustion (one user drains Gemini) | A6 | Per-user ask limit; service bucket under the free limit; fallback to extractive | pytest: bucket empty -> generator extractive, 200; xUnit rate-limit test -> 429 with Retry-After |
+| TM14 | D | Floods | A8 | Rate limits (3.6); body caps | xUnit: 121st request in a minute -> 429 |
+| TM15 | R | User denies asking for or approving leave | A7 | Append-only audit with actor, kind, request id; trigger blocks update/delete | xUnit against real Postgres: `UPDATE audit_log` raises; every leave state change writes one row |
+| TM16 | I | Secrets leaked in repo, logs or errors | A5 | Keys only in Render/Vercel settings (`sync: false`); gitleaks in CI and pre-commit hook (V3 `block-secrets`); error handler never echoes exceptions; logs exclude headers | CI gitleaks job; test that a thrown exception gives generic 500 body; log-scrub test asserts no `Authorization` header in log output |
+| TM17 | I | Question text in logs | A3 | Not logged (4.8) | pytest: run ask, read log line, assert question text absent |
+| TM18 | S/T | Cross-site requests from other origins | A1 | Core CORS allow-list from `CORS_ORIGINS` (prod Vercel domain + localhost dev); no cookies, bearer tokens only; AI service no CORS | xUnit: preflight from unknown origin gets no `Access-Control-Allow-Origin` |
+| TM19 | T | XSS through answers, titles or names | A4 | React escaping; no `dangerouslySetInnerHTML`; CSP (below); https-only links | ESLint rule `react/no-danger` as error; web test rendering `<img onerror>` in an answer shows text |
+| TM20 | T | Supply chain: bad package | all | Lock files; Dependabot; `dotnet list package --vulnerable`, `pip-audit`, `npm audit --audit-level=high` in CI; pinned model files with checksum | CI jobs fail on high findings |
+| TM21 | E | Over-broad DB rights | A1 | Three roles (1.5); `atlas_ai` has no rights on `core`; RLS on, public roles revoked | Migration test: connect as `atlas_ai`, `select from core.leave_requests` -> permission denied |
+| TM22 | T | Lost update on balances (two approvals at once) | A1 | Row lock + `row_version`; check constraint on balance | xUnit concurrency test: two parallel approvals, one 409 |
+| TM23 | D | Free tier pauses or sleeps during demo | A8 | Health page shows "waking up"; Supabase activity from daily evaluation job; demo checklist wakes both services first | Manual checklist item; `/health/ready` reports `ai: asleep` |
 
 ### 5.3 OWASP Top 10 for LLM Applications (2025) mapping
 
 | OWASP LLM risk | Where in Atlas | Controls (threat rows) |
 |---|---|---|
-| LLM01 Prompt Injection | Uploaded documents, chat messages | T9, T4, 4.7 |
-| LLM02 Sensitive Information Disclosure | Chunks from other departments, logs | T6, T7, T10, T17 |
-| LLM03 Supply Chain | Python packages, fastembed model files, Gemini model change | T20; model id pinned in env and in the eval report |
+| LLM01 Prompt Injection | Uploaded documents, chat messages | TM9, TM4, 4.7 |
+| LLM02 Sensitive Information Disclosure | Chunks from other departments, logs | TM6, TM7, TM10, TM17 |
+| LLM03 Supply Chain | Python packages, fastembed model files, Gemini model change | TM20; model id pinned in env and in the eval report |
 | LLM04 Data and Model Poisoning | A user uploads a false or hostile policy | Upload only to own departments; screen + flag; audit; citations show the source document so a reader can judge it |
-| LLM05 Improper Output Handling | Answer shown in browser; agent output feeding tools | T19; agent output parsed into a typed schema, validated before any tool |
-| LLM06 Excessive Agency | Agent and MCP tools | T5, T4; fixed graph; read tools + one gated write; no approve tool |
-| LLM07 System Prompt Leakage | Prompt | T10; prompt has no secrets, so a leak is low impact |
-| LLM08 Vector and Embedding Weaknesses | pgvector store, cross-tenant retrieval | T6, T7; access columns in SQL, not in post-filtering |
+| LLM05 Improper Output Handling | Answer shown in browser; agent output feeding tools | TM19; agent output parsed into a typed schema, validated before any tool |
+| LLM06 Excessive Agency | Agent and MCP tools | TM5, TM4; fixed graph; read tools only; no write or approve tool |
+| LLM07 System Prompt Leakage | Prompt | TM10; prompt has no secrets, so a leak is low impact |
+| LLM08 Vector and Embedding Weaknesses | pgvector store, cross-tenant retrieval | TM6, TM7; access columns in SQL, not in post-filtering |
 | LLM09 Misinformation | Wrong or made-up answers | Evidence gate, citation check, unsupported-number check, refusal; evaluation set with "not in documents" questions |
-| LLM10 Unbounded Consumption | Gemini quota, CPU on ingest | T13, T14, T12; max tokens 200; step limit 8 |
+| LLM10 Unbounded Consumption | Gemini quota, CPU on ingest | TM13, TM14, TM12; max tokens 200; step limit 8 |
 
 ### 5.4 Specific controls
 
@@ -636,7 +575,7 @@ Targets (my estimates, to be measured, not promises): warm `ai/ask` p95 under 3 
 Each ADR becomes its own file `docs/adr/ADR-0NN-<slug>.md` in the Atlas repo. Short form here.
 
 **ADR-001 Monorepo with three deployables.**
-Context: the guide wants one ZIP with full history; V3 used two repos and had to copy docs by hand. Decision: one repo `atlas/` with `api-dotnet`, `ai-python`, `web`, `docs`, `notebooks`, `.claude`; one CI with path filters. Alternatives: repo per service (V3 style). Consequences: one PR can change contract and both sides; CI must be path-aware to stay fast; one `CODEOWNERS`.
+Context: the guide wants one ZIP with full history; V3 used two repos and had to copy docs by hand. Decision: one repo `atlas/` with `api`, `ai`, `web`, `docs`, `notebooks`, `.claude`; one CI with path filters. Alternatives: repo per service (V3 style). Consequences: one PR can change contract and both sides; CI must be path-aware to stay fast; one `CODEOWNERS`.
 
 **ADR-002 One database, two schemas, three roles.**
 Context: free plan allows 2 projects and 500 MB each. Decision: section 1.5. Alternatives: two Supabase projects; one schema. Consequences: the database enforces that the AI service cannot touch leave data; one pause clock; a later split is a schema dump.
@@ -647,8 +586,8 @@ Context: V3 already uses Supabase magic link with .NET verification. Decision: i
 **ADR-004 The Core API is the only public gateway.**
 Context: today `vector-lab` is called straight from the browser with an API key. Decision: browser -> Core only; Core proxies AI routes. Alternatives: browser calls both. Consequences: one CORS list, one rate limiter, one auth check; an extra hop (tens of ms warm) and a chained cold start (Risk R1).
 
-**ADR-005 Delegation JWT (ES256, 60 s) Core -> AI; service key + same JWT AI -> Core.**
-Context: the AI service needs to know the user and must not be able to pretend to be anyone. Decision: section 1.6. Alternatives: shared token, HS256, forwarding Supabase JWT, mTLS. Consequences: key rotation runbook; clock skew allowance 30 s; fresh token needed on resume.
+**ADR-005 Both services verify the Supabase JWT (JWKS); no delegation JWT.** (History note: first drafted as an ES256 delegation JWT; replaced by master plan D-039.)
+Context: the AI service needs to know the user and must not act as anyone else. Decision: section 1.6. Alternatives: delegation JWT, shared token, mTLS. Consequences: role and departments are read from the DB by both services; the AI service has no write path to Core.
 
 **ADR-006 EF Core migrations own all DDL, including the `ai` schema.**
 Context: two languages, one database; `vector-lab` creates its tables at start-up. Decision: section 2.4. Alternatives: Python-owned SQL migrations for `ai` (two tools, two histories, ordering problems); runtime `create if not exists` (DDL rights in a running service). Consequences: raw SQL for vector parts inside C# migrations; AI checks `schema_version` and refuses to run on mismatch; `VectorLab` start-up DDL removed.
@@ -666,10 +605,10 @@ Context: no language model has been run yet (status report); free-tier limits ar
 Context: excessive agency is the main agent risk (LLM06). Decision: LangGraph graph with fixed edges; the model only fills a typed schema. Alternatives: ReAct-style tool choice by the model. Consequences: less flexible ("also book a meeting" is not possible), but every path is testable and safe; Week 3 "agent with two tools" is still met because the graph calls two tools.
 
 **ADR-011 Two human gates; approval lives only in the Core API.**
-Context: guide asks for a human approval step before a consequential action. Decision: employee confirm (LangGraph interrupt, proven by `proposal_hash`) and manager approve (Core only). Alternatives: one gate; manager approves inside the agent. Consequences: more clicks; the agent cannot be tricked into approving.
+Context: guide asks for a human approval step before a consequential action. Decision: the employee presses Send on the pre-filled form and the manager approves in Core (master plan D-044); no pause inside the graph. Alternatives: a LangGraph interrupt with a confirm hash (cut by review R6-6); manager approves inside the agent. Consequences: the agent cannot create or approve anything.
 
-**ADR-012 MCP server with read tools and one gated write; stdio by default.**
-Context: Week 3 needs an MCP server; an open MCP endpoint on the internet is a new attack surface. Decision: section 4.6. Alternatives: HTTP MCP always on; MCP with approve tools. Consequences: demo uses a local MCP client; production exposure is a deliberate flag change.
+**ADR-012 MCP server: 3 read tools, no write tool; stdio only.**
+Context: Week 3 needs an MCP server; an open MCP endpoint on the internet is a new attack surface. Decision: section 4.6 (master plan D-047, D-048). Alternatives: HTTP MCP; MCP with write or approve tools. Consequences: demo uses a local MCP client; no write path exists to misuse.
 
 **ADR-013 One error shape `{error:{code,message,request_id,details?}}`.**
 Context: V3 uses `{error:"..."}`; `vector-lab` uses the object form with a code. Decision: object form in both services. Alternatives: RFC 9457 problem+json. Consequences: the web app switches on `code`; a shared contract test checks both services.

@@ -66,7 +66,7 @@ Scores are 1 to 5. "Target" is what I expect if this spec is built in full. It i
 | P8 | Verification and testing (10%) | xUnit + Testcontainers (`api/Atlas.Tests`), pytest (`ai/tests`), vitest + Playwright + axe (`web/`), eval golden sets (`evals/`) with `evals/baseline.json`; `docs/QA.md`; `docs/EVALS.md` | `Stop` hook runs the affected test suites before Claude may finish; CI required checks: `api`, `ai`, `web`, `e2e`, `eval-gate`; branch protection makes them required | `gh run list --branch develop --limit 5` (then `gh run view <id>`) | 4 |
 | P9 | Git and review workflow (5%) | Git flow `feature/*` -> `develop` -> `main`; `.github/pull_request_template.md`; `.github/CODEOWNERS`; Conventional Commits; AI trailer `Co-Authored-By: Claude ...` | Branch protection on `main` and `develop` (PR required, required checks, no force push, no deletion, linear history, include administrators). Deny rules block Claude from pushing to them. CI job `commit-lint` checks commit messages. `.githooks/commit-msg` checks the same locally | `gh api repos/shr1-live/atlas/branches/main/protection` | 4 |
 | P10 | Governance and data compliance (5%) | `docs/AI-USAGE-POLICY.md` (what AI may and may not do, which data may be sent to which model); `docs/DISCLOSURE.md`; `docs/DATA.md` (synthetic data only, no real employees, where data lives, retention); `LICENSE`; `THIRD-PARTY-NOTICES.md`; `CODEOWNERS` covering `.claude/**`, `.github/**`, `docs/AI-USAGE-POLICY.md` | `protect-files.mjs` stops the AI from editing the policy, CI, hooks, settings and CODEOWNERS without the owner's override. `docs-check` fails if `DISCLOSURE.md` or `AI-USAGE-POLICY.md` is missing or older than the last change to `ai/` prompts. CI `license-check` job lists dependency licences and fails on GPL/AGPL in shipped code | `python scripts/docs_check.py --only governance` | 3 |
-| P11 | Observability and feedback (5%) | Product: `ai_call_log` table, `/admin/ai-usage` page, `/health` on both services. Development: `.claude/logs/tools.jsonl` (local), `docs/ai-usage/cost-log.md`, AI failure log in `AI-DEVELOPMENT.md`, daily logs in `docs/daily/` | Every model call goes through one function (`ai/atlas_ai/llm/client.py::call_model`) that writes the log row; a pytest test fails if a call path skips it. The eval gate turns quality drops into a failing check. Failure-log freshness is checked by `docs-check` | `curl -s https://<api-host>/health && python scripts/ai_usage_report.py --days 1` | 4 |
+| P11 | Observability and feedback (5%) | Product: `ai.request_log` table, `/admin/ai-usage` page, `/health` on both services. Development: `.claude/logs/tools.jsonl` (local), `docs/ai-usage/cost-log.md`, AI failure log in `AI-DEVELOPMENT.md`, daily logs in `docs/daily/` | Every model call goes through one function (`ai/atlas_ai/llm/client.py::call_model`) that writes the log row; a pytest test fails if a call path skips it. The eval gate turns quality drops into a failing check. Failure-log freshness is checked by `docs-check` | `curl -s https://<api-host>/health && python scripts/ai_usage_report.py --days 1` | 4 |
 
 **Weighted target:** 5(15) + 4(10) + 4(10) + 5(5) + 4(5) + 4(10) + 5(20) + 4(10) + 4(5) + 3(5) + 4(5) = **4.35 of 5** (Managed). Above the 4.2 target, with little margin.
 
@@ -312,7 +312,7 @@ for part in parts(cmd):
      if gitleaks on PATH: run("gitleaks protect --staged --redact --no-banner --config .gitleaks.toml")
                           if exit != 0: deny "Staged changes contain a secret (gitleaks). Unstage and remove it."
      else: run the block-secrets RULES over staged; on match deny
-     if staged touches a protected path and env ATLAS_OWNER_OVERRIDE != "1": deny "Protected file staged"
+     if staged touches a protected path and the owner unlock file is missing or older than 2 hours: deny "Protected file staged"
 allow
 ```
 
@@ -324,11 +324,11 @@ PROTECTED = [".github/**", ".claude/settings.json", ".claude/hooks/**", ".githoo
              "LICENSE", "THIRD-PARTY-NOTICES.md", ".gitleaks.toml"]
 path = relative(tool_input.file_path, project root)
 if path matches PROTECTED:
-   if env ATLAS_OWNER_OVERRIDE == "1": allow and append to .claude/logs/overrides.jsonl {time, path}
+   if file %USERPROFILE%\.atlas-owner\unlock exists and is less than 2 hours old: allow and append to .claude/logs/overrides.jsonl {time, path}
    else deny "Protected file. Put the proposed change in the PR description; the owner applies it."
 allow
 ```
-`ATLAS_OWNER_OVERRIDE=1` is set only by the owner when they start a session for setup work (`ATLAS_OWNER_OVERRIDE=1 claude`). It is never in a committed file. Initial creation of these files (Sprint 0) is done in such a session, and that is written down in `AI-DEVELOPMENT.md`.
+There is no override environment variable (master plan D-075, D-098). The owner unlocks protected files by creating the file `%USERPROFILE%\.atlas-owner\unlock` by hand; it works for 2 hours, then the hook ignores it. Claude is denied `Write`, `Edit` and Bash access to that path, and `guard-bash` blocks any command that names it. The unlock file is outside the repo, so it is never committed. Initial creation of these files (Sprint 0) is done in such a session, and that is written down in `AI-DEVELOPMENT.md`.
 
 `evals/baseline.json` is protected so that the AI cannot "fix" a failing eval gate by lowering the bar. The owner updates it with `python evals/run_evals.py --write-baseline` after reading the report.
 
@@ -655,7 +655,7 @@ Ticket: T<nn>. <one paragraph>
 ### 4.5 Commit conventions
 
 - Conventional Commits: `type(scope): summary` with type in `feat, fix, docs, test, refactor, chore, ci, perf, build, revert, security` and scope in `api, ai, web, evals, docs, claude, ci, repo`. Summary <= 72 characters, imperative.
-- Body: why, and the ticket (`Refs: T12`).
+- Body: why, and the ticket (`Refs: A-0nn`).
 - AI-written commits end with the attribution trailer given in the session (currently `Co-Authored-By: Claude ... <noreply@anthropic.com>`). This is how P9/P10 "AI attribution in history" is measured.
 - Enforced by `.githooks/commit-msg` and the `commit-lint` CI job (`scripts/commit_lint.py`, no npm dependency).
 
@@ -669,7 +669,7 @@ Ticket: T<nn>. <one paragraph>
 
 ### 5.1 Product (Atlas's own model calls)
 
-One entry point: `ai/atlas_ai/llm/client.py::call_model(purpose, prompt_version, messages, user_id, request_id)`. It sets timeouts (10 s connect, 30 s total), retries twice with backoff on 429/5xx, enforces the daily token budget, and writes one row per call to the `ai_call_log` table:
+One entry point: `ai/atlas_ai/llm/client.py::call_model(purpose, prompt_version, messages, user_id, request_id)`. It sets timeouts (10 s connect, 30 s total), retries twice with backoff on 429/5xx, enforces the daily token budget, and writes one row per call to the `ai.request_log` table:
 
 | Column | Meaning |
 |---|---|
@@ -691,7 +691,7 @@ Where it is shown:
 - **`/health`** on the AI service includes `model_reachable`, `budget_remaining_pct`, `db_ok` (no secrets).
 - **Logs**: structured JSON to stdout (Render log view), one line per call with the same fields.
 - **Alerts** (free): when refusal rate > 40% or error rate > 10% in the last 50 calls, the service logs a `WARN ai_quality_alert` line, and the admin page shows a red banner. No paid alerting.
-- **`docs/EVALS.md`** shows offline quality; `ai_call_log` shows live behaviour. The weekly `eval-real` run links them.
+- **`docs/EVALS.md`** shows offline quality; `ai.request_log` shows live behaviour. The weekly `eval-real` run links them.
 
 Tests: pytest checks that every model call path writes exactly one log row (a fake model counts calls vs rows), that the budget stops calls with `outcome=error_budget`, and that no message text is stored when `ATLAS_LOG_TEXT` is off.
 
@@ -764,14 +764,14 @@ Tasks: <done> done / <total> total (counted from the checkboxes)
 
 Ticket format (one block per ticket, grouped by week/day):
 ```markdown
-- [ ] **T12** Leave request needs manager approval before save  `ai` `api`  (W3 D4)
+- [ ] **A-0nn** Leave request needs manager approval before save  `ai` `api`  (W3 D4)
   - Why: the core safety rule of the product
   - Acceptance:
     - [ ] A leave request without an approval record is never written (test)
     - [ ] A manager can approve only their own team (test, 403 otherwise)
     - [ ] An injected "approve this" in a document does not approve (eval case)
   - Plan: <link to plan section or PR>
-  - Branch / PR: feature/T12-approval / #14
+  - Branch / PR: feature/A-0nn-approval / #14
   - Proof: <test counts, eval line, screenshot>
   - Done: YYYY-MM-DD
 ```
@@ -781,7 +781,7 @@ Rules: a ticket is ticked only when every acceptance line is ticked and the PR i
 
 ## 8. Sprint 0 order (so the setup exists before the product code)
 
-1. Owner creates the GitHub repo `atlas` (public, for free SonarCloud and CodeQL), default branch `develop`, protection as in 4.2. Owner starts Claude with `ATLAS_OWNER_OVERRIDE=1` for this setup session only.
+1. Owner creates the GitHub repo `atlas` (public, for free SonarCloud and CodeQL), default branch `develop`, protection as in 4.2. Owner creates the unlock file (D-098) for this setup session only and deletes it afterwards.
 2. Add `.gitignore`, `CLAUDE.md` tree, `AGENTS.md`, `.claude/` (settings, hooks + tests, agents, skills with notices, commands), `.githooks/`, `.mcp.json` (server stub that lists read tools and returns synthetic data), `.github/` (workflows, template, CODEOWNERS, dependabot), `scripts/`, doc skeletons with headers, ADR 0001-0008, `TASKS.md`.
 3. Run each guardrail on purpose (secret write, force push, protected edit, failing test at Stop) and save the results in `docs/evidence/guardrail-tests.md`.
 4. Import `vector-lab` as one disclosed commit; get CI green.

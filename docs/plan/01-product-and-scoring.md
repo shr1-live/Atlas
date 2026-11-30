@@ -53,7 +53,7 @@ Each criterion is written so a test can check it. "API" means the .NET core API;
 **US-04 Upload a document.** As an admin, I upload a txt, md, pdf or docx file and choose which departments may see it.
 - AC1: Given a valid file up to the size limit, when uploaded, then it is split into chunks, stored with embeddings, and listed with status "Ready" and its chunk count.
 - AC2: Given a file of another type (for example `.exe`, or a `.pdf` whose bytes are not a PDF), when uploaded, then it is rejected with 400 and nothing is stored.
-- AC3: Given a file over the size limit (ASSUMPTION: 5 MB), when uploaded, then it is rejected with 413.
+- AC3: Given a file over the size limit (2 MB, master plan D-030), when uploaded, then it is rejected with 413.
 - AC4: Given a pdf with no text layer (scanned image), when uploaded, then the status is "No text found" and it is not searchable.
 
 **US-05 Access by department.** As an admin, I limit a document to departments.
@@ -295,7 +295,7 @@ Only the ones that change the plan:
 
 ## Assumptions in this file (summary)
 - File names and repository layout in section 4 (no repository exists yet).
-- Size limit 5 MB, model timeout 15 s, about 40 evaluation cases.
+- Size limit 2 MB, model timeout 15 s, about 40 evaluation cases.
 - One company, a few teams, one manager per team.
 - A SessionStart hook, a docs-check script and an endpoint-rule scan test are possible as described.
 - The audit reads one repository.
