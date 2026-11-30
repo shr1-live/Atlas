@@ -1,18 +1,17 @@
 # Vector lab (Week 2, Day 3: vector search), Postgres + pgvector
 
-Vector retrieval with metadata filters, built from LangChain parts. **This branch uses Postgres with pgvector (the primary store; Supabase works).**
-The Chroma version (offline, no database server) is on the branch `feature/week2-day3-vector-chroma-local`. Switch with `git switch <branch>`.
+Vector retrieval with metadata filters, built with small local helpers (no LangChain; see `../HISTORY-vector-lab.md`). **It uses Postgres with pgvector (Supabase works).**
 
 | Part | What | Where |
 |---|---|---|
 | Vector database | **Postgres + pgvector**: HNSW index (cosine), generated full-text column, JSONB metadata, row security on | `app/engine.py`, `sql/001_vector_chunks_384.sql` |
 | Embeddings | `BAAI/bge-small-en-v1.5` (384 numbers, quantized ONNX through fastembed, CPU, no key); model name stored on every row | `BgeEmbeddings` |
-| Chunking | LangChain `RecursiveCharacterTextSplitter` (400 characters, overlap 60), stable chunk ids | `VectorLab.ingest` |
+| Chunking | local `RecursiveCharacterTextSplitter` in `app/textsplit.py` (same algorithm as langchain-text-splitters; 400 characters, overlap 60), stable chunk ids | `VectorLab.ingest` |
 | Search | semantic (vector), keyword (Postgres full-text), hybrid (reciprocal rank fusion); Top-K; metadata filter as bound SQL parameters | `VectorLab.search`, `filter_sql` |
-| Pipeline | LangGraph: plan (filter from the question) -> route by mode -> search -> evidence gate | `app/graph.py` |
+| Pipeline | Plain functions: plan (filter from the question) -> route by mode -> search -> evidence gate | `app/graph.py` |
 | HTTP API | FastAPI: `/search`, `/documents`, `/stats` | `app/server.py` |
 | Evaluation | 25 fixed questions, mode x K, filter effect, threshold, latency, index scale | `run_eval.py` |
-| Tests | 48 tests on the real model and a real Postgres | `tests/` |
+| Tests | 81 original tests on the real model and a real Postgres, plus splitter and pipeline tests added in Atlas | `tests/` |
 
 ## Set up with Supabase
 

@@ -7,4 +7,4 @@ Changes made on import:
 - Requirements pinned to the versions the 81 tests ran with.
 - Not copied: `data/pg` (a 650 MB local Postgres data folder), `.venv`, `.install.log`, `results/`, run logs.
 
-Check: `cd ai/vector_lab && python -m pytest -q` gave `81 passed` on 2026-11-30 (local Postgres started by pgserver).
+Check: `cd ai/vector_lab && python -m pytest -q` gave `94 passed` (81 original plus 13 new splitter and pipeline tests) on 2026-11-30 (local Postgres started by pgserver).
