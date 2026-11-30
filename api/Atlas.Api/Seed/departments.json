@@ -1,0 +1,17 @@
+[
+  {
+    "id": "dept-engineering",
+    "name": "Engineering",
+    "org_id": "org-example-ltd"
+  },
+  {
+    "id": "dept-sales",
+    "name": "Sales",
+    "org_id": "org-example-ltd"
+  },
+  {
+    "id": "dept-hr",
+    "name": "HR",
+    "org_id": "org-example-ltd"
+  }
+]

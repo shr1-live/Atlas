@@ -1,0 +1,14 @@
+[
+  {
+    "default_days": 25,
+    "id": "leave-annual",
+    "name": "annual",
+    "paid": true
+  },
+  {
+    "default_days": 10,
+    "id": "leave-sick",
+    "name": "sick",
+    "paid": true
+  }
+]
