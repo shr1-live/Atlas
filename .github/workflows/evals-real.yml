@@ -1,0 +1,35 @@
+name: evals-real
+
+# Manual only. Never runs on pull requests. Uses the real Gemini model (free-tier quota).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  evals-real:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check for eval runner and key
+        id: has
+        run: |
+          if [ -f evals/run_evals.py ] && [ -n "$GEMINI_API_KEY" ]; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping: evals/run_evals.py missing or GEMINI_API_KEY not set."
+          fi
+      - uses: actions/setup-python@v6
+        if: steps.has.outputs.found == 'true'
+        with:
+          python-version: "3.12"
+      - name: Run real-model evals
+        if: steps.has.outputs.found == 'true'
+        run: |
+          if [ -f ai/requirements.lock ]; then pip install -r ai/requirements.lock; fi
+          python evals/run_evals.py --real-model

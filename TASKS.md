@@ -19,7 +19,8 @@ Assumed defaults until the owner says otherwise (A-001): name Atlas, folder `D:\
 - [ ] A-009 [owner] Install gitleaks (user-level install is enough) and run `git config core.hooksPath .githooks` in the repo | needs: A-003b | check: `gitleaks version`; a staged fake key is blocked on purpose
 - [ ] A-010 [owner] Install native Postgres 16 with pgvector on D: (not on C:) | needs: A-002b | check: `psql --version`; `scripts/check-machine.ps1` shows PASS
 - [ ] A-101 [claude] The 3 hooks (`block-secrets`, `guard-bash`, `protect-files`) with tests and the owner-unlock rule (D-098) | needs: A-003b | check: `python -m pytest .claude/hooks/tests`
-- [ ] A-004 [claude] CI: `ci.yml`, `security.yml`, `evals-real.yml` | needs: A-003b | check: `actionlint` or a green run after the repo is on GitHub
+- [x] A-004 [claude] CI: `ci.yml`, `security.yml`, `evals-real.yml` | needs: A-003b | check: `actionlint` or a green run after the repo is on GitHub
+  - Proof: 4 workflow/config files parse with PyYAML 2026-11-30; action tags checked with `git ls-remote`. NOT run: actionlint (not installed), any workflow on GitHub. Missing jobs (migration, keep-warm, commit-lint, license-check, e2e) are later tickets.
 - [ ] A-005 [opencode] Import `vector-lab` into `ai/` as one disclosed commit, pin requirements, drop langchain | needs: A-003b | check: `cd ai && python -m pytest -q` (exact count)
 - [ ] A-006 [opencode] Synthetic seed script, run twice, counts equal | needs: A-005 | check: `python scripts/seed.py --check`
 - [ ] A-007 [owner] Spikes with real keys: Gemini quota, Supabase pgvector, Render cold start, memory on a 2 MB ingest | needs: A-003b | check: results in `docs/evidence/spikes.md`
