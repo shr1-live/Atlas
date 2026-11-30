@@ -6,7 +6,7 @@ Layout: `src/api/` (typed client: `real.ts`, `mock.ts`, `types.ts`, `errors.ts`)
 ## Run (from `web/`)
 - `npm run dev:mock` (fake data, no backend), `npm run dev` (real).
 - `npm run typecheck`, `npm test` (vitest), `npm run build` (typecheck + build). All must pass before a push; report exact counts.
-- The UI has not been checked in a browser yet (TASKS B-141). Do not claim it was.
+- Browser pass done in mock mode with Chromium only (TASKS B-141, `docs/evidence/w5-browser/`). Not checked: real backend, Safari, Firefox, real devices, screen readers.
 
 ## Hard rules
 - The UI only shows what the API returns. The API enforces every permission; hiding a button is not security. Do not trust a role you stored or typed in the browser.
