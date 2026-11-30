@@ -1,6 +1,6 @@
 # Atlas tasks
 
-Last updated: 2026-11-30 (A-005 done on branch ticket/A-005)
+Last updated: 2026-11-30 (A-006 done on branch ticket/A-006)
 Task count: see `python scripts/pipeline/queue.py status` (counted from the checkboxes; recount after every change)
 
 Format: `- [ ] ID [worker] title | needs: IDs | check: command`. Workers: `claude`, `opencode`, `owner`, `any`. Detail for every ticket: `docs/plan/05-delivery-and-qa.md` and `docs/plan/00-master-plan.md` section 6. Tick a ticket only with proof written below it.
@@ -25,7 +25,8 @@ Assumed defaults until the owner says otherwise (A-001): name Atlas, folder `D:\
   - Proof: 4 workflow/config files parse with PyYAML 2026-11-30; action tags checked with `git ls-remote`. NOT run: actionlint (not installed), any workflow on GitHub. Missing jobs (migration, keep-warm, commit-lint, license-check, e2e) are later tickets.
 - [x] A-005 [opencode] Import `vector-lab` into `ai/` as one disclosed commit, pin requirements, drop langchain | needs: A-003b | check: `cd ai/vector_lab && python -m pytest -q` (exact count)
   - Proof (2026-11-30): `ai/vector_lab/` imported from FDE-Learning-Tracker-api/vector-lab as one disclosed commit; langchain and langgraph removed (local splitter identical to the original on 1,205 generated texts); `cd ai/vector_lab && python -m pytest -q` = 94 passed (81 original + 13 added for the splitter and pipeline; 59 s, local pgserver Postgres); requirements pinned; DISCLOSURE.md and ai/HISTORY-vector-lab.md updated. CI run of the 81 tests waits for the repo (A-100).
-- [ ] A-006 [opencode] Synthetic seed script, run twice, counts equal | needs: A-005 | check: `python scripts/seed.py --check`
+- [x] A-006 [opencode] Synthetic seed script, run twice, counts equal | needs: A-005 | check: `python scripts/seed.py --check`
+  - Proof (2026-11-30, checked by the lead, built by opencode): `python scripts/seed.py --check` = CHECK OK, equal counts both runs (16 people, 8 documents, 3 poisoned test documents kept out of non-test loads, 32 balances, 8 requests, 6 holidays); output files byte-identical across two runs (same md5); `--env prod` without `--i-know` exits 2; only example.com emails; `pytest scripts/tests/test_seed.py` = 1 passed; docs/data/seed-summary.md written. The database load path waits for the repo and DB (A-081, A-010).
 - [ ] A-007 [owner] Spikes with real keys: Gemini quota, Supabase pgvector, Render cold start, memory on a 2 MB ingest | needs: A-003b | check: results in `docs/evidence/spikes.md`
 - [x] A-008 [claude] Day-one docs: AI-DEVELOPMENT.md, DISCLOSURE.md, QA.md, EVALS.md, 5 sample eval cases | needs: A-003b | check: `python scripts/docs_check.py`
   - Proof: `python scripts/docs_check.py` printed PASS x3 (exit 0) 2026-11-30. Plan-folder links are skipped until A-080 fixes them. 7 of the 12 docs still missing (allowed list in the script). Failure-log dates for history rows are the report date, not the true day.
