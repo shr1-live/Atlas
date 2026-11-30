@@ -370,6 +370,7 @@ public class LeaveDecisionTests(AtlasFactory f) : IClassFixture<AtlasFactory>
     }
 
     [Fact]
+    [Trait("Category", "Threat")]
     public async Task Manager_cannot_decide_a_request_of_someone_else_s_team_it_is_404()
     {
         var id = await L.Make(f.ClientFor(Ids.Priya), 0);
@@ -379,6 +380,7 @@ public class LeaveDecisionTests(AtlasFactory f) : IClassFixture<AtlasFactory>
     }
 
     [Fact]
+    [Trait("Category", "Threat")]
     public async Task Employee_cannot_approve_or_reject_it_is_403()
     {
         var id = await L.Make(f.ClientFor(Ids.Victor), 0);
@@ -389,6 +391,7 @@ public class LeaveDecisionTests(AtlasFactory f) : IClassFixture<AtlasFactory>
     }
 
     [Fact]
+    [Trait("Category", "Threat")]
     public async Task Employee_cannot_approve_own_request()
     {
         var c = f.ClientFor(Ids.Zeno);
@@ -397,6 +400,7 @@ public class LeaveDecisionTests(AtlasFactory f) : IClassFixture<AtlasFactory>
     }
 
     [Fact]
+    [Trait("Category", "Threat")]
     public async Task Manager_cannot_approve_own_request_it_is_403_self_approval()
     {
         var max = f.ClientFor(Ids.Max);
@@ -461,6 +465,7 @@ public class LeaveDecisionTests(AtlasFactory f) : IClassFixture<AtlasFactory>
     }
 
     [Fact]
+    [Trait("Category", "Threat")]
     public async Task Approving_twice_is_409_and_the_balance_moves_only_once()
     {
         var id = await L.Make(f.ClientFor(Ids.Rhea), 0);
@@ -598,6 +603,7 @@ public class LeaveDecisionTests(AtlasFactory f) : IClassFixture<AtlasFactory>
     }
 
     [Fact]
+    [Trait("Category", "Threat")]
     public void The_ai_service_has_no_path_to_the_decision_routes()
     {
         var dir = AppContext.BaseDirectory;
@@ -755,6 +761,7 @@ public class LeavePostgresTests
     private static string? Cs => Environment.GetEnvironmentVariable("ATLAS_TEST_DB");
 
     [FactIfEnv("ATLAS_TEST_DB")]
+    [Trait("Category", "Threat")]
     public async Task Parallel_approvals_give_one_success_and_the_rest_409()
     {
         using var pg = new PgAtlasFactory(Cs!);

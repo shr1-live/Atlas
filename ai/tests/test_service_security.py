@@ -2,6 +2,7 @@
 import json
 import time
 
+import pytest
 from cryptography.hazmat.primitives.asymmetric import ec
 
 from atlas_ai.service.logs import REQUEST_LOG_FIELDS
@@ -24,9 +25,15 @@ def test_malformed_tokens_401(env):
         assert env.client.post("/v1/ask", json={"question": LEAVE_Q}, headers=h).status_code == 401
 
 
+@pytest.mark.threat
+
+
 def test_expired_token_401(env):
     h = env.h(exp=int(time.time()) - 10)
     assert env.client.post("/v1/ask", json={"question": LEAVE_Q}, headers=h).status_code == 401
+
+
+@pytest.mark.threat
 
 
 def test_bad_audience_401(env):
@@ -54,6 +61,9 @@ def test_hs256_token_rejected(env):
     tok = env.token(key="a-shared-secret-of-32-bytes-or-more!!", alg="HS256")
     r = env.client.post("/v1/ask", json={"question": LEAVE_Q}, headers={"Authorization": f"Bearer {tok}"})
     assert r.status_code == 401
+
+
+@pytest.mark.threat
 
 
 def test_alg_none_rejected(env):
@@ -87,6 +97,9 @@ def test_unknown_and_disabled_users_403(env):
     r = env.client.get("/v1/documents", headers=env.h("u-off"))
     assert r.status_code == 403 and r.json()["error"]["code"] == "account_disabled"
     assert env.client.get("/v1/documents", headers=env.h("u-ghost")).status_code == 403
+
+
+@pytest.mark.threat
 
 
 def test_role_comes_from_lookup_not_token(env):
@@ -148,6 +161,7 @@ def test_500_has_no_stack_trace(env):
 
 
 # ---------- logs ----------
+@pytest.mark.threat
 def test_request_log_has_no_text(env):
     env.ask(SECRET_Q)                       # refused: the marker words are not in any document
     r = env.ask()
