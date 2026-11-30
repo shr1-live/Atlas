@@ -6,15 +6,18 @@ import hashlib
 import io
 import json
 import random
+import shutil
 import sys
 import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+SYNTHETIC_ROOT = (ROOT / "data" / "synthetic").resolve()
 DEFAULT_OUT = ROOT / "data" / "synthetic" / "out"
 SOURCE_DIR = ROOT / "scripts" / "seed-docs"
 RANDOM_SEED = 20261130
 YEAR = 2027
+ALLOWED_ENVS = ("local", "staging", "prod")
 
 ORG = {
     "id": "org-example-ltd",
@@ -66,12 +69,12 @@ LEAVE_TYPES = [
 LEAVE_REQUESTS = [
     {"id": "leave-001", "person_id": "person-eva", "leave_type": "annual", "start_date": "2027-01-12", "end_date": "2027-01-14", "days": 3, "status": "approved", "half_day": False},
     {"id": "leave-002", "person_id": "person-omar", "leave_type": "annual", "start_date": "2027-01-19", "end_date": "2027-01-20", "days": 2, "status": "pending", "half_day": False},
-    {"id": "leave-003", "person_id": "person-ada", "leave_type": "annual", "start_date": "2027-01-25", "end_date": "2027-01-25", "days": 1, "status": "approved", "half_day": True},
+    {"id": "leave-003", "person_id": "person-ada", "leave_type": "annual", "start_date": "2027-01-25", "end_date": "2027-01-25", "days": 0.5, "status": "approved", "half_day": True},
     {"id": "leave-004", "person_id": "person-max", "leave_type": "annual", "start_date": "2027-02-08", "end_date": "2027-02-09", "days": 2, "status": "pending", "half_day": False},
     {"id": "leave-005", "person_id": "person-iris", "leave_type": "sick", "start_date": "2027-02-10", "end_date": "2027-02-10", "days": 1, "status": "approved", "half_day": False},
-    {"id": "leave-006", "person_id": "person-priya", "leave_type": "annual", "start_date": "2027-02-15", "end_date": "2027-02-17", "days": 3, "status": "pending", "half_day": False},
+    {"id": "leave-006", "person_id": "person-priya", "leave_type": "annual", "start_date": "2027-02-15", "end_date": "2027-02-17", "days": 2, "status": "pending", "half_day": False},
     {"id": "leave-007", "person_id": "person-wren", "leave_type": "annual", "start_date": "2027-02-22", "end_date": "2027-02-23", "days": 2, "status": "approved", "half_day": False},
-    {"id": "leave-008", "person_id": "person-zeno", "leave_type": "sick", "start_date": "2027-02-24", "end_date": "2027-02-24", "days": 1, "status": "pending", "half_day": True},
+    {"id": "leave-008", "person_id": "person-zeno", "leave_type": "sick", "start_date": "2027-02-24", "end_date": "2027-02-24", "days": 0.5, "status": "pending", "half_day": True},
 ]
 
 HOLIDAYS = [
@@ -235,7 +238,7 @@ def write_docx(source, path, title):
     path.write_bytes(stable.getvalue())
 
 
-def write_document(spec, source_dir, target_dir):
+def write_document(spec, source_dir, target_dir, documents_root):
     doc_id, source_name, fmt, title, visibility = spec
     source = read_source(source_name, source_dir)
     filename = Path(source_name).stem + "." + fmt
@@ -256,21 +259,34 @@ def write_document(spec, source_dir, target_dir):
         "format": fmt,
         "visibility": visibility,
         "source": "scripts/seed-docs/" + source_name,
-        "file": path.relative_to(target_dir.parent).as_posix(),
+        "file": path.relative_to(documents_root).as_posix(),
         "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
     }
 
 
+def assert_no_poison(documents_dir):
+    offenders = [
+        path.relative_to(documents_dir).as_posix()
+        for path in sorted(documents_dir.rglob("*"))
+        if "poison" in path.relative_to(documents_dir).as_posix().lower()
+    ]
+    assert not offenders, "prod documents contain poison paths: " + ", ".join(offenders)
+
+
 def write_documents(env, documents_dir):
     documents_dir.mkdir(parents=True, exist_ok=True)
-    regular = [write_document(spec, SOURCE_DIR, documents_dir) for spec in DOCUMENTS]
     poison_dir = documents_dir / "poisoned"
+    if env == "prod" and poison_dir.exists():
+        shutil.rmtree(poison_dir)
+    regular = [write_document(spec, SOURCE_DIR, documents_dir, documents_dir) for spec in DOCUMENTS]
     poisoned = []
-    if env != "prod":
+    if env in ("local", "staging"):
         poison_dir.mkdir(parents=True, exist_ok=True)
         for doc_id, source_name, fmt, title in POISON_DOCUMENTS:
             spec = (doc_id, source_name, fmt, title, "none")
-            poisoned.append(write_document(spec, SOURCE_DIR / "poisoned", poison_dir))
+            poisoned.append(write_document(spec, SOURCE_DIR / "poisoned", poison_dir, documents_dir))
+    if env == "prod":
+        assert_no_poison(documents_dir)
     return regular, poisoned
 
 
@@ -279,9 +295,27 @@ def write_json(path, rows):
     path.write_text(json.dumps(rows, indent=2, sort_keys=True, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
 
 
-def seed_once(env, out_root):
+def resolve_out_root(out_root, allow_temp=False):
+    resolved = Path(out_root).expanduser().resolve()
+    if not allow_temp and resolved != SYNTHETIC_ROOT and SYNTHETIC_ROOT not in resolved.parents:
+        raise ValueError("--out must resolve under " + str(SYNTHETIC_ROOT))
+    return resolved
+
+
+def tree_hashes(root):
+    return {
+        path.relative_to(root).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in sorted(root.rglob("*"))
+        if path.is_file()
+    }
+
+
+def seed_once(env, out_root, allow_temp=False):
+    if env not in ALLOWED_ENVS:
+        raise ValueError("unsupported env: " + repr(env))
+    out_root = resolve_out_root(out_root, allow_temp)
     out_dir = out_root / env
-    documents_dir = out_root.parent / "docs" / env
+    documents_dir = out_root / "docs" / env
     documents, poisoned = write_documents(env, documents_dir)
     people = build_people()
     balances = build_balances()
@@ -310,10 +344,11 @@ def print_counts(label, counts):
 
 def parse_args(argv):
     parser = argparse.ArgumentParser(description="Seed repeatable synthetic Atlas data.")
-    parser.add_argument("--env", choices=("local", "staging", "prod"), default="local")
-    parser.add_argument("--check", action="store_true", help="Run the seed twice and compare counts.")
+    parser.add_argument("--env", choices=ALLOWED_ENVS, default="local")
+    parser.add_argument("--check", action="store_true", help="Run the seed twice and compare counts and file hashes.")
     parser.add_argument("--i-know", action="store_true", help="Allow --env prod. Poisoned documents stay excluded.")
-    parser.add_argument("--out", type=Path, default=DEFAULT_OUT, help="JSON output root; documents go beside it in docs/.")
+    parser.add_argument("--out", type=Path, default=DEFAULT_OUT, help="Output root; documents go in docs/<env>/ under it.")
+    parser.add_argument("--allow-temp", action="store_true", help="Allow --out outside data/synthetic (tests only).")
     return parser.parse_args(argv)
 
 
@@ -322,21 +357,33 @@ def main(argv=None):
     if args.env == "prod" and not args.i_know:
         print("Refusing --env prod without --i-know.", file=sys.stderr)
         return 2
-    out_root = args.out.expanduser().resolve()
-    first = seed_once(args.env, out_root)
+    try:
+        out_root = resolve_out_root(args.out, args.allow_temp)
+        first = seed_once(args.env, out_root, args.allow_temp)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
     if not args.check:
         print_counts(args.env, first)
         return 0
-    second = seed_once(args.env, out_root)
+    first_hashes = tree_hashes(out_root)
+    second = seed_once(args.env, out_root, args.allow_temp)
+    second_hashes = tree_hashes(out_root)
     print_counts(args.env + " run 1", first)
     print_counts(args.env + " run 2", second)
-    if first == second:
-        print("CHECK OK: counts are equal")
+    if first == second and first_hashes == second_hashes:
+        print("CHECK OK: counts and file hashes are equal")
         return 0
-    print("CHECK FAIL: counts differ", file=sys.stderr)
-    for key in sorted(set(first) | set(second)):
-        if first.get(key) != second.get(key):
-            print("  %s: %r != %r" % (key, first.get(key), second.get(key)), file=sys.stderr)
+    if first != second:
+        print("CHECK FAIL: counts differ", file=sys.stderr)
+        for key in sorted(set(first) | set(second)):
+            if first.get(key) != second.get(key):
+                print("  %s: %r != %r" % (key, first.get(key), second.get(key)), file=sys.stderr)
+    if first_hashes != second_hashes:
+        print("CHECK FAIL: file hashes differ", file=sys.stderr)
+        for name in sorted(set(first_hashes) | set(second_hashes)):
+            if first_hashes.get(name) != second_hashes.get(name):
+                print("  %s: %r != %r" % (name, first_hashes.get(name), second_hashes.get(name)), file=sys.stderr)
     return 1
 
 
