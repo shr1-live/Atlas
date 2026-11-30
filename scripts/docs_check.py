@@ -32,11 +32,7 @@ EXPECTED = [
 ]
 # Not written yet. Remove an entry when its file is created.
 ALLOWED_MISSING = {
-    "docs/README.md",
-    "docs/PRODUCT.md",
     "docs/API-CONTRACT.md",
-    "SECURITY.md",
-    "docs/RUNBOOK.md",
 }
 MAX_AGE_DAYS = 7
 
