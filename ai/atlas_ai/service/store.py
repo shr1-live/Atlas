@@ -140,6 +140,12 @@ class VectorLabRetriever:
 
     `lab` is any object with .search(question, mode, k, flt) -> (hits, timing) where hits have
     .doc_id, .title, .text, .score (a VectorLab does). Not run against a real database yet.
+
+    Metadata sync: the vector_lab metadata (department, visibility, flagged) is written when a
+    document is indexed. It can go stale after set_status or a visibility change. This adapter
+    does NOT re-sync it; the guard is the answer-time check in AskPipeline (store.get for every
+    hit, drop hits that are gone, flagged or not visible to the caller). Re-index on change when
+    the real `ai` schema replaces the metadata filter with SQL columns.
     """
 
     def __init__(self, lab, mode: str = "semantic"):

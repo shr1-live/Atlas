@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from fastapi import Depends, FastAPI, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
@@ -28,7 +29,8 @@ from .config import Settings
 from .errors import ApiError, error_body
 from .extract import ALLOWED, extract_text, file_kind
 from .injection import scan
-from .limits import DailyCounter, InMemoryDailyCounter, InMemoryRateLimiter, RateLimiter
+from .limits import (DailyCounter, FailureLimiter, InMemoryDailyCounter, InMemoryRateLimiter,
+                     RateLimiter)
 from .logs import AuditLog, FeedbackStore, RequestLog
 from .store import AccessScope, DocRecord, KnowledgeStore, new_record, visible_to
 
@@ -57,6 +59,7 @@ class Services:
     audit: AuditLog = field(default_factory=AuditLog)
     feedback: FeedbackStore = field(default_factory=FeedbackStore)
     ready_check: Callable[[], dict] = lambda: {"db": "fake"}
+    auth_failures: FailureLimiter | None = None  # built from settings when not given
 
 
 class _BodyTooLarge(Exception):
@@ -75,11 +78,14 @@ class _Middleware:
             return
         t0 = time.perf_counter()
         headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope["headers"]}
-        rid = headers.get("x-request-id", "")
-        rid = rid if _RID.fullmatch(rid) else uuid.uuid4().hex[:16]
+        # The request id is ALWAYS server generated (the feedback join trusts it). A client
+        # X-Request-Id is only echoed back separately as client_request_id.
+        rid = uuid.uuid4().hex[:16]
+        client_rid = headers.get("x-request-id", "")
+        client_rid = client_rid if _RID.fullmatch(client_rid) else None
         state = scope.setdefault("state", {})
         state["request_id"] = rid
-        state["log"] = {}
+        state["log"] = {"client_request_id": client_rid}
         s = self.svc.settings
         upload = scope["method"] == "POST" and scope["path"] == "/v1/documents"
         limit = s.max_body_bytes if upload else s.max_json_body_bytes
@@ -90,9 +96,11 @@ class _Middleware:
                 info["status"], info["started"] = msg["status"], True
                 hs = [(k, v) for k, v in msg.get("headers", [])
                       if k.lower() not in {h.encode() for h in SECURITY_HEADERS}
-                      and k.lower() != b"x-request-id"]
+                      and k.lower() not in (b"x-request-id", b"x-client-request-id")]
                 hs += [(k.encode(), v.encode()) for k, v in SECURITY_HEADERS.items()]
                 hs.append((b"x-request-id", rid.encode()))
+                if client_rid:
+                    hs.append((b"x-client-request-id", client_rid.encode()))
                 msg = {**msg, "headers": hs}
             await send(msg)
 
@@ -135,7 +143,8 @@ class _Middleware:
         route = getattr(scope.get("route"), "path", None) or "unmatched"
         outcome = extra.get("outcome") or ("ok" if 0 < status < 400 else "error")
         self.svc.request_log.write(
-            request_id=rid, user_id=extra.get("user_id"), method=scope["method"], route=route,
+            request_id=rid, client_request_id=extra.get("client_request_id"),
+            user_id=extra.get("user_id"), method=scope["method"], route=route,
             status=status, outcome=outcome, error_code=extra.get("error_code"),
             generator=extra.get("generator"), fallback_reason=extra.get("fallback_reason"),
             hits=extra.get("hits"), best_similarity=extra.get("best_similarity"),
@@ -179,11 +188,40 @@ def _doc_id(raw: str) -> str:
 def create_app(svc: Services) -> FastAPI:
     app = FastAPI(title="Atlas AI service", docs_url=None, redoc_url=None, openapi_url=None)
     s = svc.settings
+    if s.env == "production" and (not s.web_origin or s.web_origin == "*"):
+        raise RuntimeError("Set ATLAS_WEB_ORIGIN to the web app origin when ATLAS_ENV=production.")
+    failures = svc.auth_failures or FailureLimiter(s.auth_failures_per_minute)
+
+    def client_ip(request: Request) -> str:
+        # The connection address, unless a trusted proxy (ATLAS_TRUSTED_PROXY=1) sets
+        # X-Forwarded-For; then the LAST entry is used (the one the proxy appended).
+        if s.trusted_proxy:
+            xff = request.headers.get("x-forwarded-for", "")
+            last = xff.rsplit(",", 1)[-1].strip()
+            if last:
+                return last[:64]
+        return request.client.host if request.client else "unknown"
 
     def caller_of(request: Request) -> Caller:
-        c = svc.auth.authenticate(request.headers.get("authorization"))
+        ip = client_ip(request)
+        wait = failures.blocked(ip)  # checked BEFORE the token is looked at
+        if wait is not None:
+            raise ApiError(429, "rate_limited", "Too many failed sign-ins. Try again soon.",
+                           headers={"Retry-After": str(int(wait) + 1)})
+        try:
+            c = svc.auth.authenticate(request.headers.get("authorization"))
+        except ApiError as exc:
+            if exc.status == 401:
+                failures.record(ip)
+            raise
         request.state.log["user_id"] = c.user_id
         return c
+
+    def limited(c: Caller, name: str, per_minute: int) -> None:
+        wait = svc.limiter.hit(f"{name}:{c.user_id}", per_minute, 60.0)
+        if wait is not None:
+            raise ApiError(429, "rate_limited", "Too many requests. Try again soon.",
+                           headers={"Retry-After": str(int(wait) + 1)})
 
     def admin_of(request: Request) -> Caller:
         c = caller_of(request)
@@ -235,7 +273,9 @@ def create_app(svc: Services) -> FastAPI:
     pipeline = AskPipeline(svc.store, s, svc.model, svc.daily)
 
     @app.post("/v1/ask")
-    async def ask(body: AskBody, request: Request, c: Caller = Depends(caller_of)):
+    def ask(body: AskBody, request: Request, c: Caller = Depends(caller_of)):
+        # Plain def: FastAPI runs it in a worker thread, so a slow model or store cannot stall
+        # the event loop (and /health/live).
         question = body.question.strip()
         if len(question) < 2:
             raise ApiError(422, "validation_error", "The question is too short.")
@@ -254,7 +294,8 @@ def create_app(svc: Services) -> FastAPI:
 
     # ---------- documents ----------
     @app.get("/v1/documents")
-    async def list_documents(c: Caller = Depends(caller_of)):
+    def list_documents(c: Caller = Depends(caller_of)):
+        limited(c, "documents", s.documents_per_minute)
         scope = AccessScope(c.departments)
         docs = svc.store.list_all()
         if not c.is_admin:
@@ -263,7 +304,14 @@ def create_app(svc: Services) -> FastAPI:
 
     @app.post("/v1/documents", status_code=201)
     async def upload(request: Request, c: Caller = Depends(admin_of)):
+        limited(c, "documents", s.documents_per_minute)
         form = await request.form(max_files=1, max_fields=8)
+        try:
+            return await _upload(request, c, form)
+        finally:
+            await form.close()
+
+    async def _upload(request: Request, c: Caller, form):
         up = form.get("file")
         if up is None or not hasattr(up, "read"):
             raise ApiError(422, "validation_error", "A file is required.")
@@ -282,13 +330,18 @@ def create_app(svc: Services) -> FastAPI:
         sha = hashlib.sha256(data).hexdigest()
         if svc.store.find_sha(sha) is not None:
             raise ApiError(409, "duplicate_document", "This file is already uploaded.")
-        text = extract_text(filename, data, s)
-        reasons = scan(title + "\n" + text)
-        status = "flagged" if reasons else "ready"
-        rec = new_record(title, department, visibility, chunk_text(text, s.max_chunk_chars),
-                         sha256=sha, filename=filename, mime=ALLOWED[kind],
-                         uploaded_by=c.user_id, status=status, reasons=reasons)
-        svc.store.add(rec)  # clean text only; the raw file is dropped here
+
+        def work():  # blocking: worker subprocess, regex scan, store write
+            text = extract_text(filename, data, s)
+            reasons = scan(title + "\n" + text)
+            status = "flagged" if reasons else "ready"
+            rec = new_record(title, department, visibility, chunk_text(text, s.max_chunk_chars),
+                             sha256=sha, filename=filename, mime=ALLOWED[kind],
+                             uploaded_by=c.user_id, status=status, reasons=reasons)
+            svc.store.add(rec)  # clean text only; the raw file is dropped here
+            return rec, reasons, status
+
+        rec, reasons, status = await run_in_threadpool(work)
         svc.audit.write(actor=c.user_id, action="document.upload", document_id=rec.id,
                         request_id=request.state.request_id,
                         detail=",".join(reasons) or None)
@@ -299,7 +352,8 @@ def create_app(svc: Services) -> FastAPI:
                 if reasons else None}
 
     @app.get("/v1/documents/{doc_id}")
-    async def open_document(doc_id: str, c: Caller = Depends(caller_of)):
+    def open_document(doc_id: str, c: Caller = Depends(caller_of)):
+        limited(c, "documents", s.documents_per_minute)
         d = svc.store.get(_doc_id(doc_id))
         if d is None or (not c.is_admin and not visible_to(d, AccessScope(c.departments))):
             raise ApiError(404, "not_found", "Document not found.")
@@ -308,7 +362,8 @@ def create_app(svc: Services) -> FastAPI:
         return out
 
     @app.delete("/v1/documents/{doc_id}", status_code=204)
-    async def delete_document(doc_id: str, request: Request, c: Caller = Depends(admin_of)):
+    def delete_document(doc_id: str, request: Request, c: Caller = Depends(admin_of)):
+        limited(c, "documents", s.documents_per_minute)
         did = _doc_id(doc_id)
         if not svc.store.delete(did):
             raise ApiError(404, "not_found", "Document not found.")
@@ -317,8 +372,9 @@ def create_app(svc: Services) -> FastAPI:
         return Response(status_code=204)
 
     @app.patch("/v1/documents/{doc_id}")
-    async def patch_document(doc_id: str, body: PatchBody, request: Request,
-                             c: Caller = Depends(admin_of)):
+    def patch_document(doc_id: str, body: PatchBody, request: Request,
+                       c: Caller = Depends(admin_of)):
+        limited(c, "documents", s.documents_per_minute)
         did = _doc_id(doc_id)
         d = svc.store.get(did)
         if d is None:
@@ -333,7 +389,8 @@ def create_app(svc: Services) -> FastAPI:
 
     # ---------- feedback ----------
     @app.post("/v1/feedback", status_code=204)
-    async def feedback(body: FeedbackBody, c: Caller = Depends(caller_of)):
+    def feedback(body: FeedbackBody, c: Caller = Depends(caller_of)):
+        limited(c, "feedback", s.feedback_per_minute)
         if svc.request_log.find(body.request_id, c.user_id, "/v1/ask") is None:
             raise ApiError(404, "not_found", "Request not found.")
         svc.feedback.put(c.user_id, body.request_id, body.helpful)
@@ -345,5 +402,5 @@ def create_app(svc: Services) -> FastAPI:
         CORSMiddleware, allow_origins=[s.web_origin], allow_credentials=False,
         allow_methods=["GET", "POST", "PATCH", "DELETE"],
         allow_headers=["Authorization", "Content-Type", "X-Request-Id"],
-        expose_headers=["X-Request-Id", "Retry-After"], max_age=600)
+        expose_headers=["X-Request-Id", "X-Client-Request-Id", "Retry-After"], max_age=600)
     return app

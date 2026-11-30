@@ -18,8 +18,9 @@ def test_ask_answered_with_citation(env):
     assert b["cited"] == 1 and len(b["sources"]) == 1
     s = b["sources"][0]
     assert s["title"] == "Leave policy" and s["document_id"] in env.ids.values()
-    assert "25 paid annual leave days" in s["passage"] and s["similarity"] >= 0.6
+    assert "25 paid annual leave days" in s["excerpt"] and s["similarity"] >= 0.6
     assert b["request_id"] == r.headers["x-request-id"]
+    assert "passage" not in s  # contract doc 02 calls it "excerpt"
 
 
 def test_ask_unanswerable_is_refused(env):

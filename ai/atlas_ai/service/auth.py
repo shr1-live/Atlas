@@ -6,8 +6,9 @@ reads `core.v_user_access` in production. Nothing about access is read from the 
 from __future__ import annotations
 
 import re
+import time
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Callable, Protocol
 
 import jwt
 
@@ -16,6 +17,10 @@ from .errors import ApiError
 ALGORITHMS = ["ES256", "RS256"]
 _SUB = re.compile(r"[A-Za-z0-9_-]{1,64}")
 ROLES = ("employee", "manager", "admin")
+# Master plan D-001: the DB role is "admin". The legacy value from the old lookup maps to it.
+LEGACY_ROLES = {"hr_admin": "admin"}
+NEGATIVE_KID_TTL_S = 60.0
+_NEG_MAX = 1000
 
 
 @dataclass(frozen=True)
@@ -59,13 +64,30 @@ class KeyFetcher(Protocol):
 
 
 class JwksKeyFetcher:
-    """Production fetcher: reads the project's JWKS (cached by PyJWT)."""
+    """Production fetcher: reads the project's JWKS (cached by PyJWT).
 
-    def __init__(self, jwks_url: str):
-        self._client = jwt.PyJWKClient(jwks_url, cache_keys=True, lifespan=3600, timeout=5)
+    A kid the JWKS does not know is remembered for 60 s (negative cache), so tokens with random
+    kid values do not trigger a JWKS refetch each time.
+    """
+
+    def __init__(self, jwks_url: str, client=None, clock: Callable[[], float] = time.monotonic):
+        self._client = client or jwt.PyJWKClient(jwks_url, cache_keys=True, lifespan=3600, timeout=5)
+        self._clock = clock
+        self._unknown: dict[str, float] = {}
 
     def get_key(self, token: str):
-        return self._client.get_signing_key_from_jwt(token).key
+        kid = str(jwt.get_unverified_header(token).get("kid") or "")[:128]
+        now = self._clock()
+        if self._unknown.get(kid, 0.0) > now:
+            raise jwt.PyJWKClientError("unknown key id (cached)")
+        try:
+            return self._client.get_signing_key_from_jwt(token).key
+        except jwt.PyJWKClientError:
+            if len(self._unknown) >= _NEG_MAX:
+                self._unknown = {k: v for k, v in self._unknown.items() if v > now}
+            if len(self._unknown) < _NEG_MAX:
+                self._unknown[kid] = now + NEGATIVE_KID_TTL_S
+            raise
 
 
 def _unauth(message: str = "Sign in again.") -> ApiError:
@@ -99,6 +121,7 @@ class Authenticator:
         if not isinstance(sub, str) or not _SUB.fullmatch(sub):
             raise _unauth()
         rec = self._access.lookup(sub)
-        if rec is None or not rec.active or rec.role not in ROLES:
+        role = LEGACY_ROLES.get(rec.role, rec.role) if rec is not None else None
+        if rec is None or not rec.active or role not in ROLES:
             raise ApiError(403, "account_disabled", "This account has no access.")
-        return Caller(rec.user_id, rec.role, tuple(rec.departments))
+        return Caller(rec.user_id, role, tuple(rec.departments))

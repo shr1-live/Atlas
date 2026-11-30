@@ -7,15 +7,30 @@ Usage: _extract_worker.py <pdf|docx> <max_pages> <max_entries> <max_unpacked> <m
 """
 import io
 import json
+import re
 import sys
 import zipfile
-import xml.etree.ElementTree as ET
+
+try:  # defusedxml is pinned in requirements-service.txt; the strict checks below also run without it
+    from defusedxml import ElementTree as ET
+    DEFUSED = True
+except ImportError:  # pragma: no cover
+    import xml.etree.ElementTree as ET
+    DEFUSED = False
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 
 
+def emit(obj):
+    # ensure_ascii=False keeps Hindi/Chinese text at 3 bytes per character (not 6 escaped);
+    # written as UTF-8 bytes so the console code page cannot change it.
+    sys.stdout.buffer.write(json.dumps(obj, ensure_ascii=False).encode("utf-8"))
+    sys.stdout.buffer.write(b"\n")
+    sys.stdout.buffer.flush()
+
+
 def fail(code, message):
-    print(json.dumps({"ok": False, "code": code, "message": message}))
+    emit({"ok": False, "code": code, "message": message})
     sys.exit(0)
 
 
@@ -30,6 +45,29 @@ def read_bounded(zf, info, budget):
             if len(out) > budget:
                 fail("too_large_unpacked", "The document unpacks to too much data.")
     return bytes(out)
+
+
+_ENC = re.compile(r"""^<\?xml[^>]*\bencoding\s*=\s*["']([^"']+)["']""", re.I)
+
+
+def check_xml_bytes(xml):
+    """Accept only ASCII/UTF-8 XML without any DOCTYPE or ENTITY declaration, anywhere."""
+    if xml.startswith((b"\xff\xfe", b"\xfe\xff")):  # UTF-16/UTF-32 byte order mark
+        fail("unreadable", "This docx uses an encoding that is not accepted.")
+    if xml.startswith(b"\xef\xbb\xbf"):
+        xml = xml[3:]
+    if b"\x00" in xml:  # UTF-16 or UTF-32 without a BOM
+        fail("unreadable", "This docx uses an encoding that is not accepted.")
+    try:
+        text = xml.decode("utf-8")
+    except UnicodeDecodeError:
+        fail("unreadable", "This docx uses an encoding that is not accepted.")
+    m = _ENC.match(text.lstrip())
+    if m and m.group(1).lower().replace("_", "-") not in ("utf-8", "utf8", "us-ascii", "ascii"):
+        fail("unreadable", "This docx uses an encoding that is not accepted.")
+    low = text.lower()
+    if "<!doctype" in low or "<!entity" in low:
+        fail("unreadable", "This docx uses features that are not accepted.")
 
 
 def docx_text(data, max_entries, max_unpacked):
@@ -49,12 +87,10 @@ def docx_text(data, max_entries, max_unpacked):
         fail("unreadable", "This is not a valid docx file.")
     info = zf.getinfo("word/document.xml")
     xml = read_bounded(zf, info, max_unpacked)
-    low = xml[:4096].lower()
-    if b"<!doctype" in low or b"<!entity" in xml[:65536].lower():
-        fail("unreadable", "This docx uses features that are not accepted.")
+    check_xml_bytes(xml)
     try:
-        root = ET.fromstring(xml)
-    except ET.ParseError:
+        root = ET.fromstring(xml, forbid_dtd=True) if DEFUSED else ET.fromstring(xml)
+    except Exception:  # ParseError or a defusedxml refusal
         fail("unreadable", "This is not a valid docx file.")
     paras = []
     for p in root.iter(W + "p"):
@@ -85,7 +121,7 @@ def main():
     text = docx_text(data, max_entries, max_unpacked) if kind == "docx" else pdf_text(data, max_pages)
     if len(text) > max_chars:
         fail("too_much_text", "The document has too much text.")
-    print(json.dumps({"ok": True, "text": text}))
+    emit({"ok": True, "text": text})
 
 
 if __name__ == "__main__":

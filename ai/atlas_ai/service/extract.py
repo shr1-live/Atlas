@@ -6,6 +6,7 @@ hostile file can hang or crash the worker but not the service.
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -66,13 +67,19 @@ def extract_text(filename: str, data: bytes, settings: Settings) -> str:
 def _run_worker(kind: str, data: bytes, s: Settings) -> str:
     args = [sys.executable, "-I", WORKER, kind, str(s.max_pdf_pages), str(s.max_docx_entries),
             str(s.max_docx_unpacked), str(MAX_CHARS)]
+    # Minimal environment: no service secrets reach the worker, only what Python needs to start.
+    env = {k: os.environ[k] for k in ("PATH", "SYSTEMROOT") if k in os.environ}
     try:
         proc = subprocess.run(args, input=data, capture_output=True, timeout=s.extract_timeout_s,
-                              check=False)
+                              check=False, env=env)
     except subprocess.TimeoutExpired:
         raise ApiError(422, "extract_timeout", "Reading this file took too long.") from None
+    # The worker writes UTF-8 JSON with ensure_ascii=False: at most 4 bytes per character, and a
+    # control character or quote can grow to 6 bytes escaped. Anything larger is refused.
+    if len(proc.stdout) > MAX_CHARS * 6 + 1000:
+        raise ApiError(413, "document_too_complex", "The document has too much text.")
     try:
-        out = json.loads(proc.stdout[: MAX_CHARS * 4 + 1000].decode("utf-8"))
+        out = json.loads(proc.stdout.decode("utf-8"))
     except Exception:
         raise ApiError(422, "document_unreadable", "This file could not be read.") from None
     if out.get("ok"):

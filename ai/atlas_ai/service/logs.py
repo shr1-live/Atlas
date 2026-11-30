@@ -6,9 +6,10 @@ outcome, counts and timings. Postgres versions (ai.request_log) replace these la
 from __future__ import annotations
 
 import threading
+from collections import deque
 from datetime import datetime, timezone
 
-REQUEST_LOG_FIELDS = ("at", "request_id", "user_id", "method", "route", "status", "outcome",
+REQUEST_LOG_FIELDS = ("at", "request_id", "client_request_id", "user_id", "method", "route", "status", "outcome",
                       "error_code", "generator", "fallback_reason", "hits", "best_similarity",
                       "cited_document_ids", "question_chars", "tokens_in", "tokens_out",
                       "latency_ms")
@@ -19,20 +20,28 @@ def _now() -> str:
 
 
 class RequestLog:
-    def __init__(self) -> None:
-        self.rows: list[dict] = []
+    """Bounded (newest 10000 rows) and indexed by request_id. Ids are server generated."""
+
+    def __init__(self, maxlen: int = 10_000) -> None:
+        self.rows: deque[dict] = deque(maxlen=maxlen)
+        self._by_id: dict[str, dict] = {}
         self._lock = threading.Lock()
 
     def write(self, **fields) -> None:
         row = {k: fields.get(k) for k in REQUEST_LOG_FIELDS}  # only the known fields
         row["at"] = _now()
         with self._lock:
+            if self.rows.maxlen is not None and len(self.rows) == self.rows.maxlen:
+                old = self.rows[0]
+                if self._by_id.get(old["request_id"]) is old:
+                    del self._by_id[old["request_id"]]
             self.rows.append(row)
+            self._by_id[row["request_id"]] = row
 
     def find(self, request_id: str, user_id: str, route: str) -> dict | None:
         with self._lock:
-            return next((r for r in self.rows if r["request_id"] == request_id
-                         and r["user_id"] == user_id and r["route"] == route), None)
+            r = self._by_id.get(request_id)
+        return r if r and r["user_id"] == user_id and r["route"] == route else None
 
 
 class AuditLog:

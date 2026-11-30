@@ -52,3 +52,43 @@ class InMemoryDailyCounter:
                 return False
             self._used[k] = self._used.get(k, 0) + 1
             return True
+
+
+class FailureLimiter:
+    """Counts failed attempts per key (for example a client IP). `blocked` is checked BEFORE the
+    attempt is authenticated; `record` is called after a failure."""
+
+    def __init__(self, limit: int, window_s: float = 60.0,
+                 clock: Callable[[], float] = time.monotonic, max_keys: int = 10_000):
+        self._limit, self._window, self._clock, self._max = limit, window_s, clock, max_keys
+        self._fails: dict[str, deque[float]] = {}
+        self._lock = threading.Lock()
+
+    def _trim(self, q: deque, now: float) -> None:
+        while q and now - q[0] >= self._window:
+            q.popleft()
+
+    def blocked(self, key: str) -> float | None:
+        """Seconds to wait if the key is over the limit, else None."""
+        now = self._clock()
+        with self._lock:
+            q = self._fails.get(key)
+            if not q:
+                return None
+            self._trim(q, now)
+            if not q:
+                del self._fails[key]
+                return None
+            return max(0.1, self._window - (now - q[0])) if len(q) >= self._limit else None
+
+    def record(self, key: str) -> None:
+        now = self._clock()
+        with self._lock:
+            if key not in self._fails and len(self._fails) >= self._max:
+                for k in [k for k, q in self._fails.items() if not q or now - q[-1] >= self._window]:
+                    del self._fails[k]
+                if len(self._fails) >= self._max:
+                    return  # table full of live offenders: do not grow
+            q = self._fails.setdefault(key, deque())
+            self._trim(q, now)
+            q.append(now)

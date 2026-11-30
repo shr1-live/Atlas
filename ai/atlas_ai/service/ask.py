@@ -14,7 +14,7 @@ from ..llm import CallTimeout, ExtractiveModel, Model, ModelError, Passage, call
 from .auth import Caller
 from .config import Settings
 from .limits import DailyCounter
-from .store import AccessScope, Hit, KnowledgeStore
+from .store import AccessScope, Hit, KnowledgeStore, visible_to
 
 PROMPT_VERSION = "ask-v1"
 _CITE = re.compile(r"\[(\d{1,2})\]")
@@ -73,6 +73,10 @@ class AskPipeline:
         # The filter comes from the caller's DB-view fields only (never from the request).
         scope = AccessScope(caller.departments)
         hits = self._store.search(question, self._s.top_k, scope)
+        # Answer-time check (defence in depth): the retriever's metadata can lag behind the
+        # store, so ask the store again and drop hits whose document is gone, flagged, or not
+        # visible to this caller.
+        hits = [h for h in hits if self._allowed(h, scope)]
         t_retrieve = (time.perf_counter() - t0) * 1000
         best = hits[0].score if hits else 0.0
 
@@ -139,6 +143,10 @@ class AskPipeline:
                                       generator="extractive", fallback_reason=fallback,
                                       sources=[self._source(n, h, t)]), tin, tout)
 
+    def _allowed(self, hit: Hit, scope: AccessScope) -> bool:
+        doc = self._store.get(hit.document_id)
+        return doc is not None and visible_to(doc, scope)
+
     @staticmethod
     def _with_tokens(o: AskOutcome, tin: int, tout: int) -> AskOutcome:
         o.tokens_in, o.tokens_out = tin, tout
@@ -146,7 +154,7 @@ class AskPipeline:
 
     @staticmethod
     def _source(n: int, h: Hit, text: str) -> dict:
-        return {"n": n, "document_id": h.document_id, "title": h.title, "passage": text,
+        return {"n": n, "document_id": h.document_id, "title": h.title, "excerpt": text,
                 "similarity": round(h.score, 3)}
 
     @staticmethod

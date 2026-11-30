@@ -5,7 +5,8 @@ import time
 from cryptography.hazmat.primitives.asymmetric import ec
 
 from atlas_ai.service.logs import REQUEST_LOG_FIELDS
-from test_service_support import LEAVE_Q, StaticKeyFetcher, env, make_env  # noqa: F401
+from test_service_support import (AUD, ISS, LEAVE_Q, StaticKeyFetcher, env,  # noqa: F401
+                                  make_env)
 
 SECRET_Q = "zebra-unique-question-xyz about paid annual leave days for each employee?"
 
@@ -56,11 +57,24 @@ def test_hs256_token_rejected(env):
 
 
 def test_alg_none_rejected(env):
-    import base64
-    b64 = lambda d: base64.urlsafe_b64encode(json.dumps(d).encode()).rstrip(b"=").decode()
-    tok = f"{b64({'alg': 'none', 'typ': 'JWT'})}.{b64({'sub': 'u-admin', 'iss': 'x', 'aud': 'authenticated', 'exp': 9999999999})}."
+    """Valid issuer, audience, exp and sub: only the algorithm is wrong. The algorithm check
+    alone must stop it, before any key is fetched."""
+    import jwt as pyjwt
+
+    class Spy:
+        calls = 0
+
+        def get_key(self, token):
+            Spy.calls += 1
+            return env.private_key.public_key()
+
+    env.svc.auth._fetcher = Spy()
+    now = int(time.time())
+    tok = pyjwt.encode({"sub": "u-admin", "iss": ISS, "aud": AUD, "iat": now, "exp": now + 3600},
+                       None, algorithm="none")
+    assert pyjwt.get_unverified_header(tok)["alg"] == "none"
     r = env.client.get("/v1/documents", headers={"Authorization": f"Bearer {tok}"})
-    assert r.status_code == 401
+    assert r.status_code == 401 and Spy.calls == 0
 
 
 def test_key_fetch_failure_401():
@@ -111,11 +125,12 @@ def test_error_body_shape(env):
         assert isinstance(e["code"], str) and isinstance(e["message"], str)
 
 
-def test_request_id_header_is_kept_when_safe_and_replaced_when_not(env):
+def test_request_id_is_server_generated_and_client_id_is_echoed_separately(env):
     r = env.client.get("/health/live", headers={"X-Request-Id": "req-abcdef123"})
-    assert r.headers["x-request-id"] == "req-abcdef123"
+    assert r.headers["x-request-id"] != "req-abcdef123" and len(r.headers["x-request-id"]) == 16
+    assert r.headers["x-client-request-id"] == "req-abcdef123"
     r = env.client.get("/health/live", headers={"X-Request-Id": "bad id\twith spaces"})
-    assert r.headers["x-request-id"] != "bad id\twith spaces" and len(r.headers["x-request-id"]) == 16
+    assert len(r.headers["x-request-id"]) == 16 and "x-client-request-id" not in r.headers
 
 
 def test_500_has_no_stack_trace(env):
@@ -139,7 +154,7 @@ def test_request_log_has_no_text(env):
     answer = r.json()["answer"]
     assert answer
     env.upload("cats.txt", b"Staff may keep a cat in the office on Fridays.")
-    dump = json.dumps(env.svc.request_log.rows)
+    dump = json.dumps(list(env.svc.request_log.rows))
     assert "zebra-unique-question-xyz" not in dump and answer not in dump
     assert "paid annual leave" not in dump and "cat in the office" not in dump
     row = [x for x in env.svc.request_log.rows if x["route"] == "/v1/ask"][1]
@@ -153,7 +168,7 @@ def test_request_log_has_no_text(env):
 def test_failed_calls_are_logged_with_route_template(env):
     env.client.get(f"/v1/documents/{env.ids['salary-bands.md']}", headers=env.h("u-eng"))
     env.client.get("/v1/documents")
-    rows = env.svc.request_log.rows
+    rows = list(env.svc.request_log.rows)
     assert rows[0]["route"] == "/v1/documents/{doc_id}" and rows[0]["status"] == 404
     assert env.ids["salary-bands.md"] not in json.dumps(rows)
     assert rows[1]["user_id"] is None and rows[1]["status"] == 401

@@ -24,16 +24,27 @@ class Settings:
     max_pdf_pages: int = 300
     extract_timeout_s: float = 20.0
     max_chunk_chars: int = 400
+    env: str = "development"         # ATLAS_ENV; "production" makes CORS fail fast
+    trusted_proxy: bool = False      # ATLAS_TRUSTED_PROXY=1: client IP from X-Forwarded-For
+    auth_failures_per_minute: int = 20   # failed sign-ins per client IP, checked before auth
+    feedback_per_minute: int = 30
+    documents_per_minute: int = 60
 
     @staticmethod
     def from_env() -> "Settings":
         e = os.environ
         d = Settings()
+        env = e.get("ATLAS_ENV", d.env).strip().lower()
+        origin = e.get("ATLAS_WEB_ORIGIN", "")
+        if not origin and env != "production":
+            origin = d.web_origin  # local dev default; production must set it (create_app checks)
         return Settings(
             jwt_issuer=e.get("SUPABASE_JWT_ISSUER", d.jwt_issuer),
             jwt_audience=e.get("SUPABASE_JWT_AUDIENCE", d.jwt_audience),
             jwks_url=e.get("SUPABASE_JWKS_URL", d.jwks_url),
-            web_origin=e.get("ATLAS_WEB_ORIGIN", d.web_origin),
+            web_origin=origin,
+            env=env,
+            trusted_proxy=e.get("ATLAS_TRUSTED_PROXY", "") == "1",
             min_score=float(e.get("ATLAS_MIN_SCORE", d.min_score)),
             daily_model_answers=int(e.get("ATLAS_DAILY_MODEL_ANSWERS", d.daily_model_answers)),
         )
