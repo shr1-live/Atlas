@@ -120,6 +120,22 @@ _ID = re.compile(r"[A-Za-z0-9_-]{1,64}")  # used with fullmatch ($ would allow a
 _FENCE = re.compile(r"^\s*```(?:json)?\s*(.*?)\s*```\s*$", re.S | re.I)
 
 
+# Lookalike letters (Cyrillic and Greek) folded to Latin for DETECTION only. The denylist is best
+# effort: it does not catch base64, spaced-out letters (i g n o r e), other scripts or paraphrases.
+_CONFUSABLES = {
+    **dict(zip("аеорсухіјѕһкмтнв", "aeopcyxijshkmthb")),
+    **dict(zip("АВЕКМНОРСТХІЈЅУ", "ABEKMHOPCTXIJSY")),
+    **dict(zip("αεορνιτυκχ", "aeovitukx")),
+    **dict(zip("ΑΒΕΖΗΙΚΜΝΟΡΤΥΧ", "ABEZHIKMNOPTYX")),
+}
+_CONFUSABLE_TABLE = str.maketrans(_CONFUSABLES)
+
+
+def fold_confusables(text: str) -> str:
+    """Map Cyrillic/Greek lookalikes to Latin, one character for one (same length)."""
+    return text.translate(_CONFUSABLE_TABLE)
+
+
 def _normalise(text: str) -> str:
     """NFKC, drop format/zero-width characters, turn control chars and all whitespace into one space."""
     t = unicodedata.normalize("NFKC", text)
@@ -138,9 +154,11 @@ def sanitize(text: str) -> tuple[str, bool]:
     if not t:
         return "", False
     sentences = _SENTENCE.split(t)
-    kept = [s for s in sentences if not _INJECTION.search(s)]
+    # Detect on the folded text (same length, so the split lines up); keep the original text.
+    folded = _SENTENCE.split(fold_confusables(t))
+    kept = [s for s, f in zip(sentences, folded) if not _INJECTION.search(f)]
     hit = len(kept) != len(sentences)
-    if not hit and _INJECTION.search(t):  # phrase spans sentences: drop everything
+    if not hit and _INJECTION.search(fold_confusables(t)):  # phrase spans sentences: drop everything
         return "", True
     return " ".join(kept), hit
 

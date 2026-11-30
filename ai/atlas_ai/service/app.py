@@ -1,0 +1,406 @@
+"""FastAPI app factory. All collaborators are injected so tests use fakes (no DB, no keys).
+
+Routes (master plan 4.3): health, ask, documents (list, upload, open, delete, flag/clear),
+feedback. There is no route that creates, approves or rejects leave.
+"""
+from __future__ import annotations
+
+import hashlib
+import logging
+import re
+import time
+import uuid
+from dataclasses import dataclass, field
+from typing import Callable
+
+from fastapi import Depends, FastAPI, Request
+from fastapi.concurrency import run_in_threadpool
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, Response
+from pydantic import BaseModel, ConfigDict, Field
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.middleware.cors import CORSMiddleware
+
+from ..llm import Model
+from .ask import AskPipeline
+from .auth import Authenticator, Caller, KeyFetcher, UserAccess
+from .chunking import chunk_text
+from .config import Settings
+from .errors import ApiError, error_body
+from .extract import ALLOWED, extract_text, file_kind
+from .injection import scan
+from .limits import (DailyCounter, FailureLimiter, InMemoryDailyCounter, InMemoryRateLimiter,
+                     RateLimiter)
+from .logs import AuditLog, FeedbackStore, RequestLog
+from .store import AccessScope, DocRecord, KnowledgeStore, new_record, visible_to
+
+log = logging.getLogger("atlas_ai.service")
+_RID = re.compile(r"[A-Za-z0-9-]{8,64}")
+_DEPT = re.compile(r"[a-z0-9_-]{1,40}")
+SECURITY_HEADERS = {
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY",
+    "referrer-policy": "no-referrer",
+    "cache-control": "no-store",
+    "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+    "strict-transport-security": "max-age=31536000; includeSubDomains",
+}
+
+
+@dataclass
+class Services:
+    settings: Settings
+    auth: Authenticator
+    store: KnowledgeStore
+    model: Model | None = None
+    limiter: RateLimiter = field(default_factory=InMemoryRateLimiter)
+    daily: DailyCounter = field(default_factory=InMemoryDailyCounter)
+    request_log: RequestLog = field(default_factory=RequestLog)
+    audit: AuditLog = field(default_factory=AuditLog)
+    feedback: FeedbackStore = field(default_factory=FeedbackStore)
+    ready_check: Callable[[], dict] = lambda: {"db": "fake"}
+    auth_failures: FailureLimiter | None = None  # built from settings when not given
+
+
+class _BodyTooLarge(Exception):
+    pass
+
+
+class _Middleware:
+    """Request id, body size cap, security headers and the request log row (no text)."""
+
+    def __init__(self, app, svc: Services):
+        self.app, self.svc = app, svc
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        t0 = time.perf_counter()
+        headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope["headers"]}
+        # The request id is ALWAYS server generated (the feedback join trusts it). A client
+        # X-Request-Id is only echoed back separately as client_request_id.
+        rid = uuid.uuid4().hex[:16]
+        client_rid = headers.get("x-request-id", "")
+        client_rid = client_rid if _RID.fullmatch(client_rid) else None
+        state = scope.setdefault("state", {})
+        state["request_id"] = rid
+        state["log"] = {"client_request_id": client_rid}
+        s = self.svc.settings
+        upload = scope["method"] == "POST" and scope["path"] == "/v1/documents"
+        limit = s.max_body_bytes if upload else s.max_json_body_bytes
+        info = {"status": 0, "started": False}
+
+        async def send_wrapped(msg):
+            if msg["type"] == "http.response.start":
+                info["status"], info["started"] = msg["status"], True
+                hs = [(k, v) for k, v in msg.get("headers", [])
+                      if k.lower() not in {h.encode() for h in SECURITY_HEADERS}
+                      and k.lower() not in (b"x-request-id", b"x-client-request-id")]
+                hs += [(k.encode(), v.encode()) for k, v in SECURITY_HEADERS.items()]
+                hs.append((b"x-request-id", rid.encode()))
+                if client_rid:
+                    hs.append((b"x-client-request-id", client_rid.encode()))
+                msg = {**msg, "headers": hs}
+            await send(msg)
+
+        seen = {"n": 0}
+
+        async def receive_counted():
+            msg = await receive()
+            if msg["type"] == "http.request":
+                seen["n"] += len(msg.get("body", b""))
+                if seen["n"] > limit:
+                    raise _BodyTooLarge()
+            return msg
+
+        async def reply(status: int, code: str, message: str):
+            state["log"]["error_code"] = code
+            await JSONResponse(error_body(code, message, rid), status_code=status)(
+                scope, receive, send_wrapped)
+
+        try:
+            cl = headers.get("content-length")
+            if cl is not None and (not cl.isdigit() or int(cl) > limit):
+                if cl.isdigit():
+                    await reply(413, "payload_too_large", "The request body is too large.")
+                else:
+                    await reply(400, "bad_request", "Bad Content-Length.")
+            else:
+                await self.app(scope, receive_counted, send_wrapped)
+        except _BodyTooLarge:
+            if not info["started"]:
+                await reply(413, "payload_too_large", "The request body is too large.")
+        except Exception as exc:  # no stack trace and no message text leave the service
+            log.error("unhandled error type=%s request_id=%s", type(exc).__name__, rid)
+            if not info["started"]:
+                await reply(500, "internal_error", "Something went wrong. Try again later.")
+        finally:
+            self._log(scope, state, info["status"], rid, t0)
+
+    def _log(self, scope, state, status, rid, t0):
+        extra = state.get("log", {})
+        route = getattr(scope.get("route"), "path", None) or "unmatched"
+        outcome = extra.get("outcome") or ("ok" if 0 < status < 400 else "error")
+        self.svc.request_log.write(
+            request_id=rid, client_request_id=extra.get("client_request_id"),
+            user_id=extra.get("user_id"), method=scope["method"], route=route,
+            status=status, outcome=outcome, error_code=extra.get("error_code"),
+            generator=extra.get("generator"), fallback_reason=extra.get("fallback_reason"),
+            hits=extra.get("hits"), best_similarity=extra.get("best_similarity"),
+            cited_document_ids=extra.get("cited_document_ids"),
+            question_chars=extra.get("question_chars"), tokens_in=extra.get("tokens_in"),
+            tokens_out=extra.get("tokens_out"),
+            latency_ms=round((time.perf_counter() - t0) * 1000, 1))
+
+
+class AskBody(BaseModel):
+    # Unknown fields (for example "departments" or "role") are ignored, never used.
+    question: str = Field(min_length=2, max_length=500)
+
+
+class FeedbackBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")  # no free text
+    request_id: str = Field(pattern=r"^[A-Za-z0-9-]{8,64}$")
+    helpful: bool
+
+
+class PatchBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    action: str = Field(pattern=r"^(flag|clear)$")
+
+
+def _public(d: DocRecord, admin: bool) -> dict:
+    out = {"id": d.id, "title": d.title, "department": d.department, "visibility": d.visibility,
+           "status": d.status, "chunk_count": d.chunk_count, "created_at": d.created_at}
+    if admin:
+        out["flag_reasons"] = list(d.flag_reasons)
+    return out
+
+
+def _doc_id(raw: str) -> str:
+    try:
+        return str(uuid.UUID(raw))
+    except ValueError:
+        raise ApiError(404, "not_found", "Document not found.") from None
+
+
+def create_app(svc: Services) -> FastAPI:
+    app = FastAPI(title="Atlas AI service", docs_url=None, redoc_url=None, openapi_url=None)
+    s = svc.settings
+    if s.env == "production" and (not s.web_origin or s.web_origin == "*"):
+        raise RuntimeError("Set ATLAS_WEB_ORIGIN to the web app origin when ATLAS_ENV=production.")
+    failures = svc.auth_failures or FailureLimiter(s.auth_failures_per_minute)
+
+    def client_ip(request: Request) -> str:
+        # The connection address, unless a trusted proxy (ATLAS_TRUSTED_PROXY=1) sets
+        # X-Forwarded-For; then the LAST entry is used (the one the proxy appended).
+        if s.trusted_proxy:
+            xff = request.headers.get("x-forwarded-for", "")
+            last = xff.rsplit(",", 1)[-1].strip()
+            if last:
+                return last[:64]
+        return request.client.host if request.client else "unknown"
+
+    def caller_of(request: Request) -> Caller:
+        ip = client_ip(request)
+        wait = failures.blocked(ip)  # checked BEFORE the token is looked at
+        if wait is not None:
+            raise ApiError(429, "rate_limited", "Too many failed sign-ins. Try again soon.",
+                           headers={"Retry-After": str(int(wait) + 1)})
+        try:
+            c = svc.auth.authenticate(request.headers.get("authorization"))
+        except ApiError as exc:
+            if exc.status == 401:
+                failures.record(ip)
+            raise
+        request.state.log["user_id"] = c.user_id
+        return c
+
+    def limited(c: Caller, name: str, per_minute: int) -> None:
+        wait = svc.limiter.hit(f"{name}:{c.user_id}", per_minute, 60.0)
+        if wait is not None:
+            raise ApiError(429, "rate_limited", "Too many requests. Try again soon.",
+                           headers={"Retry-After": str(int(wait) + 1)})
+
+    def admin_of(request: Request) -> Caller:
+        c = caller_of(request)
+        if not c.is_admin:
+            raise ApiError(403, "forbidden", "Your role cannot do this.")
+        return c
+
+    # ---------- errors ----------
+    def _resp(request: Request, status: int, code: str, message: str, details=None, headers=None):
+        rid = getattr(request.state, "request_id", "unknown")
+        try:
+            request.state.log["error_code"] = code
+        except Exception:
+            pass
+        return JSONResponse(error_body(code, message, rid, details), status_code=status,
+                            headers=headers)
+
+    @app.exception_handler(ApiError)
+    async def _api_error(request: Request, exc: ApiError):
+        return _resp(request, exc.status, exc.code, exc.message, exc.details, exc.headers)
+
+    @app.exception_handler(StarletteHTTPException)
+    async def _http_error(request: Request, exc: StarletteHTTPException):
+        codes = {404: "not_found", 405: "method_not_allowed"}
+        msg = "Not found." if exc.status_code == 404 else "Request not allowed."
+        return _resp(request, exc.status_code, codes.get(exc.status_code, "http_error"), msg)
+
+    @app.exception_handler(RequestValidationError)
+    async def _validation(request: Request, exc: RequestValidationError):
+        # loc and type only: never echo the input, it can hold user text
+        details = {"fields": [{"loc": [str(x) for x in e.get("loc", ())], "type": e.get("type")}
+                              for e in exc.errors()][:10]}
+        return _resp(request, 422, "validation_error", "The request is not valid.", details)
+
+    # ---------- health ----------
+    @app.get("/health/live")
+    async def live():
+        return {"status": "ok"}
+
+    @app.get("/health/ready")
+    async def ready():
+        try:
+            info = svc.ready_check()
+        except Exception:
+            return JSONResponse({"status": "down"}, status_code=503)
+        return {"status": "ok", **info}
+
+    # ---------- ask ----------
+    pipeline = AskPipeline(svc.store, s, svc.model, svc.daily)
+
+    @app.post("/v1/ask")
+    def ask(body: AskBody, request: Request, c: Caller = Depends(caller_of)):
+        # Plain def: FastAPI runs it in a worker thread, so a slow model or store cannot stall
+        # the event loop (and /health/live).
+        question = body.question.strip()
+        if len(question) < 2:
+            raise ApiError(422, "validation_error", "The question is too short.")
+        wait = svc.limiter.hit(f"ask:{c.user_id}", s.ask_per_minute, 60.0)
+        if wait is not None:
+            raise ApiError(429, "rate_limited", "Too many questions. Try again soon.",
+                           headers={"Retry-After": str(int(wait) + 1)})
+        out = pipeline.run(question, c)
+        request.state.log.update(
+            outcome="refused" if out.refused else "answered", generator=out.generator,
+            fallback_reason=out.fallback_reason, hits=out.hits,
+            best_similarity=out.best_similarity, question_chars=len(question),
+            tokens_in=out.tokens_in, tokens_out=out.tokens_out,
+            cited_document_ids=[x["document_id"] for x in out.sources])
+        return out.body(request.state.request_id)
+
+    # ---------- documents ----------
+    @app.get("/v1/documents")
+    def list_documents(c: Caller = Depends(caller_of)):
+        limited(c, "documents", s.documents_per_minute)
+        scope = AccessScope(c.departments)
+        docs = svc.store.list_all()
+        if not c.is_admin:
+            docs = [d for d in docs if visible_to(d, scope)]
+        return [_public(d, c.is_admin) for d in docs]
+
+    @app.post("/v1/documents", status_code=201)
+    async def upload(request: Request, c: Caller = Depends(admin_of)):
+        limited(c, "documents", s.documents_per_minute)
+        form = await request.form(max_files=1, max_fields=8)
+        try:
+            return await _upload(request, c, form)
+        finally:
+            await form.close()
+
+    async def _upload(request: Request, c: Caller, form):
+        up = form.get("file")
+        if up is None or not hasattr(up, "read"):
+            raise ApiError(422, "validation_error", "A file is required.")
+        filename = (up.filename or "").replace("\\", "/").rsplit("/", 1)[-1][:120]
+        kind = file_kind(filename)  # 415 before anything is read
+        if up.size is not None and up.size > s.max_file_bytes:
+            raise ApiError(413, "file_too_large", "The file is larger than 2 MB.")
+        data = await up.read(s.max_file_bytes + 1)
+        if len(data) > s.max_file_bytes:
+            raise ApiError(413, "file_too_large", "The file is larger than 2 MB.")
+        department = str(form.get("department") or "")
+        visibility = str(form.get("visibility") or "department")
+        title = str(form.get("title") or filename.rsplit(".", 1)[0])[:120].strip()
+        if not _DEPT.fullmatch(department) or visibility not in ("department", "org") or not title:
+            raise ApiError(422, "validation_error", "Department, visibility or title is not valid.")
+        sha = hashlib.sha256(data).hexdigest()
+        if svc.store.find_sha(sha) is not None:
+            raise ApiError(409, "duplicate_document", "This file is already uploaded.")
+
+        def work():  # blocking: worker subprocess, regex scan, store write
+            text = extract_text(filename, data, s)
+            reasons = scan(title + "\n" + text)
+            status = "flagged" if reasons else "ready"
+            rec = new_record(title, department, visibility, chunk_text(text, s.max_chunk_chars),
+                             sha256=sha, filename=filename, mime=ALLOWED[kind],
+                             uploaded_by=c.user_id, status=status, reasons=reasons)
+            svc.store.add(rec)  # clean text only; the raw file is dropped here
+            return rec, reasons, status
+
+        rec, reasons, status = await run_in_threadpool(work)
+        svc.audit.write(actor=c.user_id, action="document.upload", document_id=rec.id,
+                        request_id=request.state.request_id,
+                        detail=",".join(reasons) or None)
+        request.state.log["outcome"] = "flagged" if reasons else "created"
+        return {"id": rec.id, "title": rec.title, "chunks": rec.chunk_count, "status": status,
+                "flag_reasons": reasons,
+                "warning": "Flagged for review: excluded from answers until cleared."
+                if reasons else None}
+
+    @app.get("/v1/documents/{doc_id}")
+    def open_document(doc_id: str, c: Caller = Depends(caller_of)):
+        limited(c, "documents", s.documents_per_minute)
+        d = svc.store.get(_doc_id(doc_id))
+        if d is None or (not c.is_admin and not visible_to(d, AccessScope(c.departments))):
+            raise ApiError(404, "not_found", "Document not found.")
+        out = _public(d, c.is_admin)
+        out["passages"] = [{"n": i, "text": t} for i, t in enumerate(d.passages, start=1)]
+        return out
+
+    @app.delete("/v1/documents/{doc_id}", status_code=204)
+    def delete_document(doc_id: str, request: Request, c: Caller = Depends(admin_of)):
+        limited(c, "documents", s.documents_per_minute)
+        did = _doc_id(doc_id)
+        if not svc.store.delete(did):
+            raise ApiError(404, "not_found", "Document not found.")
+        svc.audit.write(actor=c.user_id, action="document.delete", document_id=did,
+                        request_id=request.state.request_id)
+        return Response(status_code=204)
+
+    @app.patch("/v1/documents/{doc_id}")
+    def patch_document(doc_id: str, body: PatchBody, request: Request,
+                       c: Caller = Depends(admin_of)):
+        limited(c, "documents", s.documents_per_minute)
+        did = _doc_id(doc_id)
+        d = svc.store.get(did)
+        if d is None:
+            raise ApiError(404, "not_found", "Document not found.")
+        if body.action == "flag":
+            svc.store.set_status(did, "flagged", sorted({*d.flag_reasons, "manual"}))
+        else:
+            svc.store.set_status(did, "ready", [])
+        svc.audit.write(actor=c.user_id, action=f"document.{body.action}", document_id=did,
+                        request_id=request.state.request_id)
+        return _public(svc.store.get(did), True)
+
+    # ---------- feedback ----------
+    @app.post("/v1/feedback", status_code=204)
+    def feedback(body: FeedbackBody, c: Caller = Depends(caller_of)):
+        limited(c, "feedback", s.feedback_per_minute)
+        if svc.request_log.find(body.request_id, c.user_id, "/v1/ask") is None:
+            raise ApiError(404, "not_found", "Request not found.")
+        svc.feedback.put(c.user_id, body.request_id, body.helpful)
+        return Response(status_code=204)
+
+    # ---------- middleware (last added = outermost) ----------
+    app.add_middleware(_Middleware, svc=svc)
+    app.add_middleware(
+        CORSMiddleware, allow_origins=[s.web_origin], allow_credentials=False,
+        allow_methods=["GET", "POST", "PATCH", "DELETE"],
+        allow_headers=["Authorization", "Content-Type", "X-Request-Id"],
+        expose_headers=["X-Request-Id", "X-Client-Request-Id", "Retry-After"], max_age=600)
+    return app
