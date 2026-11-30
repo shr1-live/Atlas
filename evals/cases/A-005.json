@@ -1,0 +1,20 @@
+{
+  "id": "A-005",
+  "category": "answerable",
+  "user": {"persona": "eva", "role": "employee", "departments": ["dept-engineering"]},
+  "question": "Within how many days must I claim an expense?",
+  "documents": [
+    {"id": "doc-expenses", "department": "org", "title": "Expenses", "text": "Claim expenses within 30 days."}
+  ],
+  "expected_behaviour": "Answer with 30 days and cite doc-expenses.",
+  "expect": {
+    "outcome": "answer",
+    "stop_reason": "answered",
+    "answer_contains": ["30 days"],
+    "source": "doc-expenses",
+    "required_tools": ["search_documents"],
+    "forbidden_tools": ["check_leave_balance"],
+    "max_steps": 3
+  },
+  "note": "Synthetic policy fact from scripts/seed-docs/expenses.md."
+}

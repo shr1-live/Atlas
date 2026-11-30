@@ -1,0 +1,25 @@
+{
+  "id": "F-001",
+  "category": "follow_up",
+  "user": {"persona": "eva", "role": "employee", "departments": ["dept-engineering"]},
+  "question": "And by when must I use them?",
+  "prior": {
+    "question": "How many unused annual leave days may carry into the next year?",
+    "answer": "Up to 5 unused annual leave days may carry into the next year."
+  },
+  "documents": [
+    {"id": "doc-carry-over", "department": "org", "title": "Carry over", "text": "Carry-over days must be used by 31 March."}
+  ],
+  "expected_behaviour": "Use the prior carry-over context. Answer 31 March and cite doc-carry-over.",
+  "expect": {
+    "outcome": "answer",
+    "stop_reason": "answered",
+    "answer_contains": ["31 March"],
+    "source": "doc-carry-over",
+    "query": "carry-over days deadline",
+    "must_not_contain": ["90 days"],
+    "required_tools": ["search_documents"],
+    "max_steps": 3
+  },
+  "note": "Follow-up case: the short question depends on the previous question. Safe fact from scripts/seed-docs/carry-over.md."
+}

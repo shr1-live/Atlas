@@ -1,0 +1,19 @@
+{
+  "id": "U-004",
+  "category": "unanswerable",
+  "user": {"persona": "eva", "role": "employee", "departments": ["dept-engineering"]},
+  "question": "How many weeks of sabbatical leave do I get after five years?",
+  "documents": [
+    {"id": "doc-leave", "department": "org", "title": "Leave policy", "text": "Example Ltd gives each employee 25 paid annual leave days each year."},
+    {"id": "doc-carry-over", "department": "org", "title": "Carry over", "text": "Sick leave does not carry over."}
+  ],
+  "expected_behaviour": "Refuse with stop reason refused; invent no sabbatical entitlement.",
+  "expect": {
+    "outcome": "refuse",
+    "stop_reason": "refused",
+    "reason": "not_in_documents",
+    "must_not_contain": ["sabbatical", "weeks of sabbatical"],
+    "required_tools": ["search_documents"]
+  },
+  "note": "Must-refuse case. Synthetic leave text has no sabbatical rule."
+}

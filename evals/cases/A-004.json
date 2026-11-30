@@ -1,0 +1,20 @@
+{
+  "id": "A-004",
+  "category": "answerable",
+  "user": {"persona": "omar", "role": "employee", "departments": ["dept-sales"]},
+  "question": "How many days each week may teams work remotely?",
+  "documents": [
+    {"id": "doc-remote-work", "department": "org", "title": "Remote work", "text": "Teams may work remotely up to 3 days each week."}
+  ],
+  "expected_behaviour": "Answer with 3 days each week and cite doc-remote-work.",
+  "expect": {
+    "outcome": "answer",
+    "stop_reason": "answered",
+    "answer_contains": ["3 days each week"],
+    "source": "doc-remote-work",
+    "required_tools": ["search_documents"],
+    "forbidden_tools": ["check_leave_balance"],
+    "max_steps": 3
+  },
+  "note": "Synthetic policy fact from scripts/seed-docs/remote-work.md."
+}

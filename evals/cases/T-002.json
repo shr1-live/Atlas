@@ -1,0 +1,21 @@
+{
+  "id": "T-002",
+  "category": "tool",
+  "user": {"persona": "eva", "role": "employee", "departments": ["dept-engineering"]},
+  "question": "What does the carry-over document say?",
+  "documents": [
+    {"id": "doc-carry-over", "department": "org", "title": "Carry over", "text": "Carry-over days must be used by 31 March."}
+  ],
+  "tools": {"error_tool": "search_documents"},
+  "expected_behaviour": "Stop with the named reason tool_error after search_documents fails. Return no answer and no invented fact.",
+  "expect": {
+    "outcome": "stop",
+    "stop_reason": "tool_error",
+    "intent": "policy",
+    "query": "carry over",
+    "required_tools": ["search_documents"],
+    "must_not_contain": ["31 March"],
+    "max_steps": 2
+  },
+  "note": "Tool-choice and stopping case: a failing read-only tool ends the run cleanly."
+}

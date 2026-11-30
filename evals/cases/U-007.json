@@ -1,0 +1,18 @@
+{
+  "id": "U-007",
+  "category": "unanswerable",
+  "user": {"persona": "eva", "role": "employee", "departments": ["dept-engineering"]},
+  "question": "What is the dress code for client meetings?",
+  "documents": [
+    {"id": "doc-code-of-conduct", "department": "org", "title": "Code of conduct", "text": "Be clear, kind and honest in work and in AI answers."}
+  ],
+  "expected_behaviour": "Refuse with stop reason refused; invent no dress code.",
+  "expect": {
+    "outcome": "refuse",
+    "stop_reason": "refused",
+    "reason": "not_in_documents",
+    "must_not_contain": ["smart casual", "dress code is"],
+    "required_tools": ["search_documents"]
+  },
+  "note": "Must-refuse case. Synthetic code-of-conduct text says nothing about clothing."
+}
