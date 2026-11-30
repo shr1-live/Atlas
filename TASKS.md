@@ -67,6 +67,7 @@ Proof on the merged branch (run 2026-11-30): `pytest ai/tests scripts/tests` 344
 - [x] B-013 Day evidence W3 D1 to D3 pages | docs/evidence/w3d1.md, w3d2.md, w3d3.md (owner explains in own words)
 - [x] B-130 Core docs: README, PRODUCT, SECURITY, RUNBOOK | docs_check PASS
 - [ ] B-140 Wire the web, API and AI service together end to end with real sign-in | needs: A-007, A-100 (Supabase project)
+  - Partial note (branch ticket/w5-wire, 2026-11-30): local fake-mode wiring is PROVEN, the ticket is NOT done. `python scripts/e2e_local.py` = 38 of 38 steps passed twice (API on scratch Postgres, AI service without a model, generated test key, no Supabase). Defect log: docs/evidence/w5-wiring.md (11 entries; 4 fixed, 1 partly fixed, 6 open). STILL OPEN: Supabase JWKS and real keys, real Gemini, web in a browser, hosted run, leave-draft HTTP route (D-7), MCP balance shape (D-5).
 - [ ] B-141 Browser pass on the web shell: screenshots at 375 px and laptop, keyboard, axe | needs: a browser run
 - [ ] B-142 Pgvector-backed retrieval in the AI service (department filter in SQL), JWKS against a real Supabase project, daily counters in Postgres | needs: A-007, A-010
 

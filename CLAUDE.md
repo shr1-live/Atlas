@@ -20,7 +20,7 @@ This file names only files that exist today. When a command or folder is added, 
 Code and tests pass locally (exact counts), docs updated, reviewers run, ticket ticked with proof, `TASKS.md` count line recounted.
 
 ## Layout
-`api/` .NET core API, `ai/` Python AI service, `web/` React + Vite, `contracts/`, `evals/`, `scripts/` (`seed.py`, `tests/`), `notebooks/`, `docs/`, `data/synthetic/`. Details: master plan section 4.
+`api/` .NET core API, `ai/` Python AI service, `web/` React + Vite, `contracts/`, `evals/`, `scripts/` (`seed.py`, `e2e_local.py` local wiring check, `tests/`), `notebooks/`, `docs/`, `data/synthetic/`. Details: master plan section 4.
 
 ## Continuous work (two workers)
 `scripts/pipeline/` holds the ticket queue and the worker loop. Claude and OpenCode take different tickets in parallel, each in its own git worktree. Workers stop at owner gates (`@owner` tickets, merges, secrets). See `docs/PIPELINE.md`.
