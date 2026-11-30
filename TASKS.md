@@ -1,6 +1,6 @@
 # Atlas tasks
 
-Last updated: 2026-11-30 (B-027 threat suite on ticket/w4-threats)
+Last updated: 2026-11-30 (Review fixes W4 on ticket/w5-fixes)
 Task count: see `python scripts/pipeline/queue.py status` (counted from the checkboxes; recount after every change)
 
 Format: `- [ ] ID [worker] title | needs: IDs | check: command`. Workers: `claude`, `opencode`, `owner`, `any`. Detail for every ticket: `docs/plan/05-delivery-and-qa.md` and `docs/plan/00-master-plan.md` section 6. Tick a ticket only with proof written below it.
@@ -81,3 +81,4 @@ Proof on the merged branch (run 2026-11-30): `pytest ai/tests scripts/tests` 344
 ## Week 4 D1/D3 team calendar (branch ticket/w4-calendar, 2026-11-30)
 - [x] A-035 [claude] Read-only team calendar: Core route `GET /api/v1/team/calendar`, approved leave of the caller's own department(s), 31 days, no migration | proof: api/Atlas.Tests/TeamCalendarTests.cs 16 tests incl. cross-department leak both ways, pending/rejected/cancelled hidden, no reason in output; `dotnet test api/Atlas.sln` 158 passed, 0 skipped (with scratch Postgres on port 64085); `contracts/atlas-api.openapi.json` regenerated (120 lines added, drift test passes). NOT run: the new route against Postgres specifically (only the SQLite factory runs it).
 - [x] A-044 [claude] MCP third read-only tool `list_team_calendar` + docs/mcp.md + web Calendar page (mock client) | proof: `pytest ai/tests scripts/tests` 352 passed (was 344; ai/tests/test_mcp_server.py 68 passed, 2 existing assertions changed from two tools to three); web `tsc --noEmit` clean, `npm test` 36 passed (was 32), `npm run build` ok; notes in docs/evidence/w4d1/notes.md. NOT done: pending leave toggle for managers (ADR-0044), browser/axe pass, real stdio call log for the third tool.
+- [x] Review fixes W4 [claude] Team calendar privacy (no leave type, no user_id, server `is_me`), `from` range 400, threat tags, web stale-response fix, compare_prompts guards | proof (2026-11-30, branch ticket/w5-fixes): `pytest ai/tests scripts/tests` 357 passed; `dotnet test api/Atlas.sln` with Postgres 165 passed, 0 skipped (one earlier run had 1 Postgres schema-race failure, re-runs passed); web `tsc --noEmit` clean, `vitest run` 51 passed, `npm run build` ok; `docs_check.py` PASS x3; threat suite 45 passed (18 pytest, 14 xUnit, 13 vitest). Details: docs/evidence/threat-suite.md.

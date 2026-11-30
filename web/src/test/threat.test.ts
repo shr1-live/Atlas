@@ -11,10 +11,10 @@ describe("threat: open redirect and unsafe links", () => {
     "ftp://example.com/x",
     "http://example.com/plain",
     "//evil.example/path",
-    "/\evil.example",
+    "/\\evil.example",
     "evil.example/path",
     "",
-  ])("refuses %j as a link", (u) => {
+  ])("does not linkify %j (non-https schemes and odd forms; host allow-listing is out of scope)", (u) => {
     expect(safeHttpsUrl(u)).toBeNull();
   });
 

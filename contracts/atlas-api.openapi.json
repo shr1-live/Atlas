@@ -1130,9 +1130,9 @@
       },
       "TeamLeaveEntryDto": {
         "required": [
-          "user_id",
           "display_name",
-          "leave_type",
+          "label",
+          "is_me",
           "start_date",
           "end_date",
           "half_day",
@@ -1140,15 +1140,14 @@
         ],
         "type": "object",
         "properties": {
-          "user_id": {
-            "type": "string",
-            "format": "uuid"
-          },
           "display_name": {
             "type": "string"
           },
-          "leave_type": {
+          "label": {
             "type": "string"
+          },
+          "is_me": {
+            "type": "boolean"
           },
           "start_date": {
             "type": "string",

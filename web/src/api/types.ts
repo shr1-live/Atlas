@@ -46,9 +46,11 @@ export interface LeaveRequest {
 }
 
 export interface TeamLeaveEntry {
-  user_id: string;
   display_name: string;
-  leave_type: string; // code
+  /** Generic ("Away"). Colleagues never see the leave type. */
+  label: string;
+  /** Computed by the server: true when the entry is the signed-in person's own leave. */
+  is_me: boolean;
   start_date: string;
   end_date: string;
   half_day: HalfDay;

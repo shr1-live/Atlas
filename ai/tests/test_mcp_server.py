@@ -65,9 +65,9 @@ CALENDARS = {
         "departments": [{"id": "d1", "slug": "engineering", "name": "Engineering"}],
         "entries": [
             {
-                "user_id": "u1",
                 "display_name": "Victor Vale",
-                "leave_type": "annual",
+                "label": "Away",
+                "is_me": False,
                 "start_date": "2027-06-07",
                 "end_date": "2027-06-08",
                 "half_day": None,
@@ -548,17 +548,44 @@ def test_check_leave_balance_malformed_backend_response(monkeypatch):
 
 
 @pytest.mark.threat
-def test_token_never_appears_in_outputs_logs_or_errors(monkeypatch, capsys, caplog):
+@pytest.mark.parametrize("tool", ["check_leave_balance", "list_team_calendar"])
+def test_token_never_appears_in_outputs_logs_or_errors(monkeypatch, capsys, caplog, tool):
     monkeypatch.setenv("ATLAS_MCP_USER_TOKEN", "caller-token")
     caplog.set_level(logging.DEBUG)
     core = FakeCoreClient(error=RuntimeError("backend detail with caller-token"))
-    result = call(make_server(core_client=core), "check_leave_balance")
+    result = call(make_server(core_client=core), tool)
     captured = capsys.readouterr()
     assert result.isError is True
     assert "caller-token" not in message(result)
     assert "caller-token" not in captured.out
     assert "caller-token" not in captured.err
     assert "caller-token" not in caplog.text
+
+
+@pytest.mark.threat
+def test_core_routes_are_only_the_expected_read_only_get_paths():
+    # The MCP Core client builds only GET requests from this tuple (_get). Anything else here is a new reach into Core.
+    assert CORE_ROUTES == ("/leave/balance", "/team/calendar")
+    assert all(route.startswith("/") and "?" not in route for route in CORE_ROUTES)
+    assert not any(word in route for route in CORE_ROUTES for word in ("approve", "reject", "cancel", "decision", "requests"))
+    # The leave workflow client is limited to three GET routes the same way.
+    from atlas_ai.leave import ROUTES
+
+    assert ROUTES == ("GET /leave/balance", "GET /leave/working-days", "GET /calendar")
+
+
+def test_list_team_calendar_has_no_user_id_or_leave_type_in_the_output(monkeypatch):
+    monkeypatch.setenv("ATLAS_MCP_USER_TOKEN", "caller-token")
+    core = FakeCoreClient()
+    # Even an old or hostile Core answer that still carries these fields must not reach the tool output.
+    entry = dict(core.calendars["caller-token"]["entries"][0], user_id="u1", leave_type="sick")
+    core.calendars = {"caller-token": dict(core.calendars["caller-token"], entries=[entry])}
+    result = call(make_server(core_client=core), "list_team_calendar")
+    assert result.isError is False
+    dumped = str(result.structuredContent)
+    assert "user_id" not in dumped and "leave_type" not in dumped and "sick" not in dumped
+    assert result.structuredContent["entries"][0]["label"] == "Away"
+    assert result.structuredContent["entries"][0]["is_me"] is False
 
 
 def test_main_rejects_http_transport_argument(capsys):

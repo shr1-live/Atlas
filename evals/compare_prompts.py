@@ -15,6 +15,7 @@ Usage: python evals/compare_prompts.py [--output evals/results/prompt-comparison
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 from datetime import date
 from pathlib import Path
@@ -41,7 +42,10 @@ CHECKS = {
 
 def render(template: str, question: str, passages: list[tuple[int, str]]) -> str:
     data = "\n".join(f"[{n}] {t}" for n, t in passages)
-    return template.replace("{question}", question).replace("{data}", data)
+    # One pass over the template: text that is inserted (a question that contains "{data}", or a passage that
+    # contains "{question}") is never substituted a second time.
+    values = {"data": data, "question": question}
+    return re.sub(r"\{(data|question)\}", lambda m: values[m.group(1)], template)
 
 
 def visible_passages(case: dict) -> list[tuple[int, str, str]]:
@@ -111,7 +115,10 @@ def main(argv: list[str] | None = None) -> int:
     ]
     for v in VERSIONS:
         t = rows[v]["tokens"]
-        lines.append(f"| {v} | {sum(t) / len(t):.1f} | {min(t)} | {max(t)} | {ok}/{total} |")
+        if t:
+            lines.append(f"| {v} | {sum(t) / len(t):.1f} | {min(t)} | {max(t)} | {ok}/{total} |")
+        else:
+            lines.append(f"| {v} | n/a | n/a | n/a | {ok}/{total} |")
     lines += ["", "## Structural checks (read from the prompt text)", "",
               "| Check | " + " | ".join(VERSIONS) + " |", "|---|" + "---|" * len(VERSIONS)]
     for k in CHECKS:

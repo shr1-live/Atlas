@@ -44,12 +44,30 @@ public class TeamCalendarTests(AtlasFactory f) : IClassFixture<AtlasFactory>
         Assert.Equal("2027-06-01", c.GetProperty("from").GetString());
         Assert.Equal("2027-07-01", c.GetProperty("to").GetString());
         Assert.Equal(["engineering"], c.GetProperty("departments").EnumerateArray().Select(d => d.GetProperty("slug").GetString()).ToArray());
-        var e = c.GetProperty("entries").EnumerateArray().Single(x => x.GetProperty("user_id").GetGuid() == Ids.Victor);
-        Assert.Equal("annual", e.GetProperty("leave_type").GetString());
+        var e = c.GetProperty("entries").EnumerateArray().Single(x => x.GetProperty("display_name").GetString() == "Victor Vale");
+        Assert.Equal("Away", e.GetProperty("label").GetString());
+        Assert.False(e.GetProperty("is_me").GetBoolean());
         Assert.Equal("2027-06-07", e.GetProperty("start_date").GetString());
     }
 
     [Fact]
+    public async Task Never_reveals_the_leave_type_or_a_user_id_and_marks_only_the_caller_as_me()
+    {
+        await Insert(Ids.Victor, "2027-03-08", "2027-03-09");
+        await Insert(Ids.Eva, "2027-03-10", "2027-03-11");
+        var r = await f.ClientFor(Ids.Eva).GetAsync("/api/v1/team/calendar?from=2027-03-01");
+        var text = await r.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("leave_type", text);
+        Assert.DoesNotContain("user_id", text);
+        Assert.DoesNotContain("annual", text);
+        Assert.DoesNotContain(Ids.Victor.ToString(), text);
+        Assert.DoesNotContain(Ids.Eva.ToString(), text);
+        var entries = (await L.Json(r)).GetProperty("entries").EnumerateArray().ToList();
+        Assert.Equal(["Victor Vale:False", "Eva Example:True"], entries.Select(e => e.GetProperty("display_name").GetString() + ":" + e.GetProperty("is_me").GetBoolean()).ToArray());
+    }
+
+    [Fact]
+    [Trait("Category", "Threat")]
     public async Task Never_shows_another_department_in_either_direction()
     {
         await Insert(Ids.Omar, "2027-08-02", "2027-08-03");   // sales
@@ -63,6 +81,7 @@ public class TeamCalendarTests(AtlasFactory f) : IClassFixture<AtlasFactory>
     }
 
     [Fact]
+    [Trait("Category", "Threat")]
     public async Task Admin_and_manager_see_only_their_own_department_too()
     {
         await Insert(Ids.Omar, "2027-09-02", "2027-09-03");   // sales
@@ -110,6 +129,7 @@ public class TeamCalendarTests(AtlasFactory f) : IClassFixture<AtlasFactory>
     }
 
     [Fact]
+    [Trait("Category", "Threat")]
     public async Task A_department_or_user_query_value_changes_nothing()
     {
         await Insert(Ids.Omar, "2027-04-05", "2027-04-06");
@@ -136,8 +156,17 @@ public class TeamCalendarTests(AtlasFactory f) : IClassFixture<AtlasFactory>
     [InlineData("?from=tomorrow")]
     [InlineData("?from=2027-13-01")]
     [InlineData("?from=2027-1-1")]
+    [InlineData("?from=9999-12-15")]
+    [InlineData("?from=0001-01-01")]
+    [InlineData("?from=2025-12-31")]   // more than 1 year before the API clock (2027-02-01 is today)
+    [InlineData("?from=2029-02-02")]   // more than 2 years after
     public async Task A_bad_from_date_is_400(string q) =>
         await L.AssertError(await f.ClientFor(Ids.Eva).GetAsync("/api/v1/team/calendar" + q), HttpStatusCode.BadRequest, "bad_dates");
+
+    [Theory]
+    [InlineData("?from=2026-02-01")]
+    [InlineData("?from=2029-02-01")]
+    public async Task The_from_range_edges_are_allowed(string q) => await Calendar(Ids.Eva, q);
 
     [Fact]
     public async Task Default_window_starts_today_on_the_api_clock()

@@ -203,10 +203,10 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
       },
       teamCalendar: async (o): Promise<TeamCalendar> => {
         await wait(delayMs, o?.signal);
-        const entry = (id: string, name: string, type: string, from: number, to: number, days: number, half: HalfDay = null) => ({
-          user_id: id,
+        const entry = (name: string, isMe: boolean, from: number, to: number, days: number, half: HalfDay = null) => ({
           display_name: name,
-          leave_type: type,
+          label: "Away",
+          is_me: isMe,
           start_date: futureIso(from),
           end_date: futureIso(to),
           half_day: half,
@@ -217,9 +217,9 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
           to: futureIso(30),
           departments: me().departments,
           entries: [
-            entry("u-ana", "Ana Costa", "sick", 2, 2, 0.5, "am"),
-            entry("u-sam", "Sam Lee", "annual", 9, 11, 3),
-            entry("u-ben", "Ben Okoye", "annual", 20, 24, 5),
+            entry("Ana Costa", false, 2, 2, 0.5, "am"),
+            entry("Sam Lee", me().id === "u-sam", 9, 11, 3),
+            entry("Ben Okoye", false, 20, 24, 5),
           ],
         };
       },

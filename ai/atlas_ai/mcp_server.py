@@ -77,9 +77,9 @@ class LeaveBalanceResult(BaseModel):
 
 
 class TeamLeaveEntry(BaseModel):
-    user_id: str
     display_name: str
-    leave_type: str
+    label: str  # generic ("Away"); colleagues never see the leave type
+    is_me: bool
     start_date: str
     end_date: str
     half_day: str | None = None
