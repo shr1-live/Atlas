@@ -1,0 +1,150 @@
+"""Knowledge store and retrieval adapter.
+
+KnowledgeStore is what the routes need. InMemoryStore is the fake used in tests and local
+demos (no Postgres). The access filter is built from the caller's DB-view fields (role,
+departments) by the service and applied INSIDE `search`, as the SQL WHERE clause will be.
+VectorLabRetriever shows how the same scope maps to the vector_lab filter.
+"""
+from __future__ import annotations
+
+import math
+import re
+import uuid
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Protocol
+
+
+@dataclass(frozen=True)
+class AccessScope:
+    """Built from core.v_user_access, never from the request."""
+    departments: tuple[str, ...]
+
+
+@dataclass
+class DocRecord:
+    id: str
+    title: str
+    department: str
+    visibility: str            # department | org
+    status: str                # ready | flagged
+    flag_reasons: list[str]
+    sha256: str
+    filename: str
+    mime: str
+    uploaded_by: str
+    passages: list[str] = field(default_factory=list)
+    created_at: str = ""
+
+    @property
+    def chunk_count(self) -> int:
+        return len(self.passages)
+
+
+@dataclass(frozen=True)
+class Hit:
+    document_id: str
+    title: str
+    text: str
+    score: float
+
+
+def visible_to(doc: DocRecord, scope: AccessScope) -> bool:
+    """The access rule: not flagged, and org-wide or in one of the caller's departments."""
+    return (doc.status == "ready"
+            and (doc.visibility == "org" or doc.department in scope.departments))
+
+
+class KnowledgeStore(Protocol):
+    def add(self, doc: DocRecord) -> None: ...
+    def get(self, doc_id: str) -> DocRecord | None: ...
+    def list_all(self) -> list[DocRecord]: ...
+    def delete(self, doc_id: str) -> bool: ...
+    def find_sha(self, sha256: str) -> DocRecord | None: ...
+    def set_status(self, doc_id: str, status: str, reasons: list[str]) -> None: ...
+    def search(self, question: str, k: int, scope: AccessScope) -> list[Hit]: ...
+
+
+_WORD = re.compile(r"[a-z0-9]+")
+_STOP = frozenset("""a an the is are was were be do does did i me my we our you your it its of to in on at for
+and or but with about what which who how when where why can could should would will may much many get got have has
+had if so than that this these those there their them they from as by not no any all some more most""".split())
+
+
+def _stem(w: str) -> str:
+    return w[:-1] if len(w) > 3 and w.endswith("s") else w
+
+
+def _terms(text: str) -> set[str]:
+    return {_stem(w) for w in _WORD.findall(text.lower()) if w not in _STOP}
+
+
+class InMemoryStore:
+    """Fake backend. Score = weighted share (rare terms count more) of question terms found in the passage, 0..1."""
+
+    def __init__(self) -> None:
+        self._docs: dict[str, DocRecord] = {}
+
+    def add(self, doc: DocRecord) -> None:
+        self._docs[doc.id] = doc
+
+    def get(self, doc_id: str) -> DocRecord | None:
+        return self._docs.get(doc_id)
+
+    def list_all(self) -> list[DocRecord]:
+        return sorted(self._docs.values(), key=lambda d: (d.created_at, d.title))
+
+    def delete(self, doc_id: str) -> bool:
+        return self._docs.pop(doc_id, None) is not None
+
+    def find_sha(self, sha256: str) -> DocRecord | None:
+        return next((d for d in self._docs.values() if d.sha256 == sha256), None)
+
+    def set_status(self, doc_id: str, status: str, reasons: list[str]) -> None:
+        d = self._docs[doc_id]
+        d.status, d.flag_reasons = status, list(reasons)
+
+    def search(self, question: str, k: int, scope: AccessScope) -> list[Hit]:
+        q = _terms(question)
+        if not q:
+            return []
+        pool = [(d, p, _terms(p)) for d in self._docs.values() if visible_to(d, scope)
+                for p in d.passages]            # access filter inside the query
+        n = max(1, len(pool))
+        df = {t: sum(1 for _, _, pt in pool if t in pt) for t in q}
+        w = {t: math.log(1 + n / (1 + df[t])) for t in q}   # rare terms count more
+        total = sum(w.values())
+        hits = [Hit(d.id, d.title, p, sum(w[t] for t in q & pt) / total) for d, p, pt in pool]
+        hits.sort(key=lambda h: -h.score)
+        return hits[:max(1, min(k, 10))]
+
+
+def new_record(title: str, department: str, visibility: str, passages: list[str], *,
+               sha256: str, filename: str, mime: str, uploaded_by: str,
+               status: str = "ready", reasons: list[str] | None = None) -> DocRecord:
+    return DocRecord(str(uuid.uuid4()), title, department, visibility, status, list(reasons or []),
+                     sha256, filename, mime, uploaded_by, passages,
+                     datetime.now(timezone.utc).isoformat())
+
+
+def vector_lab_filter(scope: AccessScope) -> dict:
+    """Same rule as visible_to, as a vector_lab filter. Access fields are fixed by the service."""
+    return {"$and": [
+        {"flagged": {"$ne": True}},
+        {"$or": [{"visibility": "org"}, {"department": {"$in": list(scope.departments)}}]},
+    ]}
+
+
+class VectorLabRetriever:
+    """Adapter over ai/vector_lab VectorLab (real pgvector). Retrieval only.
+
+    `lab` is any object with .search(question, mode, k, flt) -> (hits, timing) where hits have
+    .doc_id, .title, .text, .score (a VectorLab does). Not run against a real database yet.
+    """
+
+    def __init__(self, lab, mode: str = "semantic"):
+        self._lab, self._mode = lab, mode
+
+    def search(self, question: str, k: int, scope: AccessScope) -> list[Hit]:
+        hits, _ = self._lab.search(question, mode=self._mode, k=k, flt=vector_lab_filter(scope))
+        return [Hit(h.doc_id, h.title, h.text, float(h.score)) for h in hits]
