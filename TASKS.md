@@ -1,6 +1,6 @@
 # Atlas tasks
 
-Last updated: 2026-11-30 (B-027 threat suite on ticket/w4-threats)
+Last updated: 2026-11-30 (B-141 browser pass on ticket/w5-browser)
 Task count: see `python scripts/pipeline/queue.py status` (counted from the checkboxes; recount after every change)
 
 Format: `- [ ] ID [worker] title | needs: IDs | check: command`. Workers: `claude`, `opencode`, `owner`, `any`. Detail for every ticket: `docs/plan/05-delivery-and-qa.md` and `docs/plan/00-master-plan.md` section 6. Tick a ticket only with proof written below it.
@@ -67,7 +67,7 @@ Proof on the merged branch (run 2026-11-30): `pytest ai/tests scripts/tests` 344
 - [x] B-013 Day evidence W3 D1 to D3 pages | docs/evidence/w3d1.md, w3d2.md, w3d3.md (owner explains in own words)
 - [x] B-130 Core docs: README, PRODUCT, SECURITY, RUNBOOK | docs_check PASS
 - [ ] B-140 Wire the web, API and AI service together end to end with real sign-in | needs: A-007, A-100 (Supabase project)
-- [ ] B-141 Browser pass on the web shell: screenshots at 375 px and laptop, keyboard, axe | needs: a browser run
+- [x] B-141 Browser pass on the web shell: screenshots at 375 px and laptop, keyboard, axe | proof: docs/evidence/w5-browser/README.md; Chromium via Playwright, mock mode, 5 pages + 3 states at 375 and 1280, light and dark: 0 axe violations in 32 runs, no horizontal scroll, all main actions reachable by Tab with visible focus; no defects found. Mock mode and Chromium only
 - [ ] B-142 Pgvector-backed retrieval in the AI service (department filter in SQL), JWKS against a real Supabase project, daily counters in Postgres | needs: A-007, A-010
 
 ## Week 4 D2 context engineering (branch ticket/w4-context, 2026-11-30)

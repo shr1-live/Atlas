@@ -1,0 +1,1082 @@
+[
+ {
+  "w": 375,
+  "scheme": "light",
+  "name": "signin",
+  "scrollW": 375,
+  "innerW": 375,
+  "overflow": false,
+  "axe": [],
+  "stops": [
+   {
+    "el": "button:Password",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "button:Email me a link",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "input:email",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "input:password",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "button:Sign in",
+    "ring": true,
+    "vis": true
+   }
+  ]
+ },
+ {
+  "w": 375,
+  "scheme": "light",
+  "name": "ask",
+  "scrollW": 375,
+  "innerW": 375,
+  "overflow": false,
+  "axe": [],
+  "stops": [
+   {
+    "el": "a:Ask",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "a:My requests",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "a:Team calendar",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "a:Approvals",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "select:System\nLight\nDark",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "button:Sign out",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "textarea:textarea",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "button:Ask",
+    "ring": true,
+    "vis": true
+   }
+  ]
+ },
+ {
+  "w": 375,
+  "scheme": "light",
+  "name": "requests",
+  "scrollW": 375,
+  "innerW": 375,
+  "overflow": false,
+  "axe": [],
+  "stops": [
+   {
+    "el": "a:Ask",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "a:My requests",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "a:Team calendar",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "a:Approvals",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "select:System\nLight\nDark",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "button:Sign out",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "input:text",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "button:Draft with the assistant",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "select:Choose a type\nAnnual lea",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "input:date",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "input:date",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "input:date",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "input:date",
+    "ring": false,
+    "vis": true
+   },
+   {
+    "el": "input:date",
+    "ring": true,
+    "vis": true
+   }
+  ]
+ },
+ {
+  "w": 375,
+  "scheme": "light",
+  "name": "approvals",
+  "scrollW": 375,
+  "innerW": 375,
+  "overflow": false,
+  "axe": [],
+  "stops": [
+   {
+    "el": "a:Ask",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "a:My requests",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "a:Team calendar",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "a:Approvals",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "select:System\nLight\nDark",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "button:Sign out",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "button:Approve",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "button:Reject",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "button:Approve",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "button:Reject",
+    "ring": true,
+    "vis": true
+   }
+  ]
+ },
+ {
+  "w": 375,
+  "scheme": "light",
+  "name": "calendar",
+  "scrollW": 375,
+  "innerW": 375,
+  "overflow": false,
+  "axe": [],
+  "stops": [
+   {
+    "el": "a:Ask",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "a:My requests",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "a:Team calendar",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "a:Approvals",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "select:System\nLight\nDark",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "button:Sign out",
+    "ring": true,
+    "vis": true
+   }
+  ]
+ },
+ {
+  "w": 375,
+  "scheme": "dark",
+  "name": "signin",
+  "scrollW": 375,
+  "innerW": 375,
+  "overflow": false,
+  "axe": [],
+  "stops": [
+   {
+    "el": "button:Password",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "button:Email me a link",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "input:email",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "input:password",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "button:Sign in",
+    "ring": true,
+    "vis": true
+   }
+  ]
+ },
+ {
+  "w": 375,
+  "scheme": "dark",
+  "name": "ask",
+  "scrollW": 375,
+  "innerW": 375,
+  "overflow": false,
+  "axe": [],
+  "stops": [
+   {
+    "el": "a:Ask",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "a:My requests",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "a:Team calendar",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "a:Approvals",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "select:System\nLight\nDark",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "button:Sign out",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "textarea:textarea",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "button:Ask",
+    "ring": true,
+    "vis": true
+   }
+  ]
+ },
+ {
+  "w": 375,
+  "scheme": "dark",
+  "name": "requests",
+  "scrollW": 375,
+  "innerW": 375,
+  "overflow": false,
+  "axe": [],
+  "stops": [
+   {
+    "el": "a:Ask",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "a:My requests",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "a:Team calendar",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "a:Approvals",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "select:System\nLight\nDark",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "button:Sign out",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "input:text",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "button:Draft with the assistant",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "select:Choose a type\nAnnual lea",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "input:date",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "input:date",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "input:date",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "input:date",
+    "ring": false,
+    "vis": true
+   },
+   {
+    "el": "input:date",
+    "ring": true,
+    "vis": true
+   }
+  ]
+ },
+ {
+  "w": 375,
+  "scheme": "dark",
+  "name": "approvals",
+  "scrollW": 375,
+  "innerW": 375,
+  "overflow": false,
+  "axe": [],
+  "stops": [
+   {
+    "el": "a:Ask",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "a:My requests",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "a:Team calendar",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "a:Approvals",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "select:System\nLight\nDark",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "button:Sign out",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "button:Approve",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "button:Reject",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "button:Approve",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "button:Reject",
+    "ring": true,
+    "vis": true
+   }
+  ]
+ },
+ {
+  "w": 375,
+  "scheme": "dark",
+  "name": "calendar",
+  "scrollW": 375,
+  "innerW": 375,
+  "overflow": false,
+  "axe": [],
+  "stops": [
+   {
+    "el": "a:Ask",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "a:My requests",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "a:Team calendar",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "a:Approvals",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "select:System\nLight\nDark",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "button:Sign out",
+    "ring": true,
+    "vis": true
+   }
+  ]
+ },
+ {
+  "w": 1280,
+  "scheme": "light",
+  "name": "signin",
+  "scrollW": 1280,
+  "innerW": 1280,
+  "overflow": false,
+  "axe": [],
+  "stops": [
+   {
+    "el": "button:Password",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "button:Email me a link",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "input:email",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "input:password",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "button:Sign in",
+    "ring": true,
+    "vis": true
+   }
+  ]
+ },
+ {
+  "w": 1280,
+  "scheme": "light",
+  "name": "ask",
+  "scrollW": 1280,
+  "innerW": 1280,
+  "overflow": false,
+  "axe": [],
+  "stops": [
+   {
+    "el": "a:Ask",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "a:My requests",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "a:Team calendar",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "a:Approvals",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "select:System\nLight\nDark",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "button:Sign out",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "textarea:textarea",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "button:Ask",
+    "ring": true,
+    "vis": true
+   }
+  ]
+ },
+ {
+  "w": 1280,
+  "scheme": "light",
+  "name": "requests",
+  "scrollW": 1280,
+  "innerW": 1280,
+  "overflow": false,
+  "axe": [],
+  "stops": [
+   {
+    "el": "a:Ask",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "a:My requests",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "a:Team calendar",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "a:Approvals",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "select:System\nLight\nDark",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "button:Sign out",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "input:text",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "button:Draft with the assistant",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "select:Choose a type\nAnnual lea",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "input:date",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "input:date",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "input:date",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "input:date",
+    "ring": false,
+    "vis": true
+   },
+   {
+    "el": "input:date",
+    "ring": true,
+    "vis": true
+   }
+  ]
+ },
+ {
+  "w": 1280,
+  "scheme": "light",
+  "name": "approvals",
+  "scrollW": 1280,
+  "innerW": 1280,
+  "overflow": false,
+  "axe": [],
+  "stops": [
+   {
+    "el": "a:Ask",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "a:My requests",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "a:Team calendar",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "a:Approvals",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "select:System\nLight\nDark",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "button:Sign out",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "button:Approve",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "button:Reject",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "button:Approve",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "button:Reject",
+    "ring": true,
+    "vis": true
+   }
+  ]
+ },
+ {
+  "w": 1280,
+  "scheme": "light",
+  "name": "calendar",
+  "scrollW": 1280,
+  "innerW": 1280,
+  "overflow": false,
+  "axe": [],
+  "stops": [
+   {
+    "el": "a:Ask",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "a:My requests",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "a:Team calendar",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "a:Approvals",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "select:System\nLight\nDark",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "button:Sign out",
+    "ring": true,
+    "vis": true
+   }
+  ]
+ },
+ {
+  "w": 1280,
+  "scheme": "dark",
+  "name": "signin",
+  "scrollW": 1280,
+  "innerW": 1280,
+  "overflow": false,
+  "axe": [],
+  "stops": [
+   {
+    "el": "button:Password",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "button:Email me a link",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "input:email",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "input:password",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "button:Sign in",
+    "ring": true,
+    "vis": true
+   }
+  ]
+ },
+ {
+  "w": 1280,
+  "scheme": "dark",
+  "name": "ask",
+  "scrollW": 1280,
+  "innerW": 1280,
+  "overflow": false,
+  "axe": [],
+  "stops": [
+   {
+    "el": "a:Ask",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "a:My requests",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "a:Team calendar",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "a:Approvals",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "select:System\nLight\nDark",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "button:Sign out",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "textarea:textarea",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "button:Ask",
+    "ring": true,
+    "vis": true
+   }
+  ]
+ },
+ {
+  "w": 1280,
+  "scheme": "dark",
+  "name": "requests",
+  "scrollW": 1280,
+  "innerW": 1280,
+  "overflow": false,
+  "axe": [],
+  "stops": [
+   {
+    "el": "a:Ask",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "a:My requests",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "a:Team calendar",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "a:Approvals",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "select:System\nLight\nDark",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "button:Sign out",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "input:text",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "button:Draft with the assistant",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "select:Choose a type\nAnnual lea",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "input:date",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "input:date",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "input:date",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "input:date",
+    "ring": false,
+    "vis": true
+   },
+   {
+    "el": "input:date",
+    "ring": true,
+    "vis": true
+   }
+  ]
+ },
+ {
+  "w": 1280,
+  "scheme": "dark",
+  "name": "approvals",
+  "scrollW": 1280,
+  "innerW": 1280,
+  "overflow": false,
+  "axe": [],
+  "stops": [
+   {
+    "el": "a:Ask",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "a:My requests",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "a:Team calendar",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "a:Approvals",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "select:System\nLight\nDark",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "button:Sign out",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "button:Approve",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "button:Reject",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "button:Approve",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "button:Reject",
+    "ring": true,
+    "vis": true
+   }
+  ]
+ },
+ {
+  "w": 1280,
+  "scheme": "dark",
+  "name": "calendar",
+  "scrollW": 1280,
+  "innerW": 1280,
+  "overflow": false,
+  "axe": [],
+  "stops": [
+   {
+    "el": "a:Ask",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "a:My requests",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "a:Team calendar",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "a:Approvals",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "select:System\nLight\nDark",
+    "ring": true,
+    "vis": true
+   },
+   {
+    "el": "button:Sign out",
+    "ring": true,
+    "vis": true
+   }
+  ]
+ }
+]
