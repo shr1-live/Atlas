@@ -221,6 +221,7 @@ def message(result):
     return "\n".join(item.text for item in result.content if hasattr(item, "text"))
 
 
+@pytest.mark.threat
 def test_list_tools_exactly_three_all_read_only():
     tools = run_with_client(make_server(), lambda client: client.list_tools()).tools
     assert [tool.name for tool in tools] == ["search_documents", "check_leave_balance", "list_team_calendar"]
@@ -546,6 +547,7 @@ def test_check_leave_balance_malformed_backend_response(monkeypatch):
     assert "Traceback" not in text
 
 
+@pytest.mark.threat
 def test_token_never_appears_in_outputs_logs_or_errors(monkeypatch, capsys, caplog):
     monkeypatch.setenv("ATLAS_MCP_USER_TOKEN", "caller-token")
     caplog.set_level(logging.DEBUG)

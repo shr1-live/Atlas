@@ -31,7 +31,7 @@ export function todayIso(): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
-/** Only https links are ever rendered as links (localhost http is allowed for local dev only). */
+/** Only https links are ever rendered as links (all http is refused, including localhost). */
 export function safeHttpsUrl(u: string): string | null {
   try {
     const url = new URL(u);
