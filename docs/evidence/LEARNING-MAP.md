@@ -1,0 +1,67 @@
+# Learning map: every programme topic and where Atlas shows it
+
+Owner: shr1-live. Written 2026-11-30 (ticket A-120). Update when: a day is built, a topic changes status, or a gap ticket is done.
+Source: the programme sheet (5 weeks, 25 rows). Atlas is the capstone: it must show the whole path, not only Week 3 onward.
+
+Status words (same rule as the daily evidence pages): **Built** = code and a test or run exist in Atlas; **Reused** = built earlier in the training repos and disclosed (`docs/DISCLOSURE.md`); **Studied** = explained in a doc, no code; **Gap** = not covered yet, with a ticket.
+
+## Week 1: LLM fundamentals and building blocks (training repos, shown again in Atlas)
+
+| Sheet row | Topics | Where Atlas shows it | Status | Gap ticket |
+|---|---|---|---|---|
+| W1 D1 LLM fundamentals, model selection | tokens, context window, temperature, APIs, errors, usage and cost, model comparison, limits | `ai/atlas_ai/llm/` (A-015): one model interface, Fake, Extractive, Gemini, timeout, retry on 429/5xx, tokens, latency and cost logged. Training: 20-prompt comparison of 2 local models | Built (interface, errors, usage); Reused (comparison); **Gap**: model comparison on Atlas's own set; notes on tokenization, context window, temperature and hallucination | A-121 |
+| W1 D2 Prompt engineering | zero/one/few-shot, roles, structure, templates, injection, iteration | Versioned prompt files `ai/atlas_ai/prompts/<purpose>_vN.md`, version in every log line (D-015); injection tests (A-027) | Built (versions, injection); Reused (7-version study); **Gap**: 3-version comparison on the Atlas ask prompt with stored results | A-122 |
+| W1 D3 Structured output, tool calling | JSON schema, validation, tool workflow, errors, permissions | Intent agent fills a typed intent and code calls tools (A-016); leave `parse` node fills a typed form (A-021); MCP schemas (A-011) | Built | none |
+| W1 D4 Evaluation, guardrails | test sets, categories, injection, before/after, regression | Eval set 40 then 60 with the fake model, runner and CI gate (A-030, A-031); real-model set of 20 to 25 (D-082) | Built (planned W3 D5 and W5 D3) | none |
+| W1 D5 End-to-end LLM app | frontend to backend, history, streaming, loading, retries, logs, deploy | Whole Atlas: web, API and AI service; phases and Stop instead of streaming (D-049) | Built (planned); streaming Studied | A-124 |
+
+## Week 2: RAG (Atlas imports and extends vector-lab, A-005)
+
+| Sheet row | Topics | Where Atlas shows it | Status | Gap ticket |
+|---|---|---|---|---|
+| W2 D1 RAG architecture | ingest, retrieve, generate, citations, fallback, RAG vs fine-tuning vs long context | `/v1/ask` with sources or a clear refusal; architecture in `docs/ARCHITECTURE.md` | Built; **Gap**: written comparison of RAG, fine-tuning and long context | A-123 |
+| W2 D2 Chunking, embeddings | strategies, size and overlap, metadata, embedding choice, re-embedding | `ai/vector_lab` (paragraph and fixed window, configurable, 94 tests, imported); bge-small embeddings, model name stored per row (D-051) | Reused (18-setting comparison); **Gap**: re-embedding on change is stated, not tested | A-125 |
+| W2 D3 Vector search | similarity, Top-K, filters, keyword vs hybrid, HNSW, reranking | pgvector HNSW, hybrid RRF, metadata and department filter in SQL | Reused; reranking **Studied only** (20 times slower in the training test) | A-123 |
+| W2 D4 RAG evaluation | retrieval vs answer quality, groundedness, unanswerable, improvement | Eval runner with failure labels, citation validity, refusal recall (D-082); vector-lab `run_rag_eval.py` | Reused and Built (planned) | none |
+| W2 D5 RAG application | upload, Q&A, citations, permissions, injection, tests, report | Document admin upload (admin only), department filter, flagging, poisoned test documents (A-006), threat tests | Built (planned W5 D2) | none |
+
+## Week 3: MCP and agents (Atlas builds this now)
+
+| Sheet row | Atlas ticket | Status |
+|---|---|---|
+| W3 D1 MCP fundamentals | A-011, A-012 (stdio, 2 read-only tools, 10+ tests), A-010 API base | Branch `ticket/A-011` in progress |
+| W3 D2 Agent fundamentals | A-015, A-016, A-017 (6 steps, 30 s, named stop reasons) | Branch `ticket/A-016` in progress |
+| W3 D3 Workflow orchestration | A-020 to A-023: 4-node leave graph, retry, resume, idempotency | Planned |
+| W3 D4 Human approval and security | A-025 to A-028: manager approval, audit, threat tests, web shell | Planned |
+| W3 D5 Agent quality, proposal | A-030 to A-033: 40-case eval, CI gate, proposal | Planned |
+
+## Week 4: agentic coding workflow (the process is the evidence)
+
+| Sheet row | Atlas ticket | Status |
+|---|---|---|
+| W4 D1 Agentic coding | A-035, A-036: team calendar, plan first, reviewed diff | Planned |
+| W4 D2 Context engineering | A-038 to A-040: folder CLAUDE.md files, with and without context | Planned |
+| W4 D3 Skills, subagents, MCP | A-042 to A-044: skill `add-safe-tool`, `list_team_calendar` | Planned; skills need A-003c |
+| W4 D4 AI-assisted QA and review | regression tests, mutation, security checks, reviewed PR | Planned |
+| W4 D5 Production delivery | first deploy, health checks, logs, rollback drill (no Docker on the laptop: images built in CI) | Planned |
+
+## Week 5: capstone delivery
+
+| Sheet row | Atlas plan | Status |
+|---|---|---|
+| W5 D1 Discovery and design | proposal, personas, architecture, risk register, mentor review | Docs exist (plan 01, 02, master); mentor review is the owner's |
+| W5 D2 Implementation I | document admin, invite, admin pages | Planned |
+| W5 D3 Implementation II | Gemini, caps, real-model eval, cost and latency record | Planned (needs the A-007 key) |
+| W5 D4 Hardening | defects, tests, security checklist, runbook, rollback validation | Planned |
+| W5 D5 Final demo | video, scorecard, handover, answers on cost and failure modes | Planned; recording is the owner's |
+
+## Gaps and what Atlas does about them (tickets A-120 to A-125)
+
+- **A-120** This map.
+- **A-121** Model comparison on Atlas's own questions: Fake, Extractive and Gemini (and one local model if available): tokens, latency, cost, recommendation with reasons. Plus short notes on tokens and context window, temperature, hallucination. Needs A-007 for the Gemini numbers.
+- **A-122** Three versions of the `ask` prompt compared on the same cases, results stored under `evals/results/`, the winner explained.
+- **A-123** `docs/ARCHITECTURE.md` section: RAG vs fine-tuning vs long context, reranking (Studied), multimodal overview (Studied, not built, said openly).
+- **A-124** Streaming (Studied): why v1 shows phases and Stop (D-049), and what streaming would need.
+- **A-125** Re-embedding test: change a document, re-ingest, old chunks gone, `embed_model` recorded, no duplicates.
+
+Honesty rule: a topic marked Studied or Gap is never described as built in the demo or the sheet cells.
