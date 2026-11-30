@@ -232,6 +232,7 @@ def test_list_tools_exactly_three_all_read_only():
     assert tools[0].inputSchema["properties"]["query"]["maxLength"] == MAX_QUERY_LENGTH
     assert CORE_ROUTES == ("/leave/balance", "/team/calendar")
     assert tools[2].inputSchema.get("properties", {}) == {}
+    # The exact-name list above is the real guard; this substring check only adds a readable failure message.
     assert not any("approve" in tool.name or "reject" in tool.name or "submit" in tool.name for tool in tools)
 
 

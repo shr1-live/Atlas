@@ -1,7 +1,8 @@
 import { screen, within } from "@testing-library/react";
 import { vi } from "vitest";
 import userEvent from "@testing-library/user-event";
-import { ApiError, type Api } from "../api";
+import { ApiError, createMockApi, createRealApi, type Api } from "../api";
+import { formatDays, formatRange } from "../lib/format";
 import { renderApp } from "./utils";
 
 describe("team calendar", () => {
@@ -20,7 +21,15 @@ describe("team calendar", () => {
     const list = await screen.findByRole("list", { name: /approved leave/i });
     const items = within(list).getAllByRole("listitem");
     expect(items).toHaveLength(3);
-    for (const item of items) expect(within(item).getByText("Approved")).toBeInTheDocument();
+    // each card shows what the API returned (name, date range, days), not just a fixed word
+    const expected = (await createMockApi(() => "sam@example.com", 0).core.teamCalendar()).entries;
+    expect(items).toHaveLength(expected.length);
+    expected.forEach((e, i) => {
+      expect(items[i]).toHaveTextContent(e.display_name);
+      expect(items[i]).toHaveTextContent(formatRange(e.start_date, e.end_date, e.half_day));
+      expect(items[i]).toHaveTextContent(formatDays(e.working_days));
+    });
+    expect(items[0]!.querySelector(".chip-approved")).toHaveTextContent("Approved");
     expect(within(items[0]!).getByText("Ana Costa")).toBeInTheDocument();
     expect(items[0]).toHaveTextContent("Away");
     expect(list).not.toHaveTextContent(/sick|annual/i);
@@ -28,6 +37,36 @@ describe("team calendar", () => {
     expect(items[1]).toHaveTextContent("Sam Lee (you)");
     expect(screen.getByText(/approved leave only/i)).toBeInTheDocument();
     expect(screen.getByText(/Team: Engineering/)).toBeInTheDocument();
+  });
+
+  it("the real client calls GET /api/v1/team/calendar with the token and returns the body unchanged", async () => {
+    const body = {
+      from: "2027-06-01",
+      to: "2027-07-01",
+      departments: [{ id: "d1", slug: "engineering", name: "Engineering" }],
+      entries: [{ display_name: "Ana Costa", label: "Away", is_me: false, start_date: "2027-06-07", end_date: "2027-06-08", half_day: null, working_days: 2 }],
+    };
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } }),
+    );
+    const api = createRealApi("https://core.example.com/", "https://ai.example.com", async () => "tok", fetchMock as unknown as typeof fetch);
+    const result = await api.core.teamCalendar();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(url).toBe("https://core.example.com/api/v1/team/calendar");
+    expect(String(url)).not.toContain("?");
+    expect(init.method).toBe("GET");
+    expect(init.headers.Authorization).toBe("Bearer tok");
+    expect(init.body).toBeUndefined();
+    expect(result).toEqual(body);
+  });
+
+  it("the real client turns a 403 or 500 from the calendar route into an ApiError", async () => {
+    const f = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ error: { code: "forbidden", message: "No", request_id: "r-1234567" } }), { status: 403, headers: { "Content-Type": "application/json" } }),
+    );
+    const api = createRealApi("https://c.example.com", "https://a.example.com", async () => null, f as unknown as typeof fetch);
+    await expect(api.core.teamCalendar()).rejects.toMatchObject({ status: 403, code: "forbidden" });
   });
 
   it("keeps list keys unique when two entries look the same", async () => {

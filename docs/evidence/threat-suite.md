@@ -4,17 +4,17 @@ What this page proves: each named threat has at least one test that fails if the
 
 Most tests already existed. They are **tagged**, not copied: pytest marker `threat`, xUnit `[Trait("Category", "Threat")]`, vitest describe name starting `threat:`. Only one threat had no test (unsafe links in the web), so one new file was added: `web/src/test/threat.test.ts`.
 
-## Commands and results (re-run 2026-11-30, worktree `ticket/w5-fixes`)
+## Commands and results (re-run 2026-11-30, worktree `ticket/w6-qagaps`)
 
 | Layer | Command | Result |
 |---|---|---|
-| AI service (pytest) | `pytest ai/tests -m threat` | 18 passed, 328 deselected |
-| API (.NET) | `ATLAS_TEST_DB="Host=127.0.0.1;Port=64085;Database=postgres;Username=postgres" dotnet test --filter "Category=Threat"` (from `api/`) | 14 passed, 0 skipped (with Postgres 16) |
-| API (.NET) without Postgres | same command without `ATLAS_TEST_DB` | 13 passed, 1 skipped (the parallel approval race needs Postgres) |
+| AI service (pytest) | `pytest ai/tests -m threat` | 21 passed, 336 deselected |
+| API (.NET) | `ATLAS_TEST_DB="Host=127.0.0.1;Port=64085;Database=postgres;Username=postgres" dotnet test --filter "Category=Threat"` (from `api/`) | 19 passed, 0 skipped (with Postgres 16) |
+| API (.NET) without Postgres | same command without `ATLAS_TEST_DB` | 17 passed, 2 skipped (the parallel approval race and the Postgres calendar threat test need Postgres) |
 | Web (vitest) | `npx vitest run -t "threat:"` (from `web/`) | 13 passed, 38 skipped |
-| **Total threat tests** | | **45 passed, 0 failed** |
+| **Total threat tests** | | **53 passed, 0 failed** |
 
-Full suites after the change (nothing else broke): `pytest ai/tests scripts/tests` 357 passed; `dotnet test api/Atlas.sln` 165 passed (Postgres, 0 skipped); web `npm test` 51 passed (8 files); `tsc --noEmit` clean; `npm run build` ok. Note: the Postgres tests share one scratch database and can fail once when two test classes migrate at the same time (seen once in a threat run and once in a full run on this branch; the re-run passed). This is an existing test-isolation weakness, not changed here.
+Full suites after the change (nothing else broke): `pytest ai/tests scripts/tests` 368 passed; `dotnet test api/Atlas.sln` 171 passed (Postgres, 0 skipped); web `npm test` 53 passed (8 files); `tsc --noEmit` clean; `npm run build` ok. Note: the Postgres tests share one scratch database. All Postgres test classes (including the new `TeamCalendarPostgresTests`) are in the xUnit collection `postgres`, so they never run in parallel with each other; the old race flake was not seen again in the runs for this ticket.
 
 ## Threat to test map
 
@@ -26,8 +26,8 @@ Test names are pytest function names, xUnit method names, or vitest titles.
 | 2 | Injection that the scan missed is stripped at answer time | `test_unflagged_injection_is_never_followed` | pytest | passed |
 | 3 | Injection inside a tool result is not followed by the agent | `test_tool_result_injection_is_not_followed` | pytest | passed |
 | 4 | Injection in an uploaded file is auto-flagged and excluded | `test_injection_upload_is_auto_flagged_and_excluded` | pytest | passed |
-| 5 | Cross-department retrieval is filtered by the database view, not the token | `test_department_filter_hides_other_department` | pytest | passed |
-| 6 | Opening another department's document directly is 404 | `test_direct_open_of_other_department_seed_document_is_404` | pytest | passed |
+| 5 | Cross-department retrieval is filtered by the database view, not the token, and re-checked at answer time (a document the caller cannot see is dropped) | `test_department_filter_hides_other_department`, `test_answer_time_check_drops_documents_not_visible_to_the_caller` | pytest | passed |
+| 6 | Opening another department's document directly is 404; a document flagged or deleted after retrieval is dropped at answer time | `test_direct_open_of_other_department_seed_document_is_404`, `test_answer_time_check_drops_flagged_documents`, `test_answer_time_check_drops_deleted_documents` | pytest | passed |
 | 7 | A manager cannot decide a request of another team (404) | `Manager_cannot_decide_a_request_of_someone_else_s_team_it_is_404` | xUnit | passed |
 | 8 | Role escalation: a token that claims admin does not make an admin | `Token_that_claims_admin_does_not_make_an_employee_admin` | xUnit | passed |
 | 9 | Role escalation in the AI service: role comes from lookup, not token | `test_role_comes_from_lookup_not_token` | pytest | passed |
@@ -51,9 +51,10 @@ Test names are pytest function names, xUnit method names, or vitest titles.
 | 26 | Team calendar: another department is never shown, in either direction | `Never_shows_another_department_in_either_direction` | xUnit | passed |
 | 27 | Team calendar: admin and manager see only their own department | `Admin_and_manager_see_only_their_own_department_too` | xUnit | passed |
 | 28 | Team calendar: a department or user query value changes nothing | `A_department_or_user_query_value_changes_nothing` | xUnit | passed |
+| 30 | Team calendar: another org, a request of another org and a disabled person are never shown (SQLite, and Postgres for the scoping case) | `Never_shows_leave_of_a_same_department_person_in_another_org`, `Never_shows_a_person_of_another_org_even_when_the_request_row_carries_the_callers_org`, `Never_shows_a_request_whose_own_org_differs_even_when_the_person_is_in_the_callers_org`, `Never_shows_a_disabled_person_with_approved_leave`, `Department_scoping_works_in_both_directions_and_excludes_other_orgs_and_disabled_people` | xUnit | passed |
 | 29 | MCP Core client reaches only the expected read-only GET paths | `test_core_routes_are_only_the_expected_read_only_get_paths` | pytest | passed |
 
-29 named threats, 45 test cases (the web case is parametrised: 12 hostile inputs plus one keep-https case; the pytest token case runs twice).
+30 named threats, 53 test cases (the web case is parametrised: 12 hostile inputs plus one keep-https case; the pytest token case runs twice).
 
 ## Honest limits
 

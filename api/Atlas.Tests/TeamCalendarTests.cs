@@ -94,6 +94,47 @@ public class TeamCalendarTests(AtlasFactory f) : IClassFixture<AtlasFactory>
         Assert.DoesNotContain("Theo Thistle", engManager);
     }
 
+    [Fact]
+    [Trait("Category", "Threat")]
+    public async Task Never_shows_leave_of_a_same_department_person_in_another_org()
+    {
+        // both the person and the request belong to the other org, but the person is linked to the caller's department
+        var other = await CalSeed.Outsider(f.WithDb, "cal-a", Ids.Eva, userOrgOther: true, leaveOrgOther: true, "2027-06-10", "2027-06-11");
+        Assert.DoesNotContain(other, Names(await Calendar(Ids.Eva, "?from=2027-06-01")));
+    }
+
+    [Fact]
+    [Trait("Category", "Threat")]
+    public async Task Never_shows_a_person_of_another_org_even_when_the_request_row_carries_the_callers_org()
+    {
+        var other = await CalSeed.Outsider(f.WithDb, "cal-b", Ids.Eva, userOrgOther: true, leaveOrgOther: false, "2027-06-12", "2027-06-13");
+        Assert.DoesNotContain(other, Names(await Calendar(Ids.Eva, "?from=2027-06-01")));
+    }
+
+    [Fact]
+    [Trait("Category", "Threat")]
+    public async Task Never_shows_a_request_whose_own_org_differs_even_when_the_person_is_in_the_callers_org()
+    {
+        var other = await CalSeed.Outsider(f.WithDb, "cal-c", Ids.Eva, userOrgOther: false, leaveOrgOther: true, "2027-06-14", "2027-06-15");
+        Assert.DoesNotContain(other, Names(await Calendar(Ids.Eva, "?from=2027-06-01")));
+    }
+
+    [Fact]
+    [Trait("Category", "Threat")]
+    public async Task Never_shows_a_disabled_person_with_approved_leave()
+    {
+        await Insert(Ids.Victor, "2027-06-16", "2027-06-17");
+        async Task SetStatus(string status) => await f.WithDb(async db =>
+        {
+            (await db.Users.SingleAsync(x => x.Id == Ids.Victor)).Status = status;
+            await db.SaveChangesAsync();
+            return 0;
+        });
+        await SetStatus(UserStatus.Disabled);
+        try { Assert.DoesNotContain("Victor Vale", Names(await Calendar(Ids.Eva, "?from=2027-06-01"))); }
+        finally { await SetStatus(UserStatus.Active); }   // the factory is shared by the class
+    }
+
     [Theory]
     [InlineData("pending")]
     [InlineData("rejected")]
@@ -185,5 +226,111 @@ public class TeamCalendarTests(AtlasFactory f) : IClassFixture<AtlasFactory>
     {
         var c = f.ClientFor(Ids.Eva);
         Assert.Equal(HttpStatusCode.MethodNotAllowed, (await c.PostAsync("/api/v1/team/calendar", null)).StatusCode);
+    }
+}
+
+/// <summary>Seeds a person of a second org who is linked to the caller's department, with one approved leave request.</summary>
+public static class CalSeed
+{
+    public static async Task<string> Outsider(Func<Func<AtlasDbContext, Task<int>>, Task<int>> withDb, string tag, Guid sameDeptAs, bool userOrgOther, bool leaveOrgOther, string start, string end)
+    {
+        var name = "Outsider " + tag;
+        await withDb(async db =>
+        {
+            var mine = await db.Users.AsNoTracking().SingleAsync(x => x.Id == sameDeptAs);
+            var dept = await db.UserDepartments.AsNoTracking().Where(x => x.UserId == sameDeptAs).Select(x => x.DepartmentId).FirstAsync();
+            var otherOrg = await db.Orgs.SingleOrDefaultAsync(o => o.Name == "Other Org");
+            if (otherOrg is null)
+            {
+                otherOrg = new Org { Id = Guid.NewGuid(), Name = "Other Org", CreatedAt = AtlasFactory.Today };
+                db.Orgs.Add(otherOrg);
+            }
+            var userId = Guid.NewGuid();
+            var userOrg = userOrgOther ? otherOrg.Id : mine.OrgId;
+            db.Users.Add(new User
+            {
+                Id = userId, OrgId = userOrg, Email = tag + "@example.com", DisplayName = name,
+                Role = Roles.Employee, Status = UserStatus.Active, CreatedAt = AtlasFactory.Today, UpdatedAt = AtlasFactory.Today,
+            });
+            db.UserDepartments.Add(new UserDepartment { UserId = userId, DepartmentId = dept, OrgId = userOrg });
+            db.LeaveRequests.Add(new LeaveRequest
+            {
+                Id = Guid.NewGuid(), OrgId = leaveOrgOther ? otherOrg.Id : mine.OrgId, UserId = userId, LeaveTypeId = L.Annual,
+                StartDate = DateOnly.Parse(start), EndDate = DateOnly.Parse(end), WorkingDays = 1, Status = "approved", Source = "web",
+                IdempotencyKey = Guid.NewGuid().ToString("N"), CreatedAt = AtlasFactory.Today, UpdatedAt = AtlasFactory.Today,
+            });
+            await db.SaveChangesAsync();
+            return 0;
+        });
+        return name;
+    }
+}
+
+/// <summary>A-035 on real Postgres: the Contains/Any subquery and the date window are translated by Npgsql, not SQLite.</summary>
+[Collection("postgres")]
+public class TeamCalendarPostgresTests
+{
+    private static string? Cs => Environment.GetEnvironmentVariable("ATLAS_TEST_DB");
+
+    private static async Task Insert(PgAtlasFactory pg, Guid user, string start, string end)
+    {
+        await pg.WithDb(async db =>
+        {
+            var org = await db.Users.Where(x => x.Id == user).Select(x => x.OrgId).SingleAsync();
+            db.LeaveRequests.Add(new LeaveRequest
+            {
+                Id = Guid.NewGuid(), OrgId = org, UserId = user, LeaveTypeId = L.Annual, StartDate = DateOnly.Parse(start), EndDate = DateOnly.Parse(end),
+                WorkingDays = 1, Status = "approved", Source = "web", IdempotencyKey = Guid.NewGuid().ToString("N"),
+                CreatedAt = AtlasFactory.Today, UpdatedAt = AtlasFactory.Today,
+            });
+            await db.SaveChangesAsync();
+            return 0;
+        });
+    }
+
+    private static async Task<string[]> Names(PgAtlasFactory pg, Guid viewer, string from)
+    {
+        var r = await pg.ClientFor(viewer).GetAsync("/api/v1/team/calendar?from=" + from);
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        return (await L.Json(r)).GetProperty("entries").EnumerateArray().Select(e => e.GetProperty("display_name").GetString()!).ToArray();
+    }
+
+    [FactIfEnv("ATLAS_TEST_DB")]
+    [Trait("Category", "Threat")]
+    public async Task Department_scoping_works_in_both_directions_and_excludes_other_orgs_and_disabled_people()
+    {
+        using var pg = new PgAtlasFactory(Cs!);
+        await Insert(pg, Ids.Omar, "2027-08-02", "2027-08-03");   // sales
+        await Insert(pg, Ids.Eva, "2027-08-04", "2027-08-05");    // engineering
+        await Insert(pg, Ids.Victor, "2027-08-06", "2027-08-07"); // engineering, disabled below
+        await pg.WithDb(async db =>
+        {
+            (await db.Users.SingleAsync(x => x.Id == Ids.Victor)).Status = UserStatus.Disabled;
+            await db.SaveChangesAsync();
+            return 0;
+        });
+        var outsider = await CalSeed.Outsider(pg.WithDb, "pg-a", Ids.Eva, userOrgOther: true, leaveOrgOther: true, "2027-08-08", "2027-08-09");
+        var eng = await Names(pg, Ids.Max, "2027-08-01");
+        var sales = await Names(pg, Ids.Priya, "2027-08-01");
+        Assert.Contains("Eva Example", eng);
+        Assert.DoesNotContain("Omar Orchard", eng);
+        Assert.DoesNotContain("Victor Vale", eng);
+        Assert.DoesNotContain(outsider, eng);
+        Assert.Contains("Omar Orchard", sales);
+        Assert.DoesNotContain("Eva Example", sales);
+    }
+
+    [FactIfEnv("ATLAS_TEST_DB")]
+    public async Task Window_edges_include_overlap_and_exclude_outside()
+    {
+        using var pg = new PgAtlasFactory(Cs!);
+        await Insert(pg, Ids.Victor, "2027-11-29", "2027-12-01");  // overlaps the first day
+        await Insert(pg, Ids.Eva, "2027-12-02", "2027-12-02");
+        await Insert(pg, Ids.Max, "2027-12-31", "2028-01-02");     // starts on the last day
+        await Insert(pg, Ids.Victor, "2028-01-03", "2028-01-04");  // outside
+        await Insert(pg, Ids.Eva, "2027-11-20", "2027-11-30");     // ends the day before the window
+        var c = await L.Json(await pg.ClientFor(Ids.Eva).GetAsync("/api/v1/team/calendar?from=2027-12-01"));
+        Assert.Equal("2027-12-31", c.GetProperty("to").GetString());
+        Assert.Equal(3, c.GetProperty("entries").GetArrayLength());
     }
 }

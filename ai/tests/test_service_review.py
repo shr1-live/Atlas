@@ -283,6 +283,7 @@ def test_stale_retriever_control_answers_when_nothing_is_wrong():
     assert e.ask(PARK_Q).json()["refused"] is False
 
 
+@pytest.mark.threat
 def test_answer_time_check_drops_flagged_documents():
     e = _stale_env()
     rec = _park(e)
@@ -291,6 +292,7 @@ def test_answer_time_check_drops_flagged_documents():
     assert b["refused"] is True and b["reason"] == "no_evidence" and b["sources"] == []
 
 
+@pytest.mark.threat
 def test_answer_time_check_drops_documents_not_visible_to_the_caller():
     e = _stale_env()
     _park(e, "hr", "department")
@@ -298,6 +300,7 @@ def test_answer_time_check_drops_documents_not_visible_to_the_caller():
     assert e.ask(PARK_Q, sub="u-hr").json()["refused"] is False
 
 
+@pytest.mark.threat
 def test_answer_time_check_drops_deleted_documents():
     e = _stale_env()
     rec = _park(e)
