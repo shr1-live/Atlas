@@ -1,0 +1,123 @@
+// Shapes follow docs/plan/02-architecture-and-security.md sections 3.2 to 3.5. snake_case on the wire.
+
+export type Role = "employee" | "manager" | "admin";
+
+export interface Me {
+  id: string;
+  display_name: string;
+  email: string;
+  role: Role;
+  departments: { id: string; slug: string; name: string }[];
+  manager: { id: string; display_name: string } | null;
+}
+
+export interface LeaveType {
+  id: string;
+  code: string;
+  name: string;
+  max_days_per_request: number | null;
+  needs_approval: boolean;
+}
+
+export interface BalanceRow {
+  leave_type: string; // code
+  entitled_days: number;
+  used_days: number;
+  pending_days: number;
+  available_days: number;
+}
+
+export type HalfDay = "am" | "pm" | null;
+export type RequestStatus = "pending" | "approved" | "rejected" | "cancelled";
+
+export interface LeaveRequest {
+  id: string;
+  requester?: { id: string; display_name: string };
+  leave_type: string; // code
+  start_date: string; // YYYY-MM-DD
+  end_date: string;
+  half_day: HalfDay;
+  working_days: number;
+  reason: string | null;
+  status: RequestStatus;
+  decision_note?: string | null;
+  source?: "form" | "agent";
+  row_version: string;
+}
+
+export interface CreateLeaveBody {
+  leave_type: string;
+  start_date: string;
+  end_date: string;
+  half_day?: HalfDay;
+  reason?: string;
+  source?: "form" | "agent";
+}
+
+export interface Page<T> {
+  items: T[];
+  next_cursor: string | null;
+}
+
+export interface Source {
+  n: number;
+  document_id: string;
+  title: string;
+  excerpt: string;
+  similarity: number;
+}
+
+export interface AskResponse {
+  request_id: string;
+  answer: string;
+  refused: boolean;
+  reason: string | null;
+  cited: number;
+  generator: "llm" | "extractive";
+  fallback_reason: string | null;
+  standalone_question?: string;
+  sources: Source[];
+  timing_ms?: { retrieve: number; generate: number; total: number };
+}
+
+export interface LeaveProposal {
+  id: string;
+  status: string;
+  proposal: {
+    leave_type: string;
+    start_date: string;
+    end_date: string;
+    half_day: HalfDay;
+    working_days: number;
+    available_after: number;
+  };
+  message: string;
+}
+
+export interface CallOptions {
+  signal?: AbortSignal;
+}
+
+export interface CoreApi {
+  me(o?: CallOptions): Promise<Me>;
+  leaveTypes(o?: CallOptions): Promise<LeaveType[]>;
+  balance(o?: CallOptions): Promise<BalanceRow[]>;
+  listRequests(scope: "mine" | "team", status?: RequestStatus, o?: CallOptions): Promise<Page<LeaveRequest>>;
+  createRequest(body: CreateLeaveBody, idempotencyKey: string, o?: CallOptions): Promise<LeaveRequest>;
+  cancel(id: string, rowVersion: string, o?: CallOptions): Promise<LeaveRequest>;
+  approve(id: string, rowVersion: string, note?: string, o?: CallOptions): Promise<LeaveRequest>;
+  reject(id: string, rowVersion: string, note: string, o?: CallOptions): Promise<LeaveRequest>;
+}
+
+export interface AiApi {
+  ask(question: string, o?: CallOptions): Promise<AskResponse>;
+  leaveDraft(message: string, o?: CallOptions): Promise<LeaveProposal>;
+  feedback(requestId: string, helpful: boolean, o?: CallOptions): Promise<void>;
+}
+
+export interface Api {
+  core: CoreApi;
+  ai: AiApi;
+  /** Wake both hosts (free tier sleeps). Never throws. */
+  wake(): Promise<void>;
+}
