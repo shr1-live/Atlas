@@ -82,6 +82,8 @@ def _run_worker(kind: str, data: bytes, s: Settings) -> str:
         out = json.loads(proc.stdout.decode("utf-8"))
     except Exception:
         raise ApiError(422, "document_unreadable", "This file could not be read.") from None
+    if not isinstance(out, dict):  # valid JSON that is not an object (a crashed or odd worker)
+        raise ApiError(422, "document_unreadable", "This file could not be read.")
     if out.get("ok"):
         return str(out.get("text", ""))
     status, code = _STATUS.get(out.get("code"), (422, "document_unreadable"))

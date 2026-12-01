@@ -33,7 +33,7 @@ class InMemoryRateLimiter:
             while q and now - q[0] >= window_s:
                 q.popleft()
             if len(q) >= limit:
-                return max(0.1, window_s - (now - q[0]))
+                return max(0.1, window_s - (now - q[0])) if q else window_s  # limit 0: q is empty
             q.append(now)
             return None
 
