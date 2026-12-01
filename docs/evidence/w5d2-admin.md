@@ -36,3 +36,10 @@ See the TASKS.md line for exact counts. Threat tests (`Category=Threat`): non-ad
 - No e-mail is sent (v1). The invite link must be built by the web from the token; the web page that calls these routes is not part of this ticket.
 - No rate limit on `POST /invites/accept` (ADR-0027 is not applied to the API yet); the token has 256 bits so guessing is not realistic, but there is no throttle.
 - Pagination: the lists return all rows of the org with `next_cursor` null (small org assumed).
+
+## Hardening after review (2026-12-01, branch ticket/y-fix)
+
+- Migration `AdminInvitesHardening`: partial unique index on `invites (org_id, email)` where not accepted and not revoked (old duplicates are revoked first), and `fk_invites_created_by` is `Restrict`. A second pending invite is 409 `invite_exists`, also under concurrent calls; an expired pending invite is closed (audited) when a new one is created.
+- Accept: the conditional update also needs `expires_at > now`; a clash on the person id or e-mail is 409 `user_exists`. The token must say the e-mail is verified: `email_verified` must be true (top level or inside `user_metadata`). Setting `Admin__RequireEmailVerified=false` allows an absent claim (an explicit false is always refused); use it only when the identity provider confirms every address and does not send the claim.
+- Lists take `limit` (default 100, max 200) and `cursor` (created_at, id; opaque); a bad cursor is 400.
+- Disable: one transaction with an advisory lock per organisation and a conditional UPDATE that does not match the last active admin; pending invites created by a disabled admin are revoked and audited. Revoke is a conditional UPDATE: 409 `invite_accepted` when the invite was accepted. A failed audit write of a refusal is logged, not swallowed.
