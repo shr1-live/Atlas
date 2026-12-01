@@ -18,6 +18,14 @@ export function formatDays(n: number): string {
   return `${n} ${n === 1 ? "day" : "days"}`;
 }
 
+export function formatSize(bytes: number | null | undefined): string {
+  if (typeof bytes !== "number" || !Number.isFinite(bytes) || bytes < 0) return "Size not reported";
+  if (bytes < 1024) return `${bytes} B`;
+  const kb = bytes / 1024;
+  if (kb < 1024) return `${kb < 10 ? kb.toFixed(1) : Math.round(kb)} KB`;
+  return `${(kb / 1024).toFixed(1)} MB`;
+}
+
 export const STATUS_LABEL: Record<RequestStatus, string> = {
   pending: "Pending",
   approved: "Approved",

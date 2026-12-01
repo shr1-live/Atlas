@@ -79,6 +79,41 @@ export interface Page<T> {
   next_cursor: string | null;
 }
 
+export const MAX_DOCUMENT_BYTES = 2 * 1024 * 1024;
+export const DOCUMENT_EXTENSIONS = ["txt", "md", "pdf", "docx"] as const;
+
+export type DocumentStatus = "flagged" | "ready";
+export type DocumentVisibility = "department" | "org";
+
+export interface DocumentRecord {
+  id: string;
+  title: string;
+  department: string;
+  visibility: DocumentVisibility;
+  status: DocumentStatus;
+  chunk_count: number;
+  created_at: string;
+  flag_reasons?: string[];
+  size_bytes?: number | null;
+}
+
+export interface DocumentUploadInput {
+  file: File;
+  department: string;
+  title?: string;
+  visibility?: DocumentVisibility;
+}
+
+export interface DocumentUploadResult {
+  id: string;
+  title: string;
+  chunks: number;
+  status: DocumentStatus;
+  flag_reasons: string[];
+  warning: string | null;
+  size_bytes?: number | null;
+}
+
 export interface Source {
   n: number;
   document_id: string;
@@ -134,6 +169,9 @@ export interface AiApi {
   ask(question: string, o?: CallOptions): Promise<AskResponse>;
   leaveDraft(message: string, o?: CallOptions): Promise<LeaveProposal>;
   feedback(requestId: string, helpful: boolean, o?: CallOptions): Promise<void>;
+  listDocuments(o?: CallOptions): Promise<DocumentRecord[]>;
+  uploadDocument(input: DocumentUploadInput, o?: CallOptions): Promise<DocumentUploadResult>;
+  deleteDocument(id: string, o?: CallOptions): Promise<void>;
 }
 
 export interface Api {
