@@ -1,12 +1,34 @@
 # Evidence index
 
+Updated 2026-12-01. Status words as in `LEARNING-MAP.md`: Built, Reused, Studied, Gap. "Partial" means some of the page is built and the rest is a named Gap. No row below is deployed: nothing is hosted, and no real Gemini call has been made (A-007).
+
 | Day | Topic | Page | Status |
 |---|---|---|---|
-| W3 D1 | MCP fundamentals | [w3d1.md](w3d1.md) | Partial: stdio server, 2 read-only tools and 14 tests built; HTTP transport planned/cut |
-| W3 D2 | Agent fundamentals | [w3d2.md](w3d2.md) | Partial: agent loop and 118 fake-model tests built; real Gemini trace planned (A-007) |
-| W3 D3 | Workflow orchestration | [w3d3.md](w3d3.md) | Partial: fixed 4-node graph and 28 tests built; .NET wiring, real Core and end-to-end tests planned |
+| W3 D1 | MCP fundamentals | [w3d1.md](w3d1.md) | Partial: stdio server and read-only tools built; HTTP transport planned/cut. The server now has 3 tools (calendar added in W4). |
+| W3 D2 | Agent fundamentals | [w3d2.md](w3d2.md) | Partial: agent loop built and tested with a fake model; real Gemini trace planned (A-007) |
+| W3 D3 | Workflow orchestration | [w3d3.md](w3d3.md) | Partial: fixed 4-node graph built; local wiring proven by `scripts/e2e_local.py` (see W5 wiring), no hosted run |
+| W3 D4 | Human approval and security | [w3d4.md](w3d4.md) | Partial: approval, audit and threat tests built; see [threat-suite.md](threat-suite.md) |
+| W3 D5 | Agent quality, proposal | [w3d5.md](w3d5.md) | Partial: 40-case eval and fake-model gate built; no real-model run; proposal not approved by a mentor |
 | W4 D1 | Agentic coding: team calendar | [w4d1.md](w4d1.md) | Partial: plan, route, review fixes (privacy, `from` range) and 29 calendar dotnet tests built; browser pass, pending toggle not built |
 | W4 D2 | Context engineering | [w4d2/context-comparison.md](w4d2/context-comparison.md), [w4d2/token-count.md](w4d2/token-count.md) | Partial: 9 context files and path check built, size estimated (chars/4); with and without comparison is reasoned, not measured (Gap) |
 | W4 D3 | MCP third tool | [w4d3.md](w4d3.md) | Partial: `list_team_calendar` and 9 tests built; skill `add-safe-tool` not built (Gap, needs `.claude/` unlock); no stdio log |
 | W4 D4 | AI-assisted QA and review | [w4d4.md](w4d4.md) | Partial: fixes and hand-made mutation checks proven; reviewer totals not in a ledger; "5 evil changes" not done (Gap) |
 | W4 D5 | Production delivery | [w4d5.md](w4d5.md) | Gap: health routes, runbook and local e2e exist; no deploy, no Dockerfile, no red CI run, no rollback drill |
+| W5 D1 | Discovery and design | [w5d1.md](w5d1.md) | Partial: proposal, personas (simulated), risk register refreshed; ARCHITECTURE diagram Gap; mentor review open (owner) |
+| W5 D2 | Implementation I: document admin, admin API, invite | [w5d2.md](w5d2.md) | Partial: document admin, admin API and the Users and invite web page (mock) built; no Playwright journeys |
+| W5 D3 | Implementation II: real model | [w5d3.md](w5d3.md) | **Gap**: blocked on the Gemini key (A-007); fake-model paths built; code gaps listed |
+| W5 D4 | Hardening | [w5d4.md](w5d4.md) | Partial: local test runs and security checklist with Pass, Fail and Not run per line; rollback validation Gap |
+| W5 D5 | Final demo | [w5d5.md](w5d5.md) | Partial: demo script, scorecard, handover, cost and failure answers written; video is the owner's |
+
+Supporting pages
+
+| Page | What it holds |
+|---|---|
+| [OWNER-HANDOVER.md](OWNER-HANDOVER.md) | One checklist of everything only the owner can do, with commands and what Claude does next |
+| [w5-wiring.md](w5-wiring.md) | Local wiring script result and the defect log (D-1 to D-11, all fixed) |
+| [w5-browser/README.md](w5-browser/README.md) | Browser pass in mock mode: axe, keyboard, 375 and 1280 px |
+| [w5d2-admin.md](w5d2-admin.md) | Admin API decisions and what is not proven |
+| [threat-suite.md](threat-suite.md) | 30 named threats mapped to tests |
+| [guardrail-tests.md](guardrail-tests.md) | The three hooks and their 100 tests |
+| [pipeline-selftest.md](pipeline-selftest.md) | Ticket queue self-test |
+| [LEARNING-MAP.md](LEARNING-MAP.md) | All 25 programme rows against Atlas |
