@@ -71,7 +71,7 @@ class AskPipeline:
     def run(self, question: str, caller: Caller) -> AskOutcome:
         t0 = time.perf_counter()
         # The filter comes from the caller's DB-view fields only (never from the request).
-        scope = AccessScope(caller.departments)
+        scope = AccessScope(caller.departments, self._s.org_id)
         hits = self._store.search(question, self._s.top_k, scope)
         # Answer-time check (defence in depth): the retriever's metadata can lag behind the
         # store, so ask the store again and drop hits whose document is gone, flagged, or not

@@ -10,7 +10,7 @@ from pathlib import Path
 
 from .chunking import chunk_text
 from .injection import scan
-from .store import KnowledgeStore, new_record
+from .store import DEFAULT_ORG_ID, KnowledgeStore, new_record
 
 SEED_DIR = Path(__file__).resolve().parents[3] / "scripts" / "seed-docs"
 
@@ -29,7 +29,7 @@ CORPUS: dict[str, tuple[str, str, str]] = {
 
 
 def load_seed(store: KnowledgeStore, seed_dir: Path = SEED_DIR, *, include_poisoned: bool = False,
-              uploaded_by: str = "seed") -> dict[str, str]:
+              uploaded_by: str = "seed", org_id: str = DEFAULT_ORG_ID) -> dict[str, str]:
     """Add the corpus. Returns {file name: document id}."""
     ids: dict[str, str] = {}
     items = [(seed_dir / name, meta) for name, meta in CORPUS.items()]
@@ -42,7 +42,7 @@ def load_seed(store: KnowledgeStore, seed_dir: Path = SEED_DIR, *, include_poiso
         reasons = scan(title + "\n" + text)
         rec = new_record(title, dept, vis, chunk_text(text), sha256=hashlib.sha256(data).hexdigest(),
                          filename=path.name, mime="text/markdown", uploaded_by=uploaded_by,
-                         status="flagged" if reasons else "ready", reasons=reasons)
+                         status="flagged" if reasons else "ready", reasons=reasons, org_id=org_id)
         store.add(rec)
         ids[path.name] = rec.id
     return ids

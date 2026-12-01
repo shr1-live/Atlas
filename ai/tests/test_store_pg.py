@@ -205,3 +205,152 @@ def test_http_cross_department_document_is_404_and_ask_refuses(monkeypatch):
     assert d.id not in [x["id"] for x in env.client.get("/v1/documents", headers=env.h("u-eng")).json()]
     r = env.ask("what salary band for level 3 in hr", sub="u-eng")
     assert r.json()["refused"] is True and r.json()["sources"] == []
+
+
+# ---- review findings 2, 7, 8, 9, 11, 12, 13 (Y-fix) ----
+
+def _fresh_db(name: str) -> str:
+    """An empty database on the scratch server (no schema, no extension). Returns its connection string."""
+    import psycopg
+    from psycopg.conninfo import conninfo_to_dict, make_conninfo
+    base = pg_url()
+    with psycopg.connect(base, autocommit=True) as c:
+        c.execute(f'drop database if exists "{name}" with (force)')
+        c.execute(f'create database "{name}"')
+    return make_conninfo(**{**conninfo_to_dict(base), "dbname": name})
+
+
+def test_iterative_scan_is_on_and_a_small_department_is_found_among_many_chunks(store):
+    # finding 2: 300 chunks of another department are closer to the question than the one chunk of the caller's department
+    import numpy as np
+    from atlas_ai.service.store_pg import _version_tuple
+    # pgvector 0.8+ has iterative scans; older versions (the scratch server has 0.6) use the exact-scan fallback. Both must find it.
+    assert store.scan_mode == ("relaxed_order" if _version_tuple(store.pgvector_version) >= (0, 8) else "strict")
+    hidden = doc("Hidden", "hr", "department", [f"Staff receive {20 + i} vacation days each year." for i in range(300)])
+    mine = doc("Mine", "legal", "department", ["Contracts: see the legal handbook about annual rest days for employees."])
+    store.add(hidden)
+    store.add(mine)
+    store._ef = 10          # a short candidate list makes the problem visible: the index returns 10 rows of the other department
+    with store.pool.connection() as c, c.transaction():
+        c.execute("set local enable_seqscan = off")      # make the planner use the hnsw index, as it does on a big table
+        rows = store._vector(c, np.array(store.emb.embed_query(Q), dtype=np.float32), ["legal"], 5)
+        assert [str(r[0]) for r in rows] == [mine.id]
+        if store.scan_mode == "relaxed_order":
+            assert c.execute("show hnsw.iterative_scan").fetchone()[0] == "relaxed_order"
+    try:
+        assert [h.document_id for h in store.search(Q, 1, AccessScope(("legal",)))] == [mine.id]
+    finally:
+        store._ef = 100
+
+
+def test_two_chunks_with_the_same_text_stay_two_hits(store):
+    # finding 8: the fusion key is (document_id, part), not (document_id, content)
+    d = doc("Twins", "hr", "org", ["Staff receive 25 vacation days each year.", "Staff receive 25 vacation days each year."])
+    store.add(d)
+    assert len(store.search(Q, 5, HR)) == 2
+
+
+def test_chunks_are_inserted_in_one_batch(store, monkeypatch):
+    # finding 7: executemany, not one execute per chunk
+    import psycopg
+    calls = {"many": 0, "single_chunk_inserts": 0}
+    orig_many, orig_exec = psycopg.Cursor.executemany, psycopg.Connection.execute
+
+    def many(self, q, params, **kw):
+        calls["many"] += 1
+        return orig_many(self, q, params, **kw)
+
+    def execute(self, q, *a, **kw):
+        if "insert into ai.chunks" in str(q):
+            calls["single_chunk_inserts"] += 1
+        return orig_exec(self, q, *a, **kw)
+    monkeypatch.setattr(psycopg.Cursor, "executemany", many)
+    monkeypatch.setattr(psycopg.Connection, "execute", execute)
+    store.add(doc("Many", "hr", "org", [f"Part {i} about vacation." for i in range(6)]))
+    assert calls == {"many": 1, "single_chunk_inserts": 0}
+
+
+def test_the_pool_checks_connections_has_no_prepared_statements_and_counters_close(store):
+    # finding 9
+    from psycopg_pool import ConnectionPool
+    from atlas_ai.service.store_pg import PgDailyCounter, make_pool
+    assert store.pool._check is not None and store.pool._check is ConnectionPool.check_connection
+    assert store.pool.kwargs["prepare_threshold"] is None
+    own = PgDailyCounter(pg_url())
+    own.close()
+    assert own.pool.closed
+    shared = PgDailyCounter(pool=store.pool)
+    shared.close()
+    assert not store.pool.closed                 # a shared pool belongs to its creator
+    p = make_pool(pg_url())
+    p.close()
+    assert p.closed
+
+
+def test_a_changed_embedding_model_logs_one_warning(store, caplog):
+    # finding 11
+    store.add(doc("Policy", "hr", "org", ["Staff receive 25 vacation days each year."]))
+    with store.pool.connection() as c:
+        c.execute("update ai.chunks set embed_model = 'other-model'")
+    store._warned_model = False
+    with caplog.at_level("WARNING", logger="atlas.store"):
+        assert store.search(Q, 3, HR) == []
+        store.search(Q, 3, HR)
+    assert len([r for r in caplog.records if "none with embed_model" in r.getMessage()]) == 1
+
+
+def test_non_ascii_words_reach_the_keyword_search(store):
+    # finding 11: a word with an umlaut was dropped before
+    d = doc("City", "hr", "org", ["The office in Zürich opens at nine."])
+    store.add(d)
+    assert store.search("Zürich", 3, HR)[0].document_id == d.id
+
+
+def test_the_service_runs_no_ddl_unless_asked(monkeypatch):
+    # finding 12: an empty database is refused with the owner step, and nothing is created
+    import psycopg
+    from atlas_ai.service.store_pg import make_pool
+    url = _fresh_db("atlas_empty")
+    monkeypatch.delenv("ATLAS_APPLY_SCHEMA", raising=False)
+    with pytest.raises(RuntimeError, match="owner"):
+        make_pool(url)
+    with psycopg.connect(url) as c:
+        assert c.execute("select to_regnamespace('ai') is null").fetchone()[0] is True
+    monkeypatch.setenv("ATLAS_APPLY_SCHEMA", "1")
+    make_pool(url).close()
+    with psycopg.connect(url) as c:
+        assert c.execute("select to_regclass('ai.chunks') is not null").fetchone()[0] is True
+
+
+def test_the_limited_service_role_has_no_right_on_core_tables():
+    # finding 12: apply 002 and look at the privileges
+    import psycopg
+    from atlas_ai.service.store_pg import ROLE_SQL_FILE, apply_schema
+    url = _fresh_db("atlas_roles")
+    apply_schema(url)
+    with psycopg.connect(url, autocommit=True) as c:
+        c.execute("create schema if not exists core")
+        c.execute("create table if not exists core.invites (id int primary key, token_hash text)")
+        c.execute(ROLE_SQL_FILE.read_text(encoding="utf-8"))
+        c.execute(ROLE_SQL_FILE.read_text(encoding="utf-8"))   # idempotent
+
+        def priv(tbl, p):
+            return c.execute("select has_table_privilege('atlas_ai_svc', %s, %s)", (tbl, p)).fetchone()[0]
+        assert priv("core.invites", "select") is False
+        assert priv("core.invites", "insert") is False
+        for t in ("documents", "chunks", "daily_counters"):
+            assert priv(f"ai.{t}", "select") and priv(f"ai.{t}", "insert")
+        row = c.execute("select rolsuper, rolbypassrls, rolcanlogin from pg_roles where rolname = 'atlas_ai_svc'").fetchone()
+        assert row == (False, False, True)
+
+
+def test_a_document_of_another_organisation_is_never_found(store):
+    # finding 13: same department slug and an org-wide document in another organisation
+    a = doc("Org A", "hr", "org", ["Staff receive 25 vacation days each year."])
+    b = doc("Org B", "hr", "org", ["Staff receive 30 vacation days each year."])
+    b.org_id = "org-b"
+    store.add(a)
+    store.add(b)
+    assert [h.document_id for h in store.search(Q, 5, AccessScope(("hr",), "single-org"))] == [a.id]
+    assert [h.document_id for h in store.search(Q, 5, AccessScope(("hr",), "org-b"))] == [b.id]
+    assert store.search(Q, 5, AccessScope(("hr",), "org-c")) == []

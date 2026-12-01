@@ -34,6 +34,7 @@ class Settings:
     access_source: str = "dev"       # ATLAS_ACCESS_SOURCE: "core" (GET /me) or "dev" (ATLAS_DEV_USERS file)
     store_backend: str = "memory"    # ATLAS_STORE: "memory" (fake, default) or "pg" (Postgres + pgvector, B-142)
     db_url: str = field(default="", repr=False)   # ATLAS_DB_URL, from env only; never printed
+    org_id: str = "single-org"       # ATLAS_ORG_ID: the one organisation this service serves (Core's /me has no org id yet)
 
     @staticmethod
     def from_env() -> "Settings":
@@ -56,6 +57,7 @@ class Settings:
         return Settings(
             store_backend=backend,
             db_url=db_url,
+            org_id=e.get("ATLAS_ORG_ID", "").strip() or d.org_id,
             core_url=core_url,
             access_source=source,
             jwt_issuer=e.get("SUPABASE_JWT_ISSUER", d.jwt_issuer),

@@ -1,49 +1,102 @@
 """Postgres + pgvector knowledge store (B-142). Chosen with ATLAS_STORE=pg and ATLAS_DB_URL.
 
 Same interface as InMemoryStore (KnowledgeStore). What is different:
-- The access rule (ready, and org-wide or in one of the caller's departments) is part of the SQL
-  WHERE clause of BOTH the vector query and the keyword query. Nothing is filtered afterwards.
+- The access rule (same organisation, ready, and org-wide or in one of the caller's departments) is part
+  of the SQL WHERE clause of BOTH the vector query and the keyword query. Nothing is filtered afterwards.
   The access fields live on ai.documents and are joined, so flag, unflag and delete are seen by
   the next query (no copied metadata that can go stale).
 - Hybrid search: vector (cosine, hnsw) and keyword (tsvector) lists fused with reciprocal rank
   fusion (k=60), the same fusion as ai/vector_lab/app/engine.py. Hit.score is the cosine
   similarity of the chunk (0..1), not the RRF value, because the evidence gate (D-053) is a
-  similarity threshold. Order is the RRF order.
-- Every chunk row stores `embed_model`; a search only compares rows of the query's model.
+  similarity threshold. Order is the RRF order. A chunk is identified by (document_id, part).
+- Filtered hnsw search: the index is searched first and the access filter is applied to what it
+  returns, so a strict filter (a small department) can leave too few rows. pgvector 0.8+ has
+  iterative scans (`hnsw.iterative_scan = relaxed_order`), which keep scanning until enough rows
+  pass the filter. The store switches it on inside the search transaction when the installed
+  pgvector supports it and logs the active mode once (`scan_mode`). On older pgvector (strict mode) it logs a warning and
+  repeats a short vector query as an exact scan, so a small department is not missed.
+- Every chunk row stores `embed_model`; a search only compares rows of the query's model. When the
+  table has chunks but none of the active model (the embedding model was changed and nothing was
+  re-embedded) the store logs a warning once: such a search finds nothing until documents are re-added.
 - Delete removes the document and (cascade) its chunks. Re-adding a document id replaces its chunks.
+- No DDL at run time: the schema is created once by the database owner (ai/README.md, "Database
+  set-up"). The service connects as a limited role. `ATLAS_APPLY_SCHEMA=1` runs the schema file at
+  start (local scratch databases only; it needs the owner role).
 The answer-time re-check in AskPipeline stays on top of this.
 """
 from __future__ import annotations
 
+import logging
+import os
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from .store import AccessScope, DocRecord, Hit
+from .store import DEFAULT_ORG_ID, AccessScope, DocRecord, Hit
 from .store_embed import BgeEmbedder, Embedder
 
+log = logging.getLogger("atlas.store")
+
 SQL_FILE = Path(__file__).with_name("sql") / "001_ai_schema.sql"
-_WORD = re.compile(r"[a-z0-9]+(?:,[0-9]{3})*")
+ROLE_SQL_FILE = Path(__file__).with_name("sql") / "002_ai_service_role.sql"
+# Unicode letters and digits (not only a-z): a word like "zuerich" or "cafe" with accents must reach the keyword query.
+_WORD = re.compile(r"[^\W_]+(?:,[0-9]{3})*")
 _RRF_K = 60
+_ITERATIVE_SCAN_MIN = (0, 8)       # pgvector version that has hnsw.iterative_scan
 
 # The access rule, written once and used inside every retrieval query.
-_ACCESS = "d.status = 'ready' and (d.visibility = 'org' or d.department = any(%(depts)s))"
+_ACCESS = ("d.org_id = %(org)s and d.status = 'ready' "
+           "and (d.visibility = 'org' or d.department = any(%(depts)s::text[]))")
+
+VECTOR_SQL = f"""select c.document_id, d.title, c.content, 1 - (c.embedding <=> %(qv)s) as sim, c.part
+                from ai.chunks c join ai.documents d on d.id = c.document_id
+                where {_ACCESS} and c.embed_model = %(model)s
+                order by c.embedding <=> %(qv)s limit %(n)s"""
+
+KEYWORD_SQL = f"""select c.document_id, d.title, c.content, 1 - (c.embedding <=> %(qv)s) as sim, c.part
+                from ai.chunks c join ai.documents d on d.id = c.document_id,
+                     websearch_to_tsquery('english', %(q)s) query
+                where {_ACCESS} and c.embed_model = %(model)s and c.tsv @@ query
+                order by ts_rank_cd(c.tsv, query) desc, c.document_id, c.part limit %(n)s"""
 
 
 def apply_schema(url: str) -> None:
-    """Run the idempotent schema file (safe to call on every start)."""
+    """Run the idempotent schema file. Needs the database OWNER role. Not called at start unless ATLAS_APPLY_SCHEMA=1."""
     import psycopg
     with psycopg.connect(url, autocommit=True) as c:
         c.execute("create extension if not exists vector")  # the type must exist before register_vector
         c.execute(SQL_FILE.read_text(encoding="utf-8"))
 
 
-def make_pool(url: str):
+def schema_ready(url: str) -> bool:
+    import psycopg
+    with psycopg.connect(url, autocommit=True) as c:
+        row = c.execute("select to_regclass('ai.documents') is not null and to_regclass('ai.chunks') is not null "
+                        "and to_regclass('ai.daily_counters') is not null").fetchone()
+        return bool(row and row[0])
+
+
+def make_pool(url: str, apply: bool | None = None):
+    """The connection pool. `apply` (default: env ATLAS_APPLY_SCHEMA == "1") runs the schema file first; otherwise
+    the schema must already exist, or this raises with the one-time owner step."""
     from pgvector.psycopg import register_vector
     from psycopg_pool import ConnectionPool
-    apply_schema(url)
-    return ConnectionPool(url, min_size=1, max_size=4, configure=register_vector,
-                          kwargs={"autocommit": True}, open=True)
+    if apply is None:
+        apply = os.environ.get("ATLAS_APPLY_SCHEMA") == "1"
+    if apply:
+        apply_schema(url)
+    elif not schema_ready(url):
+        raise RuntimeError("The ai schema is missing. The database owner must run ai/atlas_ai/service/sql/001_ai_schema.sql once "
+                           "(ai/README.md, Database set-up), or set ATLAS_APPLY_SCHEMA=1 on a local scratch database.")
+    # check: a connection that the pooler or the server closed is replaced before it is handed out.
+    # prepare_threshold=None: no server-side prepared statements (Supabase's transaction pooler does not support them).
+    return ConnectionPool(url, min_size=1, max_size=4, configure=register_vector, check=ConnectionPool.check_connection,
+                          kwargs={"autocommit": True, "prepare_threshold": None}, open=True)
+
+
+def _version_tuple(v: str) -> tuple[int, int]:
+    m = re.match(r"(\d+)\.(\d+)", v or "")
+    return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
 
 
 class PgStore:
@@ -54,6 +107,19 @@ class PgStore:
         self.model = self.emb.model_name
         self._ef = int(ef_search)
         self.pool = make_pool(url)
+        self._warned_model = False
+        self.pgvector_version, self.scan_mode = self._detect_scan_mode()
+
+    def _detect_scan_mode(self) -> tuple[str, str]:
+        with self.pool.connection() as c:
+            row = c.execute("select extversion from pg_extension where extname = 'vector'").fetchone()
+        version = row[0] if row else ""
+        if _version_tuple(version) >= _ITERATIVE_SCAN_MIN:
+            log.info("pgvector %s: hnsw.iterative_scan = relaxed_order (filtered searches keep scanning until enough rows pass)", version)
+            return version, "relaxed_order"
+        log.warning("pgvector %s has no iterative scan: a filter that matches few rows (a small department) can return too few "
+                    "vector hits. Upgrade to 0.8 or newer.", version or "unknown")
+        return version, "strict"
 
     def close(self) -> None:
         self.pool.close()
@@ -72,22 +138,25 @@ class PgStore:
         import numpy as np
         vecs = self.emb.embed_documents(doc.passages)       # outside the transaction
         created = datetime.fromisoformat(doc.created_at) if doc.created_at else datetime.now(timezone.utc)
+        rows = [(doc.id, i, text, self.model, np.array(v, dtype=np.float32))
+                for i, (text, v) in enumerate(zip(doc.passages, vecs), start=1)]
         with self.pool.connection() as c, c.transaction():
             c.execute(
-                """insert into ai.documents (id, title, department, visibility, status, flag_reasons,
+                """insert into ai.documents (id, org_id, title, department, visibility, status, flag_reasons,
                        sha256, filename, mime, uploaded_by, created_at)
-                   values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
-                   on conflict (id) do update set title = excluded.title, department = excluded.department,
+                   values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                   on conflict (id) do update set org_id = excluded.org_id, title = excluded.title,
+                       department = excluded.department,
                        visibility = excluded.visibility, status = excluded.status,
                        flag_reasons = excluded.flag_reasons, sha256 = excluded.sha256,
                        filename = excluded.filename, mime = excluded.mime""",
-                (doc.id, doc.title, doc.department, doc.visibility, doc.status, list(doc.flag_reasons),
+                (doc.id, doc.org_id, doc.title, doc.department, doc.visibility, doc.status, list(doc.flag_reasons),
                  doc.sha256, doc.filename, doc.mime, doc.uploaded_by, created))
             c.execute("delete from ai.chunks where document_id = %s", (doc.id,))   # re-add replaces
-            for i, (text, v) in enumerate(zip(doc.passages, vecs), start=1):
-                c.execute("insert into ai.chunks (document_id, part, content, embed_model, embedding) "
-                          "values (%s,%s,%s,%s,%s)",
-                          (doc.id, i, text, self.model, np.array(v, dtype=np.float32)))
+            if rows:
+                with c.cursor() as cur:   # one batch, not one round trip per chunk
+                    cur.executemany("insert into ai.chunks (document_id, part, content, embed_model, embedding) "
+                                    "values (%s,%s,%s,%s,%s)", rows)
 
     def delete(self, doc_id: str) -> bool:
         with self.pool.connection() as c:
@@ -102,7 +171,7 @@ class PgStore:
 
     # ---- reads ----
     _COLS = ("id, title, department, visibility, status, flag_reasons, sha256, filename, mime, "
-             "uploaded_by, created_at")
+             "uploaded_by, created_at, org_id")
 
     def _records(self, c, where: str, params: tuple) -> list[DocRecord]:
         rows = c.execute(f"select {self._COLS} from ai.documents where {where} order by created_at, title",
@@ -112,7 +181,7 @@ class PgStore:
             parts = c.execute("select content from ai.chunks where document_id = %s order by part",
                               (r[0],)).fetchall()
             out.append(DocRecord(str(r[0]), r[1], r[2], r[3], r[4], list(r[5]), r[6], r[7], r[8], r[9],
-                                 [p[0] for p in parts], r[10].isoformat()))
+                                 [p[0] for p in parts], r[10].isoformat(), r[11]))
         return out
 
     def get(self, doc_id: str) -> DocRecord | None:
@@ -130,28 +199,38 @@ class PgStore:
         return recs[0] if recs else None
 
     # ---- search ----
-    def _vector(self, c, qv, depts: list[str], n: int) -> list[tuple]:
+    def _vector(self, c, qv, depts: list[str], n: int, org: str = DEFAULT_ORG_ID) -> list[tuple]:
+        """Must run inside a transaction: the settings are `set local`."""
         c.execute(f"set local hnsw.ef_search = {self._ef}")
-        try:
-            with c.transaction():  # savepoint: pgvector before 0.8 has no iterative scan
-                c.execute("set local hnsw.iterative_scan = relaxed_order")
-        except Exception:
-            pass
-        return c.execute(
-            f"""select c.document_id, d.title, c.content, 1 - (c.embedding <=> %(qv)s) as sim
-                from ai.chunks c join ai.documents d on d.id = c.document_id
-                where {_ACCESS} and c.embed_model = %(model)s
-                order by c.embedding <=> %(qv)s limit %(n)s""",
-            {"qv": qv, "depts": depts, "model": self.model, "n": n}).fetchall()
+        params = {"qv": qv, "depts": depts, "org": org, "model": self.model, "n": n}
+        if self.scan_mode == "relaxed_order":
+            c.execute("set local hnsw.iterative_scan = relaxed_order")
+            return c.execute(VECTOR_SQL, params).fetchall()
+        rows = c.execute(VECTOR_SQL, params).fetchall()
+        if len(rows) < n:
+            # Strict mode (pgvector < 0.8): the index returned at most ef_search rows BEFORE the access filter, so a small
+            # department can come back short. Repeat as an exact scan (no index): slower, but nothing the caller may see is missed.
+            c.execute("set local enable_seqscan = on")
+            c.execute("set local enable_indexscan = off")
+            c.execute("set local enable_bitmapscan = off")
+            rows = c.execute(VECTOR_SQL, params).fetchall()
+            c.execute("set local enable_indexscan = on")
+            c.execute("set local enable_bitmapscan = on")
+        return rows
 
-    def _keyword(self, c, qv, words: list[str], depts: list[str], n: int) -> list[tuple]:
-        return c.execute(
-            f"""select c.document_id, d.title, c.content, 1 - (c.embedding <=> %(qv)s) as sim
-                from ai.chunks c join ai.documents d on d.id = c.document_id,
-                     websearch_to_tsquery('english', %(q)s) query
-                where {_ACCESS} and c.embed_model = %(model)s and c.tsv @@ query
-                order by ts_rank_cd(c.tsv, query) desc, c.document_id, c.part limit %(n)s""",
-            {"qv": qv, "q": " or ".join(words), "depts": depts, "model": self.model, "n": n}).fetchall()
+    def _keyword(self, c, qv, words: list[str], depts: list[str], n: int, org: str = DEFAULT_ORG_ID) -> list[tuple]:
+        return c.execute(KEYWORD_SQL, {"qv": qv, "q": " or ".join(words), "depts": depts, "org": org,
+                                       "model": self.model, "n": n}).fetchall()
+
+    def _warn_if_model_has_no_rows(self, c) -> None:
+        if self._warned_model:
+            return
+        has_any = c.execute("select exists (select 1 from ai.chunks)").fetchone()[0]
+        has_model = c.execute("select exists (select 1 from ai.chunks where embed_model = %s)", (self.model,)).fetchone()[0]
+        if has_any and not has_model:
+            self._warned_model = True
+            log.warning("ai.chunks has rows but none with embed_model %r: the embedding model changed and the documents were "
+                        "not re-embedded, so every search finds nothing. Re-add the documents.", self.model)
 
     def search(self, question: str, k: int, scope: AccessScope) -> list[Hit]:
         import numpy as np
@@ -163,13 +242,15 @@ class PgStore:
         depts = list(scope.departments)
         qv = np.array(self.emb.embed_query(question), dtype=np.float32)
         with self.pool.connection() as c, c.transaction():
-            sem = self._vector(c, qv, depts, deep)
-            kw = self._keyword(c, qv, words, depts, deep)
+            sem = self._vector(c, qv, depts, deep, scope.org_id)
+            kw = self._keyword(c, qv, words, depts, deep, scope.org_id)
+            if not sem and not kw:
+                self._warn_if_model_has_no_rows(c)
         fused: dict[tuple, float] = {}
         row_of: dict[tuple, tuple] = {}
         for lst in (sem, kw):
             for rank, r in enumerate(lst, start=1):
-                key = (r[0], r[2])
+                key = (r[0], r[4])                     # (document_id, part): two chunks with equal text stay two chunks
                 fused[key] = fused.get(key, 0.0) + 1.0 / (_RRF_K + rank)
                 row_of.setdefault(key, r)
         order = sorted(fused, key=lambda x: -fused[x])[:k]
@@ -178,11 +259,21 @@ class PgStore:
 
 
 class PgDailyCounter:
-    """The DailyCounter in Postgres: one atomic upsert, so two service copies share the budget."""
+    """The DailyCounter in Postgres: one atomic upsert, so two service copies share the budget.
+
+    The day is the UTC date (the budget resets at 00:00 UTC, not at local midnight). Old rows are not removed
+    automatically: call prune() from a scheduled job.
+    """
 
     def __init__(self, url: str | None = None, *, pool=None, today=None):
+        self._owns_pool = pool is None
         self.pool = pool or make_pool(url)
         self._today = today or (lambda: datetime.now(timezone.utc).date())
+
+    def close(self) -> None:
+        """Closes the pool only when this counter created it (a shared pool belongs to its creator)."""
+        if self._owns_pool:
+            self.pool.close()
 
     def try_take(self, key: str, cap: int) -> bool:
         if cap <= 0:
@@ -194,3 +285,9 @@ class PgDailyCounter:
                    where ai.daily_counters.used < %s
                    returning used""", (self._today(), key, cap)).fetchone()
         return row is not None
+
+    def prune(self, keep_days: int = 7) -> int:
+        """Delete counter rows older than `keep_days` days (UTC). Returns how many rows were removed."""
+        with self.pool.connection() as c:
+            return c.execute("delete from ai.daily_counters where day < %s",
+                             (self._today() - timedelta(days=max(0, keep_days)),)).rowcount
