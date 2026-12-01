@@ -211,6 +211,109 @@ namespace Atlas.Api.Data.Migrations
                     b.ToTable("idempotency", "core");
                 });
 
+            modelBuilder.Entity("Atlas.Api.Domain.Invite", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("AcceptedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("accepted_at");
+
+                    b.Property<Guid?>("AcceptedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("accepted_by");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasMaxLength(254)
+                        .HasColumnType("character varying(254)")
+                        .HasColumnName("email");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<Guid?>("ManagerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("manager_id");
+
+                    b.Property<Guid>("OrgId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("org_id");
+
+                    b.Property<DateTimeOffset?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("revoked_at");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("role");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("token_hash");
+
+                    b.HasKey("Id")
+                        .HasName("pk_invites");
+
+                    b.HasIndex("CreatedBy")
+                        .HasDatabaseName("ix_invites_created_by");
+
+                    b.HasIndex("ManagerId")
+                        .HasDatabaseName("ix_invites_manager_id");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique()
+                        .HasDatabaseName("ix_invites_token_hash");
+
+                    b.HasIndex("OrgId", "CreatedAt")
+                        .HasDatabaseName("ix_invites_org_id_created_at");
+
+                    b.HasIndex("OrgId", "Email")
+                        .HasDatabaseName("ix_invites_org_id_email");
+
+                    b.ToTable("invites", "core", t =>
+                        {
+                            t.HasCheckConstraint("ck_invites_expiry", "expires_at > created_at");
+
+                            t.HasCheckConstraint("ck_invites_role", "role in ('employee','manager','admin')");
+                        });
+                });
+
+            modelBuilder.Entity("Atlas.Api.Domain.InviteDepartment", b =>
+                {
+                    b.Property<Guid>("InviteId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("invite_id");
+
+                    b.Property<Guid>("DepartmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("department_id");
+
+                    b.HasKey("InviteId", "DepartmentId")
+                        .HasName("pk_invite_departments");
+
+                    b.HasIndex("DepartmentId")
+                        .HasDatabaseName("ix_invite_departments_department_id");
+
+                    b.ToTable("invite_departments", "core");
+                });
+
             modelBuilder.Entity("Atlas.Api.Domain.LeaveBalance", b =>
                 {
                     b.Property<Guid>("UserId")
@@ -654,6 +757,45 @@ namespace Atlas.Api.Data.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_idempotency_user_id");
+                });
+
+            modelBuilder.Entity("Atlas.Api.Domain.Invite", b =>
+                {
+                    b.HasOne("Atlas.Api.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedBy")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_invites_created_by");
+
+                    b.HasOne("Atlas.Api.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("ManagerId")
+                        .HasConstraintName("fk_invites_manager_id");
+
+                    b.HasOne("Atlas.Api.Domain.Org", null)
+                        .WithMany()
+                        .HasForeignKey("OrgId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_invites_org_id");
+                });
+
+            modelBuilder.Entity("Atlas.Api.Domain.InviteDepartment", b =>
+                {
+                    b.HasOne("Atlas.Api.Domain.Department", null)
+                        .WithMany()
+                        .HasForeignKey("DepartmentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_invite_departments_department_id");
+
+                    b.HasOne("Atlas.Api.Domain.Invite", null)
+                        .WithMany()
+                        .HasForeignKey("InviteId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_invite_departments_invite_id");
                 });
 
             modelBuilder.Entity("Atlas.Api.Domain.LeaveBalance", b =>

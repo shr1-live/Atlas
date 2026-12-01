@@ -23,6 +23,8 @@ public class AtlasDbContext(DbContextOptions<AtlasDbContext> options) : DbContex
     public DbSet<LeaveRequest> LeaveRequests => Set<LeaveRequest>();
     public DbSet<IdempotencyRecord> Idempotency => Set<IdempotencyRecord>();
     public DbSet<OutboxMessage> Outbox => Set<OutboxMessage>();
+    public DbSet<Invite> Invites => Set<Invite>();
+    public DbSet<InviteDepartment> InviteDepartments => Set<InviteDepartment>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -192,6 +194,33 @@ public class AtlasDbContext(DbContextOptions<AtlasDbContext> options) : DbContex
             e.HasIndex(x => new { x.Status, x.CreatedAt });
             e.HasOne<Org>().WithMany().HasForeignKey(x => x.OrgId);
             e.HasOne<User>().WithMany().HasForeignKey(x => x.RecipientId);
+        });
+
+        b.Entity<Invite>(e =>
+        {
+            e.ToTable("invites", t =>
+            {
+                t.HasCheckConstraint("ck_invites_role", "role in ('employee','manager','admin')");
+                t.HasCheckConstraint("ck_invites_expiry", "expires_at > created_at");
+            });
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Email).HasMaxLength(254).IsRequired();
+            e.Property(x => x.Role).HasMaxLength(20).IsRequired();
+            e.Property(x => x.TokenHash).HasMaxLength(64).IsRequired();
+            e.HasIndex(x => x.TokenHash).IsUnique();
+            e.HasIndex(x => new { x.OrgId, x.CreatedAt });
+            e.HasIndex(x => new { x.OrgId, x.Email });
+            e.HasOne<Org>().WithMany().HasForeignKey(x => x.OrgId);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.ManagerId);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.CreatedBy);
+        });
+
+        b.Entity<InviteDepartment>(e =>
+        {
+            e.ToTable("invite_departments");
+            e.HasKey(x => new { x.InviteId, x.DepartmentId });
+            e.HasOne<Invite>().WithMany().HasForeignKey(x => x.InviteId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Department>().WithMany().HasForeignKey(x => x.DepartmentId);
         });
 
         ApplyNaming(b, pg);

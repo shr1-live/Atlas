@@ -165,3 +165,29 @@ public class OutboxMessage
     public string Payload { get; set; } = "{}";
     public string Status { get; set; } = "would_send";
 }
+
+/// <summary>
+/// An invite (ADR-0007). Only the SHA-256 hash of the one-time token is stored; the token itself is shown once
+/// at creation and never again. Status is derived: accepted, revoked, expired or pending.
+/// </summary>
+public class Invite
+{
+    public Guid Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string Email { get; set; } = "";
+    public string Role { get; set; } = Roles.Employee;
+    public Guid? ManagerId { get; set; }
+    public string TokenHash { get; set; } = "";
+    public Guid CreatedBy { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset ExpiresAt { get; set; }
+    public DateTimeOffset? RevokedAt { get; set; }
+    public DateTimeOffset? AcceptedAt { get; set; }
+    public Guid? AcceptedBy { get; set; }
+}
+
+public class InviteDepartment
+{
+    public Guid InviteId { get; set; }
+    public Guid DepartmentId { get; set; }
+}

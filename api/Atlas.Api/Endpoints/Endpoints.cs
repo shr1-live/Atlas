@@ -34,6 +34,8 @@ public static class AtlasEndpoints
         api.MapGet("/audit", GetAudit).WithName("GetAudit").WithTags("audit");
         api.MapLeaveRequests();
         api.MapTeamCalendar();
+        api.MapAdmin();
+        app.MapInviteAccept();
     }
 
     private static void MapHealth(WebApplication app)
