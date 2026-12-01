@@ -4,7 +4,7 @@ Updated 2026-12-01. Status words as in `LEARNING-MAP.md`: Built, Reused, Studied
 
 | Day | Topic | Page | Status |
 |---|---|---|---|
-| W3 D1 | MCP fundamentals | [w3d1.md](w3d1.md) | Partial: stdio server and read-only tools built; HTTP transport planned/cut. The server now has 3 tools (calendar added in W4). |
+| W3 D1 | MCP fundamentals | [w3d1.md](w3d1.md) | Partial: stdio server, 3 read-only tools, 85 MCP tests (5 threat-tagged) and a real stdio call log with fakes built; Inspector CLI worked only against the fake launcher; resources and prompts studied; HTTP transport cut (D-048). |
 | W3 D2 | Agent fundamentals | [w3d2.md](w3d2.md) | Partial: agent loop built and tested with a fake model; real Gemini trace planned (A-007) |
 | W3 D3 | Workflow orchestration | [w3d3.md](w3d3.md) | Partial: fixed 4-node graph built; local wiring proven by `scripts/e2e_local.py` (see W5 wiring), no hosted run |
 | W3 D4 | Human approval and security | [w3d4.md](w3d4.md) | Partial: approval, audit and threat tests built; see [threat-suite.md](threat-suite.md) |
