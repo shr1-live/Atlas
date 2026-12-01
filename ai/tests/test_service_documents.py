@@ -226,7 +226,10 @@ def test_patch_flag_and_clear_audited(env):
     assert env.client.patch(f"/v1/documents/{d}", json=body, headers=env.h("u-eng")).status_code == 403
     r = env.client.patch(f"/v1/documents/{d}", json=body, headers=env.h("u-admin"))
     assert r.status_code == 200 and r.json()["status"] == "flagged"
+    # a real embedder also finds the carry-over note for this question (gate calibration, D-053): flag it too
+    env.store.set_status(env.ids["carry-over.md"], "flagged", ["manual"])
     assert env.ask("How many sick leave days are paid each year?").json()["refused"] is True
+    env.store.set_status(env.ids["carry-over.md"], "ready", [])
     r = env.client.patch(f"/v1/documents/{d}", json={"action": "clear"}, headers=env.h("u-admin"))
     assert r.json()["status"] == "ready" and r.json()["flag_reasons"] == []
     assert env.ask("How many sick leave days are paid each year?").json()["refused"] is False

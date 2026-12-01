@@ -7,7 +7,8 @@ Owner: shr1-live. Date: 2026-11-30 (W6 update the same day). Update when: the wi
 The script `scripts/e2e_local.py` starts the real .NET API and the real Python AI service on this machine and calls them over HTTP.
 
 - Proven locally: sign-in token check on both services, the Core leave flow, the team calendar, ask with a cited answer and refusals, the department filter, admin upload, the leave-draft proposal using the AI Core client against the running API and over HTTP (`POST /v1/leave/draft`), the AI service taking role and departments from Core (`GET /me`), the MCP balance tool reading the real reply, and no approve route in the AI service.
-- NOT proven: real Supabase sign-in (JWKS and real keys), real Gemini, pgvector retrieval, the web app in a browser, any hosted service, CORS from a real browser. B-140 stays open. The AI service runs with no model: the answer is the extractive passage.
+- B-142 local part (pgvector store, W7): proven on a scratch Postgres 16 with pgvector 0.6.2 (pgserver), not on Supabase; see `ai/CLAUDE.md` and `ai/tests/test_store_pg.py`. `scripts/e2e_local.py` still runs the in-memory store (not run with `ATLAS_STORE=pg`).
+- NOT proven: real Supabase sign-in (JWKS and real keys), real Gemini, pgvector on Supabase (the Supabase part of B-142 is still open), the web app in a browser, any hosted service, CORS from a real browser. B-140 stays open. The AI service runs with no model: the answer is the extractive passage.
 - The signing key is generated in memory at run time, never written to disk, never committed. Data is synthetic.
 
 ## How to run
