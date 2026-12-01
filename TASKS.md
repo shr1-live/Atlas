@@ -1,6 +1,6 @@
 # Atlas tasks
 
-Last updated: 2026-11-30 (Week 4 and 5 integration: browser pass, review fixes, local wiring)
+Last updated: 2026-12-01 (W4 evidence pages, A-038 and A-040 ticked)
 Task count: see `python scripts/pipeline/queue.py status` (counted from the checkboxes; recount after every change)
 
 Format: `- [ ] ID [worker] title | needs: IDs | check: command`. Workers: `claude`, `opencode`, `owner`, `any`. Detail for every ticket: `docs/plan/05-delivery-and-qa.md` and `docs/plan/00-master-plan.md` section 6. Tick a ticket only with proof written below it.
@@ -73,12 +73,12 @@ Proof on the merged branch (run 2026-11-30): `pytest ai/tests scripts/tests` 344
   - Proof (local part only, 2026-12-01): `ATLAS_STORE=pg` + `ATLAS_DB_URL` selects `service/store_pg.py` (schema `service/sql/001_ai_schema.sql`, access rule in the SQL of both the vector and keyword query, RRF, embed_model per chunk, Postgres daily counter). `python -m pytest ai/tests scripts/tests -q` = 589 passed (service tests run on both stores on a scratch Postgres with pgvector 0.6.2; new `ai/tests/test_store_pg.py` has 19 tests). NOT proven: Supabase (pgvector version, pooler, RLS roles), JWKS against a real project, `scripts/e2e_local.py` with `ATLAS_STORE=pg`, the 0.60 evidence gate with real bge scores (a sick-leave question matched the carry-over note at cosine 0.77: needs an eval run). B-142 stays open.
 
 ## Week 4 D2 context engineering (branch ticket/w4-context, 2026-11-30)
-- [ ] A-038 [claude] Folder-level context files | check: files exist and name only real paths
-  - Proof: `ai/CLAUDE.md`, `api/CLAUDE.md`, `web/CLAUDE.md`, `evals/CLAUDE.md` written (26, 23, 23, 19 lines); paths, commands and rules checked against the code and ADRs by reading. PARTLY DONE: plan A-038 also asks for `docs/context/*` and `scripts/check-context.py`; not written.
+- [x] A-038 [claude] Folder-level context files | check: files exist and name only real paths
+  - Proof: `ai/CLAUDE.md`, `api/CLAUDE.md`, `web/CLAUDE.md`, `evals/CLAUDE.md` written (26, 23, 23, 19 lines); paths, commands and rules checked against the code and ADRs by reading. `docs/context/*` (4 files) and `scripts/check-context.py` now exist (W3 D5 commit `4f9d2b9`); `python scripts/check-context.py` = PASS context-paths (9 files checked), re-run 2026-12-01 on `ticket/x-docs`.
 - [ ] A-039 [claude] With and without context comparison | check: docs/evidence/w4d2/context-comparison.md
   - Proof: page written with 3 tasks and cited commits (ee8c73a, 6a53e86, c000dea). It is REASONED, not measured: no paired agent run was done. Open until a real run.
-- [ ] A-040 [claude] Day evidence W4 D2 | check: docs_check PASS
-  - Proof: see A-039 page. Token count of context files NOT measured; owner explanation not done.
+- [x] A-040 [claude] Day evidence W4 D2 | check: docs_check PASS
+  - Proof: see A-039 page. Token count now measured as an ESTIMATE (chars/4): `python scripts/context_size.py`, 9 files, 16442 chars, about 4113 tokens, page `docs/evidence/w4d2/token-count.md`; `python scripts/docs_check.py` = PASS x4 (2026-12-01). Owner explanation not done; the A-039 comparison it rests on is still reasoned, not measured.
 
 ## Week 4 D1/D3 team calendar (branch ticket/w4-calendar, 2026-11-30)
 - [x] A-035 [claude] Read-only team calendar: Core route `GET /api/v1/team/calendar`, approved leave of the caller's own department(s), 31 days, no migration | proof: api/Atlas.Tests/TeamCalendarTests.cs 16 tests incl. cross-department leak both ways, pending/rejected/cancelled hidden, no reason in output; `dotnet test api/Atlas.sln` 158 passed, 0 skipped (with scratch Postgres on port 64085); `contracts/atlas-api.openapi.json` regenerated (120 lines added, drift test passes). NOT run: the new route against Postgres specifically (only the SQLite factory runs it).
