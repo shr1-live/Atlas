@@ -135,18 +135,34 @@ export interface AskResponse {
   timing_ms?: { retrieve: number; generate: number; total: number };
 }
 
-export interface LeaveProposal {
-  id: string;
-  status: string;
-  proposal: {
-    leave_type: string;
-    start_date: string;
-    end_date: string;
-    half_day: HalfDay;
-    working_days: number;
-    available_after: number;
-  };
+export interface DraftWarning {
+  code: string;
   message: string;
+}
+
+/** Proposal part of POST /v1/leave/draft (ai/atlas_ai/leave/workflow.py _propose). Never saved. */
+export interface DraftProposal {
+  leave_type: string; // code
+  start_date: string;
+  end_date: string;
+  /** The service may send "am", "pm", true, false or null. */
+  half_day: HalfDay | boolean;
+  reason: string;
+  working_days: number;
+  warnings: DraftWarning[];
+  source: "agent";
+  saved: false;
+  note: string;
+}
+
+/** Reply of POST /v1/leave/draft. Failures (429, 502, 503) come as the standard error body instead. */
+export interface LeaveDraftResult {
+  status: "done" | "needs_input" | "refused";
+  key: string;
+  proposal: DraftProposal | null;
+  question: string | null;
+  refusal: { code: string; message: string } | null;
+  injection_suspected: boolean;
 }
 
 export type UserStatus = "active" | "disabled";
@@ -220,7 +236,8 @@ export interface CoreApi {
 
 export interface AiApi {
   ask(question: string, o?: CallOptions): Promise<AskResponse>;
-  leaveDraft(message: string, o?: CallOptions): Promise<LeaveProposal>;
+  /** key: only to answer a needs_input question; it continues the same round. */
+  leaveDraft(text: string, key?: string, o?: CallOptions): Promise<LeaveDraftResult>;
   feedback(requestId: string, helpful: boolean, o?: CallOptions): Promise<void>;
   listDocuments(o?: CallOptions): Promise<DocumentRecord[]>;
   uploadDocument(input: DocumentUploadInput, o?: CallOptions): Promise<DocumentUploadResult>;

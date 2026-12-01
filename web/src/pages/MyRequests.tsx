@@ -6,6 +6,7 @@ import {
   type LeaveRequest,
   type LeaveType,
 } from "../api";
+import { DraftWithAi, type DraftFill } from "../components/DraftWithAi";
 import { ErrorNotice } from "../components/ErrorNotice";
 import { useApp } from "../context";
 import { formatDays, formatRange, newKey, STATUS_LABEL, todayIso } from "../lib/format";
@@ -49,9 +50,6 @@ export function MyRequests() {
   const [sendError, setSendError] = useState<unknown>(null);
   const key = useRef(newKey());
 
-  const [draftText, setDraftText] = useState("");
-  const [drafting, setDrafting] = useState(false);
-  const [draftError, setDraftError] = useState<unknown>(null);
   const [cancelling, setCancelling] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -81,28 +79,11 @@ export function MyRequests() {
     key.current = newKey(); // new content, new idempotency key
   }
 
-  async function draft(e: FormEvent) {
-    e.preventDefault();
-    if (draftText.trim().length < 2) return;
-    setDrafting(true);
-    setDraftError(null);
-    try {
-      const d = await api.ai.leaveDraft(draftText.trim());
-      setForm({
-        leaveType: d.proposal.leave_type,
-        start: d.proposal.start_date,
-        end: d.proposal.end_date,
-        half: d.proposal.half_day,
-        reason: "",
-      });
-      key.current = newKey();
-      setErrs({});
-      setDrafted(draftText.trim());
-    } catch (err) {
-      setDraftError(err);
-    } finally {
-      setDrafting(false);
-    }
+  function fillFromDraft(d: DraftFill) {
+    setForm({ leaveType: d.leaveType, start: d.start, end: d.end, half: d.half, reason: "" });
+    key.current = newKey();
+    setErrs({});
+    setDrafted(d.message || "your message");
   }
 
   async function send(e: FormEvent) {
@@ -132,7 +113,6 @@ export function MyRequests() {
       );
       setForm(EMPTY);
       setDrafted(null);
-      setDraftText("");
       key.current = newKey();
       await load();
     } catch (err) {
@@ -185,21 +165,7 @@ export function MyRequests() {
       <section aria-labelledby="new-h" className="card stack">
         <h2 id="new-h">New request</h2>
 
-        <form onSubmit={draft} className="stack" aria-label="Draft with the assistant">
-          <label className="field">
-            <span>Describe it in your own words (optional)</span>
-            <input
-              value={draftText}
-              maxLength={500}
-              placeholder="Book 3 days of leave from 12 January"
-              onChange={(e) => setDraftText(e.target.value)}
-            />
-          </label>
-          <button type="submit" className="btn" disabled={drafting}>
-            {drafting ? "Drafting" : "Draft with the assistant"}
-          </button>
-          {draftError ? <ErrorNotice error={draftError} /> : null}
-        </form>
+        <DraftWithAi balance={balance} typeName={typeName} onFill={fillFromDraft} />
 
         {drafted && (
           <p className="notice notice-info" role="status">

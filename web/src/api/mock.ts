@@ -472,26 +472,49 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
     },
     ai: {
       ask,
-      leaveDraft: async (message, o) => {
+      leaveDraft: async (text, key, o) => {
         await wait(delayMs * 2, o?.signal);
-        if (!/\d|day|leave/i.test(message))
-          throw new ApiError({
-            status: 422,
-            code: "unreadable",
-            message: "I could not read dates from that. Try: Book 3 days from 12 January.",
-          });
+        const k = key ?? "mock-draft-" + ++seq;
+        const days = /(\d+)\s*days?/i.exec(text);
+        const hasDates = !!days || /\d{4}-\d{2}-\d{2}/.test(text);
+        if (!hasDates)
+          return key
+            ? {
+                status: "refused",
+                key: k,
+                proposal: null,
+                question: null,
+                refusal: { code: "dates_missing", message: "I still need the start and end dates. Please use the form." },
+                injection_suspected: false,
+              }
+            : {
+                status: "needs_input",
+                key: k,
+                proposal: null,
+                question: "Which dates do you want? Please give the first and last day.",
+                refusal: null,
+                injection_suspected: false,
+              };
+        const n = Math.min(Number(days?.[1] ?? 3), 10) || 1;
+        const sick = /sick/i.test(text);
         return {
-          id: "draft-" + ++seq,
-          status: "proposed",
+          status: "done",
+          key: k,
           proposal: {
-            leave_type: "annual",
+            leave_type: sick ? "sick" : "annual",
             start_date: futureIso(30),
-            end_date: futureIso(32),
+            end_date: futureIso(30 + n - 1),
             half_day: null,
-            working_days: 3,
-            available_after: 15,
+            reason: "",
+            working_days: n,
+            warnings: n > 5 ? [{ code: "team_overlap", message: "1 team absence(s) in this range." }] : [],
+            source: "agent",
+            saved: false,
+            note: "Drafted by the assistant. Nothing is saved until you press Send.",
           },
-          message: "I can request 3 days of annual leave. You will have 15 days left. Review and send?",
+          question: null,
+          refusal: null,
+          injection_suspected: false,
         };
       },
       feedback: async (_id, _helpful, o) => {
