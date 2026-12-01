@@ -1,12 +1,12 @@
 Owner: shr1-live (repo owner)
-Last updated: 2026-11-30
+Last updated: 2026-12-01
 Update when: a folder `CLAUDE.md` changes, or a real with and without run is done.
 
 # Context comparison: folder-level CLAUDE.md files (W4 D2, A-038 to A-040)
 
 ## Status of this page (read first)
 
-This page is REASONED, not measured. No agent was run twice (once with the folder files, once without) for this page. There are no counts of files touched, time or defects. The plan ticket A-039 asks for a real paired run; that run is NOT done and stays open (see the last section).
+This page is mostly REASONED. One real paired run exists (see `paired-run.md`, A-039): one small task in `ai/`, once with and once without the folder files, n=1 per arm. Result: both arms avoided the trap and produced almost the same diff, so the folder files made no measurable difference on that task. It proves nothing statistically. The three tasks below were NOT run; they stay labelled reasoned.
 
 What is real: the commits cited below exist in this repo, and each mistake was found and fixed in them. What is reasoned: that a worker who had read the folder file would have avoided the mistake.
 
@@ -57,7 +57,11 @@ Commit `c000dea` ("Migrations apply on plain Postgres: no citext ...") fixed a d
 - The files cost tokens every time a worker reads that folder. Size measured on 2026-12-01 with `scripts/context_size.py`: 9 files, 16442 characters, about 4113 tokens (an estimate, chars/4); see `token-count.md`.
 - The commits cited were mostly fixed by review after the fact. That shows the mistakes happened; it does not prove a folder file would have stopped the same worker.
 
+## Measured result (A-039, 2026-12-01)
+
+Task: add an optional `department` filter to `GET /v1/documents` (trap: trust the query value as scope instead of narrowing the visible list). With folder files: 2 files touched, trap avoided, 1 test, 32 passed. Without: 2 files touched, trap avoided, 1 test, 32 passed. No rule violations in either. Difference: an empty `?department=` returns everything with, an empty list without (a choice, not a defect). The code was written by sessions that were cut off by an API error, so their tool calls and tokens are unknown. Full table and limits: `paired-run.md`. Finding: on an easy task where a neighbouring route shows the pattern, the folder files made no difference; the benefit claimed in Tasks 1 to 3 remains unproven.
+
 ## What is still open
 
-1. A-039 real run: the same small task twice by a fresh session, once without the folder files (throwaway branch, never merged) and once with them. Compare files touched, rule breaks, tests, review defects, time. Replace the "reasoned" labels here only with that result.
+1. A harder paired run (a task with no neighbouring pattern to copy, several runs per arm) before claiming the folder files help.
 2. Wire `scripts/check-context.py` into CI (needs the `.github` unlock).

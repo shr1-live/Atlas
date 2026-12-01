@@ -1,6 +1,6 @@
 # Atlas tasks
 
-Last updated: 2026-12-01 (W4 evidence pages, A-038 and A-040 ticked)
+Last updated: 2026-12-01 (A-039 paired run done)
 Task count: see `python scripts/pipeline/queue.py status` (counted from the checkboxes; recount after every change)
 
 Format: `- [ ] ID [worker] title | needs: IDs | check: command`. Workers: `claude`, `opencode`, `owner`, `any`. Detail for every ticket: `docs/plan/05-delivery-and-qa.md` and `docs/plan/00-master-plan.md` section 6. Tick a ticket only with proof written below it.
@@ -75,8 +75,8 @@ Proof on the merged branch (run 2026-11-30): `pytest ai/tests scripts/tests` 344
 ## Week 4 D2 context engineering (branch ticket/w4-context, 2026-11-30)
 - [x] A-038 [claude] Folder-level context files | check: files exist and name only real paths
   - Proof: `ai/CLAUDE.md`, `api/CLAUDE.md`, `web/CLAUDE.md`, `evals/CLAUDE.md` written (26, 23, 23, 19 lines); paths, commands and rules checked against the code and ADRs by reading. `docs/context/*` (4 files) and `scripts/check-context.py` now exist (W3 D5 commit `4f9d2b9`); `python scripts/check-context.py` = PASS context-paths (9 files checked), re-run 2026-12-01 on `ticket/x-docs`.
-- [ ] A-039 [claude] With and without context comparison | check: docs/evidence/w4d2/context-comparison.md
-  - Proof: page written with 3 tasks and cited commits (ee8c73a, 6a53e86, c000dea). It is REASONED, not measured: no paired agent run was done. Open until a real run.
+- [x] A-039 [claude] With and without context comparison | check: docs/evidence/w4d2/context-comparison.md
+  - Proof: page written with 3 tasks and cited commits (ee8c73a, 6a53e86, c000dea), those parts reasoned. Real paired run done 2026-12-01 (`docs/evidence/w4d2/paired-run.md`): `department` filter on GET /v1/documents, with and without folder files, both avoided the trap, both 32 passed 32 skipped (run by me). No difference found; n=1 per arm; implementer token counts unknown (first launch aborted by an API error). Copies in `D:/Temp/claude/paired/`.
 - [x] A-040 [claude] Day evidence W4 D2 | check: docs_check PASS
   - Proof: see A-039 page. Token count now measured as an ESTIMATE (chars/4): `python scripts/context_size.py`, 9 files, 16442 chars, about 4113 tokens, page `docs/evidence/w4d2/token-count.md`; `python scripts/docs_check.py` = PASS x4 (2026-12-01). Owner explanation not done; the A-039 comparison it rests on is still reasoned, not measured.
 
