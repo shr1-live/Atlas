@@ -53,7 +53,7 @@ See `docs/plan/00-master-plan.md` section 5 and `docs/plan/05-delivery-and-qa.md
 Plan numbering note: `B-0nn` here = plan ticket `A-0nn` in docs/plan/05-delivery-and-qa.md. TASKS.md `A-010` above is the owner's Postgres install and is a different ticket from plan A-010 (the .NET API, here B-010).
 Proof on the merged branch (run 2026-11-30): `pytest ai/tests scripts/tests` 344 passed; `ai/vector_lab` 97 passed; `dotnet test` 142 passed with Postgres 16 (0 skipped), 0 warnings; web `tsc` clean, `npm test` 32 passed; `docs_check.py` PASS x3; `evals/run_evals.py` gate PASS (fake model).
 - [x] B-010 .NET API base: JWT, DB roles, balance, health, OpenAPI | proof: dotnet test 142 passed incl. Postgres migration test; contracts/atlas-api.openapi.json drift test
-- [x] B-011 MCP server, 2 read-only tools (stdio) + B-012 MCP tests | proof: ai/tests/test_mcp_server.py, 60 tests in ai/tests at that branch; docs/mcp.md; call log used fakes
+- [x] B-011 MCP server, read-only tools (stdio; now 3 tools) + B-012 MCP tests | proof: ai/tests/test_mcp_server.py 85 passed (5 threat-tagged), 2026-12-01; docs/mcp.md; stdio call log docs/evidence/w3d1/mcp-call-log.md used fakes; HTTP transport cut by D-048
 - [x] B-015 Model interface (Fake, Extractive, Gemini mocked) | proof: ai/tests/test_llm.py; NO live Gemini call yet (needs A-007)
 - [ ] B-016 Agent with limits | built and tested (ai/tests/test_agent.py) but the plan evidence is a REAL Gemini trace: open until A-007; docs/evidence/w3d2/trace.fake.json is scripted
 - [x] B-017 Agent tests | proof: ai/tests/test_agent.py (19+ tests)
@@ -64,7 +64,7 @@ Proof on the merged branch (run 2026-11-30): `pytest ai/tests scripts/tests` 344
 - [x] B-030 Eval set v1 (40 cases) and runner | proof: evals/run_evals.py gate PASS; fake model, so it proves the runner, not model quality
 - [ ] B-031 Regression gate in CI with a red run of a deliberately broken branch | needs: B-030, A-100
 - [x] B-050 AI service: ask, documents, flagging, auth, limits | proof: ai/tests/test_service_*.py 120 passed after review fixes; Gemini, Postgres and JWKS are fakes until keys and DB
-- [x] B-013 Day evidence W3 D1 to D3 pages | docs/evidence/w3d1.md, w3d2.md, w3d3.md (owner explains in own words)
+- [x] B-013 Day evidence W3 D1 to D3 pages (W3 D1 page refreshed 2026-12-01 for the 3-tool server, with Inspector CLI note) | docs/evidence/w3d1.md, w3d2.md, w3d3.md (owner explains in own words)
 - [x] B-130 Core docs: README, PRODUCT, SECURITY, RUNBOOK | docs_check PASS
 - [ ] B-140 Wire the web, API and AI service together end to end with real sign-in | needs: A-007, A-100 (Supabase project)
   - Partial note (branch ticket/w5-wire, 2026-11-30): local fake-mode wiring is PROVEN, the ticket is NOT done. `python scripts/e2e_local.py` = 38 of 38 steps passed twice (API on scratch Postgres, AI service without a model, generated test key, no Supabase). Defect log: docs/evidence/w5-wiring.md (11 entries; all fixed in W6, see "Wiring defects W6"). STILL OPEN: Supabase JWKS and real keys, real Gemini, web in a browser, hosted run, the web calling the draft route, a database checkpoint store.
