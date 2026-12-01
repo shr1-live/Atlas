@@ -53,13 +53,11 @@ Commit `c000dea` ("Migrations apply on plain Postgres: no citext ...") fixed a d
 ## Honest limits
 
 - A context file cannot enforce a rule. The hooks and CI do that (root `CLAUDE.md`, rule 10). These files only tell a worker what to do.
-- Files go stale. Nothing yet checks that a path in a folder `CLAUDE.md` still exists (the plan's `scripts/check-context.py` is NOT built). Until then the files list only paths that exist today.
-- The files cost tokens every time a worker reads that folder. Measured token count: NOT done (plan A-040 asks for one).
+- Files go stale. `scripts/check-context.py` now checks that every path named in a folder `CLAUDE.md` or `docs/context/*.md` exists (9 files, PASS on 2026-12-01). It is not wired into CI yet.
+- The files cost tokens every time a worker reads that folder. Size measured on 2026-12-01 with `scripts/context_size.py`: 9 files, 16442 characters, about 4113 tokens (an estimate, chars/4); see `token-count.md`.
 - The commits cited were mostly fixed by review after the fact. That shows the mistakes happened; it does not prove a folder file would have stopped the same worker.
 
 ## What is still open
 
 1. A-039 real run: the same small task twice by a fresh session, once without the folder files (throwaway branch, never merged) and once with them. Compare files touched, rule breaks, tests, review defects, time. Replace the "reasoned" labels here only with that result.
-2. `scripts/check-context.py` (fails when a path named in a context file is missing).
-3. Token count of the context files.
-4. The plan's `docs/context/*` files (repo map, api contract pointer, conventions, do-not) are not written; these four folder files cover only part of A-038.
+2. Wire `scripts/check-context.py` into CI (needs the `.github` unlock).

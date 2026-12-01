@@ -6,7 +6,7 @@ This runbook follows `plan/00-master-plan.md`, `plan/05-delivery-and-qa.md` and 
 
 ## Honest state today
 
-- The API, web app and AI service are being built. No local service can be started from this branch.
+- The API, web app and AI service can be started locally: `scripts/e2e_local.py` starts the API and the AI service and runs 48 steps (see `docs/evidence/w5-wiring.md`). They use a test signing key, not real Supabase.
 - Nothing is deployed. There are no live URLs.
 - `scripts/check-machine.ps1`, `scripts/docs_check.py` and the hook tests exist.
 - `scripts/seed.py`, `scripts/wake.ps1`, `scripts/smoke.py` and both OpenAPI files are **Planned**.
