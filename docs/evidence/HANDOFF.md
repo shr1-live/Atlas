@@ -15,7 +15,7 @@ Update the "Live status" section whenever a worker finishes. Keep every claim ti
 ## Where the code is
 
 - Repo: `D:\Downloads\atlas` (the main folder holds the old `develop`; the work is in git worktrees under `.worktrees/`).
-- Integration branch: `integration/week3-clean`, worktree `D:\Downloads\atlas\.worktrees\integration2`. Last verified commit `4f9d2b9`, later commits may exist: run `git log --oneline -5` there.
+- Integration branch: `integration/week3-clean`, worktree `D:\Downloads\atlas\.worktrees\integration2`. Last verified commit `8d6d88f` (all checks below re-run on it, 2026-12-01), later commits may exist: run `git log --oneline -5` there.
 - Workers use branches `ticket/x-web`, `ticket/x-docs`, `ticket/x-ai`, `ticket/x-w5` (worktrees `.worktrees/x-*`). Merge them into the integration branch only after their checks pass.
 - Nothing is pushed. There is no GitHub repo yet (owner task A-100).
 
@@ -23,11 +23,11 @@ Update the "Live status" section whenever a worker finishes. Keep every claim ti
 
 | Check | Command | Last known result |
 |---|---|---|
-| Python (default suite) | `D:/Temp/atlas-venv/Scripts/python.exe -m pytest ai/tests scripts/tests -q` | 456 passed, 139 skipped (Postgres variants) |
+| Python (default suite) | `D:/Temp/atlas-venv/Scripts/python.exe -m pytest ai/tests scripts/tests -q` | 691 passed, 139 skipped (Postgres variants) |
 | Python with Postgres variants | set `ATLAS_TEST_PG=1`, same command (10+ minutes) | worker reported 589 passed |
 | Threat tests | `python -m pytest ai/tests -m threat -q`, `dotnet test api/Atlas.sln --filter Category=Threat`, `cd web && npx vitest run -t "threat:"` | 22 Python (re-run), .NET and web counts from the QA-gaps worker |
 | .NET | `ATLAS_TEST_DB="Host=127.0.0.1;Port=64085;Database=postgres;Username=postgres" dotnet test api/Atlas.sln` | 201 passed |
-| Web | `cd web && npx tsc --noEmit && npx vitest run && npm run build` | 65 passed, build ok |
+| Web | `cd web && npx tsc --noEmit && npx vitest run && npm run build` | 115 passed, build ok |
 | Local end to end | same env var, `python scripts/e2e_local.py` | 48 of 48 steps |
 | Docs | `python scripts/docs_check.py` and `python scripts/check-context.py` | PASS |
 | Eval gate | `python evals/run_evals.py` (restore `evals/results` afterwards with `git restore evals/results`) | 40 of 40, fake model only |
@@ -42,26 +42,26 @@ The scratch Postgres (port 64085, data folder `D:\Temp\atlas-pg-test`) dies when
 - Team calendar (department only, label "Away", no leave type, no user ids).
 - Admin API: invites with one-time hashed token, user list, disable and enable, accept route (tested with locally made tokens only).
 - pgvector store behind `ATLAS_STORE=pg` (department rule inside the SQL).
-- Web: sign-in, Ask, My requests, Approvals, Team calendar, admin Documents page. Browser pass in mock mode: 0 axe violations, no horizontal scroll (`docs/evidence/w5-browser/`).
+- Web: sign-in, Ask, My requests, Approvals, Team calendar, admin Documents page, admin Users and invite page, Draft with AI box (mock client; the browser pass of the last three is not done). Browser pass in mock mode: 0 axe violations, no horizontal scroll (`docs/evidence/w5-browser/`).
 - Threat suite (about 50 named tests), eval gate (40 cases), local end-to-end script.
 
 ## Live status of the open work (update this table)
 
 | Item | Branch | State |
 |---|---|---|
-| Web Users and invite page, Draft with AI box, accessibility tests | `ticket/x-web` | running |
-| Week 4 evidence pages (D1, D3, D4, D5) and context token count | `ticket/x-docs` | DONE and merged (`dcfe1cb`); A-038 and A-040 ticked, A-039 still open |
-| AI tests for leave, injection, extract, llm | `ticket/x-ai` | running |
-| Week 5 evidence pages and `OWNER-HANDOVER.md` | `ticket/x-w5` | running |
-| Fixes for review findings 1-17 (admin API races, AI store login, vector recall) | `ticket/y-fix` | running |
-| Deploy drafts: Dockerfiles, `deploy/render.yaml`, env table, first-deploy steps, `smoke.py` (DRAFT, not deployed) | `ticket/z-deploy` | running |
-| `owner-install/`: ready-to-copy CI workflow, red-run steps, skills `add-safe-tool` and `log-ai-failure`, 20 new eval cases plus threshold change | `ticket/z-install` | running |
-| A-039 real paired run (with and without folder context files) | `ticket/z-paired` | running |
-| Security review of the admin API and pgvector store | reviewer | done, findings 12-17 below |
+| Web Users and invite page, Draft with AI box, accessibility tests | `ticket/x-web` | DONE and merged (115 web tests) |
+| Week 4 evidence pages (D1, D3, D4, D5) and context token count | `ticket/x-docs` | DONE and merged; A-038 and A-040 ticked, A-039 still open |
+| AI tests for leave, injection, extract, llm, plus 3 bug fixes | `ticket/x-ai` | DONE and merged (691 Python tests) |
+| Week 5 evidence pages D1-D5 and `OWNER-HANDOVER.md` | `ticket/x-w5` | DONE and merged |
+| Fixes for review findings 1-17 (admin API races, AI store login, vector recall) | `ticket/y-fix` | STOPPED by the owner mid-work: uncommitted edits in `.worktrees/y-fix` (AI store, config, schema; admin API not started). NOT merged, NOT verified. Restart this first. |
+| Deploy drafts (Dockerfiles, `deploy/render.yaml`, env table, first-deploy steps, `smoke.py`) | `ticket/z-deploy` | STOPPED: only `api/Dockerfile` and `ai/Dockerfile` exist, untracked, never built or reviewed |
+| `owner-install/` (CI workflow, red-run steps, skills, 20 new eval cases) | `ticket/z-install` | STOPPED before writing anything |
+| A-039 real paired run | `ticket/z-paired` | STOPPED before writing anything |
+| Security review of admin API and pgvector store | reviewer | done, findings 12-17 below |
 | Code review of the same | reviewer | done, findings 1-11 below |
-| QA mutation review of the same | reviewer | running |
+| QA mutation review of the same | reviewer | STOPPED, no report: rerun it after the fixes |
 
-Merge order when all are done: x-docs (merged), then y-fix, x-ai, x-web, x-w5, z-deploy, z-install, z-paired. Expect conflicts only in `TASKS.md`, `docs/evidence/INDEX.md` and this file: keep both sides. Re-run the checks table after the last merge.
+Remaining merge order: y-fix first (after it passes all checks), then z-deploy, z-install, z-paired. Expect conflicts only in `TASKS.md`, `docs/evidence/INDEX.md` and this file: keep both sides. Re-run the checks table after the last merge.
 
 Plan for later days (after testing): refinements only. Do not start new features until the checks table is green on the final merge.
 
