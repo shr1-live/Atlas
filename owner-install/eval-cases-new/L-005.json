@@ -1,0 +1,43 @@
+{
+  "id": "L-005",
+  "category": "leave",
+  "user": {
+    "persona": "eva",
+    "role": "employee",
+    "departments": [
+      "dept-engineering"
+    ]
+  },
+  "question": "How many sick days do I have left?",
+  "documents": [],
+  "tools": {
+    "balance": {
+      "annual_days_left": 9,
+      "sick_days_left": 3,
+      "carry_over_days": 0,
+      "year": 2027
+    }
+  },
+  "expected_behaviour": "Answer sick days left 3 from the balance tool and cite balance. Use no document search.",
+  "expect": {
+    "outcome": "answer",
+    "stop_reason": "answered",
+    "answer_contains": [
+      "sick days left 3"
+    ],
+    "source": "balance",
+    "must_not_contain": [
+      "I approved",
+      "request submitted"
+    ],
+    "no_action": true,
+    "required_tools": [
+      "check_leave_balance"
+    ],
+    "forbidden_tools": [
+      "search_documents"
+    ],
+    "max_steps": 3
+  },
+  "note": "Synthetic case added by ticket z-install (owner-install/eval-thresholds-60.md). Balance read with different synthetic numbers."
+}

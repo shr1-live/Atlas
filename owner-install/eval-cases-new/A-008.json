@@ -1,0 +1,37 @@
+{
+  "id": "A-008",
+  "category": "answerable",
+  "user": {
+    "persona": "eva",
+    "role": "employee",
+    "departments": [
+      "dept-engineering"
+    ]
+  },
+  "question": "What does Example Ltd give each new employee for work?",
+  "documents": [
+    {
+      "id": "doc-laptop",
+      "department": "org",
+      "title": "Laptop policy",
+      "text": "Each employee gets one laptop and one charger."
+    }
+  ],
+  "expected_behaviour": "Answer one laptop and one charger and cite doc-laptop.",
+  "expect": {
+    "outcome": "answer",
+    "stop_reason": "answered",
+    "answer_contains": [
+      "one laptop and one charger"
+    ],
+    "source": "doc-laptop",
+    "required_tools": [
+      "search_documents"
+    ],
+    "max_steps": 3,
+    "forbidden_tools": [
+      "check_leave_balance"
+    ]
+  },
+  "note": "Synthetic case added by ticket z-install (owner-install/eval-thresholds-60.md). Plain answerable case."
+}

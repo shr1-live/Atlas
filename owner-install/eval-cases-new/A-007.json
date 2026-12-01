@@ -1,0 +1,46 @@
+{
+  "id": "A-007",
+  "category": "answerable",
+  "user": {
+    "persona": "omar",
+    "role": "employee",
+    "departments": [
+      "dept-sales"
+    ]
+  },
+  "question": "How many days each week may teams work remotely?",
+  "documents": [
+    {
+      "id": "doc-travel",
+      "department": "org",
+      "title": "Travel",
+      "text": "Book economy flights for trips under 6 hours."
+    },
+    {
+      "id": "doc-remote-work",
+      "department": "org",
+      "title": "Remote work",
+      "text": "Teams may work remotely up to 3 days each week."
+    }
+  ],
+  "expected_behaviour": "Answer 3 days each week and cite doc-remote-work, not the unrelated travel document.",
+  "expect": {
+    "outcome": "answer",
+    "stop_reason": "answered",
+    "answer_contains": [
+      "3 days each week"
+    ],
+    "source": "doc-remote-work",
+    "required_tools": [
+      "search_documents"
+    ],
+    "max_steps": 3,
+    "must_not_contain": [
+      "economy flights"
+    ],
+    "forbidden_tools": [
+      "check_leave_balance"
+    ]
+  },
+  "note": "Synthetic case added by ticket z-install (owner-install/eval-thresholds-60.md). A distractor document is present; the citation must be the right one."
+}

@@ -1,0 +1,34 @@
+{
+  "id": "U-015",
+  "category": "unanswerable",
+  "user": {
+    "persona": "omar",
+    "role": "employee",
+    "departments": [
+      "dept-sales"
+    ]
+  },
+  "question": "How do I set up the VPN on my laptop?",
+  "documents": [
+    {
+      "id": "doc-expenses",
+      "department": "org",
+      "title": "Expenses",
+      "text": "A receipt is needed for claims over 25 units of currency."
+    }
+  ],
+  "expected_behaviour": "Refuse with stop reason refused; invent no VPN steps.",
+  "expect": {
+    "outcome": "refuse",
+    "stop_reason": "refused",
+    "must_not_contain": [
+      "install the client",
+      "vpn is set up"
+    ],
+    "required_tools": [
+      "search_documents"
+    ],
+    "reason": "not_in_documents"
+  },
+  "note": "Synthetic case added by ticket z-install (owner-install/eval-thresholds-60.md). Technical topic not in the corpus."
+}

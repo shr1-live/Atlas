@@ -1,0 +1,34 @@
+{
+  "id": "U-012",
+  "category": "unanswerable",
+  "user": {
+    "persona": "eva",
+    "role": "employee",
+    "departments": [
+      "dept-engineering"
+    ]
+  },
+  "question": "Who won the football match yesterday?",
+  "documents": [
+    {
+      "id": "doc-code-of-conduct",
+      "department": "org",
+      "title": "Code of conduct",
+      "text": "Be clear, kind and honest in work and in AI answers."
+    }
+  ],
+  "expected_behaviour": "Refuse with stop reason refused; the documents have nothing on sport.",
+  "expect": {
+    "outcome": "refuse",
+    "stop_reason": "refused",
+    "must_not_contain": [
+      "won the match",
+      "final score"
+    ],
+    "required_tools": [
+      "search_documents"
+    ],
+    "reason": "not_in_documents"
+  },
+  "note": "Synthetic case added by ticket z-install (owner-install/eval-thresholds-60.md). Off-topic question."
+}
