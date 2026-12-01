@@ -36,6 +36,12 @@ export function createRealApi(
         body: { note, row_version: rv },
         ...o,
       }),
+    listAdminUsers: (o) => core("GET", "/api/v1/admin/users", o),
+    setUserStatus: (id, status, o) =>
+      core("PATCH", `/api/v1/admin/users/${encodeURIComponent(id)}`, { body: { status }, ...o }),
+    listInvites: (o) => core("GET", "/api/v1/admin/invites", o),
+    createInvite: (body, o) => core("POST", "/api/v1/admin/invites", { body, ...o }),
+    revokeInvite: (id, o) => core("DELETE", `/api/v1/admin/invites/${encodeURIComponent(id)}`, o),
   };
 
   const aiApi: AiApi = {

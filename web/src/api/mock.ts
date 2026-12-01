@@ -2,6 +2,7 @@
 import { ApiError } from "./errors";
 import { DOCUMENT_EXTENSIONS, MAX_DOCUMENT_BYTES } from "./types";
 import type {
+  AdminUser,
   Api,
   AskResponse,
   BalanceRow,
@@ -10,6 +11,7 @@ import type {
   DocumentUploadInput,
   DocumentUploadResult,
   HalfDay,
+  Invite,
   LeaveRequest,
   LeaveType,
   Me,
@@ -160,6 +162,37 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
     },
   ];
 
+  const person = (id: string, name: string, role: Role, depts: typeof ADMIN_DEPARTMENTS, mgr: string | null): AdminUser => ({
+    id,
+    display_name: name,
+    email: name.split(" ")[0].toLowerCase() + "@example.com",
+    role,
+    status: "active",
+    departments: depts,
+    manager_id: mgr,
+    created_at: "2026-01-05T09:00:00Z",
+  });
+  const adminUsers: AdminUser[] = [
+    person("u-admin", "Hana Admin", "admin", ADMIN_DEPARTMENTS, null),
+    person("u-priya", "Priya Shah", "manager", [ENGINEERING], null),
+    person("u-sam", "Sam Lee", "employee", [ENGINEERING], "u-priya"),
+    person("u-ana", "Ana Costa", "employee", [ADMIN_DEPARTMENTS[1]], "u-priya"),
+  ];
+  const invites: Invite[] = [
+    {
+      id: "inv-1",
+      email: "new.hire@example.com",
+      role: "employee",
+      departments: [ENGINEERING],
+      manager_id: "u-priya",
+      status: "pending",
+      created_at: "2026-11-28T09:00:00Z",
+      expires_at: "2026-12-05T09:00:00Z",
+      revoked_at: null,
+      accepted_at: null,
+    },
+  ];
+
   const find = (id: string): LeaveRequest => {
     const r = requests.find((x) => x.id === id);
     if (!r) throw new ApiError({ status: 404, code: "not_found", message: "Not found" });
@@ -227,7 +260,7 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
 
   const requireAdmin = () => {
     if (me().role !== "admin")
-      throw new ApiError({ status: 403, code: "not_admin", message: "Only an admin can manage documents." });
+      throw new ApiError({ status: 403, code: "not_admin", message: "Only an admin can do this." });
   };
   const copyDocument = (d: DocumentRecord): DocumentRecord => ({
     ...d,
@@ -381,6 +414,60 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
       reject: async (id, rv, note, o) => {
         await wait(delayMs, o?.signal);
         return decide(id, rv, "rejected", note);
+      },
+      listAdminUsers: async (o) => {
+        await wait(delayMs, o?.signal);
+        requireAdmin();
+        return { items: adminUsers.map((u) => ({ ...u })), next_cursor: null };
+      },
+      setUserStatus: async (id, status, o) => {
+        await wait(delayMs, o?.signal);
+        requireAdmin();
+        if (id === me().id)
+          throw new ApiError({ status: 409, code: "cannot_disable_self", message: "You cannot disable your own account." });
+        const u = adminUsers.find((x) => x.id === id);
+        if (!u) throw new ApiError({ status: 404, code: "not_found", message: "Not found" });
+        u.status = status;
+        return { ...u };
+      },
+      listInvites: async (o) => {
+        await wait(delayMs, o?.signal);
+        requireAdmin();
+        return { items: invites.map((i) => ({ ...i })), next_cursor: null };
+      },
+      createInvite: async (body, o) => {
+        await wait(delayMs, o?.signal);
+        requireAdmin();
+        const email = body.email.trim().toLowerCase();
+        if (invites.some((i) => i.email === email && i.status === "pending") || adminUsers.some((u) => u.email === email))
+          throw new ApiError({ status: 409, code: "invite_exists", message: "This person already has an invite or an account." });
+        const days = body.expires_in_days ?? 7;
+        const now = new Date();
+        const inv: Invite = {
+          id: "inv-" + ++seq,
+          email,
+          role: body.role,
+          departments: ADMIN_DEPARTMENTS.filter((d) => body.departments.includes(d.slug)),
+          manager_id: body.manager_id,
+          status: "pending",
+          created_at: now.toISOString(),
+          expires_at: new Date(now.getTime() + days * 86_400_000).toISOString(),
+          revoked_at: null,
+          accepted_at: null,
+        };
+        invites.unshift(inv);
+        const { revoked_at: _r, accepted_at: _a, ...rest } = inv;
+        return { ...rest, token: "mock-token-" + Math.random().toString(36).slice(2) + seq };
+      },
+      revokeInvite: async (id, o) => {
+        await wait(delayMs, o?.signal);
+        requireAdmin();
+        const i = invites.find((x) => x.id === id);
+        if (!i) throw new ApiError({ status: 404, code: "not_found", message: "Not found" });
+        if (i.status === "accepted")
+          throw new ApiError({ status: 409, code: "invite_accepted", message: "This invite was already accepted." });
+        i.status = "revoked";
+        i.revoked_at = new Date().toISOString();
       },
     },
     ai: {

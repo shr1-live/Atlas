@@ -149,6 +149,54 @@ export interface LeaveProposal {
   message: string;
 }
 
+export type UserStatus = "active" | "disabled";
+export type InviteStatus = "pending" | "accepted" | "revoked" | "expired";
+export interface DepartmentRef {
+  id: string;
+  slug: string;
+  name: string;
+}
+
+/** GET /api/v1/admin/users items. */
+export interface AdminUser {
+  id: string;
+  display_name: string;
+  email: string;
+  role: Role;
+  status: UserStatus;
+  departments: DepartmentRef[];
+  manager_id: string | null;
+  created_at: string;
+}
+
+/** GET /api/v1/admin/invites items. Never holds a token. */
+export interface Invite {
+  id: string;
+  email: string;
+  role: Role;
+  departments: DepartmentRef[];
+  manager_id: string | null;
+  status: InviteStatus;
+  created_at: string;
+  expires_at: string;
+  revoked_at: string | null;
+  accepted_at: string | null;
+}
+
+/** POST /api/v1/admin/invites reply. `token` is shown once and is never returned again. */
+export interface InviteCreated extends Omit<Invite, "revoked_at" | "accepted_at"> {
+  token: string;
+}
+
+export interface CreateInviteBody {
+  email: string;
+  role: Role;
+  /** Department slugs. */
+  departments: string[];
+  manager_id: string | null;
+  expires_in_days?: number;
+}
+
 export interface CallOptions {
   signal?: AbortSignal;
 }
@@ -163,6 +211,11 @@ export interface CoreApi {
   cancel(id: string, rowVersion: string, o?: CallOptions): Promise<LeaveRequest>;
   approve(id: string, rowVersion: string, note?: string, o?: CallOptions): Promise<LeaveRequest>;
   reject(id: string, rowVersion: string, note: string, o?: CallOptions): Promise<LeaveRequest>;
+  listAdminUsers(o?: CallOptions): Promise<Page<AdminUser>>;
+  setUserStatus(id: string, status: UserStatus, o?: CallOptions): Promise<AdminUser>;
+  listInvites(o?: CallOptions): Promise<Page<Invite>>;
+  createInvite(body: CreateInviteBody, o?: CallOptions): Promise<InviteCreated>;
+  revokeInvite(id: string, o?: CallOptions): Promise<void>;
 }
 
 export interface AiApi {
