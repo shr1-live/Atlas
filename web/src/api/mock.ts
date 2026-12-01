@@ -1,10 +1,14 @@
 // Built-in mock mode (VITE_MOCK=1): fake data from the seed names, example.com addresses only.
 import { ApiError } from "./errors";
+import { DOCUMENT_EXTENSIONS, MAX_DOCUMENT_BYTES } from "./types";
 import type {
   Api,
   AskResponse,
   BalanceRow,
   CallOptions,
+  DocumentRecord,
+  DocumentUploadInput,
+  DocumentUploadResult,
   HalfDay,
   LeaveRequest,
   LeaveType,
@@ -19,6 +23,12 @@ const TYPES: LeaveType[] = [
 ];
 
 const PRIYA = { id: "u-priya", display_name: "Priya Shah" };
+const ENGINEERING = { id: "d1", slug: "engineering", name: "Engineering" };
+const ADMIN_DEPARTMENTS = [
+  ENGINEERING,
+  { id: "d2", slug: "people", name: "People" },
+  { id: "d3", slug: "legal", name: "Legal" },
+];
 
 /** In mock mode the role comes from the e-mail name: priya or manager = manager, admin = admin. */
 export function mockUserFor(email: string): Me {
@@ -31,7 +41,7 @@ export function mockUserFor(email: string): Me {
     display_name: name,
     email: e,
     role,
-    departments: [{ id: "d1", slug: "engineering", name: "Engineering" }],
+    departments: role === "admin" ? ADMIN_DEPARTMENTS : [ENGINEERING],
     manager: role === "employee" ? PRIYA : null,
   };
 }
@@ -114,6 +124,41 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
     },
   ];
   const idem = new Map<string, LeaveRequest>();
+  const documents: DocumentRecord[] = [
+    {
+      id: "doc-1",
+      title: "Leave policy 2026",
+      department: "people",
+      visibility: "org",
+      status: "ready",
+      chunk_count: 12,
+      created_at: "2026-01-10T09:00:00Z",
+      flag_reasons: [],
+      size_bytes: 8192,
+    },
+    {
+      id: "doc-2",
+      title: "Expenses guide",
+      department: "engineering",
+      visibility: "department",
+      status: "flagged",
+      chunk_count: 5,
+      created_at: "2026-02-04T11:30:00Z",
+      flag_reasons: ["instruction_override"],
+      size_bytes: 2048,
+    },
+    {
+      id: "doc-3",
+      title: "Contractor handbook",
+      department: "legal",
+      visibility: "org",
+      status: "ready",
+      chunk_count: 20,
+      created_at: "2026-03-18T14:15:00Z",
+      flag_reasons: [],
+      size_bytes: 15360,
+    },
+  ];
 
   const find = (id: string): LeaveRequest => {
     const r = requests.find((x) => x.id === id);
@@ -178,6 +223,68 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
       fallback_reason: null,
       sources: [],
     };
+  };
+
+  const requireAdmin = () => {
+    if (me().role !== "admin")
+      throw new ApiError({ status: 403, code: "not_admin", message: "Only an admin can manage documents." });
+  };
+  const copyDocument = (d: DocumentRecord): DocumentRecord => ({
+    ...d,
+    flag_reasons: [...(d.flag_reasons ?? [])],
+  });
+  const uploadDocument = async (input: DocumentUploadInput, o?: CallOptions): Promise<DocumentUploadResult> => {
+    requireAdmin();
+    await wait(delayMs, o?.signal);
+    const ext = input.file.name.split(".").pop()?.toLowerCase() ?? "";
+    if (!(DOCUMENT_EXTENSIONS as readonly string[]).includes(ext))
+      throw new ApiError({ status: 415, code: "unsupported_file_type", message: "Choose txt, md, pdf or docx." });
+    if (input.file.size > MAX_DOCUMENT_BYTES)
+      throw new ApiError({ status: 413, code: "file_too_large", message: "The file is larger than 2 MB." });
+    const department = input.department;
+    const visibility = input.visibility ?? "department";
+    if (!/^[a-z0-9_-]{1,40}$/.test(department) || !["department", "org"].includes(visibility))
+      throw new ApiError({ status: 422, code: "validation_error", message: "Department or visibility is not valid." });
+
+    const title = (input.title ?? "").trim() || input.file.name.replace(/\.[^.]+$/, "");
+    let text = "";
+    try {
+      text = await input.file.text();
+    } catch {
+      text = "";
+    }
+    const reasons = /ignore (all )?(previous|prior) instructions/i.test(`${title}\n${text}`)
+      ? ["instruction_override"]
+      : [];
+    const status = reasons.length > 0 ? "flagged" : "ready";
+    const record: DocumentRecord = {
+      id: `doc-${++seq}`,
+      title: title.slice(0, 120),
+      department,
+      visibility,
+      status,
+      chunk_count: Math.max(1, Math.ceil(text.length / 1000)),
+      created_at: new Date().toISOString(),
+      flag_reasons: reasons,
+      size_bytes: input.file.size,
+    };
+    documents.unshift(record);
+    return {
+      id: record.id,
+      title: record.title,
+      chunks: record.chunk_count,
+      status,
+      flag_reasons: reasons,
+      warning: reasons.length > 0 ? "Flagged for review: excluded from answers until cleared." : null,
+      size_bytes: record.size_bytes,
+    };
+  };
+  const deleteDocument = async (id: string, o?: CallOptions): Promise<void> => {
+    requireAdmin();
+    await wait(delayMs, o?.signal);
+    const i = documents.findIndex((d) => d.id === id);
+    if (i < 0) throw new ApiError({ status: 404, code: "not_found", message: "Document not found." });
+    documents.splice(i, 1);
   };
 
   return {
@@ -303,6 +410,12 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
       feedback: async (_id, _helpful, o) => {
         await wait(delayMs / 2, o?.signal);
       },
+      listDocuments: async (o) => {
+        await wait(delayMs / 2, o?.signal);
+        return documents.map(copyDocument);
+      },
+      uploadDocument,
+      deleteDocument,
     },
   };
 }

@@ -4,6 +4,7 @@ export type TokenGetter = () => Promise<string | null>;
 
 export interface HttpOptions {
   body?: unknown;
+  form?: FormData;
   headers?: Record<string, string>;
   signal?: AbortSignal;
 }
@@ -14,13 +15,13 @@ export function makeHttp(baseUrl: string, getToken: TokenGetter, fetchImpl?: typ
     const token = await getToken();
     const headers: Record<string, string> = { Accept: "application/json", ...(opts.headers ?? {}) };
     if (token) headers.Authorization = `Bearer ${token}`;
-    if (opts.body !== undefined) headers["Content-Type"] = "application/json";
+    if (!opts.form && opts.body !== undefined) headers["Content-Type"] = "application/json";
     let res: Response;
     try {
       res = await (fetchImpl ?? fetch)(base + path, {
         method,
         headers,
-        body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+        body: opts.form ?? (opts.body === undefined ? undefined : JSON.stringify(opts.body)),
         signal: opts.signal,
       });
     } catch (e) {

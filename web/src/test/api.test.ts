@@ -63,6 +63,36 @@ describe("typed client", () => {
     expect(aiInit.headers.Authorization).toBe("Bearer tok");
   });
 
+  it("uses multipart for document upload and passes through document routes", async () => {
+    const fetchMock = vi.fn().mockImplementation(async (_url: string, init?: RequestInit) => {
+      if (init?.method === "GET") return json(200, [{ id: "doc-1", title: "Policy" }]);
+      if (init?.method === "POST") return json(201, { id: "doc-2", title: "Guide", status: "ready" });
+      return new Response(null, { status: 204 });
+    });
+    const api = createRealApi(
+      "https://core.example.com",
+      "https://ai.example.com",
+      async () => "tok",
+      fetchMock as unknown as typeof fetch,
+    );
+    const chosen = new File(["hello"], "policy.txt");
+    expect(await api.ai.listDocuments()).toHaveLength(1);
+    expect(await api.ai.uploadDocument({ file: chosen, department: "engineering", title: "Policy" })).toMatchObject({
+      id: "doc-2",
+    });
+    await api.ai.deleteDocument("doc-1");
+
+    expect(fetchMock.mock.calls[0][0]).toBe("https://ai.example.com/v1/documents");
+    expect(fetchMock.mock.calls[1][0]).toBe("https://ai.example.com/v1/documents");
+    expect(fetchMock.mock.calls[2][0]).toBe("https://ai.example.com/v1/documents/doc-1");
+    const uploadInit = fetchMock.mock.calls[1][1] as RequestInit;
+    expect(uploadInit.method).toBe("POST");
+    expect(uploadInit.headers).not.toHaveProperty("Content-Type");
+    expect(uploadInit.body).toBeInstanceOf(FormData);
+    expect((uploadInit.body as FormData).get("department")).toBe("engineering");
+    expect((uploadInit.body as FormData).get("file")).toStrictEqual(chosen);
+  });
+
   it("turns an HTTP error and a network failure into ApiError", async () => {
     const f1 = vi
       .fn()
@@ -85,6 +115,21 @@ describe("mock mode", () => {
   it("uses seed names", () => {
     expect(mockUserFor("priya@example.com")).toMatchObject({ role: "manager", display_name: "Priya Shah" });
     expect(mockUserFor("sam@example.com")).toMatchObject({ role: "employee", manager: { display_name: "Priya Shah" } });
+  });
+
+  it("allows only an admin to manage mock documents", async () => {
+    const employee = createMockApi(() => "sam@example.com", 0);
+    const upload = { file: new File(["hello"], "policy.txt"), department: "engineering" };
+    await expect(employee.ai.uploadDocument(upload)).rejects.toMatchObject({ status: 403, code: "not_admin" });
+    await expect(employee.ai.deleteDocument("doc-1")).rejects.toMatchObject({ status: 403, code: "not_admin" });
+
+    const admin = createMockApi(() => "admin@example.com", 0);
+    const docs = await admin.ai.listDocuments();
+    expect(docs.map((d) => d.title)).toContain("Leave policy 2026");
+    const created = await admin.ai.uploadDocument(upload);
+    expect(created.status).toBe("ready");
+    await admin.ai.deleteDocument(created.id);
+    expect((await admin.ai.listDocuments()).some((d) => d.id === created.id)).toBe(false);
   });
 
   it("is idempotent on create and blocks an employee from the team list", async () => {

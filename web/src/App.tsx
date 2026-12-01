@@ -6,6 +6,7 @@ import { ErrorNotice } from "./components/ErrorNotice";
 import { AppContext } from "./context";
 import { Approvals } from "./pages/Approvals";
 import { Ask } from "./pages/Ask";
+import { Documents } from "./pages/Documents";
 import { MyRequests } from "./pages/MyRequests";
 import { TeamCalendarPage } from "./pages/TeamCalendar";
 import { SignIn } from "./pages/SignIn";
@@ -47,6 +48,7 @@ export function navFor(me: Me): { to: string; label: string }[] {
     { to: "/calendar", label: "Team calendar" },
   ];
   if (me.role === "manager") items.push({ to: "/approvals", label: "Approvals" });
+  if (me.role === "admin") items.push({ to: "/documents", label: "Documents" });
   return items;
 }
 
@@ -130,6 +132,7 @@ function Shell({ auth, api, session }: { auth: AuthClient; api: Api; session: Se
         <Route path="/requests" element={<MyRequests />} />
         <Route path="/calendar" element={<TeamCalendarPage />} />
         <Route path="/approvals" element={<Approvals />} />
+        <Route path="/documents" element={<Documents />} />
         <Route path="*" element={<Navigate to="/ask" replace />} />
       </Routes>
     </AppContext.Provider>

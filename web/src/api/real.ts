@@ -1,5 +1,5 @@
 import { makeHttp, type TokenGetter } from "./http";
-import type { Api, AiApi, CoreApi, LeaveRequest, Page } from "./types";
+import type { Api, AiApi, CoreApi, DocumentUploadResult, LeaveRequest, Page } from "./types";
 
 export function createRealApi(
   coreUrl: string,
@@ -42,6 +42,16 @@ export function createRealApi(
     ask: (question, o) => ai("POST", "/v1/ask", { body: { question }, ...o }),
     leaveDraft: (message, o) => ai("POST", "/v1/agent/leave-draft", { body: { message }, ...o }),
     feedback: (request_id, helpful, o) => ai("POST", "/v1/feedback", { body: { request_id, helpful }, ...o }),
+    listDocuments: (o) => ai("GET", "/v1/documents", o),
+    uploadDocument: (input, o) => {
+      const form = new FormData();
+      form.append("file", input.file, input.file.name);
+      form.append("department", input.department);
+      form.append("title", input.title ?? "");
+      form.append("visibility", input.visibility ?? "department");
+      return ai<DocumentUploadResult>("POST", "/v1/documents", { form, signal: o?.signal });
+    },
+    deleteDocument: (id, o) => ai("DELETE", `/v1/documents/${encodeURIComponent(id)}`, o),
   };
 
   const ping = async (base: string, path: string) => {
