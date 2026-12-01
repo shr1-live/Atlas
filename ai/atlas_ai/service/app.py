@@ -358,7 +358,7 @@ def create_app(svc: Services) -> FastAPI:
     @app.get("/v1/documents")
     def list_documents(c: Caller = Depends(caller_of)):
         limited(c, "documents", s.documents_per_minute)
-        scope = AccessScope(c.departments)
+        scope = AccessScope(c.departments, s.org_id)
         docs = svc.store.list_all()
         if not c.is_admin:
             docs = [d for d in docs if visible_to(d, scope)]
@@ -390,7 +390,7 @@ def create_app(svc: Services) -> FastAPI:
         if not _DEPT.fullmatch(department) or visibility not in ("department", "org") or not title:
             raise ApiError(422, "validation_error", "Department, visibility or title is not valid.")
         sha = hashlib.sha256(data).hexdigest()
-        if svc.store.find_sha(sha) is not None:
+        if await run_in_threadpool(svc.store.find_sha, sha) is not None:   # a database call: keep it off the event loop
             raise ApiError(409, "duplicate_document", "This file is already uploaded.")
 
         def work():  # blocking: worker subprocess, regex scan, store write
@@ -399,7 +399,7 @@ def create_app(svc: Services) -> FastAPI:
             status = "flagged" if reasons else "ready"
             rec = new_record(title, department, visibility, chunk_text(text, s.max_chunk_chars),
                              sha256=sha, filename=filename, mime=ALLOWED[kind],
-                             uploaded_by=c.user_id, status=status, reasons=reasons)
+                             uploaded_by=c.user_id, status=status, reasons=reasons, org_id=s.org_id)
             svc.store.add(rec)  # clean text only; the raw file is dropped here
             return rec, reasons, status
 
@@ -417,7 +417,7 @@ def create_app(svc: Services) -> FastAPI:
     def open_document(doc_id: str, c: Caller = Depends(caller_of)):
         limited(c, "documents", s.documents_per_minute)
         d = svc.store.get(_doc_id(doc_id))
-        if d is None or (not c.is_admin and not visible_to(d, AccessScope(c.departments))):
+        if d is None or (not c.is_admin and not visible_to(d, AccessScope(c.departments, s.org_id))):
             raise ApiError(404, "not_found", "Document not found.")
         out = _public(d, c.is_admin)
         out["passages"] = [{"n": i, "text": t} for i, t in enumerate(d.passages, start=1)]

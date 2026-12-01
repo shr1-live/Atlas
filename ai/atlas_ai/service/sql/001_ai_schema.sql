@@ -6,6 +6,7 @@ create schema if not exists ai;
 
 create table if not exists ai.documents (
   id           uuid primary key,
+  org_id       text not null default 'single-org',   -- the organisation that owns the document (the access clause checks it)
   title        text not null,
   department   text not null,
   visibility   text not null check (visibility in ('department', 'org')),
@@ -17,8 +18,11 @@ create table if not exists ai.documents (
   uploaded_by  text not null,
   created_at   timestamptz not null default now()
 );
+-- A database created before org_id existed: add the column (idempotent).
+alter table ai.documents add column if not exists org_id text not null default 'single-org';
 create index if not exists documents_sha_idx on ai.documents (sha256);
 create index if not exists documents_access_idx on ai.documents (status, visibility, department);
+create index if not exists documents_org_idx on ai.documents (org_id, status);
 
 create table if not exists ai.chunks (
   document_id uuid not null references ai.documents (id) on delete cascade,
@@ -40,7 +44,8 @@ create table if not exists ai.daily_counters (
   primary key (day, key)
 );
 
--- Locked down: no policy, so the browser roles cannot read or write. Only the service connection can.
+-- Locked down: no policy here, so the browser roles cannot read or write. The limited service role gets its policies in
+-- 002_ai_service_role.sql.
 alter table ai.documents enable row level security;
 alter table ai.chunks enable row level security;
 alter table ai.daily_counters enable row level security;

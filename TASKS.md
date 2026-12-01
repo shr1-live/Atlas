@@ -1,6 +1,6 @@
 # Atlas tasks
 
-Last updated: 2026-12-01 (W4 and W5 evidence pages, A-038 and A-040 ticked, AI tests, web admin pages)
+Last updated: 2026-12-01 (integration of review fixes, deploy drafts, owner-install, paired run, W3 D1 refresh)
 Task count: see `python scripts/pipeline/queue.py status` (counted from the checkboxes; recount after every change)
 
 Format: `- [ ] ID [worker] title | needs: IDs | check: command`. Workers: `claude`, `opencode`, `owner`, `any`. Detail for every ticket: `docs/plan/05-delivery-and-qa.md` and `docs/plan/00-master-plan.md` section 6. Tick a ticket only with proof written below it.
@@ -101,3 +101,4 @@ Proof on the merged branch (run 2026-11-30): `pytest ai/tests scripts/tests` 344
 - [ ] W5-X4 [claude] Core API: no rate limit, no HSTS or CSP, no request body cap | check: xUnit tests (429 on the 121st request in a minute)
 - [ ] W5-X5 [claude] Refresh RUNBOOK.md, QA.md and EVALS.md to the real state (they still say nothing runs) | check: every command in RUNBOOK run once
 - [ ] Owner handover: docs/evidence/OWNER-HANDOVER.md lists every owner-only step with commands (A-001, A-002b, A-007, A-009, A-010, A-100, A-102, ADR confirmations, unlocks, sheet cells, recordings)
+- [x] Y-fix review findings 1-17 [claude] Admin API hardening (unique pending invite, atomic last-admin, paging, email_verified, accept races, revoke race) and AI store hardening (iterative scan or exact fallback, RRF key, executemany, pool, no runtime DDL, limited role SQL, org_id) | proof (2026-12-01, branch ticket/y-fix): `pytest ai/tests scripts/tests` 466 passed, 139 skipped; `ATLAS_TEST_PG=1 pytest ai/tests/test_store_pg.py` 28 passed; `dotnet test api/Atlas.sln` with Postgres 213 passed, 0 skipped; `python scripts/e2e_local.py` 48 of 48 steps passed; `docs_check.py` PASS. Mutations went red: admin 10 mutations (last-admin guard and lock, expired close, revoke condition, creator invites, email check, accept and create unique catches, index, page limit) and store 8 (RRF key, org clause, pool check, prepare_threshold, schema check, model warning, executemany). Not proven: pgvector 0.8 relaxed_order (scratch has 0.6.2; the small-department test did not go red without the fallback), finding 4 and the dependency audit (NOT FIXED). Status per finding: docs/evidence/HANDOFF.md.

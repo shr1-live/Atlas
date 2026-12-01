@@ -8,6 +8,7 @@ ATLAS_DEV_USERS (synthetic users only).
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 
@@ -52,9 +53,24 @@ def create_app_from_env():
     store, daily = build_store(s)
     # The fake store is always seeded. A real database is seeded (once, when empty) only with ATLAS_SEED=1.
     if s.store_backend == "memory" or (os.environ.get("ATLAS_SEED") == "1" and not store.list_all()):
-        load_seed(store)
+        load_seed(store, org_id=s.org_id)
     svc = Services(settings=s, auth=Authenticator(JwksKeyFetcher(s.jwks_url), access,
                                                   s.jwt_issuer, s.jwt_audience), store=store, daily=daily,
                    ready_check=(lambda: {"db": "ok" if store.ping() else "down"})
                    if s.store_backend == "pg" else (lambda: {"db": "fake"}))
-    return create_app(svc)
+    app = create_app(svc)
+    # Close the database pools when the service stops (no-op for the in-memory fake). Starlette 1.x has no add_event_handler,
+    # so the existing lifespan is wrapped.
+    inner = app.router.lifespan_context
+
+    @contextlib.asynccontextmanager
+    async def lifespan(a):
+        try:
+            async with inner(a):
+                yield
+        finally:
+            for closer in (getattr(store, "close", None), getattr(daily, "close", None)):
+                if closer is not None:
+                    closer()
+    app.router.lifespan_context = lifespan
+    return app

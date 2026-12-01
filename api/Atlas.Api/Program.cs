@@ -25,6 +25,7 @@ builder.Services.AddDbContext<AtlasDbContext>(o =>
         npg => npg.MigrationsHistoryTable("__ef_migrations_history", AtlasDbContext.Schema)));
 
 builder.Services.AddAtlasAuth(builder.Configuration);
+builder.Services.Configure<AdminOptions>(builder.Configuration.GetSection(AdminOptions.Section));
 builder.Services.AddAtlasOpenApi();
 
 var origins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? [];

@@ -285,7 +285,9 @@ namespace Atlas.Api.Data.Migrations
                         .HasDatabaseName("ix_invites_org_id_created_at");
 
                     b.HasIndex("OrgId", "Email")
-                        .HasDatabaseName("ix_invites_org_id_email");
+                        .IsUnique()
+                        .HasDatabaseName("ix_invites_org_id_email")
+                        .HasFilter("accepted_at IS NULL AND revoked_at IS NULL");
 
                     b.ToTable("invites", "core", t =>
                         {
@@ -764,7 +766,7 @@ namespace Atlas.Api.Data.Migrations
                     b.HasOne("Atlas.Api.Domain.User", null)
                         .WithMany()
                         .HasForeignKey("CreatedBy")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_invites_created_by");
 

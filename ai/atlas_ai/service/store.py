@@ -15,10 +15,17 @@ from datetime import datetime, timezone
 from typing import Protocol
 
 
+# The AI service is single-organisation today: Core's GET /me does not return an organisation id, so every caller and every
+# document gets this value (env ATLAS_ORG_ID can change it for the whole service). The store still checks the organisation in
+# its access clause, so a second organisation only needs the scope to carry its own org_id (review finding 13).
+DEFAULT_ORG_ID = "single-org"
+
+
 @dataclass(frozen=True)
 class AccessScope:
     """Built from core.v_user_access, never from the request."""
     departments: tuple[str, ...]
+    org_id: str = DEFAULT_ORG_ID
 
 
 @dataclass
@@ -35,6 +42,7 @@ class DocRecord:
     uploaded_by: str
     passages: list[str] = field(default_factory=list)
     created_at: str = ""
+    org_id: str = DEFAULT_ORG_ID
 
     @property
     def chunk_count(self) -> int:
@@ -51,7 +59,7 @@ class Hit:
 
 def visible_to(doc: DocRecord, scope: AccessScope) -> bool:
     """The access rule: not flagged, and org-wide or in one of the caller's departments."""
-    return (doc.status == "ready"
+    return (doc.org_id == scope.org_id and doc.status == "ready"
             and (doc.visibility == "org" or doc.department in scope.departments))
 
 
@@ -121,10 +129,11 @@ class InMemoryStore:
 
 def new_record(title: str, department: str, visibility: str, passages: list[str], *,
                sha256: str, filename: str, mime: str, uploaded_by: str,
-               status: str = "ready", reasons: list[str] | None = None) -> DocRecord:
+               status: str = "ready", reasons: list[str] | None = None,
+               org_id: str = DEFAULT_ORG_ID) -> DocRecord:
     return DocRecord(str(uuid.uuid4()), title, department, visibility, status, list(reasons or []),
                      sha256, filename, mime, uploaded_by, passages,
-                     datetime.now(timezone.utc).isoformat())
+                     datetime.now(timezone.utc).isoformat(), org_id)
 
 
 def vector_lab_filter(scope: AccessScope) -> dict:

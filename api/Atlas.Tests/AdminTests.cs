@@ -242,7 +242,7 @@ public class AdminTests(AtlasFactory f) : IClassFixture<AtlasFactory>
 
         // a revoked invite can be replaced by a new one for the same email, and the old token no longer works
         await AdminHelpers.Create(Ada, "revoke-me@example.com");
-        var accept = await f.ClientFor(Guid.NewGuid(), f.Keys.Token(Guid.NewGuid(), claims: new Dictionary<string, object> { ["email"] = "revoke-me@example.com" }))
+        var accept = await f.ClientFor(Guid.NewGuid(), f.Keys.Token(Guid.NewGuid(), claims: new Dictionary<string, object> { ["email"] = "revoke-me@example.com", ["email_verified"] = true }))
             .PostAsJsonAsync("/api/v1/invites/accept", new { token });
         Assert.Equal(HttpStatusCode.NotFound, accept.StatusCode);
     }
@@ -262,7 +262,7 @@ public class AdminTests(AtlasFactory f) : IClassFixture<AtlasFactory>
     // ---------- accept ----------
 
     private HttpClient NewcomerClient(Guid sub, string email) =>
-        f.ClientFor(sub, f.Keys.Token(sub, claims: new Dictionary<string, object> { ["email"] = email }));
+        f.ClientFor(sub, f.Keys.Token(sub, claims: new Dictionary<string, object> { ["email"] = email, ["email_verified"] = true }));
 
     [Fact]
     public async Task Accept_creates_the_person_with_role_and_departments_from_the_invite_and_works_once()
@@ -526,7 +526,7 @@ public class AdminPostgresTests
         var sub = Guid.NewGuid();
         var c = f.ClientFor(sub);
         c.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer",
-            f.Keys.Token(sub, claims: new Dictionary<string, object> { ["email"] = "pg.newbie@example.com" }));
+            f.Keys.Token(sub, claims: new Dictionary<string, object> { ["email"] = "pg.newbie@example.com", ["email_verified"] = true }));
         var acc = await c.PostAsJsonAsync("/api/v1/invites/accept", new { token });
         Assert.Equal(HttpStatusCode.Created, acc.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await c.PostAsJsonAsync("/api/v1/invites/accept", new { token })).StatusCode);
@@ -557,7 +557,7 @@ public class AdminPostgresTests
             var sub = Guid.NewGuid();
             var c = f.ClientFor(sub);
             c.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer",
-                f.Keys.Token(sub, claims: new Dictionary<string, object> { ["email"] = "race@example.com" }));
+                f.Keys.Token(sub, claims: new Dictionary<string, object> { ["email"] = "race@example.com", ["email_verified"] = true }));
             return c.PostAsJsonAsync("/api/v1/invites/accept", new { token });
         }).ToArray();
         var results = await Task.WhenAll(tasks);

@@ -15,5 +15,3 @@ psycopg_pool==3.3.3
 pgvector==0.5.1
 numpy==2.5.5
 fastembed==0.9.1
-# tests only: a scratch Postgres 16 with pgvector without Docker (the pg tests skip when it is missing)
-pgserver==0.1.4

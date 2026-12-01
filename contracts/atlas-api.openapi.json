@@ -75,6 +75,12 @@
           },
           "403": {
             "description": "Signed in but not allowed: no Atlas account (no_account), disabled account (account_disabled), or the role lacks the action (forbidden)."
+          },
+          "404": {
+            "description": "One answer for an unknown, used, revoked, expired, wrong-email or unverified-email invite. The token must carry email_verified = true (Admin:RequireEmailVerified, default true)."
+          },
+          "409": {
+            "description": "The person already has an Atlas account (user_exists), also when two accepts race."
           }
         },
         "security": [
@@ -740,6 +746,9 @@
           },
           "403": {
             "description": "Signed in but not allowed: no Atlas account (no_account), disabled account (account_disabled), or the role lacks the action (forbidden)."
+          },
+          "409": {
+            "description": "A pending invite for this email exists (invite_exists) or the person already has an account (user_exists)."
           }
         },
         "security": [
@@ -775,6 +784,29 @@
           {
             "Bearer": [ ]
           }
+        ],
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "next_cursor of the previous page (opaque). A cursor that cannot be read is a 400.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size: default 100, at most 200 (larger values are clamped).",
+            "schema": {
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$"
+            }
+          }
         ]
       }
     },
@@ -804,6 +836,9 @@
           },
           "403": {
             "description": "Signed in but not allowed: no Atlas account (no_account), disabled account (account_disabled), or the role lacks the action (forbidden)."
+          },
+          "409": {
+            "description": "The invite was already accepted (invite_accepted)."
           }
         },
         "security": [
@@ -840,6 +875,29 @@
         "security": [
           {
             "Bearer": [ ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "next_cursor of the previous page (opaque). A cursor that cannot be read is a 400.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size: default 100, at most 200 (larger values are clamped).",
+            "schema": {
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$"
+            }
           }
         ]
       }
@@ -887,6 +945,9 @@
           },
           "403": {
             "description": "Signed in but not allowed: no Atlas account (no_account), disabled account (account_disabled), or the role lacks the action (forbidden)."
+          },
+          "409": {
+            "description": "Refused: cannot_disable_self, last_admin or not_accepted."
           }
         },
         "security": [

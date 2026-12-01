@@ -43,6 +43,8 @@ def pg_url() -> str:
         import pgserver
         _PG["server"] = pgserver.get_server(tempfile.mkdtemp(prefix="atlas_pg_"), cleanup_mode="stop")
         atexit.register(lambda: _PG["server"].cleanup())
+        from atlas_ai.service.store_pg import apply_schema   # the owner step: the service itself runs no DDL
+        apply_schema(_PG["server"].get_uri())
     return _PG["server"].get_uri()
 
 
