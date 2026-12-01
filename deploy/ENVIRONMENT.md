@@ -27,7 +27,7 @@ Every value below is a placeholder. Real secrets are typed by the owner into the
 |---|---|---|---|
 | `ATLAS_ENV` | `production` | no | render.yaml. `production` makes a missing `ATLAS_WEB_ORIGIN` a start-up error. |
 | `ATLAS_STORE` | `pg` | no | render.yaml. `memory` (default) is a fake store: do not use it hosted. |
-| `ATLAS_DB_URL` | `postgresql://atlas_ai.<project-ref>:<password>@<pooler-host>:5432/postgres?sslmode=require` | **yes** | Render. Use the limited `atlas_ai` login, never the owner login. |
+| `ATLAS_DB_URL` | `postgresql://atlas_ai_svc.<project-ref>:<password>@<pooler-host>:5432/postgres?sslmode=require` | **yes** | Render. Use the limited `atlas_ai_svc` login (created by `ai/atlas_ai/service/sql/002_ai_service_role.sql`), never the owner login. |
 | `ATLAS_WEB_ORIGIN` | `https://<your-web>.vercel.app` | no | Render. Must not be empty or `*` in production. |
 | `ATLAS_CORE_URL` | `https://<your-api>.onrender.com/api/v1` | no | Render. https only (http is allowed on localhost). Setting it makes `ATLAS_ACCESS_SOURCE` default to `core`. |
 | `ATLAS_ACCESS_SOURCE` | `core` | no | render.yaml. `dev` reads a local test-user file: never hosted. |
@@ -50,4 +50,4 @@ Every value below is a placeholder. Real secrets are typed by the owner into the
 
 - Secrets: `ConnectionStrings__Core`, `ATLAS_DB_URL`, `GEMINI_API_KEY`, and the smoke-test token `ATLAS_SMOKE_TOKEN` (your laptop only).
 - Never use the Supabase `service_role` key in either service. Neither needs it (the JWT check uses the public JWKS).
-- Use a different login per service: `atlas_core` for the API, `atlas_ai` for the AI service.
+- Use a different login per service: `atlas_core` for the API, `atlas_ai_svc` for the AI service.

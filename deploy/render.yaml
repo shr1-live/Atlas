@@ -48,7 +48,7 @@ services:
       - key: ATLAS_TRUSTED_PROXY
         value: "1"
       - key: ATLAS_DB_URL
-        sync: false            # SECRET. Connection string of the limited atlas_ai login
+        sync: false            # SECRET. Connection string of the limited atlas_ai_svc login
       - key: ATLAS_WEB_ORIGIN
         sync: false            # public: https://YOUR-WEB.vercel.app
       - key: ATLAS_CORE_URL

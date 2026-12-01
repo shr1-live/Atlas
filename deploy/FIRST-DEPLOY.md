@@ -43,22 +43,18 @@ alter role atlas_ai   login password 'TYPE-ANOTHER-NEW-PASSWORD';
 
 Build the two connection strings from the pooler host shown in Supabase (user name `atlas_core.YOUR-PROJECT-REF`, `atlas_ai.YOUR-PROJECT-REF`). Check that the role can reach the database: if the pooler refuses it, use the direct host.
 
-## 4. Apply the ai schema once, as the owner
+## 4. Set up the ai schema and the limited service login, once, as the owner
 
-Run the file `ai/atlas_ai/service/sql/001_ai_schema.sql` in the SQL editor (it is safe to run again). It creates `ai.documents`, `ai.chunks`, `ai.daily_counters` and turns on row level security with no policy.
+The AI service runs no database set-up on start (since the review fixes, `ATLAS_APPLY_SCHEMA` is for local scratch databases only). You do it once in the Supabase SQL editor, as the owner. The same steps are in `ai/README.md`, section "Database set-up (once, by the owner)".
 
-Then let the limited login own that schema, so it can read and write the tables:
+1. Run `ai/atlas_ai/service/sql/001_ai_schema.sql` (safe to run again). It needs `create extension vector`. It creates `ai.documents`, `ai.chunks`, `ai.daily_counters` and turns on row level security.
+2. Run `ai/atlas_ai/service/sql/002_ai_service_role.sql`. It creates the LOGIN role `atlas_ai_svc` (member of `atlas_ai`, no superuser, no BYPASSRLS), gives it rights on schema `ai` only, takes every right on schema `core` away and adds the row level security policies for that role.
+3. Set its password in the SQL editor, typed there and nowhere else: `alter role atlas_ai_svc password 'TYPE-A-NEW-PASSWORD';`
+4. Build the connection string for `atlas_ai_svc` (user name `atlas_ai_svc.YOUR-PROJECT-REF` on the pooler host) and put it in `ATLAS_DB_URL` in Render. It must NOT be the owner login: the owner can read `core.invites` and the invite token hashes.
 
-```
-alter schema ai owner to atlas_ai;
-alter table ai.documents owner to atlas_ai;
-alter table ai.chunks owner to atlas_ai;
-alter table ai.daily_counters owner to atlas_ai;
-```
+UNVERIFIED on Supabase: the pooler, the pgvector version (0.8 or newer uses `relaxed_order`, older versions fall back to an exact scan), and whether the extension can be created from the SQL editor. If a step fails, report the error to Claude. Do not give `atlas_ai_svc` any right on `core` to make it work.
 
-Why: the service runs the same schema file on every start (`apply_schema` in `store_pg.py`), and the tables have row level security with no policy. A login that is neither the table owner nor a bypass role would see no rows, and could not run `alter table`. Making `atlas_ai` the owner is the smallest fix. It is UNVERIFIED on Supabase (pooler, pgvector version, whether `create extension if not exists vector` is accepted for a non-superuser). If the first start fails here, do not give `atlas_ai` more rights on `core`. Report the error to Claude: the likely fix is a code change to skip the schema step when the tables exist.
-
-The role `atlas_ai` must still have no rights on `core` tables (only SELECT on `core.v_user_access`). After the first deploy, check it: as `atlas_ai`, `select * from core.leave_requests` must say permission denied.
+Check after the first deploy: as `atlas_ai_svc`, `select * from core.invites` and `select * from core.leave_requests` must say permission denied.
 
 ## 5. Create the Render services
 
