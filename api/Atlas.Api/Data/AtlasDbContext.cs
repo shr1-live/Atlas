@@ -209,10 +209,12 @@ public class AtlasDbContext(DbContextOptions<AtlasDbContext> options) : DbContex
             e.Property(x => x.TokenHash).HasMaxLength(64).IsRequired();
             e.HasIndex(x => x.TokenHash).IsUnique();
             e.HasIndex(x => new { x.OrgId, x.CreatedAt });
-            e.HasIndex(x => new { x.OrgId, x.Email });
+            // At most one pending invite per person and organisation, enforced by the database (review finding 1).
+            e.HasIndex(x => new { x.OrgId, x.Email }).IsUnique().HasFilter("accepted_at IS NULL AND revoked_at IS NULL");
             e.HasOne<Org>().WithMany().HasForeignKey(x => x.OrgId);
             e.HasOne<User>().WithMany().HasForeignKey(x => x.ManagerId);
-            e.HasOne<User>().WithMany().HasForeignKey(x => x.CreatedBy);
+            // Restrict: deleting a user must not silently delete the invites they created (review finding 17).
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.CreatedBy).OnDelete(DeleteBehavior.Restrict);
         });
 
         b.Entity<InviteDepartment>(e =>
@@ -226,6 +228,11 @@ public class AtlasDbContext(DbContextOptions<AtlasDbContext> options) : DbContex
         ApplyNaming(b, pg);
     }
 
+    private static readonly Microsoft.EntityFrameworkCore.Storage.ValueConversion.ValueConverter<DateTimeOffset, long> TicksConverter =
+        new(v => v.UtcTicks, v => new DateTimeOffset(v, TimeSpan.Zero));
+    private static readonly Microsoft.EntityFrameworkCore.Storage.ValueConversion.ValueConverter<DateTimeOffset?, long?> NullableTicksConverter =
+        new(v => v == null ? null : v.Value.UtcTicks, v => v == null ? null : new DateTimeOffset(v.Value, TimeSpan.Zero));
+
     /// <summary>snake_case names for columns, keys, foreign keys and indexes; schema "core" on Postgres only.</summary>
     private static void ApplyNaming(ModelBuilder b, bool pg)
     {
@@ -234,7 +241,12 @@ public class AtlasDbContext(DbContextOptions<AtlasDbContext> options) : DbContex
             var table = et.GetTableName()!;
             if (pg) et.SetSchema(Schema);
             foreach (var p in et.GetProperties())
+            {
                 p.SetColumnName(Snake(p.Name));
+                // SQLite (tests only) cannot compare or order DateTimeOffset in SQL: store UTC ticks there.
+                if (!pg && p.ClrType == typeof(DateTimeOffset)) p.SetValueConverter(TicksConverter);
+                if (!pg && p.ClrType == typeof(DateTimeOffset?)) p.SetValueConverter(NullableTicksConverter);
+            }
             foreach (var k in et.GetKeys())
                 k.SetName("pk_" + table);
             foreach (var fk in et.GetForeignKeys())
