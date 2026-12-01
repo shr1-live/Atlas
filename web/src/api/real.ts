@@ -36,11 +36,17 @@ export function createRealApi(
         body: { note, row_version: rv },
         ...o,
       }),
+    listAdminUsers: (o) => core("GET", "/api/v1/admin/users", o),
+    setUserStatus: (id, status, o) =>
+      core("PATCH", `/api/v1/admin/users/${encodeURIComponent(id)}`, { body: { status }, ...o }),
+    listInvites: (o) => core("GET", "/api/v1/admin/invites", o),
+    createInvite: (body, o) => core("POST", "/api/v1/admin/invites", { body, ...o }),
+    revokeInvite: (id, o) => core("DELETE", `/api/v1/admin/invites/${encodeURIComponent(id)}`, o),
   };
 
   const aiApi: AiApi = {
     ask: (question, o) => ai("POST", "/v1/ask", { body: { question }, ...o }),
-    leaveDraft: (message, o) => ai("POST", "/v1/agent/leave-draft", { body: { message }, ...o }),
+    leaveDraft: (text, key, o) => ai("POST", "/v1/leave/draft", { body: key ? { text, key } : { text }, ...o }),
     feedback: (request_id, helpful, o) => ai("POST", "/v1/feedback", { body: { request_id, helpful }, ...o }),
     listDocuments: (o) => ai("GET", "/v1/documents", o),
     uploadDocument: (input, o) => {

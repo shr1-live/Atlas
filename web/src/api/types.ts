@@ -135,18 +135,82 @@ export interface AskResponse {
   timing_ms?: { retrieve: number; generate: number; total: number };
 }
 
-export interface LeaveProposal {
-  id: string;
-  status: string;
-  proposal: {
-    leave_type: string;
-    start_date: string;
-    end_date: string;
-    half_day: HalfDay;
-    working_days: number;
-    available_after: number;
-  };
+export interface DraftWarning {
+  code: string;
   message: string;
+}
+
+/** Proposal part of POST /v1/leave/draft (ai/atlas_ai/leave/workflow.py _propose). Never saved. */
+export interface DraftProposal {
+  leave_type: string; // code
+  start_date: string;
+  end_date: string;
+  /** The service may send "am", "pm", true, false or null. */
+  half_day: HalfDay | boolean;
+  reason: string;
+  working_days: number;
+  warnings: DraftWarning[];
+  source: "agent";
+  saved: false;
+  note: string;
+}
+
+/** Reply of POST /v1/leave/draft. Failures (429, 502, 503) come as the standard error body instead. */
+export interface LeaveDraftResult {
+  status: "done" | "needs_input" | "refused";
+  key: string;
+  proposal: DraftProposal | null;
+  question: string | null;
+  refusal: { code: string; message: string } | null;
+  injection_suspected: boolean;
+}
+
+export type UserStatus = "active" | "disabled";
+export type InviteStatus = "pending" | "accepted" | "revoked" | "expired";
+export interface DepartmentRef {
+  id: string;
+  slug: string;
+  name: string;
+}
+
+/** GET /api/v1/admin/users items. */
+export interface AdminUser {
+  id: string;
+  display_name: string;
+  email: string;
+  role: Role;
+  status: UserStatus;
+  departments: DepartmentRef[];
+  manager_id: string | null;
+  created_at: string;
+}
+
+/** GET /api/v1/admin/invites items. Never holds a token. */
+export interface Invite {
+  id: string;
+  email: string;
+  role: Role;
+  departments: DepartmentRef[];
+  manager_id: string | null;
+  status: InviteStatus;
+  created_at: string;
+  expires_at: string;
+  revoked_at: string | null;
+  accepted_at: string | null;
+}
+
+/** POST /api/v1/admin/invites reply. `token` is shown once and is never returned again. */
+export interface InviteCreated extends Omit<Invite, "revoked_at" | "accepted_at"> {
+  token: string;
+}
+
+export interface CreateInviteBody {
+  email: string;
+  role: Role;
+  /** Department slugs. */
+  departments: string[];
+  manager_id: string | null;
+  expires_in_days?: number;
 }
 
 export interface CallOptions {
@@ -163,11 +227,17 @@ export interface CoreApi {
   cancel(id: string, rowVersion: string, o?: CallOptions): Promise<LeaveRequest>;
   approve(id: string, rowVersion: string, note?: string, o?: CallOptions): Promise<LeaveRequest>;
   reject(id: string, rowVersion: string, note: string, o?: CallOptions): Promise<LeaveRequest>;
+  listAdminUsers(o?: CallOptions): Promise<Page<AdminUser>>;
+  setUserStatus(id: string, status: UserStatus, o?: CallOptions): Promise<AdminUser>;
+  listInvites(o?: CallOptions): Promise<Page<Invite>>;
+  createInvite(body: CreateInviteBody, o?: CallOptions): Promise<InviteCreated>;
+  revokeInvite(id: string, o?: CallOptions): Promise<void>;
 }
 
 export interface AiApi {
   ask(question: string, o?: CallOptions): Promise<AskResponse>;
-  leaveDraft(message: string, o?: CallOptions): Promise<LeaveProposal>;
+  /** key: only to answer a needs_input question; it continues the same round. */
+  leaveDraft(text: string, key?: string, o?: CallOptions): Promise<LeaveDraftResult>;
   feedback(requestId: string, helpful: boolean, o?: CallOptions): Promise<void>;
   listDocuments(o?: CallOptions): Promise<DocumentRecord[]>;
   uploadDocument(input: DocumentUploadInput, o?: CallOptions): Promise<DocumentUploadResult>;

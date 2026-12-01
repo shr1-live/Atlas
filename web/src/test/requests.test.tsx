@@ -47,7 +47,8 @@ describe("My requests", () => {
     const createRequest = vi.fn();
     renderApp({ route: "/requests", api: (b) => spyCore(b, "createRequest", createRequest) });
     await userEvent.type(await screen.findByLabelText(/Describe it in your own words/), "Book 3 days");
-    await userEvent.click(screen.getByRole("button", { name: "Draft with the assistant" }));
+    await userEvent.click(screen.getByRole("button", { name: "Draft with AI" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Fill the form with this proposal" }));
     expect(await screen.findByText("Drafted by the assistant")).toBeInTheDocument();
     expect(screen.getByLabelText("Type")).toHaveValue("annual");
     expect(createRequest).not.toHaveBeenCalled();
