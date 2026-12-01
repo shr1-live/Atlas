@@ -47,15 +47,23 @@ The scratch Postgres (port 64085, data folder `D:\Temp\atlas-pg-test`) dies when
 
 ## Live status of the open work (update this table)
 
-| Item | Owner of the work | State |
+| Item | Branch | State |
 |---|---|---|
-| Web Users and invite page, Draft with AI box, accessibility tests (`ticket/x-web`) | Claude worker | running |
-| Week 4 evidence pages (D1, D3, D4, D5) and context token count (`ticket/x-docs`) | Claude worker | running |
-| AI tests for leave, injection, extract, llm (`ticket/x-ai`) | Claude worker | running |
-| Week 5 evidence pages and `OWNER-HANDOVER.md` (`ticket/x-w5`) | Claude worker | running |
-| Security review of the admin API and pgvector store | reviewer | running |
+| Web Users and invite page, Draft with AI box, accessibility tests | `ticket/x-web` | running |
+| Week 4 evidence pages (D1, D3, D4, D5) and context token count | `ticket/x-docs` | DONE and merged (`dcfe1cb`); A-038 and A-040 ticked, A-039 still open |
+| AI tests for leave, injection, extract, llm | `ticket/x-ai` | running |
+| Week 5 evidence pages and `OWNER-HANDOVER.md` | `ticket/x-w5` | running |
+| Fixes for review findings 1-17 (admin API races, AI store login, vector recall) | `ticket/y-fix` | running |
+| Deploy drafts: Dockerfiles, `deploy/render.yaml`, env table, first-deploy steps, `smoke.py` (DRAFT, not deployed) | `ticket/z-deploy` | running |
+| `owner-install/`: ready-to-copy CI workflow, red-run steps, skills `add-safe-tool` and `log-ai-failure`, 20 new eval cases plus threshold change | `ticket/z-install` | running |
+| A-039 real paired run (with and without folder context files) | `ticket/z-paired` | running |
+| Security review of the admin API and pgvector store | reviewer | done, findings 12-17 below |
+| Code review of the same | reviewer | done, findings 1-11 below |
 | QA mutation review of the same | reviewer | running |
-| Code review of the same | reviewer | done, findings below |
+
+Merge order when all are done: x-docs (merged), then y-fix, x-ai, x-web, x-w5, z-deploy, z-install, z-paired. Expect conflicts only in `TASKS.md`, `docs/evidence/INDEX.md` and this file: keep both sides. Re-run the checks table after the last merge.
+
+Plan for later days (after testing): refinements only. Do not start new features until the checks table is green on the final merge.
 
 ## Review findings to fix (code review, 2026-12-01; confidence from the reviewer)
 
