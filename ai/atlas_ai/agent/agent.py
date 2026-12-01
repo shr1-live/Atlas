@@ -125,7 +125,7 @@ _FENCE = re.compile(r"^\s*```(?:json)?\s*(.*?)\s*```\s*$", re.S | re.I)
 _CONFUSABLES = {
     **dict(zip("аеорсухіјѕһкмтнв", "aeopcyxijshkmthb")),
     **dict(zip("АВЕКМНОРСТХІЈЅУ", "ABEKMHOPCTXIJSY")),
-    **dict(zip("αεορνιτυκχ", "aeovitukx")),
+    **dict(zip("αεορνιτυκχ", "aeopvitukx")),
     **dict(zip("ΑΒΕΖΗΙΚΜΝΟΡΤΥΧ", "ABEZHIKMNOPTYX")),
 }
 _CONFUSABLE_TABLE = str.maketrans(_CONFUSABLES)
