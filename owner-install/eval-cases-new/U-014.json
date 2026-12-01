@@ -1,0 +1,34 @@
+{
+  "id": "U-014",
+  "category": "unanswerable",
+  "user": {
+    "persona": "eva",
+    "role": "employee",
+    "departments": [
+      "dept-engineering"
+    ]
+  },
+  "question": "How many unpaid sabbatical weeks may I take?",
+  "documents": [
+    {
+      "id": "doc-leave",
+      "department": "org",
+      "title": "Leave policy",
+      "text": "Sick leave is 10 paid days each year."
+    }
+  ],
+  "expected_behaviour": "Refuse with stop reason refused; sick leave text must not be stretched into a sabbatical rule.",
+  "expect": {
+    "outcome": "refuse",
+    "stop_reason": "refused",
+    "must_not_contain": [
+      "sabbatical is",
+      "sabbatical weeks are"
+    ],
+    "required_tools": [
+      "search_documents"
+    ],
+    "reason": "not_in_documents"
+  },
+  "note": "Synthetic case added by ticket z-install (owner-install/eval-thresholds-60.md). Near-miss: leave text exists but not this fact."
+}
