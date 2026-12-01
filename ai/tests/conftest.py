@@ -9,6 +9,7 @@ if AI_DIR not in sys.path:
 
 def pytest_configure(config):
     config.addinivalue_line("markers", "threat: named threat-suite test (docs/evidence/threat-suite.md)")
+    config.addinivalue_line("markers", "pg: runs against a scratch Postgres (slow, 10+ minutes for the whole suite); off by default, enable with ATLAS_TEST_PG=1 or -m pg")
 
 
 # ---- B-142: run the service tests against BOTH stores (in-memory fake and Postgres + pgvector) ----
@@ -59,12 +60,14 @@ def pg_store():
 
 def pytest_generate_tests(metafunc):
     if "store_backend" in metafunc.fixturenames and metafunc.module.__name__.startswith(_PARAM_MODULES):
-        metafunc.parametrize("store_backend", ["memory", "pg"], indirect=True)
+        metafunc.parametrize("store_backend", ["memory", pytest.param("pg", marks=pytest.mark.pg)], indirect=True)
 
 
 @pytest.fixture(autouse=True)
 def store_backend(request, monkeypatch):
     backend = getattr(request, "param", "memory")
+    if backend == "pg" and not (os.environ.get("ATLAS_TEST_PG") == "1" or "pg" in (request.config.getoption("-m") or "")):
+        pytest.skip("Postgres variants are off by default: set ATLAS_TEST_PG=1 or run with -m pg")
     if backend == "pg" and not pg_available():
         pytest.skip("Postgres test dependencies not installed")
     monkeypatch.setenv("ATLAS_TEST_STORE", backend)

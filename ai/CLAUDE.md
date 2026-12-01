@@ -5,7 +5,7 @@ Layout: `atlas_ai/agent` (intent agent), `leave` (leave-draft workflow, HTTP Cor
 Store switch (B-142): `ATLAS_STORE=memory` (default, the fake) or `pg` (Postgres + pgvector, `service/store_pg.py`, schema `service/sql/001_ai_schema.sql`, URL only from env `ATLAS_DB_URL`, never in a file). In `pg` the department/visibility/flag rule is in the SQL WHERE of both the vector and the keyword query (hybrid RRF), `embed_model` is stored per chunk, the daily counter is a Postgres upsert, and the answer-time re-check stays. A real database is seeded only with `ATLAS_SEED=1`. Service tests run on both stores (`store_backend` fixture in `ai/tests/conftest.py`, scratch Postgres by pgserver; skipped if pgserver is missing).
 
 ## Run tests (from the repo root)
-- `python -m pytest ai/tests -q` (slow part: the pg runs load bge-small and start a scratch Postgres, about 7 minutes)
+- `python -m pytest ai/tests -q` (about 100 s; the Postgres variants of the service tests are skipped by default). Full run with Postgres: `ATLAS_TEST_PG=1 python -m pytest ai/tests -q` or `-m pg` (loads bge-small and starts a scratch Postgres, 10+ minutes)
 - `cd ai/vector_lab && python -m pytest -q` (lab only; needs local Postgres)
 - Evals: see `evals/CLAUDE.md`.
 Tests use fakes (model, store, JWKS). A fake run proves the code, not model quality. No live Gemini call has run yet (A-007).
