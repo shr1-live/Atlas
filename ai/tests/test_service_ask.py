@@ -68,9 +68,14 @@ def test_filter_comes_from_db_view_not_token(env):
 
 
 def test_flagged_document_is_excluded(env):
-    env.store.set_status(env.ids["leave-policy.md"], "flagged", ["manual"])
+    # A real embedder also finds the carry-over note for a sick-leave question (cosine 0.77, measured):
+    # that is the evidence gate's calibration (D-053), not a flag leak. Flag both leave documents.
+    both = [env.ids["leave-policy.md"], env.ids["carry-over.md"]]
+    for i in both:
+        env.store.set_status(i, "flagged", ["manual"])
     assert env.ask(SICK_Q).json()["refused"] is True
-    env.store.set_status(env.ids["leave-policy.md"], "ready", [])
+    for i in both:
+        env.store.set_status(i, "ready", [])
     assert env.ask(SICK_Q).json()["refused"] is False
 
 

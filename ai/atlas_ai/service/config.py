@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 @dataclass(frozen=True)
@@ -32,6 +32,8 @@ class Settings:
     leave_draft_per_minute: int = 10     # same budget as ask
     core_url: str = ""               # ATLAS_CORE_URL: Core root incl. /api/v1 (https, or http on localhost)
     access_source: str = "dev"       # ATLAS_ACCESS_SOURCE: "core" (GET /me) or "dev" (ATLAS_DEV_USERS file)
+    store_backend: str = "memory"    # ATLAS_STORE: "memory" (fake, default) or "pg" (Postgres + pgvector, B-142)
+    db_url: str = field(default="", repr=False)   # ATLAS_DB_URL, from env only; never printed
 
     @staticmethod
     def from_env() -> "Settings":
@@ -45,7 +47,15 @@ class Settings:
         source = e.get("ATLAS_ACCESS_SOURCE", "").strip().lower() or ("core" if core_url else "dev")
         if source not in ("core", "dev"):
             raise RuntimeError("ATLAS_ACCESS_SOURCE must be core or dev.")
+        backend = e.get("ATLAS_STORE", "").strip().lower() or "memory"
+        if backend not in ("memory", "pg"):
+            raise RuntimeError("ATLAS_STORE must be memory or pg.")
+        db_url = e.get("ATLAS_DB_URL", "").strip()
+        if backend == "pg" and not db_url:
+            raise RuntimeError("ATLAS_STORE=pg needs ATLAS_DB_URL (Postgres with pgvector).")
         return Settings(
+            store_backend=backend,
+            db_url=db_url,
             core_url=core_url,
             access_source=source,
             jwt_issuer=e.get("SUPABASE_JWT_ISSUER", d.jwt_issuer),

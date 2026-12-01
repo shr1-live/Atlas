@@ -1,6 +1,7 @@
-"""Shared helpers for the AI service tests (A-050). Fakes only: no network, no database, no keys."""
+"""Shared helpers for the AI service tests (A-050). Fakes by default; the store_backend fixture (conftest.py) also runs them on a scratch Postgres (B-142)."""
 import hashlib
 import io
+import os
 import time
 import zipfile
 from dataclasses import dataclass, replace
@@ -75,7 +76,13 @@ def make_env(model=None, settings=None, seed=True, poisoned=False, **svc_kw):
     key = ec.generate_private_key(ec.SECP256R1())
     settings = settings or Settings(jwt_issuer=ISS, jwt_audience=AUD, web_origin=ORIGIN)
     access = FakeUserAccess(list(USERS))
-    store = InMemoryStore()
+    if os.environ.get("ATLAS_TEST_STORE") == "pg":   # set by the store_backend fixture (conftest.py)
+        from conftest import pg_store
+        from atlas_ai.service.store_pg import PgDailyCounter
+        store = pg_store()
+        svc_kw.setdefault("daily", PgDailyCounter(pool=store.pool))
+    else:
+        store = InMemoryStore()
     ids = load_seed(store, include_poisoned=poisoned) if seed else {}
     auth = Authenticator(StaticKeyFetcher(key.public_key()), access, ISS, AUD)
     svc = Services(settings=settings, auth=auth, store=store, model=model, **svc_kw)

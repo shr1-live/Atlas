@@ -9,3 +9,11 @@ cryptography==50.0.2
 pypdf==7.2.0
 pydantic==2.14.4
 defusedxml==0.7.1
+# Postgres + pgvector store (B-142, ATLAS_STORE=pg). Imported lazily: the in-memory default needs none of these.
+psycopg[binary]==3.3.9
+psycopg_pool==3.3.3
+pgvector==0.5.1
+numpy==2.5.5
+fastembed==0.9.1
+# tests only: a scratch Postgres 16 with pgvector without Docker (the pg tests skip when it is missing)
+pgserver==0.1.4
