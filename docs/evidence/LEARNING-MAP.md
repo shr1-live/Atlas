@@ -39,11 +39,11 @@ Status words (same rule as the daily evidence pages): **Built** = code and a tes
 
 | Sheet row | Atlas ticket | Status |
 |---|---|---|
-| W4 D1 Agentic coding | A-035, A-036: team calendar, plan first, reviewed diff | Planned |
-| W4 D2 Context engineering | A-038 to A-040: folder CLAUDE.md files, with and without context | Planned |
-| W4 D3 Skills, subagents, MCP | A-042 to A-044: skill `add-safe-tool`, `list_team_calendar` | Planned; skills need A-003c |
-| W4 D4 AI-assisted QA and review | regression tests, mutation, security checks, reviewed PR | Planned |
-| W4 D5 Production delivery | first deploy, health checks, logs, rollback drill (no Docker on the laptop: images built in CI) | Planned |
+| W4 D1 Agentic coding | A-035, A-036: team calendar, plan first, reviewed diff | Built (plan, route, 29 calendar dotnet tests, review fixes); **Gap**: browser pass of the page, manager pending toggle; see [w4d1.md](w4d1.md) |
+| W4 D2 Context engineering | A-038 to A-040: folder CLAUDE.md files, with and without context | Built (9 context files, `scripts/check-context.py`, `scripts/context_size.py`, token estimate chars/4); **Gap**: with and without comparison is reasoned, not measured (A-039); see [w4d2/token-count.md](w4d2/token-count.md) |
+| W4 D3 Skills, subagents, MCP | A-042 to A-044: skill `add-safe-tool`, `list_team_calendar` | Built (`list_team_calendar`, 9 tests); **Gap**: skill `add-safe-tool` (needs A-003c and the `.claude/` unlock), no stdio log for the third tool; see [w4d3.md](w4d3.md) |
+| W4 D4 AI-assisted QA and review | regression tests, mutation, security checks, reviewed PR | Built (review fixes, hand-made mutation checks on calendar and answer-time rules); **Gap**: findings ledger, 5 evil changes red in CI, project reviewer agents not used in that session; see [w4d4.md](w4d4.md) |
+| W4 D5 Production delivery | first deploy, health checks, logs, rollback drill (no Docker on the laptop: images built in CI) | Built (health routes, runbook, local e2e script); **Gap**: no deploy, no Dockerfile, no red CI run, no rollback drill; see [w4d5.md](w4d5.md) |
 
 ## Week 5: capstone delivery
 
