@@ -10,6 +10,7 @@ Exit 1 when any mentioned path does not exist. Exit 0 when all checks pass.
 """
 from __future__ import annotations
 
+import os
 import re
 import sys
 from pathlib import Path
@@ -36,7 +37,13 @@ COMMAND_PREFIXES = (
 
 
 def iter_target_files(root: Path) -> list[Path]:
-    files = sorted(p for p in root.rglob("CLAUDE.md") if ".git" not in p.parts)
+    skip = {".git", "node_modules", ".venv", "venv", "bin", "obj", "dist", "__pycache__", ".worktrees"}
+    files = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in skip]
+        if "CLAUDE.md" in filenames:
+            files.append(Path(dirpath) / "CLAUDE.md")
+    files = sorted(files)
     context_dir = root / "docs" / "context"
     if context_dir.is_dir():
         files.extend(sorted(context_dir.glob("*.md")))
@@ -150,22 +157,33 @@ def exists_for(md_file: Path, cand: str, root: Path) -> bool:
                 return True
         except OSError:
             continue
-    # Fallback: search repo for the referenced relative path/name.
-    # This covers references written relative to a subproject CLAUDE.
-    norm = cand.lstrip("/")
-    try:
-        matches = list(root.glob("**/" + norm))
-    except OSError:
-        matches = []
-    if matches:
-        return True
-    # If candidate is a bare filename, also accept any file with that name.
-    if "/" not in norm:
-        try:
-            return any(root.rglob(norm))
-        except OSError:
-            return False
+    # Fallback: references written relative to a subproject CLAUDE.md. Search only the files git knows
+    # (tracked plus untracked, minus ignored), so node_modules and build folders are never walked.
+    norm = cand.strip("/")
+    for f in _repo_files(root):
+        if f == norm or f.endswith("/" + norm) or f.startswith(norm + "/") or ("/" + norm + "/") in f:
+            return True
+        if "/" not in norm and f.rsplit("/", 1)[-1] == norm:
+            return True
     return False
+
+
+_FILES_CACHE: dict[str, list[str]] = {}
+
+
+def _repo_files(root: Path) -> list[str]:
+    key = str(root)
+    if key not in _FILES_CACHE:
+        import subprocess
+        try:
+            out = subprocess.run(
+                ["git", "ls-files", "--cached", "--others", "--exclude-standard"],
+                cwd=root, capture_output=True, text=True, timeout=30, check=True,
+            ).stdout
+            _FILES_CACHE[key] = [line.strip() for line in out.splitlines() if line.strip()]
+        except (OSError, subprocess.SubprocessError):
+            _FILES_CACHE[key] = []
+    return _FILES_CACHE[key]
 
 
 def check_file(md_file: Path, root: Path) -> list[str]:
