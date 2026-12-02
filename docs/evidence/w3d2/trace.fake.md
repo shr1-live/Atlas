@@ -14,9 +14,11 @@ Answer: You have 12 annual days left. Up to 5 can carry over if used by 31 March
 | 1 | check_leave_balance | `{}` | 2 | needs balance and policy |  |
 | 2 | (answer) | `{}` | 73 | balance and policy found |  |
 
-Model call log (one line per model call; prompt and answer text are never logged):
+Log lines of the run (a `model_call` line per model call and an `agent_step` line per step, joined by `step`; question, prompt, passage and answer text are never logged):
 
 ```text
-INFO model_call model=fake prompt_version=intent-agent-v1 tokens_in=64 tokens_out=23 latency_ms=0.0 cost_usd=0.000000 outcome=ok
-INFO model_call model=fake prompt_version=intent-agent-v1 tokens_in=95 tokens_out=39 latency_ms=0.0 cost_usd=0.000000 outcome=ok
+INFO model_call model=fake prompt_version=intent-agent-v1 tokens_in=64 tokens_out=23 latency_ms=0.0 cost_usd=0.000000 outcome=ok step=1
+INFO model_call model=fake prompt_version=intent-agent-v1 tokens_in=95 tokens_out=39 latency_ms=0.0 cost_usd=0.000000 outcome=ok step=2
+INFO agent_step step=1 action=both tools=search_documents,check_leave_balance outcome=ok
+INFO agent_step step=2 action=answer tools=none outcome=ok stop_reason=answered
 ```

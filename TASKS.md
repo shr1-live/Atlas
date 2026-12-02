@@ -1,6 +1,6 @@
 # Atlas tasks
 
-Last updated: 2026-12-02 (W3 D2 evidence refresh: agent, llm, fake trace page)
+Last updated: 2026-12-02 (W3 D2 closing pass: per-step logs, trace model fields, env limits)
 Task count: see `python scripts/pipeline/queue.py status` (counted from the checkboxes; recount after every change)
 
 Format: `- [ ] ID [worker] title | needs: IDs | check: command`. Workers: `claude`, `opencode`, `owner`, `any`. Detail for every ticket: `docs/plan/05-delivery-and-qa.md` and `docs/plan/00-master-plan.md` section 6. Tick a ticket only with proof written below it.
@@ -55,7 +55,7 @@ Proof on the merged branch (run 2026-11-30): `pytest ai/tests scripts/tests` 344
 - [x] B-010 .NET API base: JWT, DB roles, balance, health, OpenAPI | proof: dotnet test 142 passed incl. Postgres migration test; contracts/atlas-api.openapi.json drift test
 - [x] B-011 MCP server, read-only tools (stdio; now 3 tools) + B-012 MCP tests | proof: ai/tests/test_mcp_server.py 85 passed (5 threat-tagged), 2026-12-01; docs/mcp.md; stdio call log docs/evidence/w3d1/mcp-call-log.md used fakes; HTTP transport cut by D-048
 - [x] B-015 Model interface (Fake, Extractive, Gemini mocked) | proof: ai/tests/test_llm.py 28 passed + ai/tests/test_llm_agent_edges.py 123 passed (2026-12-02); NO live Gemini call yet (needs A-007)
-- [ ] B-016 Agent with limits | built and tested (ai/tests/test_agent.py 90 passed, 2026-12-02) but the plan evidence is a REAL Gemini trace: open until A-007; docs/evidence/w3d2/trace.fake.json is scripted. Also Gaps: no per-step log line, trace has no model/tokens/cost, limits are dataclass defaults (docs/evidence/w3d2.md, Still not complete)
+- [ ] B-016 Agent with limits | built and tested with a fake model (2026-12-02: agent 90, llm 28, edges 123, step logging and limits 28 = 269 passed; full ai suite 712 passed, 139 skipped), including one log line per step, model/tokens/latency/cost per step in the trace and limits from ATLAS_AGENT_MAX_STEPS / ATLAS_AGENT_TIME_LIMIT_S. Stays open for the REAL Gemini trace only (docs/evidence/w3d2/trace.json, needs the owner's key A-007); docs/evidence/w3d2/trace.fake.json is scripted (docs/evidence/w3d2.md, Still not complete)
 - [x] B-017 Agent tests | proof: ai/tests/test_agent.py 90 passed (plan asked 8+; all 6 scripts covered), 2026-12-02
 - [x] B-020 Leave requests with idempotency + B-025 approval with audit | proof: dotnet test 142 passed incl. 5 Postgres race and RLS tests; docs/evidence/w3d3/api-requests-notes.md
 - [x] B-021 Leave-draft workflow + B-022 failure and resume tests | proof: ai/tests/test_leave_workflow.py 28 passed; Core and model are fakes until the API is wired

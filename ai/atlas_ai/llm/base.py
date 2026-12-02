@@ -6,11 +6,24 @@ from __future__ import annotations
 
 import logging
 import time
+from contextvars import ContextVar
 from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import asdict, dataclass, field
 from typing import Callable, Protocol, TypeVar
 
 log = logging.getLogger("atlas_ai.llm")
+
+# The agent sets the step number around each model call so the model_call log line carries it
+# (the line can then be joined with the agent_step line and the trace record of that step).
+current_step: ContextVar[int | None] = ContextVar("atlas_current_step", default=None)
+
+
+def _step_suffix(f: dict) -> str:
+    step = current_step.get()
+    if step is None:
+        return ""
+    f["step"] = step
+    return " step=%(step)d"
 
 
 class ModelError(Exception):
@@ -88,17 +101,19 @@ class Model(Protocol):
 
 def log_call(result: ModelResult) -> None:
     f = result.log_fields()
+    suffix = _step_suffix(f)
     log.info("model_call model=%(model)s prompt_version=%(prompt_version)s "
              "tokens_in=%(tokens_in)d tokens_out=%(tokens_out)d latency_ms=%(latency_ms).1f "
-             "cost_usd=%(cost_usd).6f outcome=%(outcome)s", f, extra={"model_call": f})
+             "cost_usd=%(cost_usd).6f outcome=%(outcome)s" + suffix, f, extra={"model_call": f})
 
 
 def log_failure(model: str, prompt_version: str, latency_ms: float, reason: str) -> None:
     f = {"model": model, "prompt_version": prompt_version, "latency_ms": latency_ms,
          "outcome": f"error:{reason}"}
+    suffix = _step_suffix(f)
     log.warning("model_call model=%(model)s prompt_version=%(prompt_version)s "
                 "tokens_in=0 tokens_out=0 latency_ms=%(latency_ms).1f cost_usd=0.000000 "
-                "outcome=%(outcome)s", f, extra={"model_call": f})
+                "outcome=%(outcome)s" + suffix, f, extra={"model_call": f})
 
 
 def estimate_tokens(text: str) -> int:

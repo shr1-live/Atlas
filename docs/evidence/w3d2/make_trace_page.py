@@ -23,9 +23,10 @@ from atlas_ai.llm import FakeModel  # noqa: E402
 buf = io.StringIO()
 h = logging.StreamHandler(buf)
 h.setFormatter(logging.Formatter("%(levelname)s %(message)s"))
-lg = logging.getLogger("atlas_ai.llm")
-lg.addHandler(h)
-lg.setLevel(logging.INFO)
+for name in ("atlas_ai.llm", "atlas_ai.agent"):
+    lg = logging.getLogger(name)
+    lg.addHandler(h)
+    lg.setLevel(logging.INFO)
 
 model = FakeModel([
     json.dumps({"intent": "both", "query": "annual leave carry over",
@@ -52,7 +53,7 @@ Answer: {r.answer}
 |---|---|---|---|---|---|
 {rows}
 
-Model call log (one line per model call; prompt and answer text are never logged):
+Log lines of the run (a `model_call` line per model call and an `agent_step` line per step, joined by `step`; question, prompt, passage and answer text are never logged):
 
 ```text
 {buf.getvalue().rstrip()}

@@ -15,15 +15,20 @@ of an answer, never trigger an action.
 from __future__ import annotations
 
 import json
+import logging
+import os
 import re
 import time
 import unicodedata
 from dataclasses import dataclass
-from typing import Callable, Literal, Protocol
+from typing import Callable, Literal, Mapping, Protocol
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from atlas_ai.llm import CallTimeout, ExtractiveModel, Model, ModelError, Passage, call_with_timeout
+from atlas_ai.llm.base import current_step
+
+log = logging.getLogger("atlas_ai.agent")
 
 PROMPT_VERSION = "intent-agent-v1"
 StopReason = Literal["answered", "refused", "step_limit", "time_limit", "tool_error"]
@@ -43,6 +48,38 @@ class AgentConfig:
     max_steps: int = 6
     max_seconds: float = 30.0
     top_k: int = 4
+
+
+# Environment limits (W3 D2). Bad values fall back to the default and log a warning.
+ENV_MAX_STEPS = "ATLAS_AGENT_MAX_STEPS"
+ENV_TIME_LIMIT = "ATLAS_AGENT_TIME_LIMIT_S"
+STEPS_BOUNDS = (1, 20)
+TIME_BOUNDS = (1, 300)
+_DIGITS = re.compile(r"[0-9]{1,6}")
+
+
+def _env_int(env: Mapping[str, str], name: str, default: int, bounds: tuple[int, int]) -> int:
+    raw = env.get(name)
+    if raw is None or not str(raw).strip():
+        return default
+    s = str(raw).strip()
+    if _DIGITS.fullmatch(s) and bounds[0] <= int(s) <= bounds[1]:
+        return int(s)
+    # The bad value itself is not logged (it is settings text, keep the line to fixed words).
+    log.warning("agent_config_invalid name=%s default=%d allowed=%d..%d", name, default,
+                bounds[0], bounds[1])
+    return default
+
+
+def agent_config_from_env(env: Mapping[str, str] | None = None) -> AgentConfig:
+    """AgentConfig with max_steps and max_seconds from ATLAS_AGENT_MAX_STEPS (1..20, default 6)
+    and ATLAS_AGENT_TIME_LIMIT_S (1..300, default 30). Invalid values use the default."""
+    env = os.environ if env is None else env
+    base = AgentConfig()
+    return AgentConfig(
+        max_steps=_env_int(env, ENV_MAX_STEPS, base.max_steps, STEPS_BOUNDS),
+        max_seconds=float(_env_int(env, ENV_TIME_LIMIT, int(base.max_seconds), TIME_BOUNDS)),
+        top_k=base.top_k)
 
 
 class Tools(Protocol):
@@ -86,6 +123,14 @@ class TraceRecord:
     result_size: int
     reason: str
     note: str = ""
+    # Model call of this step (None when the step had no model result). Added in W3 D2; the
+    # fields above are unchanged, so older readers of the JSON keep working.
+    model: str | None = None
+    prompt_version: str | None = None
+    tokens_in: int | None = None
+    tokens_out: int | None = None
+    latency_ms: float | None = None
+    cost_usd: float | None = None
 
     def __post_init__(self) -> None:
         self.reason = mask_pii(str(self.reason))[:MAX_REASON]
@@ -227,6 +272,8 @@ class _State:
         self.balance, self.last_intent = None, None
         self.queries: set[str] = set()
         self.texts: set[str] = set()
+        self.calls: dict[int, object] = {}  # step -> ModelResult of that step's model call
+        self.actions: dict[int, str] = {}  # step -> what the model asked for (no text)
 
 
 class IntentAgent:
@@ -237,9 +284,44 @@ class IntentAgent:
         self._clock = clock
 
     def run(self, question: str) -> AgentResult:
-        t0 = self._clock()
         trace: list[TraceRecord] = []
         st = _State()
+        result = self._loop(question, trace, st)
+        for rec in trace:  # copy the step's model call into its trace records
+            mr = st.calls.get(rec.step)
+            if mr is not None:
+                rec.model = getattr(mr, "model", None)
+                rec.prompt_version = getattr(mr, "prompt_version", None)
+                rec.tokens_in = getattr(mr, "tokens_in", None)
+                rec.tokens_out = getattr(mr, "tokens_out", None)
+                rec.latency_ms = getattr(mr, "latency_ms", None)
+                rec.cost_usd = getattr(mr, "cost_usd", None)
+        self._log_steps(result, trace, st)
+        return result
+
+    @staticmethod
+    def _log_steps(result: AgentResult, trace: list[TraceRecord], st: _State) -> None:
+        """One log line per step. Fixed words, numbers and tool names only: never the question,
+        passages, reasons, arguments, tokens or personal data."""
+        last = max(result.steps_used, 1)
+        for step in range(1 if result.steps_used else 0, last + 1):
+            recs = [r for r in trace if r.step == step]
+            tools = ",".join(dict.fromkeys(r.tool for r in recs if not r.tool.startswith("("))) or "none"
+            notes = " ".join(r.note for r in recs)
+            outcome = ("tool_error" if "tool_error" in notes else
+                       "time_limit" if "time_limit" in notes else
+                       "refused" if "refused" in notes else
+                       "duplicate_skipped" if "duplicate_call_skipped" in notes else
+                       "extractive" if "extractive" in notes else "ok")
+            stop = f" stop_reason={result.stop_reason}" if step == last else ""
+            log.info("agent_step step=%d action=%s tools=%s outcome=%s%s", step,
+                     st.actions.get(step, "none"), tools, outcome, stop,
+                     extra={"agent_step": {"step": step, "action": st.actions.get(step, "none"),
+                                           "tools": tools, "outcome": outcome,
+                                           "stop_reason": result.stop_reason if stop else None}})
+
+    def _loop(self, question: str, trace: list[TraceRecord], st: _State) -> AgentResult:
+        t0 = self._clock()
         q = _normalise(str(question))
         q = _MARKER.sub("[marker removed]", q)[:MAX_QUESTION]
 
@@ -252,11 +334,19 @@ class IntentAgent:
         for step in range(1, self.cfg.max_steps + 1):
             if remaining() <= 0:
                 return res("time_limit", detail="wall clock exceeded", step=step - 1)
+            st.actions[step] = "none"
             try:
-                raw = self.model.generate(
-                    self._prompt(q, st.notes), prompt_version=PROMPT_VERSION,
-                    passages=tuple(st.passages), deadline=time.monotonic() + remaining()).text
+                token = current_step.set(step)  # the model_call log line carries this step
+                try:
+                    mr = self.model.generate(
+                        self._prompt(q, st.notes), prompt_version=PROMPT_VERSION,
+                        passages=tuple(st.passages), deadline=time.monotonic() + remaining())
+                finally:
+                    current_step.reset(token)
+                raw = mr.text
+                st.calls[step] = mr
             except Exception as e:  # noqa: BLE001 any model failure -> fallback, never a crash
+                st.actions[step] = "model_error"
                 if remaining() <= 0:
                     return res("time_limit", detail="wall clock exceeded in model call",
                                step=step)
@@ -267,15 +357,19 @@ class IntentAgent:
             try:
                 out = _parse(raw)
             except _Refuse as e:
+                st.actions[step] = "refused"
                 trace.append(TraceRecord(step, "(none)", {}, 0, "model broke the contract",
                                          f"refused: {e}"))
                 return res("refused", detail=str(e), step=step)
             except ValueError as e:
+                st.actions[step] = "malformed"
                 return self._extractive(q, st, trace, step, remaining,
                                         f"malformed model output ({e})")
 
             if isinstance(out, AnswerOut):
+                st.actions[step] = "answer"
                 return self._finish(out, st, trace, step)
+            st.actions[step] = out.intent
 
             # Intent: code maps it to read-only tools.
             if out.intent in ("policy", "both"):
@@ -400,8 +494,13 @@ class IntentAgent:
             cites.append(BALANCE_ID)
         if want_policy and st.passages:
             try:
-                r = ExtractiveModel().generate("", prompt_version=PROMPT_VERSION,
-                                               passages=tuple(st.passages))
+                token = current_step.set(step)
+                try:
+                    r = ExtractiveModel().generate("", prompt_version=PROMPT_VERSION,
+                                                   passages=tuple(st.passages))
+                finally:
+                    current_step.reset(token)
+                st.calls.setdefault(step, r)
                 parts.append(r.text)
                 cites.append(r.meta["passage_id"])
             except ModelError:
