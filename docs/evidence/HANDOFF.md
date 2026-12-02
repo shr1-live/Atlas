@@ -1,12 +1,28 @@
 # Atlas hand-off: what is done, what is left, how to continue
 
-Written 2026-12-01 for the next Claude session (another account on the same machine) and the owner (`shr1-live`).
+Written 2026-12-01 for the next Claude session (a separate Claude account on the same machine) and the owner (`shr1-live`), who makes all commits.
 Update the "Live status" section whenever a worker finishes. Keep every claim tied to a command that was run.
+
+## START HERE (for the other Claude account)
+
+Open this folder in Claude Code or Claude Desktop: **`D:\Downloadstlas\.worktrees\integration2`** (branch `integration/week3-clean`). Do NOT open `D:\Downloadstlas` itself: that folder is the old `develop` branch and does not contain the work.
+
+This file: `D:\Downloadstlas\.worktrees\integration2\docs\evidence\HANDOFF.md`.
+
+Paste this as your first message in that account:
+
+> Read docs/evidence/HANDOFF.md fully and follow its rules. You may only EDIT files and run checks. You must NOT run git commit, git push, git add, git config, git reset, git checkout or git stash, and you must not create branches. The owner commits everything later from their own account so that only their commits appear in the history. Pick the next open item from the handover, do it, run its check, then list every file you changed under "Changes waiting for the owner's commit" at the bottom of HANDOFF.md and tell me DONE with that list.
+
+## Commit rule (the owner asked for this)
+
+- Only the owner (`shr1-live`, this machine's git identity) commits and pushes. The other account must never commit, so no second author appears in the history.
+- The other account makes file changes only, runs the checks, and then says DONE with the list of files. The owner then reviews `git status` and `git diff`, and commits from this account.
+- Every worker must leave the working tree changes uncommitted. If a commit is made by mistake, tell the owner; do not rewrite history.
 
 ## Rules for the session that picks this up
 
 1. Read `CLAUDE.md`, then the `CLAUDE.md` of the folder you edit (`ai/`, `api/`, `web/`, `evals/`).
-2. **Do not commit and do not push.** Edit files and run checks only. The owner makes the final commits with the `shr1-live` account. Leave your work uncommitted in the working tree and list the files you changed at the end of this file under "Changes waiting for the owner's commit".
+2. **Do not commit and do not push.** Edit files and run checks only (see "Commit rule" above). When you finish a piece of work, write the list of changed files under "Changes waiting for the owner's commit" and say DONE.
 3. Never touch `.claude/`, `.githooks/`, `.github/`, `.gitattributes`, `evals/baseline.json`, `evals/thresholds.json` (owner unlock needed).
 4. No secrets in any file. Synthetic data only (`example.com`). Never claim a thing works without running it.
 5. Keep each file's line endings (all code is LF since the renormalize commit).
