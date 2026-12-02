@@ -5,9 +5,9 @@ Update the "Live status" section whenever a worker finishes. Keep every claim ti
 
 ## START HERE (for the other Claude account)
 
-Open this folder in Claude Code or Claude Desktop: **`D:\Downloadstlas\.worktrees\integration2`** (branch `integration/week3-clean`). Do NOT open `D:\Downloadstlas` itself: that folder is the old `develop` branch and does not contain the work.
+Open this folder in Claude Code or Claude Desktop: **`D:\Downloads\atlas\.worktrees\integration2`** (branch `integration/week3-clean`). Do NOT open `D:\Downloads\atlas` itself: that folder is the old `develop` branch and does not contain the work.
 
-This file: `D:\Downloadstlas\.worktrees\integration2\docs\evidence\HANDOFF.md`.
+This file: `D:\Downloads\atlas\.worktrees\integration2\docs\evidence\HANDOFF.md`.
 
 Paste this as your first message in that account:
 
