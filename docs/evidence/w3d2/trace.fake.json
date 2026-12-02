@@ -1,0 +1,58 @@
+{
+  "note": "FAKE MODEL AND FAKE TOOLS. Not a real Gemini run.",
+  "question": "How many leave days do I have left, and can I carry them over?",
+  "stop_reason": "answered",
+  "answer": "You have 12 annual days left. Up to 5 can carry over if used by 31 March.",
+  "citations": [
+    "balance",
+    "p1"
+  ],
+  "steps_used": 2,
+  "trace": [
+    {
+      "step": 1,
+      "tool": "search_documents",
+      "arguments": {
+        "query": "annual leave carry over",
+        "top_k": 4
+      },
+      "result_size": 1,
+      "reason": "needs balance and policy",
+      "note": "",
+      "model": "fake",
+      "prompt_version": "intent-agent-v1",
+      "tokens_in": 64,
+      "tokens_out": 23,
+      "latency_ms": 0.021900013089179993,
+      "cost_usd": 0.0
+    },
+    {
+      "step": 1,
+      "tool": "check_leave_balance",
+      "arguments": {},
+      "result_size": 2,
+      "reason": "needs balance and policy",
+      "note": "",
+      "model": "fake",
+      "prompt_version": "intent-agent-v1",
+      "tokens_in": 64,
+      "tokens_out": 23,
+      "latency_ms": 0.021900013089179993,
+      "cost_usd": 0.0
+    },
+    {
+      "step": 2,
+      "tool": "(answer)",
+      "arguments": {},
+      "result_size": 73,
+      "reason": "balance and policy found",
+      "note": "",
+      "model": "fake",
+      "prompt_version": "intent-agent-v1",
+      "tokens_in": 95,
+      "tokens_out": 39,
+      "latency_ms": 0.010899990797042847,
+      "cost_usd": 0.0
+    }
+  ]
+}

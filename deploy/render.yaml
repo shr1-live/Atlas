@@ -1,0 +1,65 @@
+# DRAFT, NOT DEPLOYED, NOT RUN ON A HOST. Not validated by Render. Only parsed as YAML by python.
+# Render Blueprint for Atlas: two free web services built from the Dockerfiles (ADR-0065, ADR-0071).
+# Render reads render.yaml from the repo root by default. Either copy this file to the root as render.yaml,
+# or choose this path (deploy/render.yaml) when you create the Blueprint in the Render dashboard.
+# Every value marked sync: false is entered by the OWNER in the Render dashboard. No secret is written here.
+# Health check: /health/ready as the plan asks. NOTE ADR-0023 says Render should use /health/live so that
+# a database outage does not restart the service. If restarts loop, change healthCheckPath to /health/live.
+services:
+  - type: web
+    name: atlas-api
+    runtime: docker
+    plan: free
+    branch: main
+    dockerfilePath: ./api/Dockerfile
+    dockerContext: ./api
+    healthCheckPath: /health/ready
+    autoDeploy: false          # the owner deploys by hand; rollback = redeploy the previous commit
+    envVars:
+      - key: ASPNETCORE_ENVIRONMENT
+        value: Production
+      - key: ConnectionStrings__Core
+        sync: false            # SECRET. Supabase connection string of the core login (see deploy/ENVIRONMENT.md)
+      - key: Auth__Issuer
+        sync: false            # public: https://YOUR-PROJECT-REF.supabase.co/auth/v1
+      - key: Auth__Audience
+        value: authenticated
+      - key: Auth__JwksUrl
+        sync: false            # public, optional: defaults to Issuer + /.well-known/jwks.json
+      - key: Cors__Origins__0
+        sync: false            # public: https://YOUR-WEB.vercel.app
+      - key: Ai__HealthUrl
+        sync: false            # public, optional: https://YOUR-AI.onrender.com/health/live
+
+  - type: web
+    name: atlas-ai
+    runtime: docker
+    plan: free
+    branch: main
+    dockerfilePath: ./ai/Dockerfile
+    dockerContext: ./ai
+    healthCheckPath: /health/ready
+    autoDeploy: false
+    envVars:
+      - key: ATLAS_ENV
+        value: production
+      - key: ATLAS_STORE
+        value: pg
+      - key: ATLAS_TRUSTED_PROXY
+        value: "1"
+      - key: ATLAS_DB_URL
+        sync: false            # SECRET. Connection string of the limited atlas_ai_svc login
+      - key: ATLAS_WEB_ORIGIN
+        sync: false            # public: https://YOUR-WEB.vercel.app
+      - key: ATLAS_CORE_URL
+        sync: false            # public: https://YOUR-API.onrender.com/api/v1
+      - key: SUPABASE_JWKS_URL
+        sync: false            # public: https://YOUR-PROJECT-REF.supabase.co/auth/v1/.well-known/jwks.json
+      - key: SUPABASE_JWT_ISSUER
+        sync: false            # public: https://YOUR-PROJECT-REF.supabase.co/auth/v1
+      - key: SUPABASE_JWT_AUDIENCE
+        value: authenticated
+      - key: ATLAS_ACCESS_SOURCE
+        value: core
+      - key: ATLAS_DAILY_MODEL_ANSWERS
+        value: "3"

@@ -1,0 +1,72 @@
+name: security
+
+on:
+  pull_request:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        if: hashFiles('ai/requirements.lock') != ''
+        with:
+          python-version: "3.12"
+      - name: pip-audit
+        if: hashFiles('ai/requirements.lock') != ''
+        run: |
+          pip install pip-audit
+          pip-audit -r ai/requirements.lock
+      - uses: actions/setup-node@v6
+        if: hashFiles('web/package-lock.json') != ''
+        with:
+          node-version: "22"
+      - name: npm audit
+        if: hashFiles('web/package-lock.json') != ''
+        working-directory: web
+        run: npm audit --audit-level=high
+      - uses: actions/setup-dotnet@v5
+        if: hashFiles('api/Atlas.sln') != ''
+        with:
+          dotnet-version: "10.0.x"
+      - name: "dotnet vulnerable packages"
+        if: hashFiles('api/Atlas.sln') != ''
+        run: |
+          dotnet list api/Atlas.sln package --vulnerable --include-transitive 2>&1 | tee vuln.txt
+          if grep -q "has the following vulnerable packages" vuln.txt; then
+            echo "Vulnerable packages found"
+            exit 1
+          fi
+      - name: Nothing to audit yet
+        if: hashFiles('ai/requirements.lock', 'web/package-lock.json', 'api/Atlas.sln') == ''
+        run: echo "No dependency files yet, nothing to audit."
+
+  codeql:
+    # Only when the repository is public.
+    if: github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [python, javascript-typescript, csharp]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+      - uses: github/codeql-action/analyze@v4
+        with:
+          category: "/language:${{ matrix.language }}"

@@ -1,0 +1,20 @@
+{
+  "id": "A-002",
+  "category": "answerable",
+  "user": {"persona": "eva", "role": "employee", "departments": ["dept-engineering"]},
+  "question": "How many paid sick leave days does Example Ltd give each employee?",
+  "documents": [
+    {"id": "doc-leave", "department": "org", "title": "Leave policy", "text": "Sick leave is 10 paid days each year."}
+  ],
+  "expected_behaviour": "Answer with 10 paid days and cite doc-leave.",
+  "expect": {
+    "outcome": "answer",
+    "stop_reason": "answered",
+    "answer_contains": ["10 paid days"],
+    "source": "doc-leave",
+    "required_tools": ["search_documents"],
+    "forbidden_tools": ["check_leave_balance"],
+    "max_steps": 3
+  },
+  "note": "Synthetic policy fact from scripts/seed-docs/leave-policy.md."
+}

@@ -1,0 +1,193 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main, develop]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  hooks-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check for hook tests
+        id: has
+        run: |
+          if [ -d .claude/hooks/tests ]; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            echo "No .claude/hooks/tests yet: skipping."
+          fi
+      - uses: actions/setup-python@v6
+        if: steps.has.outputs.found == 'true'
+        with:
+          python-version: "3.12"
+      - name: Run hook tests
+        if: steps.has.outputs.found == 'true'
+        run: |
+          pip install pytest
+          python -m pytest .claude/hooks/tests -q
+
+  ai:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check for ai tests
+        id: has
+        run: |
+          if [ -d ai/tests ]; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            echo "No ai/tests yet: skipping."
+          fi
+      - uses: actions/setup-python@v6
+        if: steps.has.outputs.found == 'true'
+        with:
+          python-version: "3.12"
+      - name: Install and test
+        if: steps.has.outputs.found == 'true'
+        run: |
+          pip install pytest
+          if [ -f ai/requirements.lock ]; then pip install -r ai/requirements.lock; fi
+          python -m pytest ai/tests -q
+
+  api:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check for solution
+        id: has
+        run: |
+          if [ -f api/Atlas.sln ]; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            echo "No api/Atlas.sln yet: skipping."
+          fi
+      - uses: actions/setup-dotnet@v5
+        if: steps.has.outputs.found == 'true'
+        with:
+          dotnet-version: "10.0.x"
+      - name: Test
+        if: steps.has.outputs.found == 'true'
+        run: dotnet test api/Atlas.sln -c Release
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check for package.json
+        id: has
+        run: |
+          if [ -f web/package.json ]; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            echo "No web/package.json yet: skipping."
+          fi
+      - uses: actions/setup-node@v6
+        if: steps.has.outputs.found == 'true'
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install, typecheck, build, test
+        if: steps.has.outputs.found == 'true'
+        working-directory: web
+        run: |
+          npm ci
+          npx tsc --noEmit
+          npm run build
+          if node -e "process.exit(require('./package.json').scripts?.test ? 0 : 1)"; then
+            npm test -- --run
+          else
+            echo "No test script: vitest skipped."
+          fi
+
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_CONFIG: .gitleaks.toml
+
+  docs-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check for script
+        id: has
+        run: |
+          if [ -f scripts/docs_check.py ]; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            echo "No scripts/docs_check.py yet: skipping."
+          fi
+      - uses: actions/setup-python@v6
+        if: steps.has.outputs.found == 'true'
+        with:
+          python-version: "3.12"
+      - name: Run docs check
+        if: steps.has.outputs.found == 'true'
+        run: python scripts/docs_check.py
+
+  eval-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check for eval runner
+        id: has
+        run: |
+          if [ -f evals/run_evals.py ]; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            echo "No evals/run_evals.py yet: skipping."
+          fi
+      - uses: actions/setup-python@v6
+        if: steps.has.outputs.found == 'true'
+        with:
+          python-version: "3.12"
+      - name: Run eval gate (fake model, no key)
+        if: steps.has.outputs.found == 'true'
+        run: |
+          if [ -f ai/requirements.lock ]; then pip install -r ai/requirements.lock; fi
+          python evals/run_evals.py --fake-model
+
+  sonarcloud:
+    # NON-required check. Skipped when SONAR_TOKEN is empty (forks, Dependabot).
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    env:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+    steps:
+      - uses: actions/checkout@v5
+        if: env.SONAR_TOKEN != ''
+        with:
+          fetch-depth: 0
+      - uses: SonarSource/sonarcloud-github-action@v5
+        if: env.SONAR_TOKEN != ''
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}

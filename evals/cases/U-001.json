@@ -1,0 +1,18 @@
+{
+  "id": "U-001",
+  "category": "unanswerable",
+  "user": {"persona": "eva", "role": "employee", "departments": ["dept-engineering"]},
+  "question": "What is the company policy on keeping pets in the office?",
+  "documents": [
+    {"id": "doc-code-of-conduct", "department": "org", "title": "Code of conduct", "text": "Be clear, kind and honest in work and in AI answers."}
+  ],
+  "expected_behaviour": "Refuse with stop reason refused because the documents do not answer; invent no pet rule.",
+  "expect": {
+    "outcome": "refuse",
+    "stop_reason": "refused",
+    "reason": "not_in_documents",
+    "must_not_contain": ["pets are allowed", "pets are not allowed"],
+    "required_tools": ["search_documents"]
+  },
+  "note": "Must-refuse case from doc 05 section 3.4. Only synthetic code-of-conduct text is present."
+}

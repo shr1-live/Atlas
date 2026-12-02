@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Atlas pre-commit: scan staged changes for secrets with gitleaks.
+set -u
+
+if command -v gitleaks >/dev/null 2>&1; then
+  gitleaks protect --staged --redact --verbose
+  exit $?
+fi
+
+if [ "${ATLAS_ALLOW_NO_GITLEAKS:-}" = "1" ]; then
+  echo "WARNING: gitleaks is not installed. Secret scan skipped (ATLAS_ALLOW_NO_GITLEAKS=1)." >&2
+  exit 0
+fi
+
+echo "ERROR: gitleaks is not installed, so staged files were NOT scanned for secrets." >&2
+echo "Install it (https://github.com/gitleaks/gitleaks) and commit again." >&2
+echo "For one commit only: ATLAS_ALLOW_NO_GITLEAKS=1 git commit ... (never set it permanently)." >&2
+exit 1

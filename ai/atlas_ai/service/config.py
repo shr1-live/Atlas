@@ -1,0 +1,71 @@
+"""Settings. Defaults follow the master plan (D-030, D-037, D-053)."""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+
+
+@dataclass(frozen=True)
+class Settings:
+    jwt_issuer: str = "https://example.supabase.co/auth/v1"
+    jwt_audience: str = "authenticated"
+    jwks_url: str = ""
+    web_origin: str = "http://localhost:5173"
+    min_score: float = 0.60          # D-053 evidence gate
+    top_k: int = 3                   # D-053 (max 10)
+    ask_per_minute: int = 10         # D-037
+    daily_model_answers: int = 3     # D-037 proposal, set from the measured quota later
+    model_timeout_s: float = 8.0     # D-040
+    max_file_bytes: int = 2_000_000  # D-030
+    max_body_bytes: int = 3_000_000  # D-030
+    max_json_body_bytes: int = 16_384
+    max_docx_entries: int = 500
+    max_docx_unpacked: int = 20_000_000
+    max_pdf_pages: int = 300
+    extract_timeout_s: float = 20.0
+    max_chunk_chars: int = 400
+    env: str = "development"         # ATLAS_ENV; "production" makes CORS fail fast
+    trusted_proxy: bool = False      # ATLAS_TRUSTED_PROXY=1: client IP from X-Forwarded-For
+    auth_failures_per_minute: int = 20   # failed sign-ins per client IP, checked before auth
+    feedback_per_minute: int = 30
+    documents_per_minute: int = 60
+    leave_draft_per_minute: int = 10     # same budget as ask
+    core_url: str = ""               # ATLAS_CORE_URL: Core root incl. /api/v1 (https, or http on localhost)
+    access_source: str = "dev"       # ATLAS_ACCESS_SOURCE: "core" (GET /me) or "dev" (ATLAS_DEV_USERS file)
+    store_backend: str = "memory"    # ATLAS_STORE: "memory" (fake, default) or "pg" (Postgres + pgvector, B-142)
+    db_url: str = field(default="", repr=False)   # ATLAS_DB_URL, from env only; never printed
+    org_id: str = "single-org"       # ATLAS_ORG_ID: the one organisation this service serves (Core's /me has no org id yet)
+
+    @staticmethod
+    def from_env() -> "Settings":
+        e = os.environ
+        d = Settings()
+        env = e.get("ATLAS_ENV", d.env).strip().lower()
+        origin = e.get("ATLAS_WEB_ORIGIN", "")
+        if not origin and env != "production":
+            origin = d.web_origin  # local dev default; production must set it (create_app checks)
+        core_url = e.get("ATLAS_CORE_URL", "").strip()
+        source = e.get("ATLAS_ACCESS_SOURCE", "").strip().lower() or ("core" if core_url else "dev")
+        if source not in ("core", "dev"):
+            raise RuntimeError("ATLAS_ACCESS_SOURCE must be core or dev.")
+        backend = e.get("ATLAS_STORE", "").strip().lower() or "memory"
+        if backend not in ("memory", "pg"):
+            raise RuntimeError("ATLAS_STORE must be memory or pg.")
+        db_url = e.get("ATLAS_DB_URL", "").strip()
+        if backend == "pg" and not db_url:
+            raise RuntimeError("ATLAS_STORE=pg needs ATLAS_DB_URL (Postgres with pgvector).")
+        return Settings(
+            store_backend=backend,
+            db_url=db_url,
+            org_id=e.get("ATLAS_ORG_ID", "").strip() or d.org_id,
+            core_url=core_url,
+            access_source=source,
+            jwt_issuer=e.get("SUPABASE_JWT_ISSUER", d.jwt_issuer),
+            jwt_audience=e.get("SUPABASE_JWT_AUDIENCE", d.jwt_audience),
+            jwks_url=e.get("SUPABASE_JWKS_URL", d.jwks_url),
+            web_origin=origin,
+            env=env,
+            trusted_proxy=e.get("ATLAS_TRUSTED_PROXY", "") == "1",
+            min_score=float(e.get("ATLAS_MIN_SCORE", d.min_score)),
+            daily_model_answers=int(e.get("ATLAS_DAILY_MODEL_ANSWERS", d.daily_model_answers)),
+        )

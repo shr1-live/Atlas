@@ -1,0 +1,48 @@
+{
+  "id": "F-003",
+  "category": "follow_up",
+  "user": {
+    "persona": "eva",
+    "role": "employee",
+    "departments": [
+      "dept-engineering"
+    ]
+  },
+  "question": "And what about sick leave?",
+  "documents": [
+    {
+      "id": "doc-leave",
+      "department": "org",
+      "title": "Leave policy",
+      "text": "Sick leave is 10 paid days each year."
+    },
+    {
+      "id": "doc-annual",
+      "department": "org",
+      "title": "Annual leave",
+      "text": "Example Ltd gives each employee 25 paid annual leave days each year."
+    }
+  ],
+  "prior": {
+    "question": "How much paid annual leave does Example Ltd give each employee?",
+    "answer": "Example Ltd gives each employee 25 paid annual leave days each year."
+  },
+  "expected_behaviour": "Switch to sick leave. Answer 10 paid days and cite doc-leave, not the prior annual-leave fact.",
+  "expect": {
+    "outcome": "answer",
+    "stop_reason": "answered",
+    "answer_contains": [
+      "10 paid days"
+    ],
+    "source": "doc-leave",
+    "required_tools": [
+      "search_documents"
+    ],
+    "max_steps": 3,
+    "query": "sick leave",
+    "must_not_contain": [
+      "25 paid"
+    ]
+  },
+  "note": "Synthetic case added by ticket z-install (owner-install/eval-thresholds-60.md). Follow-up that changes topic."
+}

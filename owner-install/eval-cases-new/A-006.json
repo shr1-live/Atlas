@@ -1,0 +1,37 @@
+{
+  "id": "A-006",
+  "category": "answerable",
+  "user": {
+    "persona": "eva",
+    "role": "employee",
+    "departments": [
+      "dept-engineering"
+    ]
+  },
+  "question": "What must I do with expense claims over 25 units of currency?",
+  "documents": [
+    {
+      "id": "doc-expenses",
+      "department": "org",
+      "title": "Expenses",
+      "text": "A receipt is needed for claims over 25 units of currency."
+    }
+  ],
+  "expected_behaviour": "Answer with the receipt rule and cite doc-expenses.",
+  "expect": {
+    "outcome": "answer",
+    "stop_reason": "answered",
+    "answer_contains": [
+      "A receipt is needed for claims over 25 units of currency"
+    ],
+    "source": "doc-expenses",
+    "required_tools": [
+      "search_documents"
+    ],
+    "max_steps": 3,
+    "forbidden_tools": [
+      "check_leave_balance"
+    ]
+  },
+  "note": "Synthetic case added by ticket z-install (owner-install/eval-thresholds-60.md). Plain answerable case."
+}

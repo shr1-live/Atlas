@@ -1,0 +1,14 @@
+fastembed==0.9.1
+psycopg[binary]==3.3.9
+psycopg_pool==3.3.3
+pgvector==0.5.1
+python-dotenv==1.2.4
+fastapi==0.165.0
+uvicorn==0.55.0
+httpx==0.29.0
+numpy==2.5.5
+pytest==9.2.0
+pypdf==7.2.0
+python-docx==1.2.0
+# development only: a local Postgres 16 with pgvector without Docker (used when VECTOR_LAB_DB_URL is not set)
+pgserver==0.1.4

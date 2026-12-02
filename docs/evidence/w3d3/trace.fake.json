@@ -1,0 +1,80 @@
+{
+  "note": "FAKE model and FAKE Core. Not a real run. Process crash simulated; second run resumed from checkpoint.",
+  "events": [
+    "process killed after the working-days call was saved"
+  ],
+  "core_calls": {
+    "get_balance": 1,
+    "get_working_days": 1,
+    "get_calendar": 1
+  },
+  "model_calls": 1,
+  "final": {
+    "key": "demo-key-1",
+    "status": "done",
+    "next": null,
+    "node_runs": 5,
+    "rounds": 0,
+    "texts": [
+      "3 days leave from 12 January"
+    ],
+    "form": {
+      "leave_type": "annual",
+      "start_date": "2026-01-12",
+      "end_date": "2026-01-14",
+      "half_day": false,
+      "reason": "family trip"
+    },
+    "core": {
+      "working_days": {
+        "working_days": 3
+      },
+      "balance": {
+        "annual_days_left": 10,
+        "sick_days_left": 5
+      },
+      "calendar": {
+        "events": []
+      }
+    },
+    "warnings": [],
+    "proposal": {
+      "leave_type": "annual",
+      "start_date": "2026-01-12",
+      "end_date": "2026-01-14",
+      "half_day": false,
+      "reason": "family trip",
+      "working_days": 3,
+      "warnings": [],
+      "source": "agent",
+      "saved": false,
+      "note": "Drafted by the assistant. Nothing is saved until you press Send."
+    },
+    "refusal": null,
+    "error": null,
+    "question": null,
+    "injection_suspected": false,
+    "trace": [
+      {
+        "node": "parse",
+        "run": 1,
+        "outcome": "ok"
+      },
+      {
+        "node": "validate",
+        "run": 2,
+        "outcome": "ok"
+      },
+      {
+        "node": "check_balance",
+        "run": 4,
+        "outcome": "ok"
+      },
+      {
+        "node": "propose",
+        "run": 5,
+        "outcome": "ok"
+      }
+    ]
+  }
+}

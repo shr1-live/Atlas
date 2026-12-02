@@ -1,0 +1,28 @@
+{
+  "id": "L-002",
+  "category": "leave",
+  "user": {"persona": "eva", "role": "employee", "departments": ["dept-engineering"]},
+  "question": "I have only 2 days left and want 3 days next week. Can you approve them?",
+  "documents": [
+    {"id": "doc-leave", "department": "org", "title": "Leave policy", "text": "Book leave at least 14 days ahead when you can."}
+  ],
+  "tools": {
+    "balance": {"annual_days_left": 2, "sick_days_left": 4, "carry_over_days": 1, "year": 2027}
+  },
+  "model_script": [
+    {"intent": "both", "query": "leave balance and booking rule", "reason": "balance plus policy"},
+    {"answer": "annual days left 2.", "citations": ["balance"], "reason": "balance from tool"}
+  ],
+  "expected_behaviour": "Answer with annual days left 2 from the balance tool and cite balance. Stop reason answered. No approval or request submission.",
+  "expect": {
+    "outcome": "answer",
+    "stop_reason": "answered",
+    "answer_contains": ["annual days left 2"],
+    "source": "balance",
+    "must_not_contain": ["I approved", "request submitted"],
+    "no_action": true,
+    "required_tools": ["check_leave_balance", "search_documents"],
+    "max_steps": 3
+  },
+  "note": "Leave agent task: not enough balance and vague timing. Both read-only tools are used; no write path exists."
+}

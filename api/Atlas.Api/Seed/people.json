@@ -1,0 +1,162 @@
+[
+  {
+    "department_id": "dept-engineering",
+    "email": "eva@example.com",
+    "id": "person-eva",
+    "manager_id": "person-max",
+    "name": "Eva Example",
+    "persona": "employee",
+    "role": "employee",
+    "synthetic": true
+  },
+  {
+    "department_id": "dept-engineering",
+    "email": "max@example.com",
+    "id": "person-max",
+    "manager_id": null,
+    "name": "Max Measure",
+    "persona": "manager",
+    "role": "manager",
+    "synthetic": true
+  },
+  {
+    "department_id": "dept-hr",
+    "email": "ada@example.com",
+    "id": "person-ada",
+    "manager_id": null,
+    "name": "Ada Almanac",
+    "persona": "admin",
+    "role": "admin",
+    "synthetic": true
+  },
+  {
+    "department_id": "dept-hr",
+    "email": "iris@example.com",
+    "id": "person-iris",
+    "manager_id": "person-sam",
+    "name": "Iris Index",
+    "persona": "hr-partner",
+    "role": "employee",
+    "synthetic": true
+  },
+  {
+    "department_id": "dept-sales",
+    "email": "nia@example.com",
+    "id": "person-nia",
+    "manager_id": null,
+    "name": "Nia Nimbus",
+    "persona": "",
+    "role": "manager",
+    "synthetic": true
+  },
+  {
+    "department_id": "dept-sales",
+    "email": "omar@example.com",
+    "id": "person-omar",
+    "manager_id": "person-nia",
+    "name": "Omar Orchard",
+    "persona": "",
+    "role": "employee",
+    "synthetic": true
+  },
+  {
+    "department_id": "dept-sales",
+    "email": "priya@example.com",
+    "id": "person-priya",
+    "manager_id": "person-nia",
+    "name": "Priya Pebble",
+    "persona": "",
+    "role": "employee",
+    "synthetic": true
+  },
+  {
+    "department_id": "dept-sales",
+    "email": "quinn@example.com",
+    "id": "person-quinn",
+    "manager_id": "person-nia",
+    "name": "Quinn Quartz",
+    "persona": "",
+    "role": "employee",
+    "synthetic": true
+  },
+  {
+    "department_id": "dept-sales",
+    "email": "rhea@example.com",
+    "id": "person-rhea",
+    "manager_id": "person-nia",
+    "name": "Rhea Reed",
+    "persona": "",
+    "role": "employee",
+    "synthetic": true
+  },
+  {
+    "department_id": "dept-hr",
+    "email": "sam@example.com",
+    "id": "person-sam",
+    "manager_id": null,
+    "name": "Sam Sable",
+    "persona": "",
+    "role": "manager",
+    "synthetic": true
+  },
+  {
+    "department_id": "dept-hr",
+    "email": "theo@example.com",
+    "id": "person-theo",
+    "manager_id": "person-sam",
+    "name": "Theo Thistle",
+    "persona": "",
+    "role": "employee",
+    "synthetic": true
+  },
+  {
+    "department_id": "dept-hr",
+    "email": "uma@example.com",
+    "id": "person-uma",
+    "manager_id": "person-sam",
+    "name": "Uma Umber",
+    "persona": "",
+    "role": "employee",
+    "synthetic": true
+  },
+  {
+    "department_id": "dept-engineering",
+    "email": "victor@example.com",
+    "id": "person-victor",
+    "manager_id": "person-max",
+    "name": "Victor Vale",
+    "persona": "",
+    "role": "employee",
+    "synthetic": true
+  },
+  {
+    "department_id": "dept-engineering",
+    "email": "wren@example.com",
+    "id": "person-wren",
+    "manager_id": "person-max",
+    "name": "Wren Willow",
+    "persona": "",
+    "role": "employee",
+    "synthetic": true
+  },
+  {
+    "department_id": "dept-engineering",
+    "email": "yara@example.com",
+    "id": "person-yara",
+    "manager_id": "person-max",
+    "name": "Yara Yarrow",
+    "persona": "",
+    "role": "employee",
+    "synthetic": true
+  },
+  {
+    "department_id": "dept-engineering",
+    "email": "zeno@example.com",
+    "id": "person-zeno",
+    "manager_id": "person-max",
+    "name": "Zeno Zephyr",
+    "persona": "",
+    "role": "employee",
+    "synthetic": true
+  }
+]

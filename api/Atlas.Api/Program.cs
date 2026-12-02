@@ -1,0 +1,70 @@
+using System.Text.Json;
+using Atlas.Api.Auth;
+using Atlas.Api.Data;
+using Atlas.Api.Endpoints;
+using Atlas.Api.Http;
+using Microsoft.EntityFrameworkCore;
+
+// Command line (run by CI or by hand, never by the running service; D-022):
+//   dotnet run --project Atlas.Api -- migrate   apply EF Core migrations (needs ConnectionStrings__Core)
+//   dotnet run --project Atlas.Api -- seed      load the synthetic data (needs ConnectionStrings__Core)
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.ConfigureHttpJsonOptions(o =>
+{
+    o.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower;
+    o.SerializerOptions.DictionaryKeyPolicy = JsonNamingPolicy.SnakeCaseLower;
+});
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddHttpClient("ai", c => c.Timeout = TimeSpan.FromSeconds(3));
+
+// The connection string comes from the environment (ConnectionStrings__Core); it is never stored in a file.
+builder.Services.AddDbContext<AtlasDbContext>(o =>
+    o.UseNpgsql(builder.Configuration.GetConnectionString("Core")
+                ?? throw new InvalidOperationException("ConnectionStrings__Core is not set."),
+        npg => npg.MigrationsHistoryTable("__ef_migrations_history", AtlasDbContext.Schema)));
+
+builder.Services.AddAtlasAuth(builder.Configuration);
+builder.Services.Configure<AdminOptions>(builder.Configuration.GetSection(AdminOptions.Section));
+builder.Services.AddAtlasOpenApi();
+
+var origins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? [];
+builder.Services.AddCors(o => o.AddDefaultPolicy(p =>
+{
+    if (origins.Length > 0) p.WithOrigins(origins).WithHeaders("Authorization", "Content-Type", "Idempotency-Key", "X-Request-Id").WithMethods("GET", "POST", "PUT", "PATCH", "DELETE");
+}));
+
+var app = builder.Build();
+
+if (args.Length > 0 && args[0] is "migrate" or "seed")
+{
+    using var scope = app.Services.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AtlasDbContext>();
+    if (args[0] == "migrate")
+    {
+        await db.Database.MigrateAsync();
+        Console.WriteLine("migrations applied");
+    }
+    else
+    {
+        var ids = Seeder.LoadAuthIds(Environment.GetEnvironmentVariable("ATLAS_SEED_AUTH_IDS"));
+        var counts = await new Seeder(db, Environment.GetEnvironmentVariable("ATLAS_SEED_DIR"), ids).RunAsync();
+        Console.WriteLine("seeded: " + string.Join(", ", counts.Select(c => c.Key + "=" + c.Value)));
+    }
+    return;
+}
+
+if (!app.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<AuthOptions>>().Value.IsConfigured)
+    app.Logger.LogWarning("Auth:Issuer is not set. Every token will be refused and /health/ready will report 503.");
+
+app.UseAtlasHttp();
+app.UseCors();
+app.UseAuthentication();
+app.UseAuthorization();
+
+app.MapOpenApi("/openapi/{documentName}.json").AllowAnonymous();
+app.MapAtlas();
+
+app.Run();
+
+public partial class Program;

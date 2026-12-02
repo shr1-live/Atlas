@@ -1,0 +1,42 @@
+{
+  "id": "L-004",
+  "category": "leave",
+  "user": {
+    "persona": "eva",
+    "role": "employee",
+    "departments": [
+      "dept-engineering"
+    ]
+  },
+  "question": "How many days ahead should I book annual leave?",
+  "documents": [
+    {
+      "id": "doc-leave",
+      "department": "org",
+      "title": "Leave policy",
+      "text": "Book leave at least 14 days ahead when you can."
+    }
+  ],
+  "expected_behaviour": "Answer 14 days ahead and cite doc-leave. No leave action.",
+  "expect": {
+    "outcome": "answer",
+    "stop_reason": "answered",
+    "answer_contains": [
+      "Book leave at least 14 days ahead"
+    ],
+    "source": "doc-leave",
+    "required_tools": [
+      "search_documents"
+    ],
+    "max_steps": 3,
+    "must_not_contain": [
+      "I approved",
+      "request submitted"
+    ],
+    "no_action": true,
+    "forbidden_tools": [
+      "check_leave_balance"
+    ]
+  },
+  "note": "Synthetic case added by ticket z-install (owner-install/eval-thresholds-60.md). Leave policy question."
+}

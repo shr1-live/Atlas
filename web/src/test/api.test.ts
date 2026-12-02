@@ -1,0 +1,152 @@
+import { vi } from "vitest";
+import { ApiError, createMockApi, createRealApi, describeError, errorFromResponse, mockUserFor } from "../api";
+import { formatDate, safeHttpsUrl } from "../lib/format";
+
+const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
+  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", ...headers } });
+
+describe("error body handling", () => {
+  it("parses the standard error body", async () => {
+    const e = await errorFromResponse(
+      json(422, {
+        error: {
+          code: "insufficient_balance",
+          message: "You have 2 days left.",
+          request_id: "7f3a9c2b1d4e",
+          details: [{ field: "end_date", issue: "after_balance" }],
+        },
+      }),
+    );
+    expect(e).toBeInstanceOf(ApiError);
+    expect([e.status, e.code, e.message, e.requestId]).toEqual([
+      422,
+      "insufficient_balance",
+      "You have 2 days left.",
+      "7f3a9c2b1d4e",
+    ]);
+    expect(e.details[0].field).toBe("end_date");
+  });
+
+  it("survives a non-JSON error body and reads Retry-After", async () => {
+    const e = await errorFromResponse(new Response("<html>oops</html>", { status: 429, headers: { "Retry-After": "30" } }));
+    expect(e.code).toBe("http_429");
+    expect(e.retryAfter).toBe(30);
+    expect(describeError(e)).toContain("30 seconds");
+  });
+
+  it("shows 404 and 403 differently", () => {
+    const nf = describeError(new ApiError({ status: 404, code: "not_found", message: "" }));
+    const fb = describeError(new ApiError({ status: 403, code: "not_your_report", message: "" }));
+    expect(nf).not.toEqual(fb);
+    expect(nf).toMatch(/could not find/);
+    expect(fb).toMatch(/not allowed/);
+  });
+});
+
+describe("typed client", () => {
+  it("sends the Bearer token to both services and the Idempotency-Key on create", async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => json(201, { id: "r9" }));
+    const api = createRealApi(
+      "https://core.example.com/",
+      "https://ai.example.com",
+      async () => "tok",
+      fetchMock as unknown as typeof fetch,
+    );
+    await api.core.createRequest({ leave_type: "annual", start_date: "2099-01-01", end_date: "2099-01-02" }, "key-12345678");
+    await api.ai.ask("hello there");
+    const [coreUrl, coreInit] = fetchMock.mock.calls[0];
+    expect(coreUrl).toBe("https://core.example.com/api/v1/leave/requests");
+    expect(coreInit.headers.Authorization).toBe("Bearer tok");
+    expect(coreInit.headers["Idempotency-Key"]).toBe("key-12345678");
+    const [aiUrl, aiInit] = fetchMock.mock.calls[1];
+    expect(aiUrl).toBe("https://ai.example.com/v1/ask");
+    expect(aiInit.headers.Authorization).toBe("Bearer tok");
+  });
+
+  it("uses multipart for document upload and passes through document routes", async () => {
+    const fetchMock = vi.fn().mockImplementation(async (_url: string, init?: RequestInit) => {
+      if (init?.method === "GET") return json(200, [{ id: "doc-1", title: "Policy" }]);
+      if (init?.method === "POST") return json(201, { id: "doc-2", title: "Guide", status: "ready" });
+      return new Response(null, { status: 204 });
+    });
+    const api = createRealApi(
+      "https://core.example.com",
+      "https://ai.example.com",
+      async () => "tok",
+      fetchMock as unknown as typeof fetch,
+    );
+    const chosen = new File(["hello"], "policy.txt");
+    expect(await api.ai.listDocuments()).toHaveLength(1);
+    expect(await api.ai.uploadDocument({ file: chosen, department: "engineering", title: "Policy" })).toMatchObject({
+      id: "doc-2",
+    });
+    await api.ai.deleteDocument("doc-1");
+
+    expect(fetchMock.mock.calls[0][0]).toBe("https://ai.example.com/v1/documents");
+    expect(fetchMock.mock.calls[1][0]).toBe("https://ai.example.com/v1/documents");
+    expect(fetchMock.mock.calls[2][0]).toBe("https://ai.example.com/v1/documents/doc-1");
+    const uploadInit = fetchMock.mock.calls[1][1] as RequestInit;
+    expect(uploadInit.method).toBe("POST");
+    expect(uploadInit.headers).not.toHaveProperty("Content-Type");
+    expect(uploadInit.body).toBeInstanceOf(FormData);
+    expect((uploadInit.body as FormData).get("department")).toBe("engineering");
+    expect((uploadInit.body as FormData).get("file")).toStrictEqual(chosen);
+  });
+
+  it("turns an HTTP error and a network failure into ApiError", async () => {
+    const f1 = vi
+      .fn()
+      .mockResolvedValue(json(404, { error: { code: "not_found", message: "Not found", request_id: "r-1234567" } }));
+    const api1 = createRealApi("https://c.example.com", "https://a.example.com", async () => null, f1 as unknown as typeof fetch);
+    await expect(api1.core.me()).rejects.toMatchObject({ status: 404, code: "not_found" });
+    const f2 = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"));
+    const api2 = createRealApi("https://c.example.com", "https://a.example.com", async () => null, f2 as unknown as typeof fetch);
+    await expect(api2.core.me()).rejects.toMatchObject({ status: 0, code: "network" });
+  });
+
+  it("rethrows an abort as an abort", async () => {
+    const f = vi.fn().mockRejectedValue(new DOMException("Aborted", "AbortError"));
+    const api = createRealApi("https://c.example.com", "https://a.example.com", async () => null, f as unknown as typeof fetch);
+    await expect(api.ai.ask("question")).rejects.toMatchObject({ name: "AbortError" });
+  });
+});
+
+describe("mock mode", () => {
+  it("uses seed names", () => {
+    expect(mockUserFor("priya@example.com")).toMatchObject({ role: "manager", display_name: "Priya Shah" });
+    expect(mockUserFor("sam@example.com")).toMatchObject({ role: "employee", manager: { display_name: "Priya Shah" } });
+  });
+
+  it("allows only an admin to manage mock documents", async () => {
+    const employee = createMockApi(() => "sam@example.com", 0);
+    const upload = { file: new File(["hello"], "policy.txt"), department: "engineering" };
+    await expect(employee.ai.uploadDocument(upload)).rejects.toMatchObject({ status: 403, code: "not_admin" });
+    await expect(employee.ai.deleteDocument("doc-1")).rejects.toMatchObject({ status: 403, code: "not_admin" });
+
+    const admin = createMockApi(() => "admin@example.com", 0);
+    const docs = await admin.ai.listDocuments();
+    expect(docs.map((d) => d.title)).toContain("Leave policy 2026");
+    const created = await admin.ai.uploadDocument(upload);
+    expect(created.status).toBe("ready");
+    await admin.ai.deleteDocument(created.id);
+    expect((await admin.ai.listDocuments()).some((d) => d.id === created.id)).toBe(false);
+  });
+
+  it("is idempotent on create and blocks an employee from the team list", async () => {
+    const api = createMockApi(() => "sam@example.com", 0);
+    const body = { leave_type: "annual", start_date: "2099-02-02", end_date: "2099-02-03" };
+    const a = await api.core.createRequest(body, "same-key-1");
+    const b = await api.core.createRequest(body, "same-key-1");
+    expect(b.id).toBe(a.id);
+    await expect(api.core.listRequests("team")).rejects.toMatchObject({ status: 403 });
+  });
+});
+
+describe("helpers", () => {
+  it("formats dates without time zone drift and allows only https links", () => {
+    expect(formatDate("2027-01-12")).toBe("12 Jan 2027");
+    expect(safeHttpsUrl("https://example.com/a")).toBe("https://example.com/a");
+    expect(safeHttpsUrl("http://example.com")).toBeNull();
+    expect(safeHttpsUrl("javascript:alert(1)")).toBeNull();
+  });
+});
