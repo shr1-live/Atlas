@@ -32,7 +32,7 @@ Status checked 2026-12-01 against the worktree at `4f9d2b9`. Evidence pages are 
 | Sheet row | Atlas ticket | Status |
 |---|---|---|
 | W3 D1 MCP fundamentals | A-011, A-012 (stdio server, 3 read-only tools, tests), A-010 API base | **Built** (stdio, 3 read-only tools, 85 tests, real stdio call log with fakes, Inspector CLI on the fake launcher); resources and prompts **Studied**; HTTP transport cut (D-048) |
-| W3 D2 Agent fundamentals | A-015, A-016, A-017 (6 steps, 30 s, named stop reasons) | **Built** with a fake model; **Gap**: real Gemini trace (B-016 open, needs A-007) |
+| W3 D2 Agent fundamentals | A-015, A-016, A-017 (6 steps, 30 s, named stop reasons) | **Built** with a fake model (241 tests: agent 90, llm 28, edges 123; fake trace regenerated 2026-12-02); planning and persistent memory **Studied**; **Gap**: real Gemini trace (B-016 open, needs A-007), per-step logs, limits from settings |
 | W3 D3 Workflow orchestration | A-020 to A-023: 4-node leave graph, retry, resume, idempotency | **Built** (28 tests; local HTTP route `POST /v1/leave/draft`); the web calls a different path (defect W5-X1 in [w5d4.md](w5d4.md)) |
 | W3 D4 Human approval and security | A-025 to A-028: manager approval, audit, threat tests, web shell | **Built** (Postgres tests, threat suite, append-only audit trigger); web shell tested in mock mode only |
 | W3 D5 Agent quality, proposal | A-030 to A-033: 40-case eval, CI gate, proposal | **Partial**: eval set and fake-model gate built; CI never ran; proposal not mentor-approved; no real-model run |
