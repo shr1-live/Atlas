@@ -15,7 +15,7 @@ Update the "Live status" section whenever a worker finishes. Keep every claim ti
 ## Where the code is
 
 - Repo: `D:\Downloads\atlas` (the main folder holds the old `develop`; the work is in git worktrees under `.worktrees/`).
-- Integration branch: `integration/week3-clean`, worktree `D:\Downloads\atlas\.worktrees\integration2`. Last verified commit `8d6d88f` (all checks below re-run on it, 2026-12-01), later commits may exist: run `git log --oneline -5` there.
+- Integration branch: `integration/week3-clean`, worktree `D:\Downloads\atlas\.worktrees\integration2`. Last verified commit `0643a9a` (all checks below re-run on it, 2026-12-02), later commits may exist: run `git log --oneline -5` there.
 - Workers use branches `ticket/x-web`, `ticket/x-docs`, `ticket/x-ai`, `ticket/x-w5` (worktrees `.worktrees/x-*`). Merge them into the integration branch only after their checks pass.
 - Nothing is pushed. There is no GitHub repo yet (owner task A-100).
 
@@ -23,10 +23,10 @@ Update the "Live status" section whenever a worker finishes. Keep every claim ti
 
 | Check | Command | Last known result |
 |---|---|---|
-| Python (default suite) | `D:/Temp/atlas-venv/Scripts/python.exe -m pytest ai/tests scripts/tests -q` | 691 passed, 139 skipped (Postgres variants) |
+| Python (default suite) | `D:/Temp/atlas-venv/Scripts/python.exe -m pytest ai/tests scripts/tests -q` | 709 passed, 139 skipped (Postgres variants) |
 | Python with Postgres variants | set `ATLAS_TEST_PG=1`, same command (10+ minutes) | worker reported 589 passed |
 | Threat tests | `python -m pytest ai/tests -m threat -q`, `dotnet test api/Atlas.sln --filter Category=Threat`, `cd web && npx vitest run -t "threat:"` | 22 Python (re-run), .NET and web counts from the QA-gaps worker |
-| .NET | `ATLAS_TEST_DB="Host=127.0.0.1;Port=64085;Database=postgres;Username=postgres" dotnet test api/Atlas.sln` | 201 passed |
+| .NET | `ATLAS_TEST_DB="Host=127.0.0.1;Port=64085;Database=postgres;Username=postgres" dotnet test api/Atlas.sln` | 213 passed |
 | Web | `cd web && npx tsc --noEmit && npx vitest run && npm run build` | 115 passed, build ok |
 | Local end to end | same env var, `python scripts/e2e_local.py` | 48 of 48 steps |
 | Docs | `python scripts/docs_check.py` and `python scripts/check-context.py` | PASS |
@@ -49,19 +49,20 @@ The scratch Postgres (port 64085, data folder `D:\Temp\atlas-pg-test`) dies when
 
 | Item | Branch | State |
 |---|---|---|
-| Web Users and invite page, Draft with AI box, accessibility tests | `ticket/x-web` | DONE and merged (115 web tests) |
-| Week 4 evidence pages (D1, D3, D4, D5) and context token count | `ticket/x-docs` | DONE and merged; A-038 and A-040 ticked, A-039 still open |
-| AI tests for leave, injection, extract, llm, plus 3 bug fixes | `ticket/x-ai` | DONE and merged (691 Python tests) |
-| Week 5 evidence pages D1-D5 and `OWNER-HANDOVER.md` | `ticket/x-w5` | DONE and merged |
-| Fixes for review findings 1-17 (admin API races, AI store login, vector recall) | `ticket/y-fix` | STOPPED by the owner mid-work: uncommitted edits in `.worktrees/y-fix` (AI store, config, schema; admin API not started). NOT merged, NOT verified. Restart this first. |
-| Deploy drafts (Dockerfiles, `deploy/render.yaml`, env table, first-deploy steps, `smoke.py`) | `ticket/z-deploy` | STOPPED: only `api/Dockerfile` and `ai/Dockerfile` exist, untracked, never built or reviewed |
-| `owner-install/` (CI workflow, red-run steps, skills, 20 new eval cases) | `ticket/z-install` | STOPPED before writing anything |
-| A-039 real paired run | `ticket/z-paired` | STOPPED before writing anything |
-| Security review of admin API and pgvector store | reviewer | done, findings 12-17 below |
-| Code review of the same | reviewer | done, findings 1-11 below |
-| QA mutation review of the same | reviewer | STOPPED, no report: rerun it after the fixes |
+| Web Users and invite page, Draft with AI box, accessibility tests | `ticket/x-web` | DONE, merged |
+| Week 4 evidence pages, context token count | `ticket/x-docs` | DONE, merged |
+| AI tests plus 3 bug fixes | `ticket/x-ai` | DONE, merged |
+| Week 5 evidence pages and `OWNER-HANDOVER.md` | `ticket/x-w5` | DONE, merged |
+| Review fixes 1-17 (admin API races, AI store login, vector recall) | `ticket/y-fix` | DONE, merged; findings 4 and the dependency audit NOT fixed, 2 not proven on pgvector 0.8 (see per-finding status below) |
+| Deploy drafts (Dockerfiles, `deploy/`) | `ticket/z-deploy` | DONE, merged; DRAFT, never deployed, images never built |
+| `owner-install/` (CI workflow, skills, 20 eval cases, thresholds change) | `ticket/z-install` | DONE, merged; cases validated in a copy (60 of 60), CI never run on GitHub |
+| A-039 paired run | `ticket/z-paired` | DONE, merged; result: no measurable difference (n=1 per arm) |
+| Week 3 Day 1 evidence refresh | `ticket/w3d1-complete` | DONE, merged |
+| Security review | reviewer | done |
+| Code review | reviewer | done |
+| QA mutation review of the admin API and pgvector store | reviewer | NOT DONE (stopped, no report); the fix worker ran its own 17 mutation proofs instead. Run the real `qa-engineer` review before the first push. |
 
-Remaining merge order: y-fix first (after it passes all checks), then z-deploy, z-install, z-paired. Expect conflicts only in `TASKS.md`, `docs/evidence/INDEX.md` and this file: keep both sides. Re-run the checks table after the last merge.
+Everything above is merged into `integration/week3-clean`. Nothing is pushed.
 
 Plan for later days (after testing): refinements only. Do not start new features until the checks table is green on the final merge.
 
