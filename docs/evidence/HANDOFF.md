@@ -33,7 +33,9 @@ Paste this as your first message in that account:
 - Repo: `D:\Downloads\atlas` (the main folder holds the old `develop`; the work is in git worktrees under `.worktrees/`).
 - Integration branch: `integration/week3-clean`, worktree `D:\Downloads\atlas\.worktrees\integration2`. Last verified commit `0643a9a` (all checks below re-run on it, 2026-12-02), later commits may exist: run `git log --oneline -5` there.
 - Workers use branches `ticket/x-web`, `ticket/x-docs`, `ticket/x-ai`, `ticket/x-w5` (worktrees `.worktrees/x-*`). Merge them into the integration branch only after their checks pass.
-- Nothing is pushed. There is no GitHub repo yet (owner task A-100).
+- GitHub: `https://github.com/shr1-live/Atlas` (PUBLIC, one monorepo for api, ai, web, docs). Remote `origin` is set. On 2026-12-02 the branch `integration/week3-clean` was pushed (commit `4fbf0c8`); later commits are local until pushed again. Branches `ticket/*` other than that are still local only.
+- The remote `main` and `develop01` hold one unrelated starting commit (Apache-2.0 `LICENSE` and a two-line `README.md`) that shares no history with our branches. To make `main` contain our work, open a pull request from `integration/week3-clean` after merging with `git merge origin/main --allow-unrelated-histories` (keep our `README.md`, keep the `LICENSE`), or ask Claude to prepare that merge. Never force-push `main`. The owner merges.
+- Pushing the branch may start the existing GitHub Actions workflow; its eval step runs `run_evals.py --fake-model`, which the runner rejects, so expect that job to fail until `owner-install/github-workflows/ci.yml` replaces it.
 
 ## How to check (all from the integration worktree)
 
