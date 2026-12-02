@@ -28,6 +28,8 @@ To run the tests also install `ai/requirements-test.txt` (pytest and `pgserver`,
 | `ATLAS_TRUSTED_PROXY` | `0` | `1` trusts `X-Forwarded-For`; `0` does not. |
 | `ATLAS_MIN_SCORE` | `0.60` | Retrieval score gate for an answer. |
 | `ATLAS_DAILY_MODEL_ANSWERS` | `3` | Daily cap for model answers. |
+| `ATLAS_AGENT_MAX_STEPS` | `6` | Agent step limit. Whole number from 1 to 20. Read by `agent_config_from_env()` in `ai/atlas_ai/agent/agent.py` (not by `config.py`). A bad value uses 6 and logs one warning. |
+| `ATLAS_AGENT_TIME_LIMIT_S` | `30` | Agent wall-clock limit in seconds. Whole number from 1 to 300. Same function. A bad value uses 30 and logs one warning. |
 | `ATLAS_STORE` | `memory` | `memory` (fake, default) or `pg` (Postgres and pgvector). |
 | `ATLAS_DB_URL` | (host settings only) | Connection string of the LIMITED login role `atlas_ai_svc`, never the owner. Only with `ATLAS_STORE=pg`. |
 | `ATLAS_ORG_ID` | `single-org` | The one organisation this service serves. Core's `GET /me` has no organisation id yet, so the service is single-organisation: every caller and document gets this value, and the store checks it in the access clause (a second organisation needs the scope to carry its own id). |

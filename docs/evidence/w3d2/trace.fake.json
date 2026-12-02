@@ -18,7 +18,13 @@
       },
       "result_size": 1,
       "reason": "needs balance and policy",
-      "note": ""
+      "note": "",
+      "model": "fake",
+      "prompt_version": "intent-agent-v1",
+      "tokens_in": 64,
+      "tokens_out": 23,
+      "latency_ms": 0.021900013089179993,
+      "cost_usd": 0.0
     },
     {
       "step": 1,
@@ -26,7 +32,13 @@
       "arguments": {},
       "result_size": 2,
       "reason": "needs balance and policy",
-      "note": ""
+      "note": "",
+      "model": "fake",
+      "prompt_version": "intent-agent-v1",
+      "tokens_in": 64,
+      "tokens_out": 23,
+      "latency_ms": 0.021900013089179993,
+      "cost_usd": 0.0
     },
     {
       "step": 2,
@@ -34,7 +46,13 @@
       "arguments": {},
       "result_size": 73,
       "reason": "balance and policy found",
-      "note": ""
+      "note": "",
+      "model": "fake",
+      "prompt_version": "intent-agent-v1",
+      "tokens_in": 95,
+      "tokens_out": 39,
+      "latency_ms": 0.010899990797042847,
+      "cost_usd": 0.0
     }
   ]
 }

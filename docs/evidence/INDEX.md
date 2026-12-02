@@ -5,7 +5,7 @@ Updated 2026-12-01. Status words as in `LEARNING-MAP.md`: Built, Reused, Studied
 | Day | Topic | Page | Status |
 |---|---|---|---|
 | W3 D1 | MCP fundamentals | [w3d1.md](w3d1.md) | Partial: stdio server, 3 read-only tools, 85 MCP tests (5 threat-tagged) and a real stdio call log with fakes built; Inspector CLI worked only against the fake launcher; resources and prompts studied; HTTP transport cut (D-048). |
-| W3 D2 | Agent fundamentals | [w3d2.md](w3d2.md) | Partial: agent loop built and tested with a fake model; real Gemini trace planned (A-007) |
+| W3 D2 | Agent fundamentals | [w3d2.md](w3d2.md) | Partial: agent loop, model interface, per-step logging, per-step model fields in the trace and environment-driven limits built with a fake model (269 tests: agent 90, llm 28, edges 123, step logging and limits 28; full suite 712 passed, 139 skipped), refreshed 2026-12-02; real Gemini trace is the Gap (A-007) |
 | W3 D3 | Workflow orchestration | [w3d3.md](w3d3.md) | Partial: fixed 4-node graph built; local wiring proven by `scripts/e2e_local.py` (see W5 wiring), no hosted run |
 | W3 D4 | Human approval and security | [w3d4.md](w3d4.md) | Partial: approval, audit and threat tests built; see [threat-suite.md](threat-suite.md) |
 | W3 D5 | Agent quality, proposal | [w3d5.md](w3d5.md) | Partial: 40-case eval and fake-model gate built; no real-model run; proposal not approved by a mentor |
