@@ -76,7 +76,7 @@ jobs:
             echo "found=false" >> "$GITHUB_OUTPUT"
             echo "No api/Atlas.sln yet: skipping."
           fi
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/setup-dotnet@v6
         if: steps.has.outputs.found == 'true'
         with:
           dotnet-version: "10.0.x"
