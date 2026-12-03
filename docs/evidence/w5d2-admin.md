@@ -1,6 +1,6 @@
 # W5 D2 evidence: admin API (invites and user status)
 
-Written 2026-12-01 on branch `ticket/w7-adminapi`. All emails are synthetic (`example.com`). No secret is used or stored.
+Written 2026-12-01 on branch `ticket/w7-adminapi`; status lines refreshed 2026-12-03 on `ticket/n-w45` (`dotnet test api/Atlas.sln` with Postgres: 214 passed, 0 failed, 0 skipped). All emails are synthetic (`example.com`). No secret is used or stored.
 
 ## What was built
 
@@ -29,13 +29,13 @@ Routes (all under `/api/v1`, code in `api/Atlas.Api/Endpoints/AdminEndpoints.cs`
 
 See the TASKS.md line for exact counts. Threat tests (`Category=Threat`): non-admin 403 on all five routes (employee and manager), no token gives 401, token never returned again (list, audit route, users list), other-org invite and user give 404 and stay unchanged, self disable refused and audited, only `status` can be patched, accept refuses a wrong token, wrong email, missing email and an expired invite with the same 404, accept never overwrites an existing account. Postgres tests: the AI role has no privilege of any kind on both tables (`has_table_privilege`), RLS is on, only the hash is stored, and four parallel accepts of one token create exactly one person.
 
-## Not proven
+## Not proven (open gaps)
 
 - Real Supabase: the accept route was tested with locally minted JWTs that carry an `email` claim. A real Supabase magic link token has not been used, and whether Supabase puts the same lower-cased email in the claim is assumed from its documentation, not observed.
-- The "last active admin cannot be disabled" guard is in the code, but over HTTP it cannot be reached one request at a time (the caller is always another active admin). It protects only a race of two admins disabling each other at the same instant, and that race is NOT tested and not serialized at database level.
-- No e-mail is sent (v1). The invite link must be built by the web from the token; the web page that calls these routes is not part of this ticket.
+- The "last active admin cannot be disabled" guard cannot be reached over HTTP one request at a time (the caller is always another active admin). It protects a race of two admins disabling each other at the same instant. Since the hardening below, that race is serialized with an advisory lock per organisation and has a test (`AdminHardeningTests.Finding6_two_admins_disabling_each_other_never_leave_the_organisation_without_an_active_admin`, runs on Postgres).
+- No e-mail is sent (v1). The invite link must be built by the web from the token; the web page that calls these routes (`web/src/pages/AdminUsers.tsx`) was added later; it runs in mock mode only and has no browser or axe run.
 - No rate limit on `POST /invites/accept` (ADR-0027 is not applied to the API yet); the token has 256 bits so guessing is not realistic, but there is no throttle.
-- Pagination: the lists return all rows of the org with `next_cursor` null (small org assumed).
+- Pagination: this first version returned all rows with `next_cursor` null; the hardening below added `limit` and `cursor`.
 
 ## Hardening after review (2026-12-01, branch ticket/y-fix)
 
