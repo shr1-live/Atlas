@@ -1,6 +1,6 @@
 # Atlas product
 
-Owner: shr1-live. Last updated: 2026-11-30. Update when: scope, roles or success criteria change.
+Owner: shr1-live. Last updated: 2026-12-03. Update when: scope, roles or success criteria change.
 
 This document follows `plan/01-product-and-scoring.md` and `plan/00-master-plan.md`. It describes the plan. It does not say the product is built. See `evidence/LEARNING-MAP.md` for status.
 
@@ -101,7 +101,7 @@ Never cut: approval and "AI cannot approve", server-side roles and departments, 
 
 ## Capstone proposal (planned)
 
-The proposal goes to the mentor at W3 D5. The owner reviews it. It is not approved yet.
+The proposal goes to the mentor at W3 D5. The full draft is `PROPOSAL.md` (problem, users, MUST/SHOULD/COULD, success criteria, risks). The owner reviews it. It is not sent or approved yet.
 
 | Part | Plan |
 |---|---|
