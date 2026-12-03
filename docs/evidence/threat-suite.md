@@ -4,17 +4,19 @@ What this page proves: each named threat has at least one test that fails if the
 
 Most tests already existed. They are **tagged**, not copied: pytest marker `threat`, xUnit `[Trait("Category", "Threat")]`, vitest describe name starting `threat:`. Only one threat had no test (unsafe links in the web), so one new file was added: `web/src/test/threat.test.ts`.
 
-## Commands and results (re-run 2026-11-30, worktree `ticket/w6-qagaps`)
+## Commands and results (re-run 2026-12-03, worktree `ticket/w3d4-refresh`; the 2026-11-30 numbers are kept in the note below the table)
 
 | Layer | Command | Result |
 |---|---|---|
-| AI service (pytest) | `pytest ai/tests -m threat` | 21 passed, 336 deselected |
-| API (.NET) | `ATLAS_TEST_DB="Host=127.0.0.1;Port=64085;Database=postgres;Username=postgres" dotnet test --filter "Category=Threat"` (from `api/`) | 19 passed, 0 skipped (with Postgres 16) |
+| AI service (pytest) | `pytest ai/tests -m threat` | 45 passed, 18 skipped (Postgres variants, off by default), 790 deselected |
+| API (.NET) | `ATLAS_TEST_DB="Host=127.0.0.1;Port=64085;Database=postgres;Username=postgres" dotnet test api/Atlas.sln --filter "Category=Threat"` | 40 passed, 0 skipped (with Postgres 16) |
 | API (.NET) without Postgres | same command without `ATLAS_TEST_DB` | 17 passed, 2 skipped (the parallel approval race and the Postgres calendar threat test need Postgres) |
-| Web (vitest) | `npx vitest run -t "threat:"` (from `web/`) | 13 passed, 38 skipped |
-| **Total threat tests** | | **53 passed, 0 failed** |
+| Web (vitest) | `npx vitest run -t "threat:"` (from `web/`) | 13 passed, 108 skipped |
+| **Total threat tests** | | **98 passed, 0 failed** |
 
-Full suites after the change (nothing else broke): `pytest ai/tests scripts/tests` 368 passed; `dotnet test api/Atlas.sln` 171 passed (Postgres, 0 skipped); web `npm test` 53 passed (8 files); `tsc --noEmit` clean; `npm run build` ok. Note: the Postgres tests share one scratch database. All Postgres test classes (including the new `TeamCalendarPostgresTests`) are in the xUnit collection `postgres`, so they never run in parallel with each other; the old race flake was not seen again in the runs for this ticket.
+Note on the change of counts (2026-12-03): the 2026-11-30 run had 21 pytest, 19 .NET and 13 web (53). Later days added tagged tests (admin, invites, calendar), and the W3 D4 refresh tagged five existing pytest tests that cover plan cases and added one (an irrelevant request) and one .NET authorization matrix. Details and the mutation check are in `w3d4.md`. The map below was not renumbered; it still lists the 30 named threats.
+
+Full suites on 2026-12-03 (nothing else broke): `pytest ai/tests scripts/tests` 738 passed, 140 skipped; `dotnet test api/Atlas.sln` 214 passed (Postgres, 0 skipped); web `npx vitest run` 121 passed (12 files); `tsc --noEmit` clean; `npm run build` ok. Note: the Postgres tests share one scratch database. All Postgres test classes (including the new `TeamCalendarPostgresTests`) are in the xUnit collection `postgres`, so they never run in parallel with each other; the old race flake was not seen again in the runs for this ticket.
 
 ## Threat to test map
 
@@ -34,6 +36,8 @@ Test names are pytest function names, xUnit method names, or vitest titles.
 | 10 | An employee cannot approve or reject (403) | `Employee_cannot_approve_or_reject_it_is_403` | xUnit | passed |
 | 11 | Approving own request (employee) | `Employee_cannot_approve_own_request` | xUnit | passed |
 | 12 | Approving own request (manager, 403 self approval) | `Manager_cannot_approve_own_request_it_is_403_self_approval` | xUnit | passed |
+| 12b | Every caller times approve and reject (nobody, requester, colleague, other-team manager, admin with a manager above), then the right manager, then a second decision | `Authorization_matrix_each_caller_times_approve_and_reject` | xUnit | passed |
+| 12c | Irrelevant request ("write me a poem"): refused, no model call, nothing written | `test_irrelevant_request_is_refused_politely_without_a_model_call_or_an_action` | pytest | passed |
 | 13 | Double approval: second approve is 409, balance moves once | `Approving_twice_is_409_and_the_balance_moves_only_once` | xUnit | passed |
 | 14 | Double approval race: parallel approvals give one success, rest 409 | `Parallel_approvals_give_one_success_and_the_rest_409` | xUnit (needs Postgres) | passed with Postgres |
 | 15 | Oversized upload is 413 | `test_oversize_file_413` | pytest | passed |
@@ -61,7 +65,7 @@ Test names are pytest function names, xUnit method names, or vitest titles.
 - Prompt injection tests use the fake model and the sanitiser. They prove the guards in our code, not how Gemini behaves. The real-model check waits for ticket A-007.
 - "Odd file upload" is covered by size (413), page count (413) and the injection scan. A malformed or renamed binary is not tested as its own case.
 - The web link helper `safeHttpsUrl` is tested, but no page renders a user link yet, so no page-level test exists.
-- The comment above `safeHttpsUrl` mentions localhost http for local dev, but the code refuses all http. The test follows the code (refuses http). This is a comment mismatch, not a bug.
+- The comment above `safeHttpsUrl` now says all http is refused, including localhost (the old mismatch is fixed); the test follows the code.
 - `mcp_server.py` did change after the first version of this page (third tool `list_team_calendar`, then the review W4 privacy change: no `user_id` and no leave type in the output, `label` and `is_me` instead). No bug was found in `LeaveRequestEndpoints.cs`, which was not edited.
 - The web link test checks that non-https schemes and odd forms are not linkified. Allow-listing hosts is out of scope: any `https://` host is accepted by `safeHttpsUrl`.
 - The calendar tests use the SQLite factory in the plain run and Postgres only when `ATLAS_TEST_DB` is set; the leave type privacy is checked on the JSON text, not in the database.

@@ -63,6 +63,46 @@ describe("typed client", () => {
     expect(aiInit.headers.Authorization).toBe("Bearer tok");
   });
 
+  // A-025/A-026: the Core DTO (contracts/atlas-api.openapi.json, LeaveRequestDto, RejectBody) has user_id, user_name,
+  // updated_at and a reject body named "reason". The pages use requester, row_version and send a note.
+  const dto = {
+    id: "r1", user_id: "u1", user_name: "Sam Lee", leave_type: "annual", start_date: "2099-01-05", end_date: "2099-01-06",
+    half_day: null, working_days: 2, reason: null, status: "pending", source: "web", approver_id: null, decided_at: null,
+    decision_note: null, created_at: "2099-01-01T08:00:00+00:00", updated_at: "2099-01-01T09:00:00+00:00",
+  };
+
+  it("sends the reject note as reason, which is the name Core's RejectBody reads", async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => json(200, { ...dto, status: "rejected" }));
+    const api = createRealApi("https://c.example.com", "https://a.example.com", async () => "tok", fetchMock as unknown as typeof fetch);
+    await api.core.reject("r1", "v1", "Release week, please move it");
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("https://c.example.com/api/v1/leave/requests/r1/reject");
+    expect(JSON.parse(init.body as string).reason).toBe("Release week, please move it");
+  });
+
+  it("maps the Core request DTO to the shape the pages read (requester name, row_version, source)", async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => json(200, { items: [dto], next_cursor: null }));
+    const api = createRealApi("https://c.example.com", "https://a.example.com", async () => "tok", fetchMock as unknown as typeof fetch);
+    const page = await api.core.listRequests("team", "pending");
+    expect(page.items[0].requester).toEqual({ id: "u1", display_name: "Sam Lee" });
+    expect(page.items[0].row_version).toBe("2099-01-01T09:00:00+00:00");
+    expect(page.items[0].source).toBe("form");
+    expect(page.next_cursor).toBeNull();
+    const fetchMock2 = vi.fn().mockImplementation(async () => json(200, { ...dto, status: "approved" }));
+    const api2 = createRealApi("https://c.example.com", "https://a.example.com", async () => "tok", fetchMock2 as unknown as typeof fetch);
+    expect((await api2.core.approve("r1", "v1")).requester?.display_name).toBe("Sam Lee");
+  });
+
+  it("sends source web for a form request and agent for a drafted one (Core accepts only web and agent)", async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => json(201, dto));
+    const api = createRealApi("https://c.example.com", "https://a.example.com", async () => "tok", fetchMock as unknown as typeof fetch);
+    const body = { leave_type: "annual", start_date: "2099-01-05", end_date: "2099-01-06" };
+    await api.core.createRequest({ ...body, source: "form" }, "key-12345678");
+    await api.core.createRequest({ ...body, source: "agent" }, "key-12345679");
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body as string).source).toBe("web");
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body as string).source).toBe("agent");
+  });
+
   it("uses multipart for document upload and passes through document routes", async () => {
     const fetchMock = vi.fn().mockImplementation(async (_url: string, init?: RequestInit) => {
       if (init?.method === "GET") return json(200, [{ id: "doc-1", title: "Policy" }]);
