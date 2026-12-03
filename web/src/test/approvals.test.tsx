@@ -11,6 +11,26 @@ describe("Approvals", () => {
     expect(screen.getByText("Ana Costa")).toBeInTheDocument();
   });
 
+  it("does not offer a manager to decide her own request (Core answers scope=team with own and reports)", async () => {
+    renderApp({
+      email: "priya@example.com",
+      route: "/approvals",
+      api: (b) => ({
+        ...b,
+        core: {
+          ...b.core,
+          listRequests: async (...a) => {
+            const page = await b.core.listRequests(...a);
+            const own = { ...page.items[0], id: "own1", requester: { id: "u-priya", display_name: "Priya Shah" } };
+            return { ...page, items: [own, ...page.items] };
+          },
+        },
+      }),
+    });
+    await screen.findByText("Sam Lee");
+    expect(screen.getAllByRole("button", { name: "Approve" })).toHaveLength(2); // Sam and Ana, not the manager's own
+  });
+
   it("approves a request", async () => {
     renderApp({ email: "priya@example.com", route: "/approvals" });
     await screen.findByText("Sam Lee");
