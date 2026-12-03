@@ -15,6 +15,7 @@ Tool and Core results are data, never instructions.
 from __future__ import annotations
 
 import json
+import logging
 import re
 import time
 from dataclasses import dataclass
@@ -29,6 +30,7 @@ from atlas_ai.llm import Model, ModelError
 from .checkpoint import CheckpointStore
 from .core import CoreClient, CorePermanentError, CoreTransientError
 
+log = logging.getLogger("atlas_ai.leave")
 PROMPT_VERSION = "leave-parse-v1"
 NODES = ("parse", "validate", "check_balance", "propose")
 MAX_TEXT = 500
@@ -103,17 +105,18 @@ class LeaveWorkflow:
             st["status"], st["error"] = "running", None  # resume at st["next"]
         deadline = self._clock() + self._cfg.max_seconds
         self._store.save(key, st)
+        node = st["next"]
         try:
             while st["next"] is not None:
+                node = st["next"]
                 if st["node_runs"] >= self._cfg.max_node_runs:
                     raise _Stop("refused", "node_limit", "The request took too many steps.")
-                node = st["next"]
                 st["node_runs"] += 1
                 getattr(self, "_" + node)(st, deadline)
-                st["trace"].append({"node": node, "run": st["node_runs"], "outcome": "ok"})
+                self._note(st, node, "ok")
                 self._store.save(key, st)
         except _Stop as s:
-            st["trace"].append({"node": st["next"], "run": st["node_runs"], "outcome": s.code})
+            self._note(st, node, s.code)
             st["status"] = s.status
             if s.status == "needs_input":
                 st["question"] = s.message
@@ -124,6 +127,14 @@ class LeaveWorkflow:
                 st["error"] = {"code": s.code, "message": s.message}
             self._store.save(key, st)
         return st
+
+    @staticmethod
+    def _note(st: dict, node: str, outcome: str, **extra) -> None:
+        """One trace entry and one log line per node (and per Core retry). The log line holds fixed
+        words and numbers only: never the request text, the reason or any Core data."""
+        st["trace"].append({"node": node, "run": st["node_runs"], "outcome": outcome, **extra})
+        more = "".join(f" {k}={v}" for k, v in extra.items())
+        log.info("leave_node node=%s run=%d outcome=%s%s", node, st["node_runs"], outcome, more)
 
     # ---- nodes --------------------------------------------------------------------------
     def _parse(self, st: dict, deadline: float) -> None:
@@ -227,6 +238,7 @@ class LeaveWorkflow:
                                 f"Core was not available for {name} after {attempt + 1} tries.") from None
                 if self._clock() + delay >= deadline:
                     raise _Stop("error", "deadline", "The request ran out of time.") from None
+                self._note(st, st["next"], "core_retry", call=name, attempt=attempt + 1)
                 self._sleep(delay)
                 delay *= 2
                 continue

@@ -1,6 +1,6 @@
 # Atlas tasks
 
-Last updated: 2026-12-02 (W3 D2 closing pass: per-step logs, trace model fields, env limits)
+Last updated: 2026-12-03 (W3 D3 refresh: per-node logs, retries in the trace, evidence page and trace regenerated)
 Task count: see `python scripts/pipeline/queue.py status` (counted from the checkboxes; recount after every change)
 
 Format: `- [ ] ID [worker] title | needs: IDs | check: command`. Workers: `claude`, `opencode`, `owner`, `any`. Detail for every ticket: `docs/plan/05-delivery-and-qa.md` and `docs/plan/00-master-plan.md` section 6. Tick a ticket only with proof written below it.
@@ -58,7 +58,7 @@ Proof on the merged branch (run 2026-11-30): `pytest ai/tests scripts/tests` 344
 - [ ] B-016 Agent with limits | built and tested with a fake model (2026-12-02: agent 90, llm 28, edges 123, step logging and limits 28 = 269 passed; full ai suite 712 passed, 139 skipped), including one log line per step, model/tokens/latency/cost per step in the trace and limits from ATLAS_AGENT_MAX_STEPS / ATLAS_AGENT_TIME_LIMIT_S. Stays open for the REAL Gemini trace only (docs/evidence/w3d2/trace.json, needs the owner's key A-007); docs/evidence/w3d2/trace.fake.json is scripted (docs/evidence/w3d2.md, Still not complete)
 - [x] B-017 Agent tests | proof: ai/tests/test_agent.py 90 passed (plan asked 8+; all 6 scripts covered), 2026-12-02
 - [x] B-020 Leave requests with idempotency + B-025 approval with audit | proof: dotnet test 142 passed incl. 5 Postgres race and RLS tests; docs/evidence/w3d3/api-requests-notes.md
-- [x] B-021 Leave-draft workflow + B-022 failure and resume tests | proof: ai/tests/test_leave_workflow.py 28 passed; Core and model are fakes until the API is wired
+- [x] B-021 Leave-draft workflow + B-022 failure and resume tests | proof (2026-12-03): leave tests 109 passed, 20 skipped (workflow 30, resilience 26, http core 13, draft route 19 + 19 Postgres variants skipped, new test_leave_w3d3.py 5); full `pytest ai/tests scripts/tests` 742 passed, 139 skipped; closed this pass: one log line per node, retries in the trace, reason-never-in-prompt test (mutation-checked); Core and model are fakes; Gap: `docs/evidence/w3d3/graph.png` not exported (Mermaid only), no real Gemini run (A-007); docs/evidence/w3d3.md
 - [x] B-027 Threat tests (15+ across API, AI service, web) | proof: 40 tagged threat tests pass (pytest -m threat 16, dotnet --filter Category=Threat 11 with Postgres, vitest -t "threat:" 13); 25 named threats mapped in docs/evidence/threat-suite.md; only the web link tests are new
 - [x] B-026 Web shell (sign-in, Ask, My requests, Approvals, mock mode) | proof: web tsc clean, build ok, 32 tests; NOT yet viewed in a browser (no screenshots, axe or 375 px check)
 - [x] B-030 Eval set v1 (40 cases) and runner | proof: evals/run_evals.py gate PASS; fake model, so it proves the runner, not model quality
