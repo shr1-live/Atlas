@@ -257,11 +257,12 @@ def test_balance_is_asked_for_the_year_of_the_start_date():
     assert core.balance_years == [2027]
 
 
-def test_balance_year_follows_the_start_date_across_a_year_end():
+def test_range_across_a_year_end_is_refused_like_core_does():
+    # Core answers 400 crosses_year on Send, so the draft refuses it (QA review W3) and asks nothing of Core.
     core = FakeCore()
     r = wf(FakeModel([form(start_date="2026-12-30", end_date="2027-01-05")]), core).run("k-year2", "x")
-    assert r["status"] == "done"
-    assert core.balance_years == [2026]
+    assert r["status"] == "refused" and r["refusal"]["code"] == "crosses_year"
+    assert core.balance_years == []
 
 
 def test_repeated_run_same_key_returns_same_proposal_without_new_calls():
