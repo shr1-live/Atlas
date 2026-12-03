@@ -7,7 +7,7 @@ Date: 2026-12-03. Branch `ticket/n-audit`. Network was available (advisory datab
 | Stack | Tool | Findings | Fixed | Not fixed |
 |---|---|---|---|---|
 | Python `ai/` | pip-audit 2.10.1 | 0 | n/a | n/a |
-| Web `web/` | `npm audit --omit=dev` | 2 packages (1 high, 1 moderate), 4 advisories, all one root cause: `react-router` 6.30.6 | 0 | all (fix needs a major upgrade to v7) |
+| Web `web/` | `npm audit --omit=dev` | 2 packages (1 high, 1 moderate), 4 advisories, all one root cause: `react-router` 6.30.6 | 4 | 0 (fixed on branch `ticket/n-rr7` by upgrading to react-router-dom 7.18.7) |
 | API `api/` | `dotnet list package --vulnerable --include-transitive` | 0 | n/a | n/a |
 
 No dependency file was changed, so no test suite had to be re-run.
@@ -45,3 +45,11 @@ Nothing. There was no safe patch-level bump to make.
 
 - Transitive packages of `ai/requirements-agent.txt` (see above) and of `requirements-test.txt` (only pinned entries checked).
 - Docker base images in `ai/Dockerfile`, `api/Dockerfile` and `deploy/` (never built, not scanned).
+
+## Update: react-router 7 upgrade (branch `ticket/n-rr7`)
+
+`web/` was upgraded from react-router-dom 6.30.6 to 7.18.7 (`npm install react-router-dom@^7`; `react-router` 7.18.7 comes with it). React 18.3 stays: react-router 7 declares peer `react >=18`, and needs Node >=20 (Node 24.18 used here). The app stays a plain SPA (`BrowserRouter`, `Routes`, `Route`, `NavLink`, `Navigate`, still imported from `react-router-dom`); no source change was needed.
+
+Results after the upgrade: `npx tsc --noEmit` clean, `npx vitest run` 12 files and 122 tests passed, `npm run build` passed, `npm audit --omit=dev` found 0 vulnerabilities. All four react-router advisories above are closed.
+
+Remaining (dev-only, not shipped, not in `--omit=dev`): full `npm audit` still lists 6 dev-tool advisories in `vitest`, `vite` and `esbuild` (dev server and test runner); fixing them needs breaking major bumps (vitest 5, vite 8) and is left for a separate ticket.
