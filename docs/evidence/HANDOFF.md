@@ -71,7 +71,7 @@ The scratch Postgres (port 64085, data folder `D:\Temp\atlas-pg-test`) dies when
 | Week 4 evidence pages, context token count | `ticket/x-docs` | DONE, merged |
 | AI tests plus 3 bug fixes | `ticket/x-ai` | DONE, merged |
 | Week 5 evidence pages and `OWNER-HANDOVER.md` | `ticket/x-w5` | DONE, merged |
-| Review fixes 1-17 (admin API races, AI store login, vector recall) | `ticket/y-fix` | DONE, merged; findings 4 and the dependency audit NOT fixed, 2 not proven on pgvector 0.8 (see per-finding status below) |
+| Review fixes 1-17 (admin API races, AI store login, vector recall) | `ticket/y-fix` | DONE, merged; finding 4 NOT fixed, the dependency audit is done but its react-router finding is open, 2 not proven on pgvector 0.8 (see per-finding status below) |
 | Deploy drafts (Dockerfiles, `deploy/`) | `ticket/z-deploy` | DONE, merged; DRAFT, never deployed, images never built |
 | `owner-install/` (CI workflow, skills, 20 eval cases, thresholds change) | `ticket/z-install` | DONE, merged; cases validated in a copy (60 of 60), CI never run on GitHub |
 | A-039 paired run | `ticket/z-paired` | DONE, merged; result: no measurable difference (n=1 per arm) |
@@ -124,7 +124,7 @@ Security review (same day) added these. Items 1 and 7 above are confirmed by it 
 16. MINOR. Accept should also require `email_verified == true` in the token, or document that Supabase enforces confirmation.
    **Status: FIXED (`Finding16_accept_needs_a_verified_email_in_the_token`, `Finding16_the_claim_is_also_read_from_user_metadata_as_supabase_sends_it`; red when the check is removed). Flag `Admin:RequireEmailVerified` (default true) documented in `docs/evidence/w5d2-admin.md`. Not tested: the flag set to false (no test factory override).**
 17. MINOR. Move `pgserver` out of `ai/requirements-service.txt` into a test requirements file; `fk_invites_created_by` should not cascade on delete (Restrict or SetNull); run a dependency audit on the new packages (not done).
-   **Status: FIXED for pgserver (moved to `ai/requirements-test.txt`, `ai/README.md` updated) and for the foreign key (Restrict via the new migration; `Finding17_a_person_who_created_invites_cannot_be_deleted_so_the_invites_do_not_vanish` passes, but was not mutated). NOT FIXED: the dependency audit of the new packages (no network audit run).**
+   **Status: FIXED for pgserver (moved to `ai/requirements-test.txt`, `ai/README.md` updated) and for the foreign key (Restrict via the new migration; `Finding17_a_person_who_created_invites_cannot_be_deleted_so_the_invites_do_not_vanish` passes, but was not mutated). Dependency audit RUN on 2026-12-03 (`docs/evidence/dependency-audit.md`): Python 0 findings (transitive packages of `requirements-agent.txt` not audited, the run hung), API 0 findings, web 4 advisories in `react-router` 6.30.6 (high), NOT fixed because the fix is the major upgrade to React Router 7 (needs its own ticket).**
 
 The QA reviewer is still running; add its findings here when it reports.
 

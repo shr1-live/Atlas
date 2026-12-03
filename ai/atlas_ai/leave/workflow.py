@@ -181,6 +181,12 @@ class LeaveWorkflow:
             raise _Stop("refused", "in_the_past", "The start date is in the past.")
         if (e - s).days + 1 > MAX_DAYS:
             raise _Stop("refused", "too_long", f"A request can cover at most {MAX_DAYS} days.")
+        # The same rules Core applies on Send, so the draft never proposes what Core would refuse.
+        if s.year != e.year:
+            raise _Stop("refused", "crosses_year",
+                        "A request must stay inside one calendar year. Please send two requests.")
+        if f["half_day"] and s != e:
+            raise _Stop("refused", "half_day_one_day", "A half day is one single day.")
         st["next"] = "check_balance"
 
     def _check_balance(self, st: dict, deadline: float) -> None:
@@ -190,6 +196,8 @@ class LeaveWorkflow:
         days = wd.get("working_days") if isinstance(wd, dict) else None
         if isinstance(days, bool) or not isinstance(days, (int, float)) or days < 0:
             raise _Stop("error", "bad_core_reply", "Core sent an unexpected working-days reply.")
+        if days <= 0:
+            raise _Stop("refused", "no_working_days", "There is no working day in this range.")
         # The balance of the YEAR OF THE START DATE (Core defaults to the current year, which is wrong
         # for a request in next year).
         year = _iso(f["start_date"]).year

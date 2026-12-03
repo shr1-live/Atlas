@@ -21,11 +21,12 @@ export function Approvals() {
   const load = useCallback(async () => {
     setError(null);
     try {
-      setItems((await api.core.listRequests("team", "pending")).items);
+      // Core answers scope=team with the manager's own requests too; she can never decide those (403 self_approval).
+      setItems((await api.core.listRequests("team", "pending")).items.filter((r) => r.requester?.id !== me.id));
     } catch (e) {
       setError(e);
     }
-  }, [api]);
+  }, [api, me.id]);
 
   useEffect(() => {
     if (me.role === "manager") void load();
