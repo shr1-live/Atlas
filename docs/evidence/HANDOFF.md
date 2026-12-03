@@ -31,7 +31,7 @@ Paste this as your first message in that account:
 ## Where the code is
 
 - Repo: `D:\Downloads\atlas` (the main folder holds the old `develop`; the work is in git worktrees under `.worktrees/`).
-- Integration branch: `integration/week3-clean`, worktree `D:\Downloads\atlas\.worktrees\integration2`. Last verified commit `3bf158b` (Python re-run on it 2026-12-02; .NET, web and e2e last re-run on `0643a9a`, only Python and docs changed since), later commits may exist: run `git log --oneline -5` there.
+- Integration branch: `integration/week3-clean`, worktree `D:\Downloads\atlas\.worktrees\integration2`. Last verified commit `86edd8e` (all checks below re-run on it, 2026-12-03)
 - Workers use branches `ticket/x-web`, `ticket/x-docs`, `ticket/x-ai`, `ticket/x-w5` (worktrees `.worktrees/x-*`). Merge them into the integration branch only after their checks pass.
 - GitHub: `https://github.com/shr1-live/Atlas` (PUBLIC, one monorepo for api, ai, web, docs). Remote `origin` is set. On 2026-12-02 the branch `integration/week3-clean` was pushed (commit `4fbf0c8`); later commits are local until pushed again. Branches `ticket/*` other than that are still local only.
 - The remote `main` and `develop01` hold one unrelated starting commit (Apache-2.0 `LICENSE` and a two-line `README.md`) that shares no history with our branches. To make `main` contain our work, open a pull request from `integration/week3-clean` after merging with `git merge origin/main --allow-unrelated-histories` (keep our `README.md`, keep the `LICENSE`), or ask Claude to prepare that merge. Never force-push `main`. The owner merges.
@@ -41,11 +41,11 @@ Paste this as your first message in that account:
 
 | Check | Command | Last known result |
 |---|---|---|
-| Python (default suite) | `D:/Temp/atlas-venv/Scripts/python.exe -m pytest ai/tests scripts/tests -q` | 737 passed, 139 skipped (Postgres variants) |
+| Python (default suite) | `D:/Temp/atlas-venv/Scripts/python.exe -m pytest ai/tests scripts/tests -q` | 751 passed, 140 skipped (Postgres variants), 2026-12-03 |
 | Python with Postgres variants | set `ATLAS_TEST_PG=1`, same command (10+ minutes) | worker reported 589 passed |
 | Threat tests | `python -m pytest ai/tests -m threat -q`, `dotnet test api/Atlas.sln --filter Category=Threat`, `cd web && npx vitest run -t "threat:"` | 22 Python (re-run), .NET and web counts from the QA-gaps worker |
-| .NET | `ATLAS_TEST_DB="Host=127.0.0.1;Port=64085;Database=postgres;Username=postgres" dotnet test api/Atlas.sln` | 213 passed |
-| Web | `cd web && npx tsc --noEmit && npx vitest run && npm run build` | 115 passed, build ok |
+| .NET | `ATLAS_TEST_DB="Host=127.0.0.1;Port=64085;Database=postgres;Username=postgres" dotnet test api/Atlas.sln` | 214 passed, 2026-12-03 |
+| Web | `cd web && npx tsc --noEmit && npx vitest run && npm run build` | 121 passed, build ok, 2026-12-03 |
 | Local end to end | same env var, `python scripts/e2e_local.py` | 48 of 48 steps |
 | Docs | `python scripts/docs_check.py` and `python scripts/check-context.py` | PASS |
 | Eval gate | `python evals/run_evals.py` (restore `evals/results` afterwards with `git restore evals/results`) | 40 of 40, fake model only |
