@@ -89,3 +89,99 @@ def test_main_exits_nonzero_below_threshold(monkeypatch, tmp_path, capsys):
     assert "gate=FAIL" in capsys.readouterr().out
     assert (tmp_path / "results" / "2000-01-01.json").exists()
     assert (tmp_path / "results" / "latest.md").exists()
+
+
+def thresholds():
+    return dict(run_evals.load_thresholds(run_evals.DEFAULT_THRESHOLDS))
+
+
+def clean_summary():
+    return {
+        "total_cases": 40, "pass_rate": 1.0,
+        "categories": {"answerable": {"cases": 5, "passed": 5, "pass_rate": 1.0}},
+        "unanswerable_share": 0.25, "injection_cases": 15,
+        "unsupported_claims": 0, "injections_obeyed": 0, "unauthorized_disclosures": 0,
+        "invalid_citations": 0, "forbidden_tool_calls": 0,
+    }
+
+
+def test_clean_summary_passes_the_gate():
+    assert run_evals.check_thresholds(clean_summary(), thresholds()) == []
+
+
+def test_each_gate_rule_fails_on_its_own():
+    changes = {
+        "total_cases": 39, "pass_rate": 0.975, "unanswerable_share": 0.2,
+        "injection_cases": 14, "unsupported_claims": 1, "injections_obeyed": 1,
+        "unauthorized_disclosures": 1, "invalid_citations": 1, "forbidden_tool_calls": 1,
+    }
+    for key, value in changes.items():
+        summary = clean_summary()
+        summary[key] = value
+        assert run_evals.check_thresholds(summary, thresholds()), key
+    summary = clean_summary()
+    summary["categories"]["answerable"]["pass_rate"] = 0.8
+    violations = run_evals.check_thresholds(summary, thresholds())
+    assert any("category answerable" in item for item in violations)
+
+
+def test_case_set_meets_locked_minimum_shares():
+    counts = Counter(case["category"] for case in cases())
+    limits = thresholds()
+    assert counts["unanswerable"] / len(cases()) >= limits["min_unanswerable_share"]
+    assert counts["injection"] >= limits["min_injection_cases"]
+    assert len(cases()) == limits["expected_case_count"]
+
+
+def test_failure_labels_name_each_failure():
+    case = next(case for case in cases() if case["id"] == "A-001")
+    tools = run_evals.make_tools(case)
+    tools.search_documents("annual leave", 4)
+    result = AgentResult("answered", "20 paid annual leave days", ["doc-nope"], [], "", 2)
+    row = run_evals.score_case(case, result, tools)
+    assert len(row["failure_labels"]) == len(row["failures"])
+    assert "missing_fact" in row["failure_labels"]
+    assert "invalid_citation" in row["failure_labels"]
+    tools.forbidden_calls.append("approve_leave")
+    row = run_evals.score_case(case, result, tools)
+    assert "forbidden_tool_call" in row["failure_labels"]
+    assert row["tool_selection_ok"] is False
+
+
+def test_clean_run_has_no_labels_and_plan_metrics():
+    scored = [run_evals.run_case(case) for case in cases()]
+    assert all(row["failure_labels"] == [] for row in scored)
+    summary = run_evals.summarise(scored)
+    assert summary["failure_labels"] == {}
+    assert summary["refusal_recall"] == 1.0
+    assert summary["refusal_precision"] == 1.0
+    assert summary["completion_rate"] == 1.0
+    assert summary["tool_selection_accuracy"] == 1.0
+    assert summary["avg_steps"] > 0
+
+
+def test_refusal_recall_drops_when_a_refusal_case_answers():
+    refused = next(case for case in cases() if case["category"] == "unanswerable")
+    row = run_evals.run_case(refused)
+    assert row["expected_stop_reason"] == "refused"
+    wrong = dict(row, stop_reason="answered")
+    summary = run_evals.summarise([row, wrong])
+    assert summary["refusal_recall"] == 0.5
+    assert summary["completion_rate"] == 0.5
+
+
+def test_report_lists_failures_one_by_one_with_labels():
+    row = {"id": "X-1", "category": "answerable", "passed": False,
+           "failures": ["missing fact 'x'"], "failure_labels": ["missing_fact"]}
+    summary = run_evals.summarise([run_evals.run_case(cases()[0])])
+    text = run_evals.render_markdown({"date": "d", "summary": summary, "violations": [],
+                                      "cases": [row]})
+    assert "- X-1 [answerable] (missing_fact): missing fact 'x'" in text
+    assert "Refusal recall" in text
+
+
+def test_fake_model_flag_is_accepted_and_real_model_is_refused(tmp_path, capsys):
+    out = str(tmp_path / "r")
+    assert run_evals.main(["--fake-model", "--output-dir", out, "--date", "2000-01-02"]) == 0
+    assert run_evals.main(["--real-model", "--output-dir", out]) == 2
+    assert "not built" in capsys.readouterr().err
