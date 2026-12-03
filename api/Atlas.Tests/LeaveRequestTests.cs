@@ -442,6 +442,46 @@ public class LeaveDecisionTests(AtlasFactory f) : IClassFixture<AtlasFactory>
         await L.AssertError(await L.Approve(f.ClientFor(Ids.Max), id), HttpStatusCode.NotFound, "not_found");
     }
 
+    /// <summary>
+    /// A-025 evidence: every kind of caller times both decisions, for one requester (Yara, manager Max, in a team with an
+    /// admin above): the requester, a colleague, a manager of another team, the admin (the requester has a manager),
+    /// and nobody signed in. Only the requester's manager gets through, and a second decision is 409.
+    /// </summary>
+    [Fact]
+    [Trait("Category", "Threat")]
+    public async Task Authorization_matrix_each_caller_times_approve_and_reject()
+    {
+        var id = await L.Make(f.ClientFor(Ids.Yara), 40);
+        var anon = f.CreateClient();
+        (string Who, HttpClient C, HttpStatusCode Status, string Code)[] refused =
+        [
+            ("not signed in", anon, HttpStatusCode.Unauthorized, "unauthorized"),
+            ("the requester (employee)", f.ClientFor(Ids.Yara), HttpStatusCode.Forbidden, "forbidden"),
+            ("a colleague (employee)", f.ClientFor(Ids.Wren), HttpStatusCode.Forbidden, "forbidden"),
+            ("a manager of another team", f.ClientFor(Ids.Nia), HttpStatusCode.NotFound, "not_found"),
+            ("the admin, requester has a manager", f.ClientFor(Ids.Ada), HttpStatusCode.Forbidden, "not_approver"),
+        ];
+        foreach (var (who, c, status, code) in refused)
+        {
+            var a = await L.Approve(c, id);
+            Assert.True(status == a.StatusCode, $"approve by {who}: expected {(int)status} got {(int)a.StatusCode}");
+            if (status != HttpStatusCode.Unauthorized) await L.AssertError(a, status, code);
+            var r = await L.Reject(c, id, "Not a valid reason from this caller");
+            Assert.True(status == r.StatusCode, $"reject by {who}: expected {(int)status} got {(int)r.StatusCode}");
+            if (status != HttpStatusCode.Unauthorized) await L.AssertError(r, status, code);
+            Assert.Equal("pending", (await Row(id)).Status);
+        }
+
+        var manager = f.ClientFor(Ids.Max);
+        Assert.Equal(HttpStatusCode.OK, (await L.Approve(manager, id)).StatusCode);
+        await L.AssertError(await L.Approve(manager, id), HttpStatusCode.Conflict, "not_pending");
+        await L.AssertError(await L.Reject(manager, id, "Too late to reject now"), HttpStatusCode.Conflict, "not_pending");
+
+        var second = await L.Make(f.ClientFor(Ids.Yara), 41);
+        Assert.Equal(HttpStatusCode.OK, (await L.Reject(manager, second, "Release week, please move it")).StatusCode);
+        Assert.Equal("rejected", (await Row(second)).Status);
+    }
+
     [Fact]
     public async Task Reject_needs_a_reason_of_5_to_500_characters()
     {

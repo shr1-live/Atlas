@@ -1,6 +1,22 @@
 import { makeHttp, type TokenGetter } from "./http";
 import type { Api, AiApi, CoreApi, DocumentUploadResult, LeaveRequest, Page } from "./types";
 
+/**
+ * Core's LeaveRequestDto (contracts/atlas-api.openapi.json) names the person user_id and user_name, has updated_at and no
+ * row_version, and calls a form request "web". The pages read requester and row_version and say "form", so the real client
+ * maps the DTO here, and the reject note is sent as "reason" (RejectBody). Core ignores row_version: a decision is a
+ * compare-and-set on the pending status.
+ */
+type Wire = Record<string, unknown>;
+function toRequest(d: Wire): LeaveRequest {
+  const { user_id, user_name, updated_at, ...rest } = d;
+  const out = { ...rest } as unknown as LeaveRequest;
+  if (typeof user_id === "string") out.requester = { id: user_id, display_name: typeof user_name === "string" ? user_name : "" };
+  if (out.row_version === undefined) out.row_version = typeof updated_at === "string" ? updated_at : "";
+  if ((out.source as string | undefined) === "web") out.source = "form";
+  return out;
+}
+
 export function createRealApi(
   coreUrl: string,
   aiUrl: string,
@@ -16,26 +32,40 @@ export function createRealApi(
     leaveTypes: (o) => core("GET", "/api/v1/leave/types", o),
     balance: (o) => core("GET", `/api/v1/leave/balance?year=${year}`, o),
     teamCalendar: (o) => core("GET", "/api/v1/team/calendar", o),
-    listRequests: (scope, status, o) =>
-      core<Page<LeaveRequest>>(
+    listRequests: async (scope, status, o) => {
+      const page = await core<Page<Wire>>(
         "GET",
         `/api/v1/leave/requests?scope=${scope}${status ? `&status=${status}` : ""}&limit=50`,
         o,
+      );
+      return { ...page, items: page.items.map(toRequest) };
+    },
+    createRequest: async (body, key, o) =>
+      toRequest(
+        await core<Wire>("POST", "/api/v1/leave/requests", {
+          body: body.source === "form" ? { ...body, source: "web" } : body,
+          headers: { "Idempotency-Key": key },
+          ...o,
+        }),
       ),
-    createRequest: (body, key, o) =>
-      core("POST", "/api/v1/leave/requests", { body, headers: { "Idempotency-Key": key }, ...o }),
-    cancel: (id, rv, o) =>
-      core("POST", `/api/v1/leave/requests/${encodeURIComponent(id)}/cancel`, { body: { row_version: rv }, ...o }),
-    approve: (id, rv, note, o) =>
-      core("POST", `/api/v1/leave/requests/${encodeURIComponent(id)}/approve`, {
-        body: note ? { note, row_version: rv } : { row_version: rv },
-        ...o,
-      }),
-    reject: (id, rv, note, o) =>
-      core("POST", `/api/v1/leave/requests/${encodeURIComponent(id)}/reject`, {
-        body: { note, row_version: rv },
-        ...o,
-      }),
+    cancel: async (id, rv, o) =>
+      toRequest(
+        await core<Wire>("POST", `/api/v1/leave/requests/${encodeURIComponent(id)}/cancel`, { body: { row_version: rv }, ...o }),
+      ),
+    approve: async (id, rv, note, o) =>
+      toRequest(
+        await core<Wire>("POST", `/api/v1/leave/requests/${encodeURIComponent(id)}/approve`, {
+          body: note ? { note, row_version: rv } : { row_version: rv },
+          ...o,
+        }),
+      ),
+    reject: async (id, rv, note, o) =>
+      toRequest(
+        await core<Wire>("POST", `/api/v1/leave/requests/${encodeURIComponent(id)}/reject`, {
+          body: { reason: note, row_version: rv },
+          ...o,
+        }),
+      ),
     listAdminUsers: (o) => core("GET", "/api/v1/admin/users", o),
     setUserStatus: (id, status, o) =>
       core("PATCH", `/api/v1/admin/users/${encodeURIComponent(id)}`, { body: { status }, ...o }),

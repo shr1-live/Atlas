@@ -1,6 +1,6 @@
 # W3 D3 evidence: leave-draft workflow (A-021, A-022)
 
-Code: `ai/atlas_ai/leave/`. Tests: `ai/tests/test_leave_workflow.py`.
+Code: `ai/atlas_ai/leave/`. Tests: `ai/tests/test_leave_workflow.py`, `test_leave_resilience.py`, `test_leave_http_core.py`, `test_leave_draft_route.py`, `test_leave_w3d3.py`. The day page is `../w3d3.md` (refreshed 2026-12-03).
 
 ## The graph
 
@@ -51,12 +51,11 @@ idempotent repeat, bad Core reply.
 
 ## Sample trace
 
-`trace.fake.json`: the process is "killed" after the working-days call was saved, then a second
-run with the same key resumes. Counts: model 1 call, each of the 3 Core routes 1 call.
+`trace.fake.json` and `trace.fake.md` are made by `python -I docs/evidence/w3d3/make_trace.py` (fake model, fake Core, no network): crash and resume, retry then success, needs input once, permanent failure. Each run shows the trace and the `leave_node` log lines.
 
 ## Honest notes
 
-- Core is a **fake** (`FakeCore` in the tests). The real HTTP client to the .NET API is not written; it waits for the .NET API (A-010, A-020) to be wired.
+- The tests and traces use a **fake** Core. The real HTTP client exists (`http_core.py`, 3 GET routes, tested against a local stub server) and the draft route builds it with the caller's token; it was run against the real .NET API only through the local script `scripts/e2e_local.py`.
 - The model is `FakeModel`. No real Gemini run for this ticket.
 - A-021 and A-022 in the old plan talk about LangGraph, a Postgres checkpointer, an interrupt, and "exactly one leave request in the database". The master plan replaced these (D-043, D-044): no interrupt, nothing saved by the workflow, a JSON checkpoint store behind an interface. So "one request in the database" cannot be tested here; the test shows instead that no write route is ever called.
 - The injection filter is best effort (see `agent.py`). The real defence is structure: typed form, read-only fixed routes, nothing saved.

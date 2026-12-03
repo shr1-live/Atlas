@@ -1,12 +1,12 @@
 Owner: shr1-live (repo owner)
-Last updated: 2026-11-30
+Last updated: 2026-12-03
 Update when: eval cases, metrics or the baseline change, or a real-model run is done.
 
 # Evaluations
 
 ## State today
 
-5 sample cases exist in `evals/cases/sample.jsonl`. The runner `evals/run_evals.py` does not exist yet. No eval has run. There is no baseline.
+40 cases exist in `evals/cases/*.json` (plus 5 older samples in `evals/cases/sample.jsonl`). The runner `evals/run_evals.py` runs them through the real agent with a fake model and checks `evals/thresholds.json`; the gate passes. It also reports refusal recall and precision, completion rate, tool selection accuracy, average steps and a label for every failure (not gated). Details: `evidence/w3d5.md`. There is no baseline file, no CI run and no real-model run.
 
 ## Approach
 
@@ -40,4 +40,4 @@ One miss fails the build. No percentage is allowed.
 
 ## Not done
 
-- The runner, the baseline, the CI gate and real-model results.
+- The baseline file, the CI gate run (and its red run) and real-model results. The 60-case set waits on the owner unlock of `evals/thresholds.json`.

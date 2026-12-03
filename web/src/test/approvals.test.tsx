@@ -58,4 +58,57 @@ describe("Approvals", () => {
     expect(await screen.findByText("This request changed. Reload and try again.")).toBeInTheDocument();
     expect(screen.getByText("Reference: abc12345")).toBeInTheDocument();
   });
+
+  it("shows an empty state when nothing is waiting", async () => {
+    renderApp({
+      email: "priya@example.com",
+      route: "/approvals",
+      api: (b) => ({ ...b, core: { ...b.core, listRequests: async () => ({ items: [], next_cursor: null }) } }),
+    });
+    expect(await screen.findByText("Nothing waiting for you.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
+  });
+
+  it("shows a load error with Try again, and loads the list on retry", async () => {
+    let calls = 0;
+    renderApp({
+      email: "priya@example.com",
+      route: "/approvals",
+      api: (b) => ({
+        ...b,
+        core: {
+          ...b.core,
+          listRequests: async (...args: Parameters<typeof b.core.listRequests>) => {
+            calls += 1;
+            if (calls === 1) throw new ApiError({ status: 500, code: "internal", message: "The server had a problem.", requestId: "r500" });
+            return b.core.listRequests(...args);
+          },
+        },
+      }),
+    });
+    expect(await screen.findByText("The server had a problem.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Sam Lee")).toBeInTheDocument();
+  });
+
+  it("shows a 403 from the API as Not allowed and keeps the request in the list (the API is the real guard)", async () => {
+    renderApp({
+      email: "priya@example.com",
+      route: "/approvals",
+      api: (b) => ({
+        ...b,
+        core: {
+          ...b.core,
+          approve: async () => {
+            throw new ApiError({ status: 403, code: "not_approver", message: "Only the requester's manager can decide this request.", requestId: "r403" });
+          },
+        },
+      }),
+    });
+    await screen.findByText("Sam Lee");
+    await userEvent.click(screen.getAllByRole("button", { name: "Approve" })[0]);
+    expect(await screen.findByText("Not allowed")).toBeInTheDocument();
+    expect(screen.getByText("Only the requester's manager can decide this request.")).toBeInTheDocument();
+    expect(screen.getByText("Sam Lee")).toBeInTheDocument();
+  });
 });

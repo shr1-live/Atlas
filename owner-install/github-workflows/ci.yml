@@ -46,7 +46,7 @@ jobs:
       - name: Context check
         run: python scripts/check-context.py
       - name: Eval gate (fake model, no key)
-        # The runner has no --fake-model flag; the fake model is its only mode.
+        # The fake model is the runner's only mode (it accepts --fake-model as a no-op since the W3 D5 pass).
         run: python evals/run_evals.py
 
   dotnet:
