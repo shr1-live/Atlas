@@ -204,6 +204,12 @@ export interface InviteCreated extends Omit<Invite, "revoked_at" | "accepted_at"
   token: string;
 }
 
+/** POST /api/v1/invites/accept body. The caller must be signed in (Supabase token) with the invited, verified email. */
+export interface AcceptInviteBody {
+  token: string;
+  display_name?: string;
+}
+
 export interface CreateInviteBody {
   email: string;
   role: Role;
@@ -289,6 +295,11 @@ export interface CoreApi {
   listInvites(o?: CallOptions): Promise<Page<Invite>>;
   createInvite(body: CreateInviteBody, o?: CallOptions): Promise<InviteCreated>;
   revokeInvite(id: string, o?: CallOptions): Promise<void>;
+  /**
+   * Signed in as the invited person: turns a pending invite into an account (201, the new Me). Every failure to match
+   * (unknown, used, revoked, expired, other email) is one 404; 409 user_exists when the person already has an account.
+   */
+  acceptInvite(body: AcceptInviteBody, o?: CallOptions): Promise<Me>;
   /** Public: works without a session. Never creates an account. Always the same reply (202). */
   requestAccess(body: AccessRequestBody, o?: CallOptions): Promise<AccessRequestReceived>;
   /** Admin only. Pending by default. */
