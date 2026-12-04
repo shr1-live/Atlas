@@ -65,3 +65,9 @@ services:
         value: core
       - key: ATLAS_DAILY_MODEL_ANSWERS
         value: "3"
+      - key: GEMINI_API_KEY
+        sync: false            # SECRET. Google AI Studio key. Without it the service answers extractively (no model call).
+      - key: GEMINI_MODEL
+        sync: false            # public: the model id you chose in AI Studio (a Flash or Flash-Lite model). Empty means the code default.
+      # Optional tuning, defaults in ai/atlas_ai/llm/gemini.py: GEMINI_MAX_OUTPUT_TOKENS (512), GEMINI_TIMEOUT_S (15),
+      # GEMINI_RETRIES (2), GEMINI_BREAKER_FAILURES (5), GEMINI_BREAKER_COOLDOWN_S (30). Add them in the dashboard only if needed.

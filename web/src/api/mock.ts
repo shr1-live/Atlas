@@ -189,11 +189,14 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
       manager_id: "u-priya",
       status: "pending",
       created_at: "2026-11-28T09:00:00Z",
-      expires_at: "2026-12-05T09:00:00Z",
+      expires_at: futureIso(3),
       revoked_at: null,
       accepted_at: null,
     },
   ];
+
+  /** token -> invite id. Real tokens are shown once and only a hash is stored; the mock keeps this map in memory. */
+  const inviteTokens = new Map<string, string>([["demo-invite-token", "inv-1"]]);
 
   const accessRequests: AccessRequestItem[] = [
     {
@@ -500,7 +503,9 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
         };
         invites.unshift(inv);
         const { revoked_at: _r, accepted_at: _a, ...rest } = inv;
-        return { ...rest, token: "mock-token-" + Math.random().toString(36).slice(2) + seq };
+        const token = "mock-token-" + Math.random().toString(36).slice(2) + seq;
+        inviteTokens.set(token, inv.id);
+        return { ...rest, token };
       },
       revokeInvite: async (id, o) => {
         await wait(delayMs, o?.signal);
@@ -511,6 +516,27 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
           throw new ApiError({ status: 409, code: "invite_accepted", message: "This invite was already accepted." });
         i.status = "revoked";
         i.revoked_at = new Date().toISOString();
+      },
+      acceptInvite: async (body, o) => {
+        await wait(delayMs, o?.signal);
+        const email = (getEmail() ?? "").trim().toLowerCase();
+        const inv = invites.find((i) => i.id === inviteTokens.get((body.token ?? "").trim()));
+        if (!inv || inv.status !== "pending" || new Date(inv.expires_at).getTime() <= Date.now() || inv.email !== email)
+          throw new ApiError({ status: 404, code: "not_found", message: "This invite is not valid." });
+        if (adminUsers.some((u) => u.email === email))
+          throw new ApiError({ status: 409, code: "user_exists", message: "This person already has an Atlas account." });
+        inv.status = "accepted";
+        inv.accepted_at = new Date().toISOString();
+        const name = body.display_name?.trim() || email.split("@")[0];
+        const id = "u-" + ++seq;
+        adminUsers.push({
+          id, display_name: name, email, role: inv.role, status: "active", departments: inv.departments,
+          manager_id: inv.manager_id, created_at: inv.accepted_at,
+        });
+        return {
+          id, display_name: name, email, role: inv.role, departments: inv.departments,
+          manager: inv.manager_id === PRIYA.id ? PRIYA : null,
+        };
       },
       requestAccess: async (body, o) => {
         await wait(delayMs, o?.signal);
@@ -563,7 +589,9 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
         r.status = "approved";
         r.decided_at = now.toISOString();
         const { revoked_at: _r, accepted_at: _a, ...rest } = inv;
-        return { ...rest, token: "mock-token-" + Math.random().toString(36).slice(2) + seq };
+        const token = "mock-token-" + Math.random().toString(36).slice(2) + seq;
+        inviteTokens.set(token, inv.id);
+        return { ...rest, token };
       },
       rejectAccessRequest: async (id, o) => {
         await wait(delayMs, o?.signal);

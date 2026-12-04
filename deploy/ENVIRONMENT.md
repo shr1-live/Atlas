@@ -40,7 +40,13 @@ Every value below is a placeholder. Real secrets are typed by the owner into the
 | `ATLAS_MIN_SCORE` | `0.60` | no | Render, optional. The evidence gate (D-053). |
 | `ATLAS_SEED` | `1` | no | Optional, first start only: loads the synthetic documents when the store is empty. Remove after. |
 | `FASTEMBED_CACHE_PATH` | `/opt/models` | no | Set in the Dockerfile (model is baked into the image). |
-| `GEMINI_API_KEY`, `GEMINI_MODEL` | `<key>`, `<model-id>` | key: **yes** | Read by `atlas_ai/llm/gemini.py`, but `service/main.py` does not build a model today, so the hosted service answers extractively. UNVERIFIED: do not set them until a ticket wires the model. |
+| `GEMINI_API_KEY` | `<key>` | **yes** (for model answers) | Render (`sync: false` in `deploy/render.yaml`). `service/main.py` builds the model with `GeminiModel.from_env()`: without the key it returns None and the service answers extractively (no model call). Never logged. |
+| `GEMINI_MODEL` | `<model-id>` | no | Render. The model id; the code has a default (`DEFAULT_MODEL` in `llm/gemini.py`). Only letters, digits, `.`, `-`, `_` are accepted. |
+| `GEMINI_MAX_OUTPUT_TOKENS` | `512` | no | Cap on the answer length. |
+| `GEMINI_TIMEOUT_S` | `15` | no | Seconds per model call. |
+| `GEMINI_RETRIES` | `2` | no | Retries after a failed call. |
+| `GEMINI_BREAKER_FAILURES` | `5` | no | Consecutive failures that open the circuit breaker. |
+| `GEMINI_BREAKER_COOLDOWN_S` | `30` | no | Seconds the breaker stays open before one trial call. A non-numeric value makes the call fail with a clear error (the value is not echoed). |
 | `PORT` | `10000` | no | Render sets it. The Dockerfile starts uvicorn on `${PORT:-8000}`. |
 
 ## Web (Vercel, for reference)

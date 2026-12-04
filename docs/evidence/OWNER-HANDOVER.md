@@ -8,6 +8,8 @@ Rules that apply to every item:
 - Claude does not push to `main` or `develop` and does not merge. You merge. Claude gives the compare link.
 - Tick a box only when the check on its line is true. Claude ticks the matching ticket in `TASKS.md` with the proof you report.
 
+For the ordered go-live steps (Supabase, SMTP, Gemini, Render, Vercel, GitHub, smoke test, what to send back) use [`../GO-LIVE.md`](../GO-LIVE.md); this page is the full list of owner items.
+
 Ticket numbers are the ones in `TASKS.md`. Plan numbers are in `../plan/00-master-plan.md` section 7.
 
 ## 1. Decisions (answer in chat)
@@ -29,7 +31,7 @@ Ticket numbers are the ones in `TASKS.md`. Plan numbers are in `../plan/00-maste
 
 Follow `../plan/00-master-plan.md` section 7 items 9 to 12. Free plans only.
 
-- [ ] **Gemini key.** Open Google AI Studio, sign in, "Get API key", new Google project named `atlas`. Write down the free requests per minute and per day shown for each Flash or Flash-Lite model, with today's date (Google may not show exact numbers). Put the key only in `D:\Downloads\atlas\ai\.env.local` as `GEMINI_API_KEY=...` and set `GEMINI_MODEL` to the model id you choose. Later add the key to Render and to GitHub Actions secrets yourself. Claude next: runs the commands in `w5d3.md` ("Commands that will run once the key exists"), writes `spikes.md`, wires the model into the service (a code gap listed in `w5d3.md`), runs the real-model eval and records quota, latency and cost.
+- [ ] **Gemini key.** Open Google AI Studio, sign in, "Get API key", new Google project named `atlas`. Write down the free requests per minute and per day shown for each Flash or Flash-Lite model, with today's date (Google may not show exact numbers). Put the key only in `D:\Downloads\atlas\ai\.env.local` as `GEMINI_API_KEY=...` and set `GEMINI_MODEL` to the model id you choose. Later add the key to Render and to GitHub Actions secrets yourself. Claude next: runs the commands in `w5d3.md` ("Commands that will run once the key exists"), writes `spikes.md`, runs the real-model eval (the service already builds the model from `GEMINI_API_KEY`, see `deploy/ENVIRONMENT.md`) and records quota, latency and cost.
 - [ ] **Supabase project `atlas-prod`.** Sign in with GitHub, create the project. In Authentication: turn public sign-up **off**, turn email and password **on** for the demo users, add the site URL later. Tell Claude the public values only: project URL and JWKS URL (these are not secrets). Keep the anon key and the database connection strings in host settings. Claude next: runs the pgvector, JWKS and RLS spike, the uninvited-email test (A-093) and the Supabase part of B-142 and B-140.
 - [ ] **Demo passwords.** In the Supabase dashboard set passwords for the three demo users (Eva, Max, Ada). Send them to judges only through the official channel, never in the repo or chat (plan item 11).
 - [ ] **Custom SMTP for real invites (optional).** Built-in Supabase email is about 2 per hour and only for team addresses. If you own a domain, set a free SMTP sender and enter its credentials in Supabase. If not, say so: real invites are limited to team addresses and the demo uses password accounts only (plan item 12, ADR-0070).
@@ -43,7 +45,7 @@ Follow `../plan/00-master-plan.md` section 7 items 9 to 12. Free plans only.
 Claude cannot edit `.claude/`, `.githooks/`, `.github/`, any CODEOWNERS file, `docs/AI-USAGE-POLICY.md` or `evals/baseline.json` (hook `protect-files`, D-098, ADR-0072). Unlock lasts 2 hours and only you can create the file.
 
 - [ ] **Unlock command (PowerShell, you run it):** `New-Item -ItemType Directory -Force "$env:USERPROFILE\.atlas-owner"; New-Item -ItemType File -Force "$env:USERPROFILE\.atlas-owner\unlock"`. **Lock again when done:** `Remove-Item "$env:USERPROFILE\.atlas-owner\unlock"`. Tell Claude which files to change.
-- [ ] **`.github/workflows/evals-real.yml`:** runs `python evals/run_evals.py --real-model`, but that option does not exist in the runner (found on 2026-12-01). Unlock when Claude has written the option, so the workflow can be checked together with it.
+- [ ] **`.github/workflows/evals-real.yml`:** runs `python evals/run_evals.py --real-model`. The option exists now (`evals/run_evals.py`, added with the Gemini hardening; it needs `GEMINI_API_KEY` and refuses to run without it). Not run for real yet, because no key exists. Nothing to unlock for it; check the first run when you have added the key as a GitHub Actions secret (section 3).
 - [ ] **Missing CI jobs** (migration, keep-warm, commit-lint, license-check, e2e; listed in `TASKS.md` A-004). Unlock to let Claude add them after the repo exists.
 - [ ] **`evals/thresholds.json` and `evals/baseline.json`.** Note: the hook protects `evals/baseline.json` (which does not exist yet), not `evals/thresholds.json`. Thresholds are guarded by the rule in `evals/CLAUDE.md` ("never lower a threshold") and by ADR-0057 and ADR-0058, not by the hook. If a real-model baseline is written, create `evals/baseline.json` under unlock. Claude never lowers a threshold to get green; any change to `thresholds.json` needs your explicit yes in chat.
 - [ ] **Skills for A-003c** (`add-safe-tool`, `log-ai-failure`, vendored superpowers with licences) go under `.claude/`. Unlock, then Claude writes them.

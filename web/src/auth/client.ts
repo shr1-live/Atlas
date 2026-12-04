@@ -22,7 +22,8 @@ export interface AuthClient {
   getSession(): Promise<Session | null>;
   onChange(cb: (s: Session | null) => void): () => void;
   signInWithPassword(email: string, password: string): Promise<void>;
-  sendMagicLink(email: string): Promise<void>;
+  /** redirectPath: where the link lands (same site only, default /ask). Never put a secret in it. */
+  sendMagicLink(email: string, redirectPath?: string): Promise<void>;
   signOut(): Promise<void>;
 }
 
@@ -65,10 +66,11 @@ export function createSupabaseAuth(url: string | undefined, anonKey: string | un
       const { error } = await sb.auth.signInWithPassword({ email, password });
       if (error) throw toFailure(error);
     },
-    sendMagicLink: async (email) => {
+    sendMagicLink: async (email, redirectPath) => {
+      const path = redirectPath && /^\/[A-Za-z0-9\-_/]*$/.test(redirectPath) ? redirectPath : "/ask";
       const { error } = await sb.auth.signInWithOtp({
         email,
-        options: { emailRedirectTo: window.location.origin + "/ask" },
+        options: { emailRedirectTo: window.location.origin + path },
       });
       if (error) throw toFailure(error);
     },

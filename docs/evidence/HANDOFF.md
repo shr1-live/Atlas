@@ -41,14 +41,14 @@ Paste this as your first message in that account:
 
 | Check | Command | Last known result |
 |---|---|---|
-| Python (default suite) | `D:/Temp/atlas-venv/Scripts/python.exe -m pytest ai/tests scripts/tests -q` | 751 passed, 140 skipped (Postgres variants), 2026-12-03 |
+| Python (default suite) | `D:/Temp/atlas-venv/Scripts/python.exe -m pytest ai/tests scripts/tests -q` | 780 passed, 140 skipped (Postgres variants), 2026-12-04 |
 | Python with Postgres variants | set `ATLAS_TEST_PG=1`, same command (10+ minutes) | worker reported 589 passed |
 | Threat tests | `python -m pytest ai/tests -m threat -q`, `dotnet test api/Atlas.sln --filter Category=Threat`, `cd web && npx vitest run -t "threat:"` | 22 Python (re-run), .NET and web counts from the QA-gaps worker |
-| .NET | `ATLAS_TEST_DB="Host=127.0.0.1;Port=64085;Database=postgres;Username=postgres" dotnet test api/Atlas.sln` | 214 passed, 2026-12-03 |
-| Web | `cd web && npx tsc --noEmit && npx vitest run && npm run build` | 121 passed, build ok, 2026-12-03 |
-| Local end to end | same env var, `python scripts/e2e_local.py` | 48 of 48 steps |
+| .NET | `ATLAS_TEST_DB="Host=127.0.0.1;Port=64085;Database=postgres;Username=postgres" dotnet test api/Atlas.sln` | 268 passed, 0 skipped (with `ATLAS_TEST_DB`), 2026-12-04 |
+| Web | `cd web && npx tsc --noEmit && npx vitest run && npm run build` | 156 passed (15 files), tsc and build ok, 2026-12-04 |
+| Local end to end | same env var, `python scripts/e2e_local.py` | 48 of 48 steps passed, re-run 2026-12-04 on `ticket/t-verify` |
 | Docs | `python scripts/docs_check.py` and `python scripts/check-context.py` | PASS |
-| Eval gate | `python evals/run_evals.py` (restore `evals/results` afterwards with `git restore evals/results`) | 40 of 40, fake model only |
+| Eval gate | `python evals/run_evals.py` (restore `evals/results` afterwards with `git restore evals/results`) | 40 of 40, gate PASS, fake model only, 2026-12-04 |
 
 The scratch Postgres (port 64085, data folder `D:\Temp\atlas-pg-test`) dies when the machine or session restarts. Start it with: `D:/Temp/atlas-venv/Lib/site-packages/pgserver/pginstall/bin/pg_ctl.exe start -D D:/Temp/atlas-pg-test -o "-h 127.0.0.1 -p 64085" -l D:/Temp/atlas-pg-restart.log`, then check with `pg_isready.exe -h 127.0.0.1 -p 64085`. Do not run two dotnet runs at once against it: the Postgres tests drop and rebuild the `core` schema.
 
@@ -76,6 +76,7 @@ The scratch Postgres (port 64085, data folder `D:\Temp\atlas-pg-test`) dies when
 | `owner-install/` (CI workflow, skills, 20 eval cases, thresholds change) | `ticket/z-install` | DONE, merged; cases validated in a copy (60 of 60), CI never run on GitHub |
 | A-039 paired run | `ticket/z-paired` | DONE, merged; result: no measurable difference (n=1 per arm) |
 | Week 3 Day 1 evidence refresh | `ticket/w3d1-complete` | DONE, merged |
+| Request access (public form, admin Access requests list with approve and reject), audit log, rate limit on the public route, Gemini client (code only) | merged into `integration/week3-clean` | Built and tested; browser pass in mock mode: [w5-browser-3.md](w5-browser-3.md) (32 runs, 0 axe violations); local end to end 48 of 48. Gemini client: fake transport tests only, no real call (A-007) |
 | Security review | reviewer | done |
 | Code review | reviewer | done |
 | QA mutation review of the admin API and pgvector store | reviewer | NOT DONE (stopped, no report); the fix worker ran its own 17 mutation proofs instead. Run the real `qa-engineer` review before the first push. |
@@ -134,7 +135,7 @@ The QA reviewer is still running; add its findings here when it reports.
 
 ## Not done and blocked on the owner
 
-See `docs/evidence/OWNER-HANDOVER.md` once the Week 5 docs worker has written it. Short list:
+Going live, in order: `docs/GO-LIVE.md`. See `docs/evidence/OWNER-HANDOVER.md` once the Week 5 docs worker has written it. Short list:
 
 - GitHub repo `shr1-live/atlas` (A-100), then push the branches and open PRs into `develop`.
 - Gemini key and a Supabase project (A-007): needed for real model runs (A-121, B-016), real sign-in and JWKS (B-140), pgvector on Supabase (B-142 second part).

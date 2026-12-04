@@ -79,6 +79,7 @@ export function createRealApi(
     listInvites: (o) => core("GET", "/api/v1/admin/invites", o),
     createInvite: (body, o) => core("POST", "/api/v1/admin/invites", { body, ...o }),
     revokeInvite: (id, o) => core("DELETE", `/api/v1/admin/invites/${encodeURIComponent(id)}`, o),
+    acceptInvite: (body, o) => core("POST", "/api/v1/invites/accept", { body, ...o }),
     requestAccess: (body, o) => core("POST", "/api/v1/access-requests", { body, ...o }),
     listAccessRequests: (status, o) => core("GET", `/api/v1/access-requests?status=${status ?? "pending"}&limit=100`, o),
     approveAccessRequest: (id, body, o) =>

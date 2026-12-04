@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import type { AdminUser, DepartmentRef, Invite, InviteCreated, Role } from "../api";
 import { ErrorNotice } from "../components/ErrorNotice";
+import { acceptLink } from "./AcceptInvite";
 import { AccessRequests } from "./AccessRequests";
 import { useApp } from "../context";
 import { formatDate } from "../lib/format";
@@ -133,6 +134,16 @@ export function AdminUsers() {
     if (!created) return;
     try {
       await navigator.clipboard.writeText(created.token);
+      setCopyState("copied");
+    } catch {
+      setCopyState("failed");
+    }
+  }
+
+  async function copyLink() {
+    if (!created) return;
+    try {
+      await navigator.clipboard.writeText(acceptLink(window.location.origin, created.token));
       setCopyState("copied");
     } catch {
       setCopyState("failed");
@@ -286,11 +297,22 @@ export function AdminUsers() {
               it now and send it to the person yourself. No email is sent.
             </p>
             <p>
+              Send them this link (the token after the # is not sent to any server when they open it):
+            </p>
+            <p>
+              <code className="token" data-testid="invite-link">
+                {acceptLink(window.location.origin, created.token)}
+              </code>
+            </p>
+            <p>
               <code className="token" data-testid="invite-token">
                 {created.token}
               </code>
             </p>
             <div className="row">
+              <button type="button" className="btn" onClick={() => void copyLink()}>
+                Copy invite link
+              </button>
               <button type="button" className="btn" onClick={() => void copyToken()}>
                 Copy token
               </button>
