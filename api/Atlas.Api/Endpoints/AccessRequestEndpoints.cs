@@ -16,7 +16,7 @@ public record AccessRequestDto(Guid Id, string Email, string FullName, string? D
 public record ApproveAccessRequestBody(string? Role, IReadOnlyList<string>? Departments, Guid? ManagerId, int? ExpiresInDays);
 
 /// <summary>
-/// Request access (ADR-0072, refines D-096). Public sign-up stays OFF: the anonymous POST only leaves a note for the admins and never
+/// Request access (ADR-0075, refines D-096). Public sign-up stays OFF: the anonymous POST only leaves a note for the admins and never
 /// creates a user, an invite or a role. An admin approves (which makes the normal invite, ADR-0007) or rejects. Anonymous callers get no
 /// signal about whether an address already exists: the reply and status code are identical in every accepted case.
 /// </summary>

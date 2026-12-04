@@ -11,7 +11,7 @@ using User = Atlas.Api.Domain.User;
 
 namespace Atlas.Tests;
 
-/// <summary>R-ACCESS: the public "Request access" form. It stores a request and never creates an account (ADR-0072, refines D-096).</summary>
+/// <summary>R-ACCESS: the public "Request access" form. It stores a request and never creates an account (ADR-0075, refines D-096).</summary>
 public class AccessRequestTests(AtlasFactory f) : IClassFixture<AtlasFactory>
 {
     private const string Url = "/api/v1/access-requests";

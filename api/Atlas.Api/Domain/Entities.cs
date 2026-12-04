@@ -201,7 +201,7 @@ public static class AccessRequestStatus
 }
 
 /// <summary>
-/// A public "Request access" form entry (ADR-0072). It is only a note for the admins: it never creates a user, an invite or a role.
+/// A public "Request access" form entry (ADR-0075). It is only a note for the admins: it never creates a user, an invite or a role.
 /// The email is stored lowercased; department and reason are free text typed by a stranger and are treated as plain data only.
 /// </summary>
 public class AccessRequest
