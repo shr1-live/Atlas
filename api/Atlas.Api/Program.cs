@@ -8,6 +8,8 @@ using Microsoft.EntityFrameworkCore;
 // Command line (run by CI or by hand, never by the running service; D-022):
 //   dotnet run --project Atlas.Api -- migrate   apply EF Core migrations (needs ConnectionStrings__Core)
 //   dotnet run --project Atlas.Api -- seed      load the synthetic data (needs ConnectionStrings__Core)
+//   dotnet run --project Atlas.Api -- bootstrap-admin --email X --supabase-user-id Y --name Z [--org-name N]
+//                                               create the first admin, only while no admin exists (needs ConnectionStrings__Core)
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.ConfigureHttpJsonOptions(o =>
@@ -38,7 +40,7 @@ builder.Services.AddCors(o => o.AddDefaultPolicy(p =>
 
 var app = builder.Build();
 
-if (args.Length > 0 && args[0] is "migrate" or "seed")
+if (args.Length > 0 && args[0] is "migrate" or "seed" or "bootstrap-admin")
 {
     using var scope = app.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AtlasDbContext>();
@@ -46,6 +48,12 @@ if (args.Length > 0 && args[0] is "migrate" or "seed")
     {
         await db.Database.MigrateAsync();
         Console.WriteLine("migrations applied");
+    }
+    else if (args[0] == "bootstrap-admin")
+    {
+        var result = await AdminBootstrap.RunAsync(db, AdminBootstrap.Parse(args), TimeProvider.System);
+        (result.ExitCode == 0 ? Console.Out : Console.Error).WriteLine(result.Message);
+        Environment.ExitCode = result.ExitCode;
     }
     else
     {
