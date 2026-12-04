@@ -1,0 +1,542 @@
+[
+ {
+  "name": "signin",
+  "w": 375,
+  "scheme": "light",
+  "sw": "375/375",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "ask-admin",
+  "w": 375,
+  "scheme": "light",
+  "sw": "375/375",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "documents",
+  "w": 375,
+  "scheme": "light",
+  "sw": "375/375",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "users",
+  "w": 375,
+  "scheme": "light",
+  "sw": "375/375",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "audit",
+  "w": 375,
+  "scheme": "light",
+  "sw": "375/375",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "ask",
+  "w": 375,
+  "scheme": "light",
+  "sw": "375/375",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "requests",
+  "w": 375,
+  "scheme": "light",
+  "sw": "375/375",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "draft-leave",
+  "w": 375,
+  "scheme": "light",
+  "sw": "375/375",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "calendar",
+  "w": 375,
+  "scheme": "light",
+  "sw": "375/375",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "documents-employee-notice",
+  "w": 375,
+  "scheme": "light",
+  "notice": true
+ },
+ {
+  "name": "documents-employee",
+  "w": 375,
+  "scheme": "light",
+  "sw": "375/375",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "users-employee-notice",
+  "w": 375,
+  "scheme": "light",
+  "notice": true
+ },
+ {
+  "name": "users-employee",
+  "w": 375,
+  "scheme": "light",
+  "sw": "375/375",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "audit-employee-notice",
+  "w": 375,
+  "scheme": "light",
+  "notice": true
+ },
+ {
+  "name": "audit-employee",
+  "w": 375,
+  "scheme": "light",
+  "sw": "375/375",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "approvals",
+  "w": 375,
+  "scheme": "light",
+  "sw": "375/375",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "signin",
+  "w": 375,
+  "scheme": "dark",
+  "sw": "375/375",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "ask-admin",
+  "w": 375,
+  "scheme": "dark",
+  "sw": "375/375",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "documents",
+  "w": 375,
+  "scheme": "dark",
+  "sw": "375/375",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "users",
+  "w": 375,
+  "scheme": "dark",
+  "sw": "375/375",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "audit",
+  "w": 375,
+  "scheme": "dark",
+  "sw": "375/375",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "ask",
+  "w": 375,
+  "scheme": "dark",
+  "sw": "375/375",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "requests",
+  "w": 375,
+  "scheme": "dark",
+  "sw": "375/375",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "draft-leave",
+  "w": 375,
+  "scheme": "dark",
+  "sw": "375/375",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "calendar",
+  "w": 375,
+  "scheme": "dark",
+  "sw": "375/375",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "documents-employee-notice",
+  "w": 375,
+  "scheme": "dark",
+  "notice": true
+ },
+ {
+  "name": "documents-employee",
+  "w": 375,
+  "scheme": "dark",
+  "sw": "375/375",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "users-employee-notice",
+  "w": 375,
+  "scheme": "dark",
+  "notice": true
+ },
+ {
+  "name": "users-employee",
+  "w": 375,
+  "scheme": "dark",
+  "sw": "375/375",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "audit-employee-notice",
+  "w": 375,
+  "scheme": "dark",
+  "notice": true
+ },
+ {
+  "name": "audit-employee",
+  "w": 375,
+  "scheme": "dark",
+  "sw": "375/375",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "approvals",
+  "w": 375,
+  "scheme": "dark",
+  "sw": "375/375",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "signin",
+  "w": 1280,
+  "scheme": "light",
+  "sw": "1280/1280",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "ask-admin",
+  "w": 1280,
+  "scheme": "light",
+  "sw": "1280/1280",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "documents",
+  "w": 1280,
+  "scheme": "light",
+  "sw": "1280/1280",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "users",
+  "w": 1280,
+  "scheme": "light",
+  "sw": "1280/1280",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "audit",
+  "w": 1280,
+  "scheme": "light",
+  "sw": "1280/1280",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "ask",
+  "w": 1280,
+  "scheme": "light",
+  "sw": "1280/1280",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "requests",
+  "w": 1280,
+  "scheme": "light",
+  "sw": "1280/1280",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "draft-leave",
+  "w": 1280,
+  "scheme": "light",
+  "sw": "1280/1280",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "calendar",
+  "w": 1280,
+  "scheme": "light",
+  "sw": "1280/1280",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "documents-employee-notice",
+  "w": 1280,
+  "scheme": "light",
+  "notice": true
+ },
+ {
+  "name": "documents-employee",
+  "w": 1280,
+  "scheme": "light",
+  "sw": "1280/1280",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "users-employee-notice",
+  "w": 1280,
+  "scheme": "light",
+  "notice": true
+ },
+ {
+  "name": "users-employee",
+  "w": 1280,
+  "scheme": "light",
+  "sw": "1280/1280",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "audit-employee-notice",
+  "w": 1280,
+  "scheme": "light",
+  "notice": true
+ },
+ {
+  "name": "audit-employee",
+  "w": 1280,
+  "scheme": "light",
+  "sw": "1280/1280",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "approvals",
+  "w": 1280,
+  "scheme": "light",
+  "sw": "1280/1280",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "signin",
+  "w": 1280,
+  "scheme": "dark",
+  "sw": "1280/1280",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "ask-admin",
+  "w": 1280,
+  "scheme": "dark",
+  "sw": "1280/1280",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "documents",
+  "w": 1280,
+  "scheme": "dark",
+  "sw": "1280/1280",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "users",
+  "w": 1280,
+  "scheme": "dark",
+  "sw": "1280/1280",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "audit",
+  "w": 1280,
+  "scheme": "dark",
+  "sw": "1280/1280",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "ask",
+  "w": 1280,
+  "scheme": "dark",
+  "sw": "1280/1280",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "requests",
+  "w": 1280,
+  "scheme": "dark",
+  "sw": "1280/1280",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "draft-leave",
+  "w": 1280,
+  "scheme": "dark",
+  "sw": "1280/1280",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "calendar",
+  "w": 1280,
+  "scheme": "dark",
+  "sw": "1280/1280",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "documents-employee-notice",
+  "w": 1280,
+  "scheme": "dark",
+  "notice": true
+ },
+ {
+  "name": "documents-employee",
+  "w": 1280,
+  "scheme": "dark",
+  "sw": "1280/1280",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "users-employee-notice",
+  "w": 1280,
+  "scheme": "dark",
+  "notice": true
+ },
+ {
+  "name": "users-employee",
+  "w": 1280,
+  "scheme": "dark",
+  "sw": "1280/1280",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "audit-employee-notice",
+  "w": 1280,
+  "scheme": "dark",
+  "notice": true
+ },
+ {
+  "name": "audit-employee",
+  "w": 1280,
+  "scheme": "dark",
+  "sw": "1280/1280",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "approvals",
+  "w": 1280,
+  "scheme": "dark",
+  "sw": "1280/1280",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ }
+]
