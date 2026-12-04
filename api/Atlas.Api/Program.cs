@@ -28,6 +28,7 @@ builder.Services.AddAtlasAuth(builder.Configuration);
 builder.Services.Configure<AdminOptions>(builder.Configuration.GetSection(AdminOptions.Section));
 builder.Services.AddAtlasOpenApi();
 builder.Services.AddAtlasLimits(builder.Configuration);
+builder.Services.AddAtlasProxy(builder.Configuration);
 
 var origins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? [];
 builder.Services.AddCors(o => o.AddDefaultPolicy(p =>
@@ -58,6 +59,7 @@ if (args.Length > 0 && args[0] is "migrate" or "seed")
 if (!app.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<AuthOptions>>().Value.IsConfigured)
     app.Logger.LogWarning("Auth:Issuer is not set. Every token will be refused and /health/ready will report 503.");
 
+app.UseAtlasForwardedHeaders();
 app.UseAtlasHttp();
 app.UseAtlasBodyCap();
 app.UseCors();
