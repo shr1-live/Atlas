@@ -8,6 +8,8 @@ Rules that apply to every item:
 - Claude does not push to `main` or `develop` and does not merge. You merge. Claude gives the compare link.
 - Tick a box only when the check on its line is true. Claude ticks the matching ticket in `TASKS.md` with the proof you report.
 
+For the ordered go-live steps (Supabase, SMTP, Gemini, Render, Vercel, GitHub, smoke test, what to send back) use [`../GO-LIVE.md`](../GO-LIVE.md); this page is the full list of owner items.
+
 Ticket numbers are the ones in `TASKS.md`. Plan numbers are in `../plan/00-master-plan.md` section 7.
 
 ## 1. Decisions (answer in chat)

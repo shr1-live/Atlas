@@ -25,6 +25,7 @@ Supporting pages
 | Page | What it holds |
 |---|---|
 | [OWNER-HANDOVER.md](OWNER-HANDOVER.md) | One checklist of everything only the owner can do, with commands and what Claude does next |
+| [GO-LIVE.md](../GO-LIVE.md) | Ordered go-live checklist with exact steps, limits and a "what to send back" table (draft, nothing run live) |
 | [w5-wiring.md](w5-wiring.md) | Local wiring script result and the defect log (D-1 to D-11, all fixed) |
 | [w5-browser/README.md](w5-browser/README.md) | Browser pass in mock mode: axe, keyboard, 375 and 1280 px |
 | [w5-browser-3.md](w5-browser-3.md) | Browser pass 3 in mock mode: sign-in, request access, admin access requests; axe, scroll, console, 375 and 1280 px |

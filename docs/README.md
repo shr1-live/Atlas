@@ -55,6 +55,7 @@ From `CLAUDE.md`. Details are in `docs/plan/00-master-plan.md` section 4.
 | [DISCLOSURE.md](DISCLOSURE.md) | Earlier work and third-party material |
 | [AI-USAGE-POLICY.md](AI-USAGE-POLICY.md) | What AI may do and what data it may see |
 | [RUNBOOK.md](RUNBOOK.md) | Local steps, demo plan, cost, limits and rollback |
+| [GO-LIVE.md](GO-LIVE.md) | Ordered owner checklist to go live: Supabase, SMTP, Gemini, Render, Vercel, GitHub, smoke test |
 | [SECURITY.md](../SECURITY.md) | Threats, never-cut rules, secrets and known gaps |
 | [decisions/README.md](decisions/README.md) | ADR index |
 | [PIPELINE.md](PIPELINE.md) | Two-worker ticket flow |
