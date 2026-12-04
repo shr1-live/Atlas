@@ -3,6 +3,7 @@ import { ApiError } from "./errors";
 import { DOCUMENT_EXTENSIONS, MAX_DOCUMENT_BYTES } from "./types";
 import type {
   AdminUser,
+  AuditRow,
   Api,
   AskResponse,
   BalanceRow,
@@ -258,6 +259,23 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
     };
   };
 
+  const auditRows: AuditRow[] = [
+    ["leave.approve", "leave_request", "r1", "u-priya"],
+    ["admin.invite_create", "invite", "i1", "u-admin"],
+    ["leave.create", "leave_request", "r1", "u-sam"],
+    ["leave.reject_refused", "leave_request", "r2", "u-sam"],
+    ["admin.user_disable", "user", "u-old", "u-admin"],
+  ].map(([action, entity_type, entity_id, actor_id], i) => ({
+    id: 5 - i,
+    at: new Date(Date.UTC(2026, 11, 3, 14 - i, 5)).toISOString(),
+    actor_id,
+    actor_kind: "user",
+    action,
+    entity_type,
+    entity_id,
+    request_id: `req-${5 - i}`,
+  }));
+
   const requireAdmin = () => {
     if (me().role !== "admin")
       throw new ApiError({ status: 403, code: "not_admin", message: "Only an admin can do this." });
@@ -419,6 +437,17 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
         await wait(delayMs, o?.signal);
         requireAdmin();
         return { items: adminUsers.map((u) => ({ ...u })), next_cursor: null };
+      },
+      listAudit: async (q, o) => {
+        await wait(delayMs, o?.signal);
+        requireAdmin();
+        const rows = auditRows.filter((r) => !q?.entity_type || r.entity_type === q.entity_type);
+        const n = Math.min(Math.max(q?.limit ?? 25, 1), 50);
+        const start = q?.cursor ? Number(q.cursor) : 0;
+        if (q?.cursor && !Number.isInteger(start))
+          throw new ApiError({ status: 400, code: "bad_request", message: "The cursor is not valid." });
+        const items = rows.slice(start, start + n);
+        return { items, next_cursor: start + n < rows.length ? String(start + n) : null };
       },
       setUserStatus: async (id, status, o) => {
         await wait(delayMs, o?.signal);
