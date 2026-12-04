@@ -1,0 +1,314 @@
+[
+ {
+  "name": "c-signin",
+  "w": 375,
+  "scheme": "light",
+  "sw": "375/375",
+  "scrollOk": true,
+  "axe": [],
+  "errors": [],
+  "hasInviteOnly": true,
+  "hasLink": 1
+ },
+ {
+  "name": "c-reqaccess-empty",
+  "w": 375,
+  "scheme": "light",
+  "sw": "375/375",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "c-reqaccess-errors",
+  "w": 375,
+  "scheme": "light",
+  "sw": "375/375",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "c-reqaccess-success",
+  "w": 375,
+  "scheme": "light",
+  "sw": "375/375",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "c-users-pending",
+  "w": 375,
+  "scheme": "light",
+  "sw": "375/375",
+  "scrollOk": true,
+  "axe": [],
+  "errors": [],
+  "pending": 2
+ },
+ {
+  "name": "c-users-choose",
+  "w": 375,
+  "scheme": "light",
+  "sw": "375/375",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "c-users-approved",
+  "w": 375,
+  "scheme": "light",
+  "sw": "375/375",
+  "scrollOk": true,
+  "axe": [],
+  "errors": [],
+  "notice": "Approved New Person. An invite was created below; the token is shown once."
+ },
+ {
+  "name": "c-users-rejected",
+  "w": 375,
+  "scheme": "light",
+  "sw": "375/375",
+  "scrollOk": true,
+  "axe": [],
+  "errors": [],
+  "before": 1,
+  "after": 0
+ },
+ {
+  "name": "c-signin",
+  "w": 375,
+  "scheme": "dark",
+  "sw": "375/375",
+  "scrollOk": true,
+  "axe": [],
+  "errors": [],
+  "hasInviteOnly": true,
+  "hasLink": 1
+ },
+ {
+  "name": "c-reqaccess-empty",
+  "w": 375,
+  "scheme": "dark",
+  "sw": "375/375",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "c-reqaccess-errors",
+  "w": 375,
+  "scheme": "dark",
+  "sw": "375/375",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "c-reqaccess-success",
+  "w": 375,
+  "scheme": "dark",
+  "sw": "375/375",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "c-users-pending",
+  "w": 375,
+  "scheme": "dark",
+  "sw": "375/375",
+  "scrollOk": true,
+  "axe": [],
+  "errors": [],
+  "pending": 2
+ },
+ {
+  "name": "c-users-choose",
+  "w": 375,
+  "scheme": "dark",
+  "sw": "375/375",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "c-users-approved",
+  "w": 375,
+  "scheme": "dark",
+  "sw": "375/375",
+  "scrollOk": true,
+  "axe": [],
+  "errors": [],
+  "notice": "Approved New Person. An invite was created below; the token is shown once."
+ },
+ {
+  "name": "c-users-rejected",
+  "w": 375,
+  "scheme": "dark",
+  "sw": "375/375",
+  "scrollOk": true,
+  "axe": [],
+  "errors": [],
+  "before": 1,
+  "after": 0
+ },
+ {
+  "name": "c-signin",
+  "w": 1280,
+  "scheme": "light",
+  "sw": "1280/1280",
+  "scrollOk": true,
+  "axe": [],
+  "errors": [],
+  "hasInviteOnly": true,
+  "hasLink": 1
+ },
+ {
+  "name": "c-reqaccess-empty",
+  "w": 1280,
+  "scheme": "light",
+  "sw": "1280/1280",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "c-reqaccess-errors",
+  "w": 1280,
+  "scheme": "light",
+  "sw": "1280/1280",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "c-reqaccess-success",
+  "w": 1280,
+  "scheme": "light",
+  "sw": "1280/1280",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "c-users-pending",
+  "w": 1280,
+  "scheme": "light",
+  "sw": "1280/1280",
+  "scrollOk": true,
+  "axe": [],
+  "errors": [],
+  "pending": 2
+ },
+ {
+  "name": "c-users-choose",
+  "w": 1280,
+  "scheme": "light",
+  "sw": "1280/1280",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "c-users-approved",
+  "w": 1280,
+  "scheme": "light",
+  "sw": "1280/1280",
+  "scrollOk": true,
+  "axe": [],
+  "errors": [],
+  "notice": "Approved New Person. An invite was created below; the token is shown once."
+ },
+ {
+  "name": "c-users-rejected",
+  "w": 1280,
+  "scheme": "light",
+  "sw": "1280/1280",
+  "scrollOk": true,
+  "axe": [],
+  "errors": [],
+  "before": 1,
+  "after": 0
+ },
+ {
+  "name": "c-signin",
+  "w": 1280,
+  "scheme": "dark",
+  "sw": "1280/1280",
+  "scrollOk": true,
+  "axe": [],
+  "errors": [],
+  "hasInviteOnly": true,
+  "hasLink": 1
+ },
+ {
+  "name": "c-reqaccess-empty",
+  "w": 1280,
+  "scheme": "dark",
+  "sw": "1280/1280",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "c-reqaccess-errors",
+  "w": 1280,
+  "scheme": "dark",
+  "sw": "1280/1280",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "c-reqaccess-success",
+  "w": 1280,
+  "scheme": "dark",
+  "sw": "1280/1280",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "c-users-pending",
+  "w": 1280,
+  "scheme": "dark",
+  "sw": "1280/1280",
+  "scrollOk": true,
+  "axe": [],
+  "errors": [],
+  "pending": 2
+ },
+ {
+  "name": "c-users-choose",
+  "w": 1280,
+  "scheme": "dark",
+  "sw": "1280/1280",
+  "scrollOk": true,
+  "axe": [],
+  "errors": []
+ },
+ {
+  "name": "c-users-approved",
+  "w": 1280,
+  "scheme": "dark",
+  "sw": "1280/1280",
+  "scrollOk": true,
+  "axe": [],
+  "errors": [],
+  "notice": "Approved New Person. An invite was created below; the token is shown once."
+ },
+ {
+  "name": "c-users-rejected",
+  "w": 1280,
+  "scheme": "dark",
+  "sw": "1280/1280",
+  "scrollOk": true,
+  "axe": [],
+  "errors": [],
+  "before": 1,
+  "after": 0
+ }
+]
