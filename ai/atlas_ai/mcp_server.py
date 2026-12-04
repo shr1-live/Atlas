@@ -198,7 +198,8 @@ def _caller_token(environment: str | None) -> str:
     if not user_id:
         raise ServerConfigurationError("No caller identity configured")
     normalized = _normalized_environment(environment)
-    if normalized and normalized not in DEMO_ENVIRONMENTS:
+    process_env = _normalized_environment(os.environ.get("ATLAS_ENV"))
+    if process_env in FORBIDDEN_ENVIRONMENTS or (normalized and normalized not in DEMO_ENVIRONMENTS):
         raise ServerConfigurationError(
             "ATLAS_MCP_USER_ID is demo-only; set ATLAS_ENV to local, test or development"
         )

@@ -750,3 +750,15 @@ def test_http_core_client_sends_the_year_as_a_query_string(local_http_server):
     client = HttpCoreClient(f"http://127.0.0.1:{local_http_server.server_port}")
     assert client.get_leave_balance("caller-token", 2027) == REAL_BALANCE
     assert local_http_server.requests == [("/leave/balance?year=2027", "Bearer caller-token")]
+
+
+def test_demo_user_id_refused_when_process_env_is_production_even_with_override(monkeypatch):
+    # The environment argument is a test hook; it must not let a demo identity through a production process.
+    monkeypatch.setenv("ATLAS_ENV", "production")
+    monkeypatch.setenv("ATLAS_MCP_USER_ID", "caller-token")
+    core = FakeCoreClient()
+    result = call(make_server(core_client=core, environment="test"), "check_leave_balance")
+    assert result.isError is True
+    assert "ATLAS_MCP_USER_ID is demo-only" in message(result)
+    assert "caller-token" not in message(result)
+    assert core.calls == []
