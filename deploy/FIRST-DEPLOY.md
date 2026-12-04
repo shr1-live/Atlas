@@ -32,16 +32,17 @@ Expected output: `migrations applied`. The migrations create the `core` schema, 
 
 Optional, synthetic data: `dotnet run --project api/Atlas.Api -- seed` (uses `ATLAS_SEED_AUTH_IDS` and `ATLAS_SEED_DIR`, see ENVIRONMENT.md).
 
-## 3. Give the two roles a login
+## 3. Give the API role a login
 
-In the Supabase SQL editor, as the owner, type a new password for each (do not paste it anywhere else):
+In the Supabase SQL editor, as the owner, type a new password (do not paste it anywhere else):
 
 ```
 alter role atlas_core login password 'TYPE-A-NEW-PASSWORD';
-alter role atlas_ai   login password 'TYPE-ANOTHER-NEW-PASSWORD';
 ```
 
-Build the two connection strings from the pooler host shown in Supabase (user name `atlas_core.YOUR-PROJECT-REF`, `atlas_ai.YOUR-PROJECT-REF`). Check that the role can reach the database: if the pooler refuses it, use the direct host.
+Build the connection string from the pooler host shown in Supabase (user name `atlas_core.YOUR-PROJECT-REF`) and put it in `ConnectionStrings__Core` in Render. Check that the role can reach the database: if the pooler refuses it, use the direct host.
+
+`atlas_ai` stays a NOLOGIN group role: no service connects as it. The AI service connects as `atlas_ai_svc`, which you create in step 4, and it reads people and departments from the API over HTTP (`ATLAS_ACCESS_SOURCE=core`). Do not give `atlas_ai` a login.
 
 ## 4. Set up the ai schema and the limited service login, once, as the owner
 
