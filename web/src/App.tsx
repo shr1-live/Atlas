@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { NavLink, Navigate, Route, Routes } from "react-router-dom";
+import { NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import type { Api, Me } from "./api";
 import type { AuthClient, Session } from "./auth/client";
 import { ErrorNotice } from "./components/ErrorNotice";
 import { AppContext } from "./context";
+import { AcceptInvite } from "./pages/AcceptInvite";
 import { AdminUsers } from "./pages/AdminUsers";
 import { AuditLog } from "./pages/AuditLog";
 import { Approvals } from "./pages/Approvals";
@@ -150,6 +151,7 @@ function Shell({ auth, api, session }: { auth: AuthClient; api: Api; session: Se
 
 export function App({ auth, api, mock }: AppProps) {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
+  const { pathname } = useLocation();
 
   useEffect(() => {
     let live = true;
@@ -167,6 +169,9 @@ export function App({ auth, api, mock }: AppProps) {
         <p role="status">Loading</p>
       </main>
     );
+  // One element for both states, so the token read from the fragment survives the sign-in (the page is public, but a new
+  // person is signed in without an account yet, so the Shell that loads /me must not run here).
+  if (pathname === "/accept-invite") return <AcceptInvite auth={auth} api={api} session={session} mock={mock} />;
   if (session === null)
     return (
       <Routes>

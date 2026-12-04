@@ -5,7 +5,21 @@ import { AuthFailure, type AuthClient } from "../auth/client";
 type Mode = "password" | "magic";
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-export function SignIn({ auth, mock }: { auth: AuthClient; mock?: boolean }) {
+/**
+ * embedded: shown inside another page (Accept invite) with no heading of its own, no "invite-only" text and no links away.
+ * The magic link then comes back to `returnPath`.
+ */
+export function SignIn({
+  auth,
+  mock,
+  embedded,
+  returnPath,
+}: {
+  auth: AuthClient;
+  mock?: boolean;
+  embedded?: boolean;
+  returnPath?: string;
+}) {
   const [mode, setMode] = useState<Mode>("password");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -23,7 +37,8 @@ export function SignIn({ auth, mock }: { auth: AuthClient; mock?: boolean }) {
     try {
       if (mode === "password") await auth.signInWithPassword(email.trim(), password);
       else {
-        await auth.sendMagicLink(email.trim());
+        if (returnPath) await auth.sendMagicLink(email.trim(), returnPath);
+        else await auth.sendMagicLink(email.trim());
         setSent(true);
       }
     } catch (err) {
@@ -33,10 +48,11 @@ export function SignIn({ auth, mock }: { auth: AuthClient; mock?: boolean }) {
     }
   }
 
+  const Wrap = embedded ? "div" : "main";
   return (
-    <main className="signin" id="main">
-      <h1>Sign in to Atlas</h1>
-      {mock && (
+    <Wrap className={embedded ? "stack" : "signin"} {...(embedded ? {} : { id: "main" })}>
+      {!embedded && <h1>Sign in to Atlas</h1>}
+      {mock && !embedded && (
         <p className="notice notice-info" role="note">
           Demo mode with fake data. Use any email at example.com and any password. Start the address with
           &quot;priya&quot; for a manager.
@@ -91,10 +107,17 @@ export function SignIn({ auth, mock }: { auth: AuthClient; mock?: boolean }) {
           {busy ? "Signing in" : mode === "password" ? "Sign in" : "Send the link"}
         </button>
       </form>
-      <p>Atlas is invite-only.</p>
-      <p>
-        New here? <Link to="/request-access">Request access</Link>
-      </p>
-    </main>
+      {!embedded && (
+        <>
+          <p>Atlas is invite-only.</p>
+          <p>
+            New here? <Link to="/request-access">Request access</Link>
+          </p>
+          <p>
+            Have an invite token? <Link to="/accept-invite">Accept invite</Link>
+          </p>
+        </>
+      )}
+    </Wrap>
   );
 }
