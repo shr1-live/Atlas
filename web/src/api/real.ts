@@ -52,10 +52,10 @@ export function createRealApi(
       toRequest(
         await core<Wire>("POST", `/api/v1/leave/requests/${encodeURIComponent(id)}/cancel`, { body: { row_version: rv }, ...o }),
       ),
-    approve: async (id, rv, note, o) =>
+    approve: async (id, rv, _note, o) =>
       toRequest(
         await core<Wire>("POST", `/api/v1/leave/requests/${encodeURIComponent(id)}/approve`, {
-          body: note ? { note, row_version: rv } : { row_version: rv },
+          body: { row_version: rv }, // Core has no approve body; a note would be ignored
           ...o,
         }),
       ),

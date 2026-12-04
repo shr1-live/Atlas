@@ -93,6 +93,15 @@ describe("typed client", () => {
     expect((await api2.core.approve("r1", "v1")).requester?.display_name).toBe("Sam Lee");
   });
 
+  it("approve sends only row_version, never a note (Core has no approve body)", async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => json(200, { ...dto, status: "approved" }));
+    const api = createRealApi("https://c.example.com", "https://a.example.com", async () => "tok", fetchMock as unknown as typeof fetch);
+    await api.core.approve("r1", "v1", "looks fine");
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("https://c.example.com/api/v1/leave/requests/r1/approve");
+    expect(JSON.parse(String(init.body))).toEqual({ row_version: "v1" });
+  });
+
   it("sends source web for a form request and agent for a drafted one (Core accepts only web and agent)", async () => {
     const fetchMock = vi.fn().mockImplementation(async () => json(201, dto));
     const api = createRealApi("https://c.example.com", "https://a.example.com", async () => "tok", fetchMock as unknown as typeof fetch);
