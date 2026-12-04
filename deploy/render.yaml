@@ -28,6 +28,8 @@ services:
         sync: false            # public, optional: defaults to Issuer + /.well-known/jwks.json
       - key: Cors__Origins__0
         sync: false            # public: https://YOUR-WEB.vercel.app
+      - key: Proxy__ForwardedHeaders
+        value: "true"          # trust X-Forwarded-For/-Proto from Render's proxy so the rate limiter sees the caller, not the proxy. Only safe because Render is the only way in.
       - key: Ai__HealthUrl
         sync: false            # public, optional: https://YOUR-AI.onrender.com/health/live
 

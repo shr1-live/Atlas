@@ -11,6 +11,7 @@ import { Ask } from "./pages/Ask";
 import { Documents } from "./pages/Documents";
 import { MyRequests } from "./pages/MyRequests";
 import { TeamCalendarPage } from "./pages/TeamCalendar";
+import { RequestAccess } from "./pages/RequestAccess";
 import { SignIn } from "./pages/SignIn";
 
 export interface AppProps {
@@ -166,6 +167,12 @@ export function App({ auth, api, mock }: AppProps) {
         <p role="status">Loading</p>
       </main>
     );
-  if (session === null) return <SignIn auth={auth} mock={mock} />;
+  if (session === null)
+    return (
+      <Routes>
+        <Route path="/request-access" element={<RequestAccess api={api} />} />
+        <Route path="*" element={<SignIn auth={auth} mock={mock} />} />
+      </Routes>
+    );
   return <Shell auth={auth} api={api} session={session} />;
 }

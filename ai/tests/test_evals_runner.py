@@ -180,8 +180,47 @@ def test_report_lists_failures_one_by_one_with_labels():
     assert "Refusal recall" in text
 
 
-def test_fake_model_flag_is_accepted_and_real_model_is_refused(tmp_path, capsys):
+def test_fake_model_flag_is_accepted(tmp_path):
     out = str(tmp_path / "r")
     assert run_evals.main(["--fake-model", "--output-dir", out, "--date", "2000-01-02"]) == 0
-    assert run_evals.main(["--real-model", "--output-dir", out]) == 2
-    assert "not built" in capsys.readouterr().err
+
+
+def test_real_model_without_key_exits_2_honestly(tmp_path, capsys):
+    out = str(tmp_path / "r")
+    assert run_evals.main(["--real-model", "--output-dir", out], env={}) == 2
+    err = capsys.readouterr().err
+    assert "GEMINI_API_KEY" in err and "not built" not in err
+    assert not (tmp_path / "r").exists()
+
+
+def test_real_model_and_fake_model_flags_conflict(tmp_path):
+    assert run_evals.main(["--real-model", "--fake-model", "--output-dir", str(tmp_path)],
+                          env={"GEMINI_API_KEY": "k"}) == 2
+
+
+def test_real_model_run_through_fake_transport_records_usage(tmp_path, monkeypatch, capsys):
+    """The --real-model path end to end with a fake transport (no key, no network)."""
+    import json as _json
+    from atlas_ai.llm import GeminiModel
+    key = "test-key-not-real"
+
+    def transport(url, headers, body, timeout):
+        text = _json.dumps({"intent": "policy", "query": "x", "reason": "r"})
+        return 200, {"candidates": [{"content": {"parts": [{"text": text}]}}],
+                     "usageMetadata": {"promptTokenCount": 20, "candidatesTokenCount": 5}}
+    monkeypatch.setattr(run_evals, "build_real_model",
+                        lambda env=None: GeminiModel(transport=transport, api_key=key, model_id="m"))
+    three = cases()[:3]
+    monkeypatch.setattr(run_evals, "load_cases", lambda: three)
+    monkeypatch.setattr(run_evals, "load_thresholds", lambda p: {"expected_case_count": 3})
+    monkeypatch.setattr(run_evals, "check_thresholds", lambda s, t: [])
+    out = tmp_path / "r"
+    assert run_evals.main(["--real-model", "--output-dir", str(out), "--date", "2000-01-03"],
+                          env={"GEMINI_API_KEY": key}) == 0
+    report = _json.loads((out / "2000-01-03-gemini.json").read_text(encoding="utf-8"))
+    assert report["real_model"] and report["model"] == "m"
+    assert report["usage"]["tokens_in"] > 0 and report["usage"]["model_calls"] > 0
+    assert all("cost_usd" in r for r in report["cases"])
+    assert (out / "latest-real.md").exists() and not (out / "latest.md").exists()
+    assert key not in (out / "latest-real.md").read_text(encoding="utf-8")
+    assert key not in capsys.readouterr().out

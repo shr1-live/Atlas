@@ -29,6 +29,15 @@ public static class OpenApiSetup
             {
                 var path = ctx.Description.RelativePath ?? "";
                 if (!path.StartsWith("api/", StringComparison.Ordinal)) return Task.CompletedTask;
+                // Public routes (the access request form): no token, so no Bearer and no 401/403; the form's own refusals instead.
+                if (ctx.Description.ActionDescriptor.EndpointMetadata.OfType<Microsoft.AspNetCore.Authorization.IAllowAnonymous>().Any())
+                {
+                    op.Responses ??= new OpenApiResponses();
+                    op.Responses["400"] = new OpenApiResponse { Description = "A field is missing, too long, not an email, or holds control characters (code bad_request)." };
+                    op.Responses["413"] = new OpenApiResponse { Description = "The body is over 8 KB (code too_large)." };
+                    op.Responses["429"] = new OpenApiResponse { Description = "Too many requests from this address (code rate_limited); see Retry-After." };
+                    return Task.CompletedTask;
+                }
                 op.Security ??= [];
                 op.Security.Add(new OpenApiSecurityRequirement { [new OpenApiSecuritySchemeReference("Bearer", ctx.Document)] = [] });
                 op.Responses ??= new OpenApiResponses();

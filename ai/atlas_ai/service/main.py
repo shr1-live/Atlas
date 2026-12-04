@@ -1,5 +1,7 @@
 """Local entry point: uvicorn --factory atlas_ai.service.main:create_app_from_env
 
+Uses the extractive answer path unless GEMINI_API_KEY is set (then GeminiModel from env: GEMINI_MODEL,
+GEMINI_MAX_OUTPUT_TOKENS, GEMINI_TIMEOUT_S, GEMINI_RETRIES, GEMINI_BREAKER_FAILURES; never logged).
 Uses the in-memory store (or Postgres + pgvector with ATLAS_STORE=pg and ATLAS_DB_URL) seeded with the synthetic corpus and the extractive answer path.
 The JWKS comes from SUPABASE_JWKS_URL. Role and departments come from Core (GET /me with the
 caller's token) when ATLAS_ACCESS_SOURCE=core, which is the default when ATLAS_CORE_URL is set.
@@ -17,6 +19,7 @@ from .auth import AccessRecord, Authenticator, FakeUserAccess, JwksKeyFetcher, U
 from .config import Settings
 from .core_access import CoreUserAccess
 from .seed import load_seed
+from ..llm import GeminiModel
 from .limits import DailyCounter, InMemoryDailyCounter
 from .store import InMemoryStore, KnowledgeStore
 
@@ -56,6 +59,7 @@ def create_app_from_env():
         load_seed(store, org_id=s.org_id)
     svc = Services(settings=s, auth=Authenticator(JwksKeyFetcher(s.jwks_url), access,
                                                   s.jwt_issuer, s.jwt_audience), store=store, daily=daily,
+                   model=GeminiModel.from_env(),  # None without GEMINI_API_KEY: behaves as before
                    ready_check=(lambda: {"db": "ok" if store.ping() else "down"})
                    if s.store_backend == "pg" else (lambda: {"db": "fake"}))
     app = create_app(svc)

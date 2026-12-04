@@ -16,6 +16,7 @@ Every value below is a placeholder. Real secrets are typed by the owner into the
 | `Auth__JwksUrl` | `https://<project-ref>.supabase.co/auth/v1/.well-known/jwks.json` | no | Render, optional. Default is Issuer plus `/.well-known/jwks.json`. |
 | `Cors__Origins__0` | `https://<your-web>.vercel.app` | no | Render. One entry per index (`__0`, `__1`). Without it the browser is blocked. |
 | `Ai__HealthUrl` | `https://<your-ai>.onrender.com/health/live` | no | Render, optional. Only adds `ai: up/down/asleep` to `/health/ready`. |
+| `Proxy__ForwardedHeaders` | `true` | no | render.yaml (draft, not deployed). Default off. On: the API reads only `X-Forwarded-For` and `X-Forwarded-Proto` (one hop, last entry) so the rate limiter counts each caller by their own address instead of the proxy's. Known proxies are cleared because Render's proxy addresses are not stable, so set it `true` only when the host is reachable through the host's trusted proxy alone (Render web services are). Never on a host a caller can reach directly. |
 | `ASPNETCORE_ENVIRONMENT` | `Production` | no | Set in the Dockerfile and render.yaml. |
 | `PORT` | `10000` | no | Render sets it. The Dockerfile starts Kestrel on `${PORT:-8080}`. |
 | `ATLAS_SEED_AUTH_IDS` | path to a JSON file of real Supabase user ids | no | Only for the one-time `seed` run on your laptop. Not a service setting. |

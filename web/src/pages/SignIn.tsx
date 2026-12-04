@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 import { AuthFailure, type AuthClient } from "../auth/client";
 
 type Mode = "password" | "magic";
@@ -90,6 +91,10 @@ export function SignIn({ auth, mock }: { auth: AuthClient; mock?: boolean }) {
           {busy ? "Signing in" : mode === "password" ? "Sign in" : "Send the link"}
         </button>
       </form>
+      <p>Atlas is invite-only.</p>
+      <p>
+        New here? <Link to="/request-access">Request access</Link>
+      </p>
     </main>
   );
 }

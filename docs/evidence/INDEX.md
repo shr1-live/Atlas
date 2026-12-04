@@ -28,6 +28,7 @@ Supporting pages
 | [w5-wiring.md](w5-wiring.md) | Local wiring script result and the defect log (D-1 to D-11, all fixed) |
 | [w5-browser/README.md](w5-browser/README.md) | Browser pass in mock mode: axe, keyboard, 375 and 1280 px |
 | [w5d2-admin.md](w5d2-admin.md) | Admin API decisions and what is not proven |
+| [w5d2-access-requests.md](w5d2-access-requests.md) | Request access: public form, admin approve and reject, threat tests (ADR-0075, proposed) |
 | [threat-suite.md](threat-suite.md) | 30 named threats mapped to tests |
 | [guardrail-tests.md](guardrail-tests.md) | The three hooks and their 100 tests |
 | [pipeline-selftest.md](pipeline-selftest.md) | Ticket queue self-test |

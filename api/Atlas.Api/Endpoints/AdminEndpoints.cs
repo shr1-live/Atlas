@@ -152,6 +152,17 @@ public static partial class AdminEndpoints
     {
         var u = Admin(ctx);
         if (body is null) throw ApiException.BadRequest("bad_request", "A JSON body is required.");
+        var dto = await CreateInviteCore(ctx, db, clock, u, body, null, ct);
+        return Results.Created($"/api/v1/admin/invites/{dto.Id}", dto);
+    }
+
+    /// <summary>
+    /// The one invite code path. When <paramref name="accessRequestId"/> is set (approving an access request), the request is flipped
+    /// from pending to approved inside the same transaction, so an invite and its approved request never exist apart.
+    /// </summary>
+    internal static async Task<InviteCreatedDto> CreateInviteCore(HttpContext ctx, AtlasDbContext db, TimeProvider clock, CurrentUser u,
+        CreateInviteBody body, Guid? accessRequestId, CancellationToken ct)
+    {
 
         var email = body.Email?.Trim().ToLowerInvariant();
         if (string.IsNullOrEmpty(email))
@@ -216,6 +227,16 @@ public static partial class AdminEndpoints
         try
         {
             await db.SaveChangesAsync(ct);
+            if (accessRequestId is { } requestId)
+            {
+                var flipped = await db.AccessRequests.Where(x => x.Id == requestId && x.OrgId == u.OrgId && x.Status == AccessRequestStatus.Pending)
+                    .ExecuteUpdateAsync(set => set.SetProperty(x => x.Status, AccessRequestStatus.Approved).SetProperty(x => x.DecidedAt, now)
+                        .SetProperty(x => x.DecidedBy, u.Id).SetProperty(x => x.InviteId, invite.Id), ct);
+                if (flipped != 1) throw new ApiException(409, "request_not_pending", "This request was already decided.");
+                Audit(db, ctx, clock, u.OrgId, u.Id, "admin.access_request_approve", "access_request", requestId.ToString(), new { status = "pending" },
+                    new { status = "approved", invite_id = invite.Id, email, role, departments = slugs.Order().ToArray() });
+                await db.SaveChangesAsync(ct);
+            }
             await tx.CommitAsync(ct);
         }
         catch (DbUpdateException e) when (IsUniqueViolation(e))
@@ -227,9 +248,8 @@ public static partial class AdminEndpoints
             throw ex;
         }
 
-        var dto = new InviteCreatedDto(invite.Id, email, role, depts.OrderBy(d => d.Slug).Select(d => new DepartmentDto(d.Id, d.Slug, d.Name)).ToList(),
+        return new InviteCreatedDto(invite.Id, email, role, depts.OrderBy(d => d.Slug).Select(d => new DepartmentDto(d.Id, d.Slug, d.Name)).ToList(),
             invite.ManagerId, "pending", invite.CreatedAt, invite.ExpiresAt, token);
-        return Results.Created($"/api/v1/admin/invites/{invite.Id}", dto);
     }
 
     private static async Task<Page<InviteDto>> ListInvites(HttpContext ctx, AtlasDbContext db, TimeProvider clock, string? cursor, int? limit, CancellationToken ct)

@@ -21,7 +21,7 @@ Claude cannot write into `.github/`, `.claude/` or `evals/` (owner-locked, root 
 
 ## Things to know before you copy
 
-- The old `ci.yml` calls `python evals/run_evals.py --fake-model`. Earlier the runner rejected that flag (`unrecognized arguments`). Since the W3 D5 pass the runner accepts `--fake-model` as a no-op (and `--real-model` exits with 'not built'), so the old job no longer fails on the flag. The new file calls the runner without the flag, which is equivalent.
+- The old `ci.yml` calls `python evals/run_evals.py --fake-model`. Earlier the runner rejected that flag (`unrecognized arguments`). Since the W3 D5 pass the runner accepts `--fake-model` as a no-op (and `--real-model` needs `GEMINI_API_KEY`: without it exits 2 with a message, with it runs the real model; since W5-X2 the code exists but no real run has happened), so the old job no longer fails on the flag. The new file calls the runner without the flag, which is equivalent.
 - Job names change. Old required checks: `hooks-test`, `ai`, `api`, `web`, `secrets`, `docs-check`, `eval-gate`. New jobs: `python` (hook tests, pytest, docs check, context check, eval gate), `dotnet`, `web`, `gitleaks`, `threat-suite`. Update the required status checks in branch protection (`docs/CI.md`) to the new names, or the old names will wait forever. `docs/CI.md` also needs the new job table.
 - The old `sonarcloud` job is not in the draft (it needs `SONAR_TOKEN`; this draft uses no secrets). Keep it from the old file if you want it.
 - Actions are pinned to the same major tags that `docs/CI.md` records as checked on 2026-11-30 (`checkout@v5`, `setup-python@v6`, `setup-node@v6`, `setup-dotnet@v5`, `gitleaks-action@v2`). For stronger pinning, replace each tag by a commit SHA.

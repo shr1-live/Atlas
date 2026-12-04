@@ -116,6 +116,7 @@ public sealed class AtlasFactory : WebApplicationFactory<Program>
         Environment.SetEnvironmentVariable("ConnectionStrings__Core", "Host=localhost;Database=unused");
         Environment.SetEnvironmentVariable("Auth__Issuer", TestKeys.Issuer);
         Environment.SetEnvironmentVariable("Auth__Audience", TestKeys.Audience);
+        Environment.SetEnvironmentVariable("Limits__AccessRequestsPerMinute", "1000"); // the dedicated throttle has its own test
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -185,6 +186,7 @@ public sealed class PgAtlasFactory : WebApplicationFactory<Program>
         Environment.SetEnvironmentVariable("ConnectionStrings__Core", "Host=localhost;Database=unused");
         Environment.SetEnvironmentVariable("Auth__Issuer", TestKeys.Issuer);
         Environment.SetEnvironmentVariable("Auth__Audience", TestKeys.Audience);
+        Environment.SetEnvironmentVariable("Limits__AccessRequestsPerMinute", "1000"); // the dedicated throttle has its own test
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
