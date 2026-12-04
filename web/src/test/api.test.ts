@@ -63,6 +63,31 @@ describe("typed client", () => {
     expect(aiInit.headers.Authorization).toBe("Bearer tok");
   });
 
+  it("sends access requests with no token when signed out, and calls the admin routes with the Bearer token", async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => json(202, { status: "received", message: "ok" }));
+    const signedOut = createRealApi("https://core.example.com", "https://ai.example.com", async () => null, fetchMock as unknown as typeof fetch);
+    await signedOut.core.requestAccess({ email: "a@example.com", full_name: "Ann" });
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("https://core.example.com/api/v1/access-requests");
+    expect(init.method).toBe("POST");
+    expect(init.headers.Authorization).toBeUndefined();
+    expect(JSON.parse(init.body)).toEqual({ email: "a@example.com", full_name: "Ann" });
+
+    fetchMock.mockImplementation(async () => json(200, { items: [], next_cursor: null }));
+    const admin = createRealApi("https://core.example.com", "https://ai.example.com", async () => "tok", fetchMock as unknown as typeof fetch);
+    await admin.core.listAccessRequests();
+    expect(fetchMock.mock.calls[1][0]).toBe("https://core.example.com/api/v1/access-requests?status=pending&limit=100");
+    expect(fetchMock.mock.calls[1][1].headers.Authorization).toBe("Bearer tok");
+    fetchMock.mockImplementation(async () => json(200, { id: "i1", token: "t" }));
+    await admin.core.approveAccessRequest("ar 1", { role: "employee", departments: ["engineering"] });
+    expect(fetchMock.mock.calls[2][0]).toBe("https://core.example.com/api/v1/access-requests/ar%201/approve");
+    expect(JSON.parse(fetchMock.mock.calls[2][1].body)).toEqual({ role: "employee", departments: ["engineering"] });
+    fetchMock.mockImplementation(async () => new Response(null, { status: 204 }));
+    await admin.core.rejectAccessRequest("ar-1");
+    expect(fetchMock.mock.calls[3][0]).toBe("https://core.example.com/api/v1/access-requests/ar-1/reject");
+    expect(fetchMock.mock.calls[3][1].method).toBe("POST");
+  });
+
   // A-025/A-026: the Core DTO (contracts/atlas-api.openapi.json, LeaveRequestDto, RejectBody) has user_id, user_name,
   // updated_at and a reject body named "reason". The pages use requester, row_version and send a note.
   const dto = {

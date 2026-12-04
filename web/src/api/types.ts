@@ -213,6 +213,43 @@ export interface CreateInviteBody {
   expires_in_days?: number;
 }
 
+export type AccessRequestStatus = "pending" | "approved" | "rejected";
+
+/** POST /api/v1/access-requests body (public, no sign-in). Nothing else is read by the API. */
+export interface AccessRequestBody {
+  email: string;
+  full_name: string;
+  department?: string;
+  reason?: string;
+}
+
+/** The one reply of the public form: the same for a new address, a repeat and a known person. */
+export interface AccessRequestReceived {
+  status: "received";
+  message: string;
+}
+
+/** GET /api/v1/access-requests items (admin only). The text fields were typed by a stranger: show as plain text only. */
+export interface AccessRequestItem {
+  id: string;
+  email: string;
+  full_name: string;
+  department: string | null;
+  reason: string | null;
+  status: AccessRequestStatus;
+  created_at: string;
+  decided_at: string | null;
+}
+
+/** POST /api/v1/access-requests/{id}/approve body: the admin chooses role and departments. */
+export interface ApproveAccessRequestBody {
+  role: Role;
+  /** Department slugs. */
+  departments: string[];
+  manager_id?: string | null;
+  expires_in_days?: number;
+}
+
 /** GET /api/v1/audit items (admin only). No before/after, no IP: who (id), what, when, on which record. */
 export interface AuditRow {
   id: number;
@@ -252,6 +289,13 @@ export interface CoreApi {
   listInvites(o?: CallOptions): Promise<Page<Invite>>;
   createInvite(body: CreateInviteBody, o?: CallOptions): Promise<InviteCreated>;
   revokeInvite(id: string, o?: CallOptions): Promise<void>;
+  /** Public: works without a session. Never creates an account. Always the same reply (202). */
+  requestAccess(body: AccessRequestBody, o?: CallOptions): Promise<AccessRequestReceived>;
+  /** Admin only. Pending by default. */
+  listAccessRequests(status?: AccessRequestStatus | "all", o?: CallOptions): Promise<Page<AccessRequestItem>>;
+  /** Admin only. Makes the normal invite; the token comes back once. */
+  approveAccessRequest(id: string, body: ApproveAccessRequestBody, o?: CallOptions): Promise<InviteCreated>;
+  rejectAccessRequest(id: string, o?: CallOptions): Promise<void>;
 }
 
 export interface AiApi {

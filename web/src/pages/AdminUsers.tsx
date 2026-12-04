@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import type { AdminUser, DepartmentRef, Invite, InviteCreated, Role } from "../api";
 import { ErrorNotice } from "../components/ErrorNotice";
+import { AccessRequests } from "./AccessRequests";
 import { useApp } from "../context";
 import { formatDate } from "../lib/format";
 
@@ -310,6 +311,15 @@ export function AdminUsers() {
       )}
       {actionError !== null && <ErrorNotice error={actionError} />}
       {loadError !== null && <ErrorNotice error={loadError} onRetry={() => void load()} />}
+
+      <AccessRequests
+        departments={departments}
+        onApproved={(made) => {
+          setCreated(made);
+          setCopyState("idle");
+          void load();
+        }}
+      />
 
       <section aria-labelledby="users-h">
         <h2 id="users-h">People</h2>

@@ -214,6 +214,7 @@ input[type="radio"] { width: auto; min-height: 0; margin-right: var(--s-2); }
 .document-meta > div { min-width: 0; }
 .document-meta dt { font-size: var(--fs-sm); font-weight: var(--fw-control); color: var(--text-2); }
 .document-meta dd { margin: 0; overflow-wrap: anywhere; }
+.plain-text { white-space: pre-wrap; }
 .document-actions { margin-top: var(--s-3); display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
 .token { display: block; overflow-wrap: anywhere; word-break: break-all; user-select: all; padding: var(--s-2); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-sm); font-family: ui-monospace, Menlo, Consolas, monospace; }
 

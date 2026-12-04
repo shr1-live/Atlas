@@ -2,6 +2,7 @@
 import { ApiError } from "./errors";
 import { DOCUMENT_EXTENSIONS, MAX_DOCUMENT_BYTES } from "./types";
 import type {
+  AccessRequestItem,
   AdminUser,
   AuditRow,
   Api,
@@ -191,6 +192,19 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
       expires_at: "2026-12-05T09:00:00Z",
       revoked_at: null,
       accepted_at: null,
+    },
+  ];
+
+  const accessRequests: AccessRequestItem[] = [
+    {
+      id: "ar-1",
+      email: "jo.applicant@example.com",
+      full_name: "Jo Applicant",
+      department: "Engineering",
+      reason: "I joined the platform team this week and need to book leave.",
+      status: "pending",
+      created_at: "2026-12-02T09:30:00Z",
+      decided_at: null,
     },
   ];
 
@@ -497,6 +511,69 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
           throw new ApiError({ status: 409, code: "invite_accepted", message: "This invite was already accepted." });
         i.status = "revoked";
         i.revoked_at = new Date().toISOString();
+      },
+      requestAccess: async (body, o) => {
+        await wait(delayMs, o?.signal);
+        const email = body.email.trim().toLowerCase();
+        // Same reply for a new address, a repeat and a known person: nothing here reveals which one it was.
+        const known = adminUsers.some((u) => u.email === email) || invites.some((i) => i.email === email && i.status === "pending");
+        const pending = accessRequests.some((r) => r.email === email && r.status === "pending");
+        if (!known && !pending)
+          accessRequests.unshift({
+            id: "ar-" + ++seq,
+            email,
+            full_name: body.full_name.trim(),
+            department: body.department?.trim() || null,
+            reason: body.reason?.trim() || null,
+            status: "pending",
+            created_at: new Date().toISOString(),
+            decided_at: null,
+          });
+        return { status: "received", message: "An admin will review it. You will get an invite by email." };
+      },
+      listAccessRequests: async (status, o) => {
+        await wait(delayMs, o?.signal);
+        requireAdmin();
+        const want = status ?? "pending";
+        return { items: accessRequests.filter((r) => want === "all" || r.status === want).map((r) => ({ ...r })), next_cursor: null };
+      },
+      approveAccessRequest: async (id, body, o) => {
+        await wait(delayMs, o?.signal);
+        requireAdmin();
+        const r = accessRequests.find((x) => x.id === id);
+        if (!r) throw new ApiError({ status: 404, code: "not_found", message: "Not found" });
+        if (r.status !== "pending")
+          throw new ApiError({ status: 409, code: "request_not_pending", message: "This request was already decided." });
+        if (body.departments.length === 0 && body.role !== "admin")
+          throw new ApiError({ status: 400, code: "bad_request", message: "At least one department is required." });
+        const now = new Date();
+        const inv: Invite = {
+          id: "inv-" + ++seq,
+          email: r.email,
+          role: body.role,
+          departments: ADMIN_DEPARTMENTS.filter((d) => body.departments.includes(d.slug)),
+          manager_id: body.manager_id ?? null,
+          status: "pending",
+          created_at: now.toISOString(),
+          expires_at: new Date(now.getTime() + (body.expires_in_days ?? 7) * 86_400_000).toISOString(),
+          revoked_at: null,
+          accepted_at: null,
+        };
+        invites.unshift(inv);
+        r.status = "approved";
+        r.decided_at = now.toISOString();
+        const { revoked_at: _r, accepted_at: _a, ...rest } = inv;
+        return { ...rest, token: "mock-token-" + Math.random().toString(36).slice(2) + seq };
+      },
+      rejectAccessRequest: async (id, o) => {
+        await wait(delayMs, o?.signal);
+        requireAdmin();
+        const r = accessRequests.find((x) => x.id === id);
+        if (!r) throw new ApiError({ status: 404, code: "not_found", message: "Not found" });
+        if (r.status !== "pending")
+          throw new ApiError({ status: 409, code: "request_not_pending", message: "This request was already decided." });
+        r.status = "rejected";
+        r.decided_at = new Date().toISOString();
       },
     },
     ai: {
