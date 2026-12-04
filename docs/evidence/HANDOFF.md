@@ -134,7 +134,7 @@ The QA reviewer is still running; add its findings here when it reports.
 
 ## Not done and blocked on the owner
 
-See `docs/evidence/OWNER-HANDOVER.md` once the Week 5 docs worker has written it. Short list:
+Going live, in order: `docs/GO-LIVE.md`. See `docs/evidence/OWNER-HANDOVER.md` once the Week 5 docs worker has written it. Short list:
 
 - GitHub repo `shr1-live/atlas` (A-100), then push the branches and open PRs into `develop`.
 - Gemini key and a Supabase project (A-007): needed for real model runs (A-121, B-016), real sign-in and JWKS (B-140), pgvector on Supabase (B-142 second part).
