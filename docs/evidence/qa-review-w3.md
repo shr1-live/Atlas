@@ -34,11 +34,14 @@ Status words: CONFIRMED (a failing test showed it), FIXED (confirmed, fixed, tes
 - `vitest run`: 12 files, 122 passed; `tsc --noEmit` clean.
 - Not run here: `test_leave_draft_route.py` and other FastAPI tests (fastapi is not installed in this Python environment).
 
-## Residual risks (not changed)
+## Residual risks
 
-1. MCP `ATLAS_MCP_USER_ID` (demo identity) is accepted when `ATLAS_ENV` is unset; only `production`, `prod` and any non-dev value are refused. This is a tested design choice (`test_demo_user_id_allowed_in_dev_environments` includes `None`), but a deployment that forgets `ATLAS_ENV` would send a user id as the bearer token. Core would reject it, so it is a hardening gap, not a bypass.
-2. MCP `search_documents` has no per-caller scope: it searches every chunk in the vector store. Fine for synthetic demo data; it must not be pointed at real documents.
-3. `_BoundedStore` evicts with `next(iter(dict))` and has no lock. Concurrent saves from request threads can in rare cases raise "dictionary changed size". The same key run twice at once does the work twice (no side effects: a draft saves nothing). A workflow that keeps failing with status `error` and is retried accumulates `node_runs` until `node_limit` refuses it.
-4. `agent_config_from_env()` is not read by the HTTP service yet (documented in `w3d2.md`).
-5. Timed-out tool calls (`call_with_timeout`) leave the worker thread running until the tool returns.
-6. The draft checks the balance of the start year only; a request is single-year after fix 1, so this is now consistent with Core.
+| # | Risk | Status |
+|---|------|--------|
+| 1 | MCP `ATLAS_MCP_USER_ID` (demo identity) accepted when `ATLAS_ENV` is unset | Partly fixed. The demo identity is now refused whenever the process `ATLAS_ENV` is `production` or `prod`, even if `create_server(environment=...)` is given another value (`test_demo_user_id_refused_when_process_env_is_production_even_with_override`). Unset stays allowed on purpose (`test_demo_user_id_allowed_in_dev_environments`); Core rejects a user id used as a token, so this is hardening only. |
+| 2 | MCP `search_documents` has no per-caller scope: it searches every chunk | Open. Fine for synthetic demo data; must not be pointed at real documents. |
+| 3 | `_BoundedStore` had no lock | Fixed. A lock guards load, save and evict (`test_concurrent_saves_never_raise_and_stay_bounded`, 8 threads). Still open: the same key run twice at once does the work twice (no side effects), and a workflow that keeps failing with status `error` accumulates `node_runs` until `node_limit` refuses it. |
+| 4 | `agent_config_from_env()` not read by the HTTP service | Not applicable. No HTTP service path builds `IntentAgent` (only `agent/demo.py` and tests do), so there is nothing to wire; none was invented. Wire it when a route builds the agent. |
+| 5 | Timed-out tool calls (`call_with_timeout`) leave the worker thread running until the tool returns | Open. |
+| 6 | Draft checks the start-year balance only | Consistent with Core (single-year requests). |
+| 7 | Web approve sent a `note` Core ignores | Fixed. `approve` sends only `row_version` (test "approve sends only row_version, never a note"). |

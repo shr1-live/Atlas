@@ -222,3 +222,4 @@ input[type="radio"] { width: auto; min-height: 0; margin-right: var(--s-2); }
   main { padding: var(--s-3); }
   .document-meta { grid-template-columns: minmax(0, 1fr); }
 }
+.audit-id { overflow-wrap: anywhere; font-family: var(--font-mono, monospace); }

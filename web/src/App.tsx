@@ -5,6 +5,7 @@ import type { AuthClient, Session } from "./auth/client";
 import { ErrorNotice } from "./components/ErrorNotice";
 import { AppContext } from "./context";
 import { AdminUsers } from "./pages/AdminUsers";
+import { AuditLog } from "./pages/AuditLog";
 import { Approvals } from "./pages/Approvals";
 import { Ask } from "./pages/Ask";
 import { Documents } from "./pages/Documents";
@@ -52,6 +53,7 @@ export function navFor(me: Me): { to: string; label: string }[] {
   if (me.role === "admin") {
     items.push({ to: "/documents", label: "Documents" });
     items.push({ to: "/admin/users", label: "Users" });
+    items.push({ to: "/admin/audit", label: "Audit log" });
   }
   return items;
 }
@@ -138,6 +140,7 @@ function Shell({ auth, api, session }: { auth: AuthClient; api: Api; session: Se
         <Route path="/approvals" element={<Approvals />} />
         <Route path="/documents" element={<Documents />} />
         <Route path="/admin/users" element={<AdminUsers />} />
+        <Route path="/admin/audit" element={<AuditLog />} />
         <Route path="*" element={<Navigate to="/ask" replace />} />
       </Routes>
     </AppContext.Provider>

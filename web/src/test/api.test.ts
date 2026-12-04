@@ -71,6 +71,13 @@ describe("typed client", () => {
     decision_note: null, created_at: "2099-01-01T08:00:00+00:00", updated_at: "2099-01-01T09:00:00+00:00",
   };
 
+  it("asks Core for the audit log with the filter, cursor and limit", async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => json(200, { items: [], next_cursor: null }));
+    const api = createRealApi("https://c.example.com", "https://a.example.com", async () => "tok", fetchMock as unknown as typeof fetch);
+    await api.core.listAudit({ entity_type: "invite", cursor: "abc" });
+    expect(fetchMock.mock.calls[0][0]).toBe("https://c.example.com/api/v1/audit?entity_type=invite&cursor=abc&limit=25");
+  });
+
   it("sends the reject note as reason, which is the name Core's RejectBody reads", async () => {
     const fetchMock = vi.fn().mockImplementation(async () => json(200, { ...dto, status: "rejected" }));
     const api = createRealApi("https://c.example.com", "https://a.example.com", async () => "tok", fetchMock as unknown as typeof fetch);
@@ -91,6 +98,15 @@ describe("typed client", () => {
     const fetchMock2 = vi.fn().mockImplementation(async () => json(200, { ...dto, status: "approved" }));
     const api2 = createRealApi("https://c.example.com", "https://a.example.com", async () => "tok", fetchMock2 as unknown as typeof fetch);
     expect((await api2.core.approve("r1", "v1")).requester?.display_name).toBe("Sam Lee");
+  });
+
+  it("approve sends only row_version, never a note (Core has no approve body)", async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => json(200, { ...dto, status: "approved" }));
+    const api = createRealApi("https://c.example.com", "https://a.example.com", async () => "tok", fetchMock as unknown as typeof fetch);
+    await api.core.approve("r1", "v1", "looks fine");
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("https://c.example.com/api/v1/leave/requests/r1/approve");
+    expect(JSON.parse(String(init.body))).toEqual({ row_version: "v1" });
   });
 
   it("sends source web for a form request and agent for a drafted one (Core accepts only web and agent)", async () => {

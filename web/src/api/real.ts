@@ -52,10 +52,10 @@ export function createRealApi(
       toRequest(
         await core<Wire>("POST", `/api/v1/leave/requests/${encodeURIComponent(id)}/cancel`, { body: { row_version: rv }, ...o }),
       ),
-    approve: async (id, rv, note, o) =>
+    approve: async (id, rv, _note, o) =>
       toRequest(
         await core<Wire>("POST", `/api/v1/leave/requests/${encodeURIComponent(id)}/approve`, {
-          body: note ? { note, row_version: rv } : { row_version: rv },
+          body: { row_version: rv }, // Core has no approve body; a note would be ignored
           ...o,
         }),
       ),
@@ -67,6 +67,13 @@ export function createRealApi(
         }),
       ),
     listAdminUsers: (o) => core("GET", "/api/v1/admin/users", o),
+    listAudit: (q, o) => {
+      const p = new URLSearchParams();
+      if (q?.entity_type) p.set("entity_type", q.entity_type);
+      if (q?.cursor) p.set("cursor", q.cursor);
+      p.set("limit", String(q?.limit ?? 25));
+      return core("GET", `/api/v1/audit?${p.toString()}`, o);
+    },
     setUserStatus: (id, status, o) =>
       core("PATCH", `/api/v1/admin/users/${encodeURIComponent(id)}`, { body: { status }, ...o }),
     listInvites: (o) => core("GET", "/api/v1/admin/invites", o),
