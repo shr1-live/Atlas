@@ -494,15 +494,15 @@ public class AdminPostgresTests
             {
                 foreach (var priv in new[] { "SELECT", "INSERT", "UPDATE", "DELETE", "REFERENCES", "TRIGGER", "TRUNCATE" })
                 {
-                    var ai = await db.Database.SqlQueryRaw<bool>($"select has_table_privilege('atlas_ai', 'core.{t}', '{priv}') as \"Value\"").SingleAsync();
+                    var ai = await db.Database.SqlQuery<bool>($"select has_table_privilege('atlas_ai', {"core." + t}, {priv}) as \"Value\"").SingleAsync();
                     Assert.False(ai, $"atlas_ai must not have {priv} on {t}");
                 }
                 foreach (var priv in new[] { "SELECT", "INSERT", "UPDATE", "DELETE" })
-                    Assert.True(await db.Database.SqlQueryRaw<bool>($"select has_table_privilege('atlas_core', 'core.{t}', '{priv}') as \"Value\"").SingleAsync());
-                Assert.True(await db.Database.SqlQueryRaw<bool>($"select relrowsecurity as \"Value\" from pg_class where oid = 'core.{t}'::regclass").SingleAsync());
+                    Assert.True(await db.Database.SqlQuery<bool>($"select has_table_privilege('atlas_core', {"core." + t}, {priv}) as \"Value\"").SingleAsync());
+                Assert.True(await db.Database.SqlQuery<bool>($"select relrowsecurity as \"Value\" from pg_class where oid = {"core." + t}::regclass").SingleAsync());
             }
             // the view for the AI service is unchanged: no invite data in it
-            var cols = await db.Database.SqlQueryRaw<string>("select column_name as \"Value\" from information_schema.columns where table_schema='core' and table_name='v_user_access'").ToListAsync();
+            var cols = await db.Database.SqlQuery<string>($"select column_name as \"Value\" from information_schema.columns where table_schema='core' and table_name='v_user_access'").ToListAsync();
             Assert.DoesNotContain(cols, c => c.Contains("invite") || c.Contains("token"));
             return 0;
         });
@@ -519,7 +519,7 @@ public class AdminPostgresTests
         var token = j.GetProperty("token").GetString()!;
         var id = j.GetProperty("id").GetGuid();
 
-        var stored = await f.WithDb(db => db.Database.SqlQueryRaw<string>($"select token_hash as \"Value\" from core.invites where id = '{id}'").SingleAsync());
+        var stored = await f.WithDb(db => db.Database.SqlQuery<string>($"select token_hash as \"Value\" from core.invites where id = {id}").SingleAsync());
         Assert.Equal(AdminEndpoints.HashToken(token), stored);
         Assert.DoesNotContain(token, await (await ada.GetAsync("/api/v1/admin/invites")).Content.ReadAsStringAsync());
 
