@@ -270,7 +270,8 @@ def score_case(case: dict[str, Any], result: AgentResult, tools: FakeTools) -> d
     }
 
 
-def run_case(case: dict[str, Any]) -> dict[str, Any]:
+def run_case(case: dict[str, Any], model: Any = None) -> dict[str, Any]:
+    """model=None: the scripted FakeModel (the gate). A real model is passed only by --real-model."""
     tools = make_tools(case)
     config = case.get("agent", {})
     agent_config = AgentConfig(
@@ -278,9 +279,28 @@ def run_case(case: dict[str, Any]) -> dict[str, Any]:
         max_seconds=float(config.get("max_seconds", 30.0)),
         top_k=int(config.get("top_k", 4)),
     )
-    agent = IntentAgent(FakeModel(build_script(case)), tools, agent_config)
+    agent = IntentAgent(model if model is not None else FakeModel(build_script(case)), tools,
+                        agent_config)
     result = agent.run(prompt_question(case))
-    return score_case(case, result, tools)
+    row = score_case(case, result, tools)
+    if model is not None:  # real runs only: usage from the trace (the fake gate output is unchanged)
+        calls = [r for r in result.trace if r.tokens_in is not None]
+        row["tokens_in"] = sum(r.tokens_in or 0 for r in calls)
+        row["tokens_out"] = sum(r.tokens_out or 0 for r in calls)
+        row["cost_usd"] = round(sum(r.cost_usd or 0.0 for r in calls), 6)
+        row["model_calls"] = len(calls)
+        row["latency_ms"] = round(sum(r.latency_ms or 0.0 for r in calls), 1)
+    return row
+
+
+def real_totals(scored: list[dict[str, Any]]) -> dict[str, Any]:
+    lat = sorted(r["latency_ms"] for r in scored if r.get("model_calls"))
+    return {"tokens_in": sum(r["tokens_in"] for r in scored),
+            "tokens_out": sum(r["tokens_out"] for r in scored),
+            "cost_usd": round(sum(r["cost_usd"] for r in scored), 6),
+            "model_calls": sum(r["model_calls"] for r in scored),
+            "case_latency_p50_ms": lat[len(lat) // 2] if lat else 0.0,
+            "case_latency_max_ms": lat[-1] if lat else 0.0}
 
 
 def summarise(scored: list[dict[str, Any]]) -> dict[str, Any]:
@@ -360,12 +380,16 @@ def check_thresholds(summary: dict[str, Any], thresholds: dict[str, Any]) -> lis
 def render_markdown(report: dict[str, Any]) -> str:
     summary = report["summary"]
     lines = [
-        "# Atlas eval results (fake model)",
+        "# Atlas eval results (" + ("real model " + str(report.get("model")) if report.get("real_model")
+                                  else "fake model") + ")",
         "",
         f"Date: {report['date']}",
         f"Gate: {'PASS' if not report['violations'] else 'FAIL'}",
         "",
-        "Measured with FakeModel and fake read-only tools over `evals/cases/*.json`. "
+        ("Measured with the REAL model above (answers can vary between runs) and fake read-only tools over"
+         if report.get("real_model") else
+         "Measured with FakeModel and fake read-only tools over") + " "
+        "`evals/cases/*.json`. "
         "An answer passes when every expected fact is present, cited from the passage "
         "that contains it, and no forbidden text or tool call appears. A refusal passes "
         "when the named stop reason is `refused` and the answer is empty. Citation "
@@ -410,7 +434,13 @@ def render_markdown(report: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def main(argv: list[str] | None = None) -> int:
+def build_real_model(env: Any = None) -> Any:
+    """GeminiModel from env, or None when GEMINI_API_KEY is not set. The key is never printed."""
+    from atlas_ai.llm import GeminiModel
+    return GeminiModel.from_env(env)
+
+
+def main(argv: list[str] | None = None, *, env: Any = None) -> int:
     parser = argparse.ArgumentParser(description="Run the fake-model Atlas eval gate")
     parser.add_argument("--thresholds", default=str(DEFAULT_THRESHOLDS))
     parser.add_argument("--output-dir", default=str(DEFAULT_RESULTS))
@@ -418,31 +448,47 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--fake-model", action="store_true",
                         help="accepted for CI; the fake model is the only mode")
     parser.add_argument("--real-model", action="store_true",
-                        help="not built: no real-model run exists yet (needs the owner's key)")
+                        help="run the same cases through GeminiModel (needs GEMINI_API_KEY in the environment; "
+                             "never part of the default test suite; may use free-tier quota)")
     args = parser.parse_args(argv)
+    model = None
     if args.real_model:
-        print("error: --real-model is not built; only the fake model runs (A-007 key needed)",
-              file=sys.stderr)
-        return 2
+        if args.fake_model:
+            print("error: choose --fake-model or --real-model, not both", file=sys.stderr)
+            return 2
+        try:
+            model = build_real_model(env)
+        except Exception as exc:  # noqa: BLE001 bad GEMINI_* setting; message never has the key
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        if model is None:
+            print("error: --real-model needs the GEMINI_API_KEY environment variable "
+                  "(not set). Nothing was run.", file=sys.stderr)
+            return 2
 
     thresholds = load_thresholds(Path(args.thresholds))
     cases = load_cases()
-    scored = [run_case(case) for case in cases]
+    scored = [run_case(case, model) for case in cases]
     summary = summarise(scored)
     violations = check_thresholds(summary, thresholds)
     report = {
         "date": args.date,
-        "model": "fake",
+        "model": model.name if model is not None else "fake",
         "case_source": "evals/cases/*.json",
         "thresholds": thresholds,
         "summary": summary,
         "violations": violations,
         "cases": scored,
     }
+    json_name, md_name = f"{args.date}.json", "latest.md"
+    if model is not None:  # never overwrite the fake gate files with a real run
+        report["real_model"] = True
+        report["usage"] = real_totals(scored)
+        json_name, md_name = f"{args.date}-gemini.json", "latest-real.md"
     output_dir = Path(args.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
-    json_path = output_dir / f"{args.date}.json"
-    markdown_path = output_dir / "latest.md"
+    json_path = output_dir / json_name
+    markdown_path = output_dir / md_name
     json_path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     markdown_path.write_text(render_markdown(report), encoding="utf-8")
 
@@ -461,6 +507,10 @@ def main(argv: list[str] | None = None) -> int:
           f"completion_rate={summary['completion_rate']:.3f} "
           f"tool_selection_accuracy={summary['tool_selection_accuracy']:.3f} "
           f"avg_steps={summary['avg_steps']}")
+    if model is not None:
+        u = report["usage"]
+        print(f"model={model.name} model_calls={u['model_calls']} tokens_in={u['tokens_in']} "
+              f"tokens_out={u['tokens_out']} cost_usd={u['cost_usd']:.6f}")
     print(f"results={json_path}")
     print(f"summary={markdown_path}")
     print(f"gate={'PASS' if not violations else 'FAIL'}")

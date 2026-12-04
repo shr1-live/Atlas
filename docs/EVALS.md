@@ -6,7 +6,7 @@ Update when: eval cases, metrics or the baseline change, or a real-model run is 
 
 ## State today
 
-40 cases exist in `evals/cases/*.json` (plus 5 older samples in `evals/cases/sample.jsonl`). The runner `evals/run_evals.py` runs them through the real agent with a fake model and checks `evals/thresholds.json`; the gate passes. It also reports refusal recall and precision, completion rate, tool selection accuracy, average steps and a label for every failure (not gated). Details: `evidence/w3d5.md`. There is no baseline file, no CI run and no real-model run.
+40 cases exist in `evals/cases/*.json` (plus 5 older samples in `evals/cases/sample.jsonl`). The runner `evals/run_evals.py` runs them through the real agent with a fake model and checks `evals/thresholds.json`; the gate passes. It also reports refusal recall and precision, completion rate, tool selection accuracy, average steps and a label for every failure (not gated). Details: `evidence/w3d5.md`. There is no baseline file, no CI run and no real-model run. `python evals/run_evals.py --real-model` now exists (W5-X2, code done 2026-12-04): it needs `GEMINI_API_KEY` in the environment, exits 2 with a message if it is missing, runs the same 40 cases through `GeminiModel` and writes `evals/results/<date>-gemini.json` and `latest-real.md` with tokens, cost and latency. It never runs in the default test suite or the fake gate. Real call not verified, needs key. Log each real run here with its date.
 
 ## Approach
 
