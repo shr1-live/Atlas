@@ -15,6 +15,7 @@ Nothing here is deployed. There is no live URL. Both services ran only on a loca
 - Error body for every failure: `{"error": {"code", "message", "request_id", "details"?}}`. `details` is optional. `request_id` is also in the `X-Request-Id` header.
 - Dates are `YYYY-MM-DD`. Core uses snake_case JSON.
 - Lists in Core use `limit` and `cursor` (opaque text from `next_cursor`). A bad cursor is 400 `bad_request`. The answer is `{items, next_cursor}`.
+- Core limits (W5-X4): 120 requests a minute per signed-in user (per client address when there is no valid token), counted on `/api` only; over it is 429 `rate_limited` with `Retry-After` (seconds). Request bodies over 1 MB (`Content-Length` or chunked) are 413 `too_large`; Core has no upload route. Both are set with `Limits__RequestsPerMinute` (0 turns the limit off) and `Limits__MaxBodyBytes`. Every `/api` response has `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`; outside Development every response has `Strict-Transport-Security: max-age=31536000` (no preload). Behind a proxy the address is the proxy's until forwarded headers are enabled.
 - A thing the caller may not see is 404, not 403, where the code says so (leave requests, documents, invites).
 
 ## Core API (.NET, `api/`)
@@ -81,6 +82,5 @@ Notes:
 
 ## Open gaps
 
-- Core has no rate limit (429), no body cap, and no HSTS or CSP of its own (W5-X4).
 - The AI service has no OpenAPI file and no drift test of its own; this page is checked by reading the code.
 - No route was run against a real Supabase token or from a real browser.

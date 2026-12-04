@@ -95,6 +95,11 @@ public static class HttpPipeline
                 await ErrorWriter.Write(ctx, api.Status, api.Code, api.Message, api.Details);
                 return;
             }
+            if (ex is BadHttpRequestException { StatusCode: 413 })
+            {
+                await ErrorWriter.Write(ctx, 413, "too_large", "The request body is too large.");
+                return;
+            }
             if (ex is BadHttpRequestException bad)
             {
                 await ErrorWriter.Write(ctx, 400, "bad_request", "The request could not be read.");
