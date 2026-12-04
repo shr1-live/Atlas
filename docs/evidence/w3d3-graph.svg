@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 560" width="980" height="560" role="img" aria-labelledby="g-title g-desc">
+  <title id="g-title">Atlas leave draft workflow: 4 fixed nodes with branches, retry and resume</title>
+  <desc id="g-desc">The workflow runs parse, validate, check_balance and propose in that order and ends as done with saved set to false. Validate can stop with needs_input when dates are missing the first time; the employee answer goes back to parse with the same key. Validate and check_balance can end as refused. Core calls inside check_balance are retried up to 3 tries with a wait of 0.5 seconds and then 1 second; if Core keeps failing the run ends as error, the checkpoint is kept, and running again with the same key resumes at check_balance. A low balance or a team overlap adds a warning to the proposal but does not stop the run.</desc>
+  <style>
+    svg { --bg:#ffffff; --fg:#1b1f24; --muted:#4a5568; --line:#33415c;
+          --node-f:#eaf1fb; --node-s:#2457a6;
+          --ok-f:#e6f4ea; --ok-s:#1b6e2d;
+          --ask-f:#fff4d6; --ask-s:#7a4f00;
+          --bad-f:#fde8e8; --bad-s:#a8231b;
+          --err-f:#f3e8fb; --err-s:#6b2a9a; }
+    @media (prefers-color-scheme: dark) {
+      svg { --bg:#14181d; --fg:#e8ecf1; --muted:#b4bdc9; --line:#aab6c8;
+            --node-f:#1d2b40; --node-s:#8ab4f8;
+            --ok-f:#17301d; --ok-s:#7bd88f;
+            --ask-f:#33290f; --ask-s:#f0c35a;
+            --bad-f:#3a1a1a; --bad-s:#ff9a93;
+            --err-f:#2c1c3b; --err-s:#d5a8f5; }
+    }
+    .bg { fill: var(--bg); }
+    text { font-family: "Segoe UI", system-ui, -apple-system, Arial, sans-serif; fill: var(--fg); }
+    .t { font-size: 15px; font-weight: 600; text-anchor: middle; }
+    .s { font-size: 11.5px; text-anchor: middle; fill: var(--muted); }
+    .l { font-size: 12px; fill: var(--fg); }
+    .halo { paint-order: stroke; stroke: var(--bg); stroke-width: 4px; stroke-linejoin: round; }
+    .n { fill: var(--node-f); stroke: var(--node-s); stroke-width: 2; }
+    .ok { fill: var(--ok-f); stroke: var(--ok-s); stroke-width: 2; }
+    .ask { fill: var(--ask-f); stroke: var(--ask-s); stroke-width: 2; }
+    .bad { fill: var(--bad-f); stroke: var(--bad-s); stroke-width: 2; }
+    .err { fill: var(--err-f); stroke: var(--err-s); stroke-width: 2; }
+    .e { fill: none; stroke: var(--line); stroke-width: 1.8; marker-end: url(#arrow); }
+    .dash { stroke-dasharray: 6 4; }
+    .start { fill: var(--line); }
+    .head { font-size: 13px; font-weight: 600; }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="var(--line)"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0" y="0" width="980" height="560"/>
+
+  <text class="l" x="490" y="24" text-anchor="middle">State is saved after every node and after every Core call (checkpoint). Nothing is written to Core.</text>
+
+  <!-- main row -->
+  <circle class="start" cx="40" cy="150" r="12"/>
+  <path class="e" d="M52 150 H78"/>
+  <rect class="n" x="80" y="122" width="150" height="56" rx="8"/>
+  <text class="t" x="155" y="146">1 parse</text><text class="s" x="155" y="164">model fills a typed form</text>
+  <path class="e" d="M230 150 H288"/>
+  <rect class="n" x="290" y="122" width="150" height="56" rx="8"/>
+  <text class="t" x="365" y="146">2 validate</text><text class="s" x="365" y="164">code checks the dates</text>
+  <path class="e" d="M440 150 H498"/>
+  <text class="s halo" x="469" y="142">ok</text>
+  <rect class="n" x="500" y="122" width="160" height="56" rx="8"/>
+  <text class="t" x="580" y="146">3 check_balance</text><text class="s" x="580" y="164">3 read-only Core calls</text>
+  <path class="e" d="M660 150 H738"/>
+  <text class="s halo" x="699" y="142">ok</text>
+  <text class="s halo" x="699" y="168">+ warnings</text>
+  <rect class="n" x="740" y="122" width="150" height="56" rx="8"/>
+  <text class="t" x="815" y="146">4 propose</text><text class="s" x="815" y="164">proposal, saved = false</text>
+
+  <!-- retry loop on check_balance -->
+  <path class="e" d="M545 120 C545 66 615 66 615 118"/>
+  <text class="l halo" x="580" y="56" text-anchor="middle">Core call fails (timeout, 429, 5xx): retry, 3 tries, wait 0.5 s then 1 s</text>
+
+  <!-- second row -->
+  <rect class="ask" x="250" y="302" width="150" height="56" rx="28"/>
+  <text class="t" x="325" y="326">needs_input</text><text class="s" x="325" y="344">asks one question</text>
+  <rect class="bad" x="440" y="302" width="150" height="56" rx="28"/>
+  <text class="t" x="515" y="326">refused</text><text class="s" x="515" y="344">clear reason, no retry</text>
+  <rect class="err" x="650" y="302" width="150" height="56" rx="28"/>
+  <text class="t" x="725" y="326">error</text><text class="s" x="725" y="344">checkpoint kept</text>
+  <rect class="ok" x="820" y="302" width="110" height="56" rx="28"/>
+  <text class="t" x="875" y="326">done</text><text class="s" x="875" y="344">employee sends</text>
+
+  <!-- branches from validate -->
+  <path class="e" d="M345 180 L328 300"/>
+  <text class="s halo" x="333" y="242" text-anchor="end">dates missing</text>
+  <path class="e" d="M410 180 L490 300"/>
+  <text class="s halo" x="458" y="242" text-anchor="start">bad dates</text>
+  <!-- needs_input answer goes back to parse -->
+  <path class="e" d="M250 330 C190 330 155 300 155 182"/>
+  <text class="s halo" x="148" y="262" text-anchor="end">employee answers,</text>
+  <text class="s halo" x="148" y="276" text-anchor="end">same key</text>
+  <!-- branches from check_balance -->
+  <path class="e" d="M560 180 L545 300"/>
+  <text class="s halo" x="560" y="264" text-anchor="start">no working day</text>
+  <path class="e" d="M625 180 L690 300"/>
+  <text class="s halo" x="664" y="276" text-anchor="end">Core keeps failing</text>
+  <path class="e dash" d="M770 302 L655 180"/>
+  <text class="s halo" x="708" y="214" text-anchor="start">run again, same key:</text>
+  <text class="s halo" x="708" y="228" text-anchor="start">resume at check_balance</text>
+  <!-- propose to done -->
+  <path class="e" d="M860 180 L872 300"/>
+
+  <!-- notes -->
+  <text class="head" x="40" y="410">What each stop means (all from ai/atlas_ai/leave/workflow.py)</text>
+  <text class="l" x="40" y="434">needs_input: start or end date missing the first time. Only one question per run; a second miss ends as refused.</text>
+  <text class="l" x="40" y="454">refused: unreadable model output, end before start, start in the past, over 30 days, crosses a year, half day on several days, no working day.</text>
+  <text class="l" x="40" y="474">error: Core still failing after 3 tries, the 30 s deadline, a Core refusal, or a bad Core reply. The same key resumes without asking the model again.</text>
+  <text class="l" x="40" y="494">warnings (run continues): low_balance and team_overlap. At most 8 node runs per run. Real Gemini is not used in any recorded run (fake model).</text>
+  <text class="l" x="40" y="520">Gates outside the graph: the employee presses Send (POST /api/v1/leave/requests in Core) and the manager approves in Core.</text>
+</svg>
