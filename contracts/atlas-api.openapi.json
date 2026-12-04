@@ -956,6 +956,203 @@
           }
         ]
       }
+    },
+    "/api/v1/access-requests": {
+      "post": {
+        "tags": [
+          "access-requests"
+        ],
+        "operationId": "SubmitAccessRequest",
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessRequestReceivedDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A field is missing, too long, not an email, or holds control characters (code bad_request)."
+          },
+          "413": {
+            "description": "The body is over 8 KB (code too_large)."
+          },
+          "429": {
+            "description": "Too many requests from this address (code rate_limited); see Retry-After."
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "access-requests"
+        ],
+        "operationId": "ListAccessRequests",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageOfAccessRequestDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or a token that is expired, has the wrong issuer or audience, or a bad signature (code unauthorized)."
+          },
+          "403": {
+            "description": "Signed in but not allowed: no Atlas account (no_account), disabled account (account_disabled), or the role lacks the action (forbidden)."
+          },
+          "400": {
+            "description": "status is not pending, approved, rejected or all, or the cursor is not valid (code bad_request)."
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/access-requests/{id}/approve": {
+      "post": {
+        "tags": [
+          "access-requests"
+        ],
+        "operationId": "ApproveAccessRequest",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ApproveAccessRequestBody"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InviteCreatedDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or a token that is expired, has the wrong issuer or audience, or a bad signature (code unauthorized)."
+          },
+          "403": {
+            "description": "Signed in but not allowed: no Atlas account (no_account), disabled account (account_disabled), or the role lacks the action (forbidden)."
+          },
+          "400": {
+            "description": "role, departments or manager_id is not valid (code bad_request)."
+          },
+          "404": {
+            "description": "No such request in the caller's organisation."
+          },
+          "409": {
+            "description": "The request was already decided (request_not_pending), a pending invite exists (invite_exists) or the person already has an account (user_exists)."
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/access-requests/{id}/reject": {
+      "post": {
+        "tags": [
+          "access-requests"
+        ],
+        "operationId": "RejectAccessRequest",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "description": "No token, or a token that is expired, has the wrong issuer or audience, or a bad signature (code unauthorized)."
+          },
+          "403": {
+            "description": "Signed in but not allowed: no Atlas account (no_account), disabled account (account_disabled), or the role lacks the action (forbidden)."
+          },
+          "404": {
+            "description": "No such request in the caller's organisation."
+          },
+          "409": {
+            "description": "The request was already decided (request_not_pending)."
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -1779,6 +1976,135 @@
             "items": {
               "$ref": "#/components/schemas/HolidayDto"
             }
+          }
+        }
+      },
+      "AccessRequestDto": {
+        "required": [
+          "id",
+          "email",
+          "full_name",
+          "department",
+          "reason",
+          "status",
+          "created_at",
+          "decided_at"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "email": {
+            "type": "string"
+          },
+          "full_name": {
+            "type": "string"
+          },
+          "department": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "decided_at": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "AccessRequestReceivedDto": {
+        "required": [
+          "status",
+          "message"
+        ],
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "ApproveAccessRequestBody": {
+        "required": [
+          "role",
+          "departments",
+          "manager_id",
+          "expires_in_days"
+        ],
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "departments": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "manager_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "expires_in_days": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "PageOfAccessRequestDto": {
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccessRequestDto"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       }

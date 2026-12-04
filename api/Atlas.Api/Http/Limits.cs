@@ -12,6 +12,8 @@ public class LimitOptions
     public const string Section = "Limits";
     public int RequestsPerMinute { get; set; } = 120;
     public long MaxBodyBytes { get; set; } = 1024 * 1024;
+    /// <summary>Extra, tighter limit per client address for the anonymous POST /api/v1/access-requests (0 = off).</summary>
+    public int AccessRequestsPerMinute { get; set; } = 5;
 }
 
 /// <summary>Fixed-window counter per caller key. One instance per app; old windows are dropped as time moves on.</summary>

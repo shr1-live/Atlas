@@ -36,6 +36,7 @@ public static class AtlasEndpoints
         api.MapTeamCalendar();
         api.MapAdmin();
         app.MapInviteAccept();
+        app.MapAccessRequests();
     }
 
     private static void MapHealth(WebApplication app)
