@@ -67,6 +67,13 @@ export function createRealApi(
         }),
       ),
     listAdminUsers: (o) => core("GET", "/api/v1/admin/users", o),
+    listAudit: (q, o) => {
+      const p = new URLSearchParams();
+      if (q?.entity_type) p.set("entity_type", q.entity_type);
+      if (q?.cursor) p.set("cursor", q.cursor);
+      p.set("limit", String(q?.limit ?? 25));
+      return core("GET", `/api/v1/audit?${p.toString()}`, o);
+    },
     setUserStatus: (id, status, o) =>
       core("PATCH", `/api/v1/admin/users/${encodeURIComponent(id)}`, { body: { status }, ...o }),
     listInvites: (o) => core("GET", "/api/v1/admin/invites", o),

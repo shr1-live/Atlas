@@ -213,6 +213,24 @@ export interface CreateInviteBody {
   expires_in_days?: number;
 }
 
+/** GET /api/v1/audit items (admin only). No before/after, no IP: who (id), what, when, on which record. */
+export interface AuditRow {
+  id: number;
+  at: string; // ISO date-time
+  actor_id: string | null;
+  actor_kind: string;
+  action: string;
+  entity_type: string;
+  entity_id: string;
+  request_id: string | null;
+}
+
+export interface AuditQuery {
+  entity_type?: string;
+  cursor?: string;
+  limit?: number;
+}
+
 export interface CallOptions {
   signal?: AbortSignal;
 }
@@ -228,6 +246,8 @@ export interface CoreApi {
   approve(id: string, rowVersion: string, note?: string, o?: CallOptions): Promise<LeaveRequest>;
   reject(id: string, rowVersion: string, note: string, o?: CallOptions): Promise<LeaveRequest>;
   listAdminUsers(o?: CallOptions): Promise<Page<AdminUser>>;
+  /** Admin only. Newest first, keyset paged. */
+  listAudit(q?: AuditQuery, o?: CallOptions): Promise<Page<AuditRow>>;
   setUserStatus(id: string, status: UserStatus, o?: CallOptions): Promise<AdminUser>;
   listInvites(o?: CallOptions): Promise<Page<Invite>>;
   createInvite(body: CreateInviteBody, o?: CallOptions): Promise<InviteCreated>;

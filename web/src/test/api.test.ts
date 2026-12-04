@@ -71,6 +71,13 @@ describe("typed client", () => {
     decision_note: null, created_at: "2099-01-01T08:00:00+00:00", updated_at: "2099-01-01T09:00:00+00:00",
   };
 
+  it("asks Core for the audit log with the filter, cursor and limit", async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => json(200, { items: [], next_cursor: null }));
+    const api = createRealApi("https://c.example.com", "https://a.example.com", async () => "tok", fetchMock as unknown as typeof fetch);
+    await api.core.listAudit({ entity_type: "invite", cursor: "abc" });
+    expect(fetchMock.mock.calls[0][0]).toBe("https://c.example.com/api/v1/audit?entity_type=invite&cursor=abc&limit=25");
+  });
+
   it("sends the reject note as reason, which is the name Core's RejectBody reads", async () => {
     const fetchMock = vi.fn().mockImplementation(async () => json(200, { ...dto, status: "rejected" }));
     const api = createRealApi("https://c.example.com", "https://a.example.com", async () => "tok", fetchMock as unknown as typeof fetch);
