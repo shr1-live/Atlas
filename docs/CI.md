@@ -1,7 +1,7 @@
 # CI
 
 Owner: shr1-live
-Last updated: 2026-11-30
+Last updated: 2026-12-07
 Update when: a workflow in `.github/workflows/` is added, renamed or changed; a secret is added; branch protection changes.
 
 Workflows: `ci.yml` (every PR and push to `main`/`develop`), `security.yml` (PR and weekly), `evals-real.yml` (manual only).
@@ -40,6 +40,30 @@ Major tags below were checked on 2026-11-30 with `git ls-remote --tags https://g
 UNVERIFIED: that each major tag works with these exact inputs (not run on GitHub yet), that `gitleaks-action@v2` needs no licence for a personal-account repo (a licence is required for organisation repos), that the SonarCloud action's inputs and a `sonar-project.properties` file are right (the properties file does not exist yet), and that the CodeQL `csharp` `build-mode: none` works for .NET 10. Pins are major tags, not commit SHAs.
 
 `actionlint` was not installed on the machine that wrote these files, so it was not run. YAML was parsed with PyYAML only.
+
+## Python lock files (`ai/*.lock`)
+
+Three pinned files hold the whole dependency closure (every transitive package, `name==version`, no hashes):
+
+| File | Built from | Used by |
+|---|---|---|
+| `ai/requirements.lock` | `requirements-service.txt` + `requirements.txt` (service, MCP, pytest) | CI `ai` and `eval-gate` jobs, `evals-real`, and the `audit` job (`pip-audit -r ai/requirements.lock`) |
+| `ai/requirements-service.lock` | `requirements-service.txt` | Runtime reference for the service image |
+| `ai/requirements-agent.lock` | `requirements-agent.txt` | Agent-only closure (pydantic) |
+
+Regenerate after any change to a `requirements*.txt` (from the repo root, in the working venv):
+
+```
+pip install -r ai/requirements-service.txt -r ai/requirements.txt
+python scripts/make_lock.py          # rewrites the three files
+python scripts/make_lock.py --check  # exit 1 when a lock file is stale
+```
+
+`make_lock.py` walks the installed closure with `importlib.metadata` and evaluates markers as Linux on Python 3.12 (the CI target), so Windows-only packages (`colorama`, `pywin32`) are left out. The `pgserver` test dependency is not locked (pg tests skip without it). Audit a lock with `pip-audit -r ai/requirements.lock` (add `--no-deps --disable-pip` for a fast run, valid because the file is the full closure). Results: `docs/evidence/dependency-audit.md`.
+
+## Local Python hygiene check
+
+`python scripts/check_python.py [--strict]` runs `compileall` and `pyflakes` on `ai/atlas_ai`, `evals` and `scripts` (tests and `ai/vector_lab` are left out on purpose). `pyflakes` is pinned in `ai/requirements-test.txt`. It is not in CI yet: adding it needs a `.github` change (see `docs/evidence/owner-needed-changes.md`).
 
 ## OWNER steps (GitHub settings; cannot be done by Claude)
 
