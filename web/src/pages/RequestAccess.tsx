@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import type { Api } from "../api";
 import { ErrorNotice } from "../components/ErrorNotice";
 
-export const RECEIVED_MESSAGE = "An admin will review it; you will get an invite by email.";
+export const RECEIVED_MESSAGE = "An administrator will review it and, if approved, send you an invite.";
 export const MAX_FULL_NAME = 80;
 export const MAX_DEPARTMENT = 80;
 export const MAX_REASON = 500;

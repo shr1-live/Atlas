@@ -49,4 +49,4 @@ Run on 2026-12-04 in this worktree, one dotnet process at a time, against the sc
 
 - No browser run: the pages were tested with Testing Library in jsdom and the mock client only (no axe, no phone widths, no dark mode check).
 - Not run against real Supabase or a hosted API. Per-address throttling uses the connection address; behind a proxy it needs forwarded headers.
-- The message "you will get an invite by email" is the owner's wording. No e-mail is sent in v1; the admin passes the token on by hand (ADR-0075).
+- Earlier wording promised an email. That was not true in v1 (no e-mail is sent; the admin passes the token on by hand, ADR-0075), so the page now says an administrator will review it and, if approved, send an invite.

@@ -19,6 +19,6 @@ D-096 closed public sign-up to stop strangers getting an account (TM24) but gave
 
 ## Consequences
 - New table `core.access_requests` (migration `AccessRequests`): row level security on, only `atlas_core` may use it, the AI service role has no rights.
-- The invite still shows its token once to the admin; no e-mail is sent in v1 (D-052). The success message on the form ("you will get an invite by email") is true only after the admin sends the token or custom SMTP exists (ADR-0070, owner to confirm). Until then the admin passes the token on by hand.
+- The invite still shows its token once to the admin; no e-mail is sent in v1 (D-052). The success message on the form no longer promises an email: it says an administrator will review the request and, if approved, send an invite (changed in the W5 browser pass, because v1 sends no email unless the owner configures SMTP). The admin passes the token on by hand.
 - An unauthenticated write route now exists. Its limits are in-memory per instance (like the existing rate limit); behind a proxy the address is the proxy's until forwarded headers are enabled.
 - If the owner rejects this, remove the route, the page and the migration; D-096 stays as written.
