@@ -29,17 +29,20 @@ This file puts the steps from `deploy/FIRST-DEPLOY.md`, `deploy/ENVIRONMENT.md` 
 
 Do 4 before 5 only for the host names: create the Render services first (their URLs are known only after creation), then Vercel, then go back to Render to fill the web URL (section 5, last step).
 
-## Blockers found in the code (read before you start)
+## Blockers found in the code (status 2026-12-07)
 
-These came out of checking the env var names. None can be fixed by a click.
+Closed in code (all tested, none run against the real services):
 
-1. **No tool creates the first real admin.** `dotnet run --project api/Atlas.Api -- seed` loads only the synthetic people (`ada@example.com` is the one admin). The invite route needs an admin to exist. Step 1.7 gives two ways: use the seed with your real Supabase user ids (the tested path), or insert the rows by SQL (UNVERIFIED, never run).
-2. **The web app has no page to accept an invite, and the API sends no email.** `POST /api/v1/invites/accept` exists but nothing in `web/src` calls it (grep returned nothing). "Invite" today means the admin copies the one-time token by hand. So a real new person cannot join through the browser. For the demo, every account is created by you in the Supabase dashboard (step 1.8) and mapped by the seed. SMTP (section 2) then only matters for the magic link and password reset mails Supabase itself sends.
-3. **`deploy/render.yaml` has no `GEMINI_API_KEY` or `GEMINI_MODEL`.** The AI service reads them (`ai/atlas_ai/llm/gemini.py`, wired in `service/main.py`) but the Blueprint does not list them. Add them by hand in the dashboard (step 4.5) or the hosted service answers extractively. `deploy/ENVIRONMENT.md` still says the model is not wired: that line is out of date.
-4. **Supabase must sign tokens with an asymmetric key.** The API accepts only `ES256` and `RS256` (`Auth.cs`, `Algorithms`). A project that still signs with the old shared secret (HS256) has an empty JWKS and every token is refused. Check in step 1.6.
-5. **`.github/workflows/ci.yml` in the repo is the old file.** Its job names (`hooks-test`, `ai`, `api`, `web`, `secrets`, `docs-check`, `eval-gate`) differ from the draft in `owner-install/` (`python`, `dotnet`, `web`, `gitleaks`, `threat-suite`). Branch protection must list the names of the file you keep (section 6).
-6. **The real-model eval may not finish on the free tier.** 40 cases (60 after the owner-install cases) against a daily request limit that public reports put at about 20 for some models (UNVERIFIED, `docs/evidence/w5d3.md`). Read the limit in AI Studio first (step 3.2).
-7. **Health check choice.** `render.yaml` uses `/health/ready`; ADR-0023 says a database outage should not restart the service, which argues for `/health/live`. If Render restarts the services in a loop, change `healthCheckPath` to `/health/live` (step 4.6).
+1. **First real admin:** closed. `dotnet run --project api/Atlas.Api -- bootstrap-admin --email X --supabase-user-id Y --name Z [--org-name N]` creates the first admin only when none exists (exit 0 created or already done, 1 refused, 2 bad input). You run it once, after step 1.
+2. **Accept invite page and invite email:** closed. The web app has `/accept-invite` (token in the `#token=` fragment). The API can send the invite by SMTP; it stays OFF until you set `Email__AppBaseUrl` and `Email__Smtp__Host/Port/User/From` (and the password `Email__Smtp__Password`) in Render. Until then the admin copies the invite link.
+3. **Gemini settings in `render.yaml`:** closed. `GEMINI_API_KEY` (you type it in Render, `sync: false`) and `GEMINI_MODEL` are listed.
+
+Still open (owner or later):
+
+4. **Supabase must sign tokens with an asymmetric key.** The API accepts only `ES256` and `RS256` (`Auth.cs`, `Algorithms`). Check your project's JWT signing key before step 1.
+5. **`.github/workflows/ci.yml` is the old file** (job names differ from the owner-install draft). `.github/` is locked for Claude: see `docs/evidence/owner-needed-changes.md` for the exact change.
+6. **The real-model eval may not finish on the free tier** (40 cases against a daily request limit). Run it in parts if needed.
+7. **Health check choice.** `render.yaml` uses `/health/ready`; ADR-0023 says a database outage should not restart the service, which argues for `/health/live`.
 
 ## 0. Before you start (owner, 10 min)
 
