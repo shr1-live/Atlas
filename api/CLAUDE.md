@@ -1,7 +1,7 @@
 # api/ (.NET Core API). Read the root `CLAUDE.md` first.
 
 Stack: .NET 10 (`net10.0`), minimal APIs + EF Core, Postgres 16 in production, JWT check in `Auth/Auth.cs`. Projects: `Atlas.Api`, `Atlas.Tests`.
-Layout: `Endpoints/` (routes), `Domain/` (leave rules, working days), `Data/` (DbContext, migrations, seeder), `Http/` (error body, OpenAPI), `Seed/` (synthetic JSON).
+Layout: `Endpoints/` (routes), `Domain/` (leave rules, working days), `Data/` (DbContext, migrations, seeder), `Http/` (error body, OpenAPI), `Seed/` (synthetic JSON), `Email/` (invite e-mail sender, off by default).
 
 ## Run tests
 - `dotnet test api` runs against SQLite; the Postgres tests are skipped unless `ATLAS_TEST_DB` points at a THROWAWAY Postgres (the test drops schema `core`). Report skipped counts.

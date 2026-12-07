@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Atlas.Api.Auth;
 using Atlas.Api.Data;
+using Atlas.Api.Email;
 using Atlas.Api.Endpoints;
 using Atlas.Api.Http;
 using Microsoft.EntityFrameworkCore;
@@ -28,6 +29,7 @@ builder.Services.AddDbContext<AtlasDbContext>(o =>
 
 builder.Services.AddAtlasAuth(builder.Configuration);
 builder.Services.Configure<AdminOptions>(builder.Configuration.GetSection(AdminOptions.Section));
+builder.Services.AddAtlasEmail(builder.Configuration);
 builder.Services.AddAtlasOpenApi();
 builder.Services.AddAtlasLimits(builder.Configuration);
 builder.Services.AddAtlasProxy(builder.Configuration);

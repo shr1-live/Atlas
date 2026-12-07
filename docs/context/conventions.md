@@ -9,4 +9,4 @@ Facts verified in repo files and config.
 - **Tests/checks**: `python scripts/docs_check.py`; `python -m pytest scripts/tests -q`; `python -m pytest ai/tests -q`; `cd ai/vector_lab && python -m pytest -q` (needs local Postgres); `dotnet test api`; `web/`: `npm run typecheck`, `npm test`, `npm run build`.
 - **Data**: Synthetic data only, `example.com` emails for seed users. No secrets in files; env vars/.env.local.
 - **Line endings**: Keep existing line endings; LF for new files (`AGENTS.md`).
-- **Git**: One task/branch flow per task instructions; never push; never edit `.claude/`, `.githooks/`, `.github/`, `.gitattributes`, `evals/baseline.json`.
+- **Git**: One ticket, one git worktree and branch (made once with `git worktree add`; never switch branches inside it); never push; never edit `.claude/`, `.githooks/`, `.github/`, `.gitattributes`, or the eval baseline file (not created yet; owner-locked).

@@ -10,7 +10,6 @@ Usage: python scripts/context_size.py
 from __future__ import annotations
 
 import math
-import subprocess
 import sys
 from pathlib import Path
 

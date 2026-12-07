@@ -70,3 +70,14 @@ def test_resolves_relative_to_markdown_file(tmp_path):
     write(tmp_path / "docs/context/repo-map.md", "See [local](../real.md).\n")
     write(tmp_path / "docs/real.md", "ok\n")
     assert mod.main([str(tmp_path)]) == 0
+
+
+def test_allow_missing_stays_strict():
+    # Regression: evals/baseline.json and data/synthetic were once allowed to be missing,
+    # which hid stale paths in five context files.
+    assert load_module().ALLOW_MISSING == {".env.local"}
+
+
+def test_real_repo_context_paths_exist():
+    mod = load_module()
+    assert mod.main([]) == 0

@@ -9,7 +9,7 @@ Short map of folders that exist in this repository.
 - `evals/` - Eval runner, cases, thresholds, and results for the Ask agent.
 - `scripts/` - Utility scripts: `scripts/docs_check.py`, `scripts/seed.py`, `scripts/e2e_local.py`, `scripts/check-machine.ps1`, and `scripts/tests/`.
 - `docs/` - Product, architecture, decisions, QA, evidence, plan, and policy docs.
-- `data/synthetic/` - Synthetic seed data root (see `scripts/seed.py`).
+- Synthetic seed output: written by `scripts/seed.py` into a git-ignored `data/` folder; it exists only after a seed run, so it is not in a fresh checkout.
 - `notebooks/` - Notebooks, only when a task needs one.
 
 Root files: `CLAUDE.md`, `AGENTS.md`, `TASKS.md`, `README.md`, `SECURITY.md`, `.env.example`.

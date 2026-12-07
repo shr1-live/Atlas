@@ -1513,6 +1513,9 @@
           },
           "token": {
             "type": "string"
+          },
+          "email_sent": {
+            "type": "boolean"
           }
         }
       },

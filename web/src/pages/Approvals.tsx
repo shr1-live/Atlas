@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { LeaveRequest } from "../api";
 import { ErrorNotice } from "../components/ErrorNotice";
 import { useApp } from "../context";
@@ -31,6 +31,22 @@ export function Approvals() {
   useEffect(() => {
     if (me.role === "manager") void load();
   }, [load, me.role]);
+
+  // Keyboard users: the button that was pressed disappears when the form swaps, so focus is moved on purpose.
+  const lastRejecting = useRef<string | null>(null);
+  const noticeRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (rejecting) {
+      lastRejecting.current = rejecting;
+      document.getElementById(`reject-reason-${rejecting}`)?.focus();
+    } else if (lastRejecting.current) {
+      document.getElementById(`reject-btn-${lastRejecting.current}`)?.focus();
+      lastRejecting.current = null;
+    }
+  }, [rejecting]);
+  useEffect(() => {
+    if (done) noticeRef.current?.focus();
+  }, [done]);
 
   if (me.role !== "manager") {
     return (
@@ -87,7 +103,7 @@ export function Approvals() {
       {error ? <ErrorNotice error={error} onRetry={() => void load()} /> : null}
       {actionError ? <ErrorNotice error={actionError} /> : null}
       {done && (
-        <p className="notice notice-success" role="status">
+        <p className="notice notice-success" role="status" tabIndex={-1} ref={noticeRef}>
           {done}
         </p>
       )}
@@ -109,6 +125,7 @@ export function Approvals() {
                   <label className="field">
                     <span>Reason for rejecting (required)</span>
                     <textarea
+                      id={`reject-reason-${r.id}`}
                       rows={2}
                       value={reason}
                       maxLength={REJECT_MAX}
@@ -136,6 +153,7 @@ export function Approvals() {
                   </button>
                   <button
                     type="button"
+                    id={`reject-btn-${r.id}`}
                     className="btn"
                     onClick={() => {
                       setRejecting(r.id);

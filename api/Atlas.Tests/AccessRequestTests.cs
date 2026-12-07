@@ -472,7 +472,7 @@ public class AccessRequestPostgresTests
         var id = list.GetProperty("items").EnumerateArray().Single().GetProperty("id").GetGuid();
         var ok = await ada.PostAsJsonAsync($"/api/v1/access-requests/{id}/approve", new { role = "employee", departments = new[] { "engineering" } });
         Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
-        Assert.Equal("approved", await f.WithDb(db => db.Database.SqlQueryRaw<string>($"select status as \"Value\" from core.access_requests where id = '{id}'").SingleAsync()));
+        Assert.Equal("approved", await f.WithDb(db => db.Database.SqlQuery<string>($"select status as \"Value\" from core.access_requests where id = {id}").SingleAsync()));
         Assert.Equal(HttpStatusCode.Conflict, (await ada.PostAsync($"/api/v1/access-requests/{id}/reject", null)).StatusCode);
         Assert.Equal(HttpStatusCode.Accepted, (await anon.PostAsJsonAsync("/api/v1/access-requests", new { email = "pg.ar2@example.com", full_name = "Two" })).StatusCode);
         var id2 = (await f.WithDb(db => db.AccessRequests.SingleAsync(x => x.Email == "pg.ar2@example.com"))).Id;
