@@ -82,7 +82,7 @@ Notes:
 
 - The role name for the admin is `admin` (the old value `hr_admin` is mapped to it).
 - There is no approve, reject or create-leave route in the AI service. The local end-to-end script checks that guesses such as `/v1/leave/approve` answer 404 or 405.
-- No real Gemini call is part of any route in a recorded run. `GeminiModel` exists, but the service built by `create_app_from_env()` has no model, so `generator` is the extractive passage (open ticket W5-X3).
+- No real Gemini call is part of any route in a recorded run. `GeminiModel` exists, and `create_app_from_env()` builds one only when `GEMINI_API_KEY` is set (tested with a fake transport, never called for real); without a key `generator` is the extractive passage.
 - The MCP server (`ai/atlas_ai/mcp_server.py`, stdio only, not HTTP) is described in `docs/mcp.md`: tools `search_documents`, `check_leave_balance`, `list_team_calendar`, all read-only.
 
 ## Open gaps

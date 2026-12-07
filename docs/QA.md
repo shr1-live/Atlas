@@ -27,7 +27,7 @@ All of this is local. Nothing is deployed, no CI run exists, and no real Gemini 
 
 - No Playwright journeys in the repo (plan A-062 not done) and no axe in `web/package.json`.
 - The web was never run against the real API and AI service in a browser.
-- No real Gemini: no real-model correctness, citation validity, latency or quota figure. `run_evals.py --real-model` prints "not built" and exits 2 (W5-X2). `create_app_from_env()` builds no model (W5-X3).
+- No real Gemini: no real-model correctness, citation validity, latency or quota figure. `run_evals.py --real-model` is built but needs a key: without one it exits 2 and writes nothing. `create_app_from_env()` builds a Gemini client only when `GEMINI_API_KEY` is set. Neither was run against the real model.
 - No k6 load check, no p50 or p95.
 - Dependency checks ran once by hand on 2026-12-03 (`pip-audit` 0 findings; `npm audit` found 4 advisories in react-router, fixed by the upgrade to 7.18.7; .NET vulnerable-package check 0): see `evidence/dependency-audit.md`. Not run: them in CI, gitleaks (not installed), CodeQL, and a mutation tool. Only hand-made mutations were done (for example the leave log tests in `evidence/w3d3.md`).
 - No rollback or restore drill; nothing is deployed.
