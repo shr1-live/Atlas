@@ -1,0 +1,19 @@
+signin: Space on first toggle, pressed=true,false
+signin empty submit alerts: ["alert:Enter a valid email address."] focus=input:
+request-access empty submit alerts: ["alert:Fix the formEnter your work email address.Enter your full name."] focus=button:Send request
+request-access success: Request receivedAn administrator will review it and, if approved, send you an invite.Sending this form does not create an account. | focus=div:Request receivedAn administrat
+accept-invite: url after load=/accept-invite token field=demo-invite-token
+accept-invite empty token alerts: ["alert:Enter the invite token."] focus=button:Accept invite
+accept-invite success -> /ask focus=body:Skip to contentAtlasAskMy requ
+ask empty: alerts ["alert:Type at least 2 characters."] focus=textarea:
+ask answer: alerts/live [] status=["Full-time staff get 25 days of paid annual leave a year 1. Unused days can be ca"] focus=textarea:How many days of annual leave 
+ask source Enter expanded=true
+ask source Space expanded=false focus=button:[1] Leave policy 2026
+draft: live ["live:Proposal from the assistantTypeAnnual leaveDates6 Jan 2027 to 8 Jan 2027Working "] status=[] focus=input:
+draft: after use proposal focus=button:Fill the form with this propos
+new request submit: alerts ["live:Proposal from the assistantTypeAnnual leaveDates6 Jan 2027 to 8 Jan 2027Working "] focus=body:Skip to contentAtlasAskMy requ
+approvals after Reject: focus=textarea#reject-reason-r1:
+approvals empty reason: alerts ["alert:Give a reason of 5 to 500 characters."] focus=button:Confirm reject
+approvals after Back: focus=button#reject-btn-r1:Reject
+users reject confirm dialog: confirm:Reject the request from Jo Applicant? No invite will be made. | dismissed, focus back on=button:Reject request from Jo Applica
+users approve: token shown=1 alerts/live [] focus=div:New invite token

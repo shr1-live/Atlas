@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { AdminUser, DepartmentRef, Invite, InviteCreated, Role } from "../api";
 import { ErrorNotice } from "../components/ErrorNotice";
 import { acceptLink } from "./AcceptInvite";
@@ -52,6 +52,11 @@ export function AdminUsers() {
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<unknown>(null);
   const [created, setCreated] = useState<InviteCreated | null>(null);
+  const createdRef = useRef<HTMLDivElement>(null);
+  // The button that made the invite (or approved a request) may be gone; focus the one-time token notice.
+  useEffect(() => {
+    if (created) createdRef.current?.focus();
+  }, [created]);
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
 
   const isAdmin = me.role === "admin";
@@ -290,7 +295,7 @@ export function AdminUsers() {
         </form>
 
         {created && (
-          <div className="notice notice-warning stack" role="status" aria-label="New invite token">
+          <div className="notice notice-warning stack" role="status" aria-label="New invite token" tabIndex={-1} ref={createdRef}>
             <p className="notice-title">Invite created for {created.email}</p>
             <p>
               <strong>This token is shown only once.</strong> It is not shown again and cannot be looked up later. Copy

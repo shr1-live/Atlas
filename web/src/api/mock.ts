@@ -555,7 +555,7 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
             created_at: new Date().toISOString(),
             decided_at: null,
           });
-        return { status: "received", message: "An admin will review it. You will get an invite by email." };
+        return { status: "received", message: "An administrator will review it and, if approved, send you an invite." };
       },
       listAccessRequests: async (status, o) => {
         await wait(delayMs, o?.signal);

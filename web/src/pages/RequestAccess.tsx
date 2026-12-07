@@ -1,9 +1,9 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import type { Api } from "../api";
 import { ErrorNotice } from "../components/ErrorNotice";
 
-export const RECEIVED_MESSAGE = "An admin will review it; you will get an invite by email.";
+export const RECEIVED_MESSAGE = "An administrator will review it and, if approved, send you an invite.";
 export const MAX_FULL_NAME = 80;
 export const MAX_DEPARTMENT = 80;
 export const MAX_REASON = 500;
@@ -50,6 +50,11 @@ export function RequestAccess({ api }: { api: Api }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [done, setDone] = useState(false);
+  const doneRef = useRef<HTMLDivElement>(null);
+  // The form disappears on success; move focus to the confirmation so a keyboard or screen reader user is not left on the page top.
+  useEffect(() => {
+    if (done) doneRef.current?.focus();
+  }, [done]);
 
   const set = (k: keyof RequestAccessForm) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
   const errs = showErrors ? validateAccessRequest(form) : {};
@@ -80,7 +85,7 @@ export function RequestAccess({ api }: { api: Api }) {
     return (
       <main className="signin" id="main">
         <h1>Request access</h1>
-        <div className="notice notice-success stack" role="status">
+        <div className="notice notice-success stack" role="status" tabIndex={-1} ref={doneRef}>
           <p className="notice-title">Request received</p>
           <p>{RECEIVED_MESSAGE}</p>
           <p className="muted small">Sending this form does not create an account.</p>

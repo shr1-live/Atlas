@@ -52,16 +52,5 @@ Nothing. There was no safe patch-level bump to make.
 
 Results after the upgrade: `npx tsc --noEmit` clean, `npx vitest run` 12 files and 122 tests passed, `npm run build` passed, `npm audit --omit=dev` found 0 vulnerabilities. All four react-router advisories above are closed.
 
-Remaining (dev-only, not shipped, not in `--omit=dev`): full `npm audit` still lists 6 dev-tool advisories in `vitest`, `vite` and `esbuild` (dev server and test runner); fixing them needs breaking major bumps (vitest 5, vite 8) and is left for a separate ticket.
 
-## Update: Python lock files (branch `ticket/fin-ai`, 2026-12-07)
-
-Problem: `ai/requirements.lock` did not exist, so the CI `pip-audit` step (`hashFiles('ai/requirements.lock') != ''`) was skipped and the CI test jobs installed no pinned set. Fixed: `scripts/make_lock.py` writes three pinned closures from the working venv (see `docs/CI.md`).
-
-| Lock file | Pins | `pip-audit -r <file> --no-deps --disable-pip` (pip-audit 2.10.1, `timeout 300`) |
-|---|---|---|
-| `ai/requirements.lock` | 62 | `No known vulnerabilities found`, exit 0 |
-| `ai/requirements-service.lock` | 48 | `No known vulnerabilities found`, exit 0 |
-| `ai/requirements-agent.lock` | 5 | `No known vulnerabilities found`, exit 0 |
-
-`--no-deps` is valid here because every file is the full closure. This closes the earlier gap: the transitive packages of the agent and `mcp` tree are now pinned and audited (the earlier full-resolution run hung for 25 minutes; resolving is no longer needed). Also checked: `pip install --dry-run --ignore-installed -r ai/requirements.lock` resolves with no conflict (exit 0). Not run: the exact CI command `pip-audit -r ai/requirements.lock` in full-resolution mode on Linux (first CI run will do it). No hashes (`--require-hashes` not used); pip pin integrity relies on PyPI.
+Update 2026-12-07 (ticket/fin-web): vite 5 to 8.4.1, vitest 2 to 5.1.2 and @vitejs/plugin-react 4 to 6.3.1. `npx tsc --noEmit` clean (after importing `defineConfig` from `vitest/config`), `npx vitest run` 17 files and 176 tests passed, `npm run build` passed, the dev server starts in mock mode, `npm audit --omit=dev` and plain `npm audit` both found 0 vulnerabilities. The six dev-tool advisories are closed.

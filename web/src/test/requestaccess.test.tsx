@@ -73,7 +73,8 @@ describe("Request access page", () => {
     await fill("New.Person@example.com", "New Person", "Engineering", "Joining the team");
     await userEvent.click(screen.getByRole("button", { name: "Send request" }));
     expect(await screen.findByRole("status")).toHaveTextContent(RECEIVED_MESSAGE);
-    expect(RECEIVED_MESSAGE).toBe("An admin will review it; you will get an invite by email.");
+    expect(RECEIVED_MESSAGE).toBe("An administrator will review it and, if approved, send you an invite.");
+    expect(RECEIVED_MESSAGE).not.toMatch(/email/i);
     expect(spy).toHaveBeenCalledWith({
       email: "New.Person@example.com",
       full_name: "New Person",
