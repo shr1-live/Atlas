@@ -13,9 +13,9 @@ using Microsoft.Extensions.Options;
 namespace Atlas.Api.Endpoints;
 
 public record CreateInviteBody(string? Email, string? Role, IReadOnlyList<string>? Departments, Guid? ManagerId, int? ExpiresInDays);
-/// <summary>The only reply that ever carries the token. It is not stored and cannot be read again.</summary>
+/// <summary>The only reply that ever carries the token. It is not stored and cannot be read again. EmailSent says whether the invite e-mail was handed to the mail server (false when e-mail is off or failed; the invite exists either way).</summary>
 public record InviteCreatedDto(Guid Id, string Email, string Role, IReadOnlyList<DepartmentDto> Departments, Guid? ManagerId, string Status,
-    DateTimeOffset CreatedAt, DateTimeOffset ExpiresAt, string Token);
+    DateTimeOffset CreatedAt, DateTimeOffset ExpiresAt, string Token, bool EmailSent = false);
 public record InviteDto(Guid Id, string Email, string Role, IReadOnlyList<DepartmentDto> Departments, Guid? ManagerId, string Status,
     DateTimeOffset CreatedAt, DateTimeOffset ExpiresAt, DateTimeOffset? RevokedAt, DateTimeOffset? AcceptedAt);
 public record AdminUserDto(Guid Id, string DisplayName, string Email, string Role, string Status, IReadOnlyList<DepartmentDto> Departments,
@@ -248,8 +248,13 @@ public static partial class AdminEndpoints
             throw ex;
         }
 
+        // The invite is committed. A mail problem must never fail the request or lose it: the sender never throws for delivery.
+        var sent = false;
+        try { sent = await ctx.RequestServices.GetRequiredService<Email.IInviteEmailSender>().SendAsync(new Email.InviteEmail(email, role, invite.ExpiresAt, token), ct); }
+        catch (Exception ex) when (ex is not OperationCanceledException) { ctx.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("Atlas.Admin").LogWarning("Invite e-mail failed ({ErrorType}).", ex.GetType().Name); }
+
         return new InviteCreatedDto(invite.Id, email, role, depts.OrderBy(d => d.Slug).Select(d => new DepartmentDto(d.Id, d.Slug, d.Name)).ToList(),
-            invite.ManagerId, "pending", invite.CreatedAt, invite.ExpiresAt, token);
+            invite.ManagerId, "pending", invite.CreatedAt, invite.ExpiresAt, token, sent);
     }
 
     private static async Task<Page<InviteDto>> ListInvites(HttpContext ctx, AtlasDbContext db, TimeProvider clock, string? cursor, int? limit, CancellationToken ct)
