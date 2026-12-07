@@ -52,4 +52,4 @@ Nothing. There was no safe patch-level bump to make.
 
 Results after the upgrade: `npx tsc --noEmit` clean, `npx vitest run` 12 files and 122 tests passed, `npm run build` passed, `npm audit --omit=dev` found 0 vulnerabilities. All four react-router advisories above are closed.
 
-Remaining (dev-only, not shipped, not in `--omit=dev`): full `npm audit` still lists 6 dev-tool advisories in `vitest`, `vite` and `esbuild` (dev server and test runner); fixing them needs breaking major bumps (vitest 5, vite 8) and is left for a separate ticket.
+Update 2026-12-07 (ticket/fin-web): vite 5 to 8.4.1, vitest 2 to 5.1.2 and @vitejs/plugin-react 4 to 6.3.1. `npx tsc --noEmit` clean (after importing `defineConfig` from `vitest/config`), `npx vitest run` 17 files and 176 tests passed, `npm run build` passed, the dev server starts in mock mode, `npm audit --omit=dev` and plain `npm audit` both found 0 vulnerabilities. The six dev-tool advisories are closed.
