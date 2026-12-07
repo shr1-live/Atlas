@@ -132,9 +132,6 @@ def extract_candidates(text: str) -> list[str]:
 # Paths mentioned by policy but not present as files/folders in every checkout.
 ALLOW_MISSING = {
     ".env.local",          # git-ignored, created locally
-    "evals/baseline.json", # owner-locked; may be absent in worktree
-    "data/synthetic",      # data root may be created by seed tasks
-    "data/synthetic/",     # normalized form
 }
 PLACEHOLDER_RE = re.compile(r"^ticket/[A-Z]-0xx$")
 
