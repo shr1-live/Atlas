@@ -22,6 +22,84 @@ namespace Atlas.Api.Data.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("Atlas.Api.Domain.AccessRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset?>("DecidedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("decided_at");
+
+                    b.Property<Guid?>("DecidedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("decided_by");
+
+                    b.Property<string>("Department")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("department");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasMaxLength(254)
+                        .HasColumnType("character varying(254)")
+                        .HasColumnName("email");
+
+                    b.Property<string>("FullName")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("full_name");
+
+                    b.Property<Guid?>("InviteId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("invite_id");
+
+                    b.Property<Guid>("OrgId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("org_id");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.HasKey("Id")
+                        .HasName("pk_access_requests");
+
+                    b.HasIndex("DecidedBy")
+                        .HasDatabaseName("ix_access_requests_decided_by");
+
+                    b.HasIndex("InviteId")
+                        .HasDatabaseName("ix_access_requests_invite_id");
+
+                    b.HasIndex("OrgId", "CreatedAt")
+                        .HasDatabaseName("ix_access_requests_org_id_created_at");
+
+                    b.HasIndex("OrgId", "Email")
+                        .IsUnique()
+                        .HasDatabaseName("ix_access_requests_org_id_email")
+                        .HasFilter("status = 'pending'");
+
+                    b.ToTable("access_requests", "core", t =>
+                        {
+                            t.HasCheckConstraint("ck_access_requests_status", "status in ('pending','approved','rejected')");
+                        });
+                });
+
             modelBuilder.Entity("Atlas.Api.Domain.AuditLog", b =>
                 {
                     b.Property<long>("Id")
@@ -729,6 +807,26 @@ namespace Atlas.Api.Data.Migrations
                         .HasDatabaseName("ix_user_departments_department_id");
 
                     b.ToTable("user_departments", "core");
+                });
+
+            modelBuilder.Entity("Atlas.Api.Domain.AccessRequest", b =>
+                {
+                    b.HasOne("Atlas.Api.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("DecidedBy")
+                        .HasConstraintName("fk_access_requests_decided_by");
+
+                    b.HasOne("Atlas.Api.Domain.Invite", null)
+                        .WithMany()
+                        .HasForeignKey("InviteId")
+                        .HasConstraintName("fk_access_requests_invite_id");
+
+                    b.HasOne("Atlas.Api.Domain.Org", null)
+                        .WithMany()
+                        .HasForeignKey("OrgId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_access_requests_org_id");
                 });
 
             modelBuilder.Entity("Atlas.Api.Domain.Department", b =>

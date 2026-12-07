@@ -31,9 +31,7 @@ EXPECTED = [
     "docs/RUNBOOK.md",
 ]
 # Not written yet. Remove an entry when its file is created.
-ALLOWED_MISSING = {
-    "docs/API-CONTRACT.md",
-}
+ALLOWED_MISSING: set[str] = set()
 MAX_AGE_DAYS = 7
 
 

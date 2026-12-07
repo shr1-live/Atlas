@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { AdminUser, DepartmentRef, Invite, InviteCreated, Role } from "../api";
 import { ErrorNotice } from "../components/ErrorNotice";
+import { acceptLink } from "./AcceptInvite";
+import { AccessRequests } from "./AccessRequests";
 import { useApp } from "../context";
 import { formatDate } from "../lib/format";
 
@@ -50,6 +52,11 @@ export function AdminUsers() {
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<unknown>(null);
   const [created, setCreated] = useState<InviteCreated | null>(null);
+  const createdRef = useRef<HTMLDivElement>(null);
+  // The button that made the invite (or approved a request) may be gone; focus the one-time token notice.
+  useEffect(() => {
+    if (created) createdRef.current?.focus();
+  }, [created]);
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
 
   const isAdmin = me.role === "admin";
@@ -132,6 +139,16 @@ export function AdminUsers() {
     if (!created) return;
     try {
       await navigator.clipboard.writeText(created.token);
+      setCopyState("copied");
+    } catch {
+      setCopyState("failed");
+    }
+  }
+
+  async function copyLink() {
+    if (!created) return;
+    try {
+      await navigator.clipboard.writeText(acceptLink(window.location.origin, created.token));
       setCopyState("copied");
     } catch {
       setCopyState("failed");
@@ -278,11 +295,19 @@ export function AdminUsers() {
         </form>
 
         {created && (
-          <div className="notice notice-warning stack" role="status" aria-label="New invite token">
+          <div className="notice notice-warning stack" role="status" aria-label="New invite token" tabIndex={-1} ref={createdRef}>
             <p className="notice-title">Invite created for {created.email}</p>
             <p>
               <strong>This token is shown only once.</strong> It is not shown again and cannot be looked up later. Copy
               it now and send it to the person yourself. No email is sent.
+            </p>
+            <p>
+              Send them this link (the token after the # is not sent to any server when they open it):
+            </p>
+            <p>
+              <code className="token" data-testid="invite-link">
+                {acceptLink(window.location.origin, created.token)}
+              </code>
             </p>
             <p>
               <code className="token" data-testid="invite-token">
@@ -290,6 +315,9 @@ export function AdminUsers() {
               </code>
             </p>
             <div className="row">
+              <button type="button" className="btn" onClick={() => void copyLink()}>
+                Copy invite link
+              </button>
               <button type="button" className="btn" onClick={() => void copyToken()}>
                 Copy token
               </button>
@@ -310,6 +338,15 @@ export function AdminUsers() {
       )}
       {actionError !== null && <ErrorNotice error={actionError} />}
       {loadError !== null && <ErrorNotice error={loadError} onRetry={() => void load()} />}
+
+      <AccessRequests
+        departments={departments}
+        onApproved={(made) => {
+          setCreated(made);
+          setCopyState("idle");
+          void load();
+        }}
+      />
 
       <section aria-labelledby="users-h">
         <h2 id="users-h">People</h2>

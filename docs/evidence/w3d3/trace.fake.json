@@ -1,80 +1,311 @@
 {
-  "note": "FAKE model and FAKE Core. Not a real run. Process crash simulated; second run resumed from checkpoint.",
-  "events": [
-    "process killed after the working-days call was saved"
-  ],
-  "core_calls": {
-    "get_balance": 1,
-    "get_working_days": 1,
-    "get_calendar": 1
-  },
-  "model_calls": 1,
-  "final": {
-    "key": "demo-key-1",
-    "status": "done",
-    "next": null,
-    "node_runs": 5,
-    "rounds": 0,
-    "texts": [
-      "3 days leave from 12 January"
-    ],
-    "form": {
-      "leave_type": "annual",
-      "start_date": "2026-01-12",
-      "end_date": "2026-01-14",
-      "half_day": false,
-      "reason": "family trip"
+  "note": "FAKE model and FAKE Core. Not a real run. Made by docs/evidence/w3d3/make_trace.py. Run A: process crash simulated, second run resumed from the checkpoint. Runs B, C, D: retry, needs-input round, permanent failure.",
+  "A_crash_and_resume": {
+    "core_calls": {
+      "get_balance": 1,
+      "get_working_days": 1,
+      "get_calendar": 1
     },
-    "core": {
-      "working_days": {
-        "working_days": 3
+    "model_calls": 1,
+    "final": {
+      "key": "demo-key-1",
+      "status": "done",
+      "next": null,
+      "node_runs": 5,
+      "rounds": 0,
+      "texts": [
+        "3 days leave from 12 January"
+      ],
+      "form": {
+        "leave_type": "annual",
+        "start_date": "2026-01-12",
+        "end_date": "2026-01-14",
+        "half_day": false,
+        "reason": "family trip"
       },
-      "balance": {
-        "annual_days_left": 10,
-        "sick_days_left": 5
+      "core": {
+        "working_days": {
+          "working_days": 3
+        },
+        "balance": {
+          "annual_days_left": 10,
+          "sick_days_left": 5
+        },
+        "calendar": {
+          "events": []
+        }
       },
-      "calendar": {
-        "events": []
-      }
-    },
-    "warnings": [],
-    "proposal": {
-      "leave_type": "annual",
-      "start_date": "2026-01-12",
-      "end_date": "2026-01-14",
-      "half_day": false,
-      "reason": "family trip",
-      "working_days": 3,
       "warnings": [],
-      "source": "agent",
-      "saved": false,
-      "note": "Drafted by the assistant. Nothing is saved until you press Send."
+      "proposal": {
+        "leave_type": "annual",
+        "start_date": "2026-01-12",
+        "end_date": "2026-01-14",
+        "half_day": false,
+        "reason": "family trip",
+        "working_days": 3,
+        "warnings": [],
+        "source": "agent",
+        "saved": false,
+        "note": "Drafted by the assistant. Nothing is saved until you press Send."
+      },
+      "refusal": null,
+      "error": null,
+      "question": null,
+      "injection_suspected": false,
+      "trace": [
+        {
+          "node": "parse",
+          "run": 1,
+          "outcome": "ok"
+        },
+        {
+          "node": "validate",
+          "run": 2,
+          "outcome": "ok"
+        },
+        {
+          "node": "check_balance",
+          "run": 4,
+          "outcome": "ok"
+        },
+        {
+          "node": "propose",
+          "run": 5,
+          "outcome": "ok"
+        }
+      ]
+    }
+  },
+  "B_retry_then_success": {
+    "core_calls": {
+      "get_balance": 3,
+      "get_working_days": 1,
+      "get_calendar": 1
     },
-    "refusal": null,
-    "error": null,
-    "question": null,
-    "injection_suspected": false,
-    "trace": [
-      {
-        "node": "parse",
-        "run": 1,
-        "outcome": "ok"
+    "sleeps": [
+      0.5,
+      1.0
+    ],
+    "final": {
+      "key": "demo-key-2",
+      "status": "done",
+      "next": null,
+      "node_runs": 4,
+      "rounds": 0,
+      "texts": [
+        "3 days from 12 January"
+      ],
+      "form": {
+        "leave_type": "annual",
+        "start_date": "2026-01-12",
+        "end_date": "2026-01-14",
+        "half_day": false,
+        "reason": "family trip"
       },
-      {
-        "node": "validate",
-        "run": 2,
-        "outcome": "ok"
+      "core": {
+        "working_days": {
+          "working_days": 3
+        },
+        "balance": {
+          "annual_days_left": 10,
+          "sick_days_left": 5
+        },
+        "calendar": {
+          "events": []
+        }
       },
-      {
-        "node": "check_balance",
-        "run": 4,
-        "outcome": "ok"
+      "warnings": [],
+      "proposal": {
+        "leave_type": "annual",
+        "start_date": "2026-01-12",
+        "end_date": "2026-01-14",
+        "half_day": false,
+        "reason": "family trip",
+        "working_days": 3,
+        "warnings": [],
+        "source": "agent",
+        "saved": false,
+        "note": "Drafted by the assistant. Nothing is saved until you press Send."
       },
-      {
-        "node": "propose",
-        "run": 5,
-        "outcome": "ok"
-      }
-    ]
+      "refusal": null,
+      "error": null,
+      "question": null,
+      "injection_suspected": false,
+      "trace": [
+        {
+          "node": "parse",
+          "run": 1,
+          "outcome": "ok"
+        },
+        {
+          "node": "validate",
+          "run": 2,
+          "outcome": "ok"
+        },
+        {
+          "node": "check_balance",
+          "run": 3,
+          "outcome": "core_retry",
+          "call": "balance",
+          "attempt": 1
+        },
+        {
+          "node": "check_balance",
+          "run": 3,
+          "outcome": "core_retry",
+          "call": "balance",
+          "attempt": 2
+        },
+        {
+          "node": "check_balance",
+          "run": 3,
+          "outcome": "ok"
+        },
+        {
+          "node": "propose",
+          "run": 4,
+          "outcome": "ok"
+        }
+      ]
+    }
+  },
+  "C_needs_input_once": {
+    "first_reply_status": "needs_input",
+    "first_reply_question": "Which dates do you want? Please give the first and last day.",
+    "model_calls": 2,
+    "final": {
+      "key": "demo-key-3",
+      "status": "done",
+      "next": null,
+      "node_runs": 6,
+      "rounds": 1,
+      "texts": [
+        "I need some leave",
+        "12 to 14 January"
+      ],
+      "form": {
+        "leave_type": "annual",
+        "start_date": "2026-01-12",
+        "end_date": "2026-01-14",
+        "half_day": false,
+        "reason": "family trip"
+      },
+      "core": {
+        "working_days": {
+          "working_days": 3
+        },
+        "balance": {
+          "annual_days_left": 10,
+          "sick_days_left": 5
+        },
+        "calendar": {
+          "events": []
+        }
+      },
+      "warnings": [],
+      "proposal": {
+        "leave_type": "annual",
+        "start_date": "2026-01-12",
+        "end_date": "2026-01-14",
+        "half_day": false,
+        "reason": "family trip",
+        "working_days": 3,
+        "warnings": [],
+        "source": "agent",
+        "saved": false,
+        "note": "Drafted by the assistant. Nothing is saved until you press Send."
+      },
+      "refusal": null,
+      "error": null,
+      "question": null,
+      "injection_suspected": false,
+      "trace": [
+        {
+          "node": "parse",
+          "run": 1,
+          "outcome": "ok"
+        },
+        {
+          "node": "validate",
+          "run": 2,
+          "outcome": "dates_missing"
+        },
+        {
+          "node": "parse",
+          "run": 3,
+          "outcome": "ok"
+        },
+        {
+          "node": "validate",
+          "run": 4,
+          "outcome": "ok"
+        },
+        {
+          "node": "check_balance",
+          "run": 5,
+          "outcome": "ok"
+        },
+        {
+          "node": "propose",
+          "run": 6,
+          "outcome": "ok"
+        }
+      ]
+    }
+  },
+  "D_permanent_failure": {
+    "core_calls": {
+      "get_balance": 1,
+      "get_working_days": 1,
+      "get_calendar": 0
+    },
+    "final": {
+      "key": "demo-key-4",
+      "status": "error",
+      "next": "check_balance",
+      "node_runs": 3,
+      "rounds": 0,
+      "texts": [
+        "3 days from 12 January"
+      ],
+      "form": {
+        "leave_type": "annual",
+        "start_date": "2026-01-12",
+        "end_date": "2026-01-14",
+        "half_day": false,
+        "reason": "family trip"
+      },
+      "core": {
+        "working_days": {
+          "working_days": 3
+        }
+      },
+      "warnings": [],
+      "proposal": null,
+      "refusal": null,
+      "error": {
+        "code": "core_refused",
+        "message": "Core refused the balance call."
+      },
+      "question": null,
+      "injection_suspected": false,
+      "trace": [
+        {
+          "node": "parse",
+          "run": 1,
+          "outcome": "ok"
+        },
+        {
+          "node": "validate",
+          "run": 2,
+          "outcome": "ok"
+        },
+        {
+          "node": "check_balance",
+          "run": 3,
+          "outcome": "core_refused"
+        }
+      ]
+    }
   }
 }

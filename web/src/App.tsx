@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useState } from "react";
-import { NavLink, Navigate, Route, Routes } from "react-router-dom";
+import { NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import type { Api, Me } from "./api";
 import type { AuthClient, Session } from "./auth/client";
 import { ErrorNotice } from "./components/ErrorNotice";
 import { AppContext } from "./context";
+import { AcceptInvite } from "./pages/AcceptInvite";
 import { AdminUsers } from "./pages/AdminUsers";
+import { AuditLog } from "./pages/AuditLog";
 import { Approvals } from "./pages/Approvals";
 import { Ask } from "./pages/Ask";
 import { Documents } from "./pages/Documents";
 import { MyRequests } from "./pages/MyRequests";
 import { TeamCalendarPage } from "./pages/TeamCalendar";
+import { RequestAccess } from "./pages/RequestAccess";
 import { SignIn } from "./pages/SignIn";
 
 export interface AppProps {
@@ -52,6 +55,7 @@ export function navFor(me: Me): { to: string; label: string }[] {
   if (me.role === "admin") {
     items.push({ to: "/documents", label: "Documents" });
     items.push({ to: "/admin/users", label: "Users" });
+    items.push({ to: "/admin/audit", label: "Audit log" });
   }
   return items;
 }
@@ -138,6 +142,7 @@ function Shell({ auth, api, session }: { auth: AuthClient; api: Api; session: Se
         <Route path="/approvals" element={<Approvals />} />
         <Route path="/documents" element={<Documents />} />
         <Route path="/admin/users" element={<AdminUsers />} />
+        <Route path="/admin/audit" element={<AuditLog />} />
         <Route path="*" element={<Navigate to="/ask" replace />} />
       </Routes>
     </AppContext.Provider>
@@ -146,6 +151,7 @@ function Shell({ auth, api, session }: { auth: AuthClient; api: Api; session: Se
 
 export function App({ auth, api, mock }: AppProps) {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
+  const { pathname } = useLocation();
 
   useEffect(() => {
     let live = true;
@@ -163,6 +169,15 @@ export function App({ auth, api, mock }: AppProps) {
         <p role="status">Loading</p>
       </main>
     );
-  if (session === null) return <SignIn auth={auth} mock={mock} />;
+  // One element for both states, so the token read from the fragment survives the sign-in (the page is public, but a new
+  // person is signed in without an account yet, so the Shell that loads /me must not run here).
+  if (pathname === "/accept-invite") return <AcceptInvite auth={auth} api={api} session={session} mock={mock} />;
+  if (session === null)
+    return (
+      <Routes>
+        <Route path="/request-access" element={<RequestAccess api={api} />} />
+        <Route path="*" element={<SignIn auth={auth} mock={mock} />} />
+      </Routes>
+    );
   return <Shell auth={auth} api={api} session={session} />;
 }

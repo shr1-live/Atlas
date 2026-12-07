@@ -25,6 +25,7 @@ public class AtlasDbContext(DbContextOptions<AtlasDbContext> options) : DbContex
     public DbSet<OutboxMessage> Outbox => Set<OutboxMessage>();
     public DbSet<Invite> Invites => Set<Invite>();
     public DbSet<InviteDepartment> InviteDepartments => Set<InviteDepartment>();
+    public DbSet<AccessRequest> AccessRequests => Set<AccessRequest>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -223,6 +224,23 @@ public class AtlasDbContext(DbContextOptions<AtlasDbContext> options) : DbContex
             e.HasKey(x => new { x.InviteId, x.DepartmentId });
             e.HasOne<Invite>().WithMany().HasForeignKey(x => x.InviteId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<Department>().WithMany().HasForeignKey(x => x.DepartmentId);
+        });
+
+        b.Entity<AccessRequest>(e =>
+        {
+            e.ToTable("access_requests", t => t.HasCheckConstraint("ck_access_requests_status", "status in ('pending','approved','rejected')"));
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Email).HasMaxLength(254).IsRequired();
+            e.Property(x => x.FullName).HasMaxLength(80).IsRequired();
+            e.Property(x => x.Department).HasMaxLength(80);
+            e.Property(x => x.Reason).HasMaxLength(500);
+            e.Property(x => x.Status).HasMaxLength(20).IsRequired();
+            e.HasIndex(x => new { x.OrgId, x.CreatedAt });
+            // One pending request per address and organisation, enforced by the database (the email is stored lowercased).
+            e.HasIndex(x => new { x.OrgId, x.Email }).IsUnique().HasFilter("status = 'pending'");
+            e.HasOne<Org>().WithMany().HasForeignKey(x => x.OrgId);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.DecidedBy);
+            e.HasOne<Invite>().WithMany().HasForeignKey(x => x.InviteId);
         });
 
         ApplyNaming(b, pg);

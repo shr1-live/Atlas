@@ -1,55 +1,61 @@
 # Atlas runbook
 
-Owner: shr1-live. Last updated: 2026-11-30. Update when: a run command, hosting step, limit or demo step changes.
+Owner: shr1-live. Last updated: 2026-12-04. Update when: a run command, hosting step, limit or demo step changes.
 
 This runbook follows `plan/00-master-plan.md`, `plan/05-delivery-and-qa.md` and decision D-037. Steps marked **Planned** are not built or not run on this branch.
 
 ## Honest state today
 
-- The API, web app and AI service can be started locally: `scripts/e2e_local.py` starts the API and the AI service and runs 48 steps (see `docs/evidence/w5-wiring.md`). They use a test signing key, not real Supabase.
-- Nothing is deployed. There are no live URLs.
-- `scripts/check-machine.ps1`, `scripts/docs_check.py` and the hook tests exist.
-- `scripts/seed.py`, `scripts/wake.ps1`, `scripts/smoke.py` and both OpenAPI files are **Planned**.
+- The API, web app and AI service run locally. `scripts/e2e_local.py` starts the real .NET API and the real Python AI service and runs 48 steps (48 of 48 passed; see `docs/evidence/w5-wiring.md`). They use a generated test signing key, not real Supabase, and the AI service has no model, so answers are extractive.
+- Nothing is deployed. There are no live URLs and no CI run. Deploy files in `deploy/` are drafts that never ran on a host.
+- No real Gemini call was made. Every eval number is from a fake model.
+- Built and run locally: `scripts/check-machine.ps1`, `scripts/docs_check.py`, `scripts/check-context.py`, `scripts/seed.py`, `scripts/e2e_local.py`, the hook tests, `evals/run_evals.py`, and `deploy/smoke.py` (tested against a stub server only).
+- Still **Planned** (files do not exist): `scripts/wake.ps1`, `scripts/make-submission.ps1`, a single command that starts the whole real stack for a browser, and the AI service OpenAPI file.
 
 ## Local setup
 
 | Step | Command or value | Status |
 |---|---|---|
-| Check machine | `powershell -File scripts/check-machine.ps1` | Built. Last run: 10 PASS, 6 WARN, 1 FAIL (C: low on space). |
-| Python | Python 3.12, venv in `ai/.venv` | **Planned** for the AI service. |
-| Local database | Native Postgres 16 with pgvector. Databases `atlas_dev` and `atlas_test` through `ATLAS_TEST_DB`. No local Docker. | **Planned**. |
-| Caches on D: | `NUGET_PACKAGES`, `PIP_CACHE_DIR`, `UV_CACHE_DIR`, npm cache, `PLAYWRIGHT_BROWSERS_PATH`, `HF_HOME` | **Planned** from the setup ticket. |
-| Start API, AI and web | No command exists yet | **Planned**. |
+| Check machine | `powershell -File scripts/check-machine.ps1` | Built. Last recorded run: 10 PASS, 6 WARN, 1 FAIL (C: low on space). Not re-run on 2026-12-03 |
+| Python | Python 3.12. The test runs use a venv outside the repo (`D:/Temp/atlas-venv`); install `ai/requirements-test.txt` (service: `ai/requirements-service.txt`) | Built |
+| Local database | A throwaway Postgres 16 with pgvector on loopback. The .NET tests and `e2e_local.py` read its connection from the environment variable `ATLAS_TEST_DB`. No local Docker. Never point it at a real database | Built. Used on a scratch server on port 64085 |
+| Caches on D: | `NUGET_PACKAGES`, `PIP_CACHE_DIR`, `UV_CACHE_DIR`, npm cache, `PLAYWRIGHT_BROWSERS_PATH`, `HF_HOME` | Owner's machine setting |
+| Core API | `dotnet run --project api/Atlas.Api -- migrate`, then `-- seed`, then `dotnet run --project api/Atlas.Api`. Needs `ConnectionStrings__Core`, `Auth__Issuer`, `Auth__Audience`, `Auth__JwksUrl`, `Cors__Origins__0` (names only, `deploy/ENVIRONMENT.md`). Behind a hosting proxy also set `Proxy__ForwardedHeaders=true` (default off; locally leave it off) so the rate limiter sees each caller's own address | Built. Started by `e2e_local.py` |
+| AI service | `python -m uvicorn --factory atlas_ai.service.main:create_app_from_env --port 8200` from `ai/` with `SUPABASE_JWKS_URL` set (more names in `ai/README.md` and `deploy/ENVIRONMENT.md`). Memory store by default; `ATLAS_STORE=pg` with `ATLAS_DB_URL` for Postgres | Built. Started by `e2e_local.py` |
+| Web, fake data | `cd web && npm run dev:mock` | Built |
+| Web, real services | `npm run dev` with `VITE_CORE_URL`, `VITE_AI_URL`, `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` set (names in `web/.env.example`, public settings only) | Built, never run in a browser against the real services |
+| Start API, AI and web together | No single command | **Planned** |
 
 ## Tests and checks
 
-Run commands from the repository root.
+Run commands from the repository root. Run the .NET and end-to-end commands one after the other: they rebuild the schema of the same scratch Postgres. Counts below are the last known results on the integration branch; the full list with sources is in `QA.md`.
 
-| Check | Command | Status |
+| Check | Command | Last known result |
 |---|---|---|
-| Docs check | `python scripts/docs_check.py` | Built. Three checks: docs exist, links resolve, failure log is fresh. |
-| Hook tests | `python -m pytest .claude/hooks/tests -q` | Built. Last run: 100 passed on 2026-11-30. |
-| Seed data | `python scripts/seed.py --env local` | **Planned**. Run twice and compare counts. `--env prod` is refused unless `--i-know` is given. Poisoned documents stay local. |
-| `vector-lab` tests | `python -m pytest ai/tests -q` | **Planned**. Plan target: 81 tests pass in CI. Earlier work is listed in `DISCLOSURE.md`. |
-| API tests | `dotnet test api` | **Planned**. |
-| Web tests | `npm --prefix web test` | **Planned**. |
-| Eval runner | `evals/run_evals.py`, fake model in CI | **Planned**. |
-| Smoke test | `python scripts/smoke.py <env>` | **Planned**. |
-| Dependency audit | `pip-audit`, `npm audit --audit-level=high`, .NET vulnerable-package check | **Planned** in CI. |
+| Docs check | `python scripts/docs_check.py` | Built. Three checks: docs exist, links resolve, failure log is fresh |
+| Context check | `python scripts/check-context.py` | Built. Checks the paths named in the 9 context files |
+| Hook tests | `python -m pytest .claude/hooks/tests -q` | 100 passed (2026-12-03) |
+| Python tests | `python -m pytest ai/tests scripts/tests -q` | 754 passed, 140 skipped (reported 2026-12-04). The skips are Postgres variants; `ATLAS_TEST_PG=1` runs them (10+ minutes) |
+| Seed data | `python scripts/seed.py --check` | Built. Runs the seed twice and compares counts and file hashes. `--env prod` is refused without `--i-know` |
+| .NET tests | `ATLAS_TEST_DB=... dotnet test api/Atlas.sln` | 214 total, all passed (2026-12-03) |
+| Web tests | `cd web && npx tsc --noEmit && npm test && npm run build` | 122 tests (reported 2026-12-04), type check and build pass |
+| End to end (local) | `ATLAS_TEST_DB=... python scripts/e2e_local.py` | 48 of 48 steps |
+| Eval runner | `python evals/run_evals.py` (fake model; restore `evals/results` afterwards with `git restore evals/results`) | 40 of 40 cases, gate PASS. `--real-model` is not built and exits 2 |
+| Smoke test | `python deploy/smoke.py --api <url> --ai <url>` | Built as a draft, tested against a stub server only. Never run on a host |
+| Dependency audit | `pip-audit`, `npm audit --audit-level=high`, `dotnet list package --vulnerable --include-transitive` | Run by hand once on 2026-12-03 (`docs/evidence/dependency-audit.md`). **Planned** in CI |
 
 A test result counts only with command output next to it. `QA.md` records the honest test state.
 
-## Seed data (planned)
+## Seed data
 
-`scripts/seed.py` is **Planned**. The plan says:
+`scripts/seed.py` is built (`--check` passed on 2026-12-03). The Core API has its own seed command, `dotnet run --project api/Atlas.Api -- seed`, and the AI service in memory mode loads a fake corpus at start. What `seed.py` holds:
 
 - Fictional company "Example Ltd", 3 departments, 16 people, 3 managers, 1 admin.
-- Balances, leave across two months and fictional holidays.
-- 8 policy documents in txt, md, pdf and docx.
-- 3 poisoned documents for injection tests. They load in the local stack only.
-- Fixed random seed. Running twice gives the same counts.
+- 32 balances, 8 requests, 6 holidays and 8 policy documents (the counts `seed.py --check` printed on 2026-12-03).
+- 3 poisoned documents for injection tests. They stay local and are excluded in `--env prod`.
+- Fixed random seed. Running twice gives the same counts (`--check` verifies it).
 
-Core rows go through the owner's connection in local and CI runs. Documents go through the AI ingest path. The script must not write `core` rows from Python.
+Core rows go through the Core API. Documents go through the AI ingest path. The script does not write `core` rows from Python.
 
 ## Demo plan
 
@@ -68,7 +74,7 @@ The final video is a 5-minute demo. It is **Planned**. Before recording, wake Re
 
 ## Cost and limits
 
-From decision D-037. All values are planned. The quota numbers are set in A-007 and are not measured on this branch.
+From decision D-037. Most values are the plan. Two are in the code today: ask 10 per minute per person and 3 model answers per person per day (`ai/atlas_ai/service/config.py`). The quota numbers are set in A-007 and are not measured on this branch.
 
 | Limit | Plan |
 |---|---|
@@ -78,7 +84,7 @@ From decision D-037. All values are planned. The quota numbers are set in A-007 
 | Per-user model answers | Small share of the project cap. Proposal: 3 per day. After that, extractive. |
 | Ask rate | 10 per minute per user. |
 | Quota reset | Midnight Pacific time. |
-| Model call | 8 s timeout, one retry on 5xx, 429 opens the circuit, temperature 0, at most 200 output tokens. |
+| Model call | Plan: 8 s timeout, one retry on 5xx, 429 opens the circuit, temperature 0, at most 200 output tokens. **Not all built**: the Gemini request has no temperature, output limit or 429 circuit (W5-X3), and the service starts with no model. |
 | Retrieval | k 3 by default, max 10. MCP `top_k` is 1 to 5. |
 | Cost estimate | `prompt_tokens * in_price + output_tokens * out_price` at paid list price. Real cost on free tier is 0. The estimate shows scale cost. |
 | Exact free quota | UNVERIFIED. Public reports suggest about 20 requests per day. Record the measured value with its date. |

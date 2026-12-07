@@ -2,3 +2,4 @@
 # The pg tests skip when pgserver is missing. Never install this on a server.
 pytest
 pgserver==0.1.4
+pyflakes==4.1.0

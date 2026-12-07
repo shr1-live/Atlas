@@ -78,3 +78,4 @@ One number series. Written from the decision table in `docs/plan/00-master-plan.
 | [0072](ADR-0072-owner-unlock.md) | D-098 | Owner unlock | Accepted |
 | [0073](ADR-0073-estimate-and-cut-order.md) | D-099 | Estimate and cut order | Accepted |
 | [0074](ADR-0074-runtime-versions.md) | D-100 | Runtime versions | Accepted |
+| [0075](ADR-0075-request-access.md) | refines D-096 | Request access (public sign-up stays off) | Proposed (owner to confirm) |

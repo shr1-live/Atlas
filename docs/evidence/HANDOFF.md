@@ -31,24 +31,24 @@ Paste this as your first message in that account:
 ## Where the code is
 
 - Repo: `D:\Downloads\atlas` (the main folder holds the old `develop`; the work is in git worktrees under `.worktrees/`).
-- Integration branch: `integration/week3-clean`, worktree `D:\Downloads\atlas\.worktrees\integration2`. Last verified commit `3bf158b` (Python re-run on it 2026-12-02; .NET, web and e2e last re-run on `0643a9a`, only Python and docs changed since), later commits may exist: run `git log --oneline -5` there.
+- Integration branch: `integration/week3-clean`, worktree `D:\Downloads\atlas\.worktrees\integration2`. Last verified commit `86edd8e` (all checks below re-run on it, 2026-12-03)
 - Workers use branches `ticket/x-web`, `ticket/x-docs`, `ticket/x-ai`, `ticket/x-w5` (worktrees `.worktrees/x-*`). Merge them into the integration branch only after their checks pass.
 - GitHub: `https://github.com/shr1-live/Atlas` (PUBLIC, one monorepo for api, ai, web, docs). Remote `origin` is set. On 2026-12-02 the branch `integration/week3-clean` was pushed (commit `4fbf0c8`); later commits are local until pushed again. Branches `ticket/*` other than that are still local only.
 - The remote `main` and `develop01` hold one unrelated starting commit (Apache-2.0 `LICENSE` and a two-line `README.md`) that shares no history with our branches. To make `main` contain our work, open a pull request from `integration/week3-clean` after merging with `git merge origin/main --allow-unrelated-histories` (keep our `README.md`, keep the `LICENSE`), or ask Claude to prepare that merge. Never force-push `main`. The owner merges.
-- Pushing the branch may start the existing GitHub Actions workflow; its eval step runs `run_evals.py --fake-model`, which the runner rejects, so expect that job to fail until `owner-install/github-workflows/ci.yml` replaces it.
+- Pushing the branch may start the existing GitHub Actions workflow; its eval step runs `run_evals.py --fake-model`, which the runner now accepts (no-op); the real-model job (`--real-model`) still exits 2 with "not built", so expect that one to fail until a model is wired.
 
 ## How to check (all from the integration worktree)
 
 | Check | Command | Last known result |
 |---|---|---|
-| Python (default suite) | `D:/Temp/atlas-venv/Scripts/python.exe -m pytest ai/tests scripts/tests -q` | 737 passed, 139 skipped (Postgres variants) |
+| Python (default suite) | `D:/Temp/atlas-venv/Scripts/python.exe -m pytest ai/tests scripts/tests -q` | 780 passed, 140 skipped (Postgres variants), 2026-12-04 |
 | Python with Postgres variants | set `ATLAS_TEST_PG=1`, same command (10+ minutes) | worker reported 589 passed |
 | Threat tests | `python -m pytest ai/tests -m threat -q`, `dotnet test api/Atlas.sln --filter Category=Threat`, `cd web && npx vitest run -t "threat:"` | 22 Python (re-run), .NET and web counts from the QA-gaps worker |
-| .NET | `ATLAS_TEST_DB="Host=127.0.0.1;Port=64085;Database=postgres;Username=postgres" dotnet test api/Atlas.sln` | 213 passed |
-| Web | `cd web && npx tsc --noEmit && npx vitest run && npm run build` | 115 passed, build ok |
-| Local end to end | same env var, `python scripts/e2e_local.py` | 48 of 48 steps |
+| .NET | `ATLAS_TEST_DB="Host=127.0.0.1;Port=64085;Database=postgres;Username=postgres" dotnet test api/Atlas.sln` | 268 passed, 0 skipped (with `ATLAS_TEST_DB`), 2026-12-04 |
+| Web | `cd web && npx tsc --noEmit && npx vitest run && npm run build` | 156 passed (15 files), tsc and build ok, 2026-12-04 |
+| Local end to end | same env var, `python scripts/e2e_local.py` | 48 of 48 steps passed, re-run 2026-12-04 on `ticket/t-verify` |
 | Docs | `python scripts/docs_check.py` and `python scripts/check-context.py` | PASS |
-| Eval gate | `python evals/run_evals.py` (restore `evals/results` afterwards with `git restore evals/results`) | 40 of 40, fake model only |
+| Eval gate | `python evals/run_evals.py` (restore `evals/results` afterwards with `git restore evals/results`) | 40 of 40, gate PASS, fake model only, 2026-12-04 |
 
 The scratch Postgres (port 64085, data folder `D:\Temp\atlas-pg-test`) dies when the machine or session restarts. Start it with: `D:/Temp/atlas-venv/Lib/site-packages/pgserver/pginstall/bin/pg_ctl.exe start -D D:/Temp/atlas-pg-test -o "-h 127.0.0.1 -p 64085" -l D:/Temp/atlas-pg-restart.log`, then check with `pg_isready.exe -h 127.0.0.1 -p 64085`. Do not run two dotnet runs at once against it: the Postgres tests drop and rebuild the `core` schema.
 
@@ -71,11 +71,12 @@ The scratch Postgres (port 64085, data folder `D:\Temp\atlas-pg-test`) dies when
 | Week 4 evidence pages, context token count | `ticket/x-docs` | DONE, merged |
 | AI tests plus 3 bug fixes | `ticket/x-ai` | DONE, merged |
 | Week 5 evidence pages and `OWNER-HANDOVER.md` | `ticket/x-w5` | DONE, merged |
-| Review fixes 1-17 (admin API races, AI store login, vector recall) | `ticket/y-fix` | DONE, merged; findings 4 and the dependency audit NOT fixed, 2 not proven on pgvector 0.8 (see per-finding status below) |
+| Review fixes 1-17 (admin API races, AI store login, vector recall) | `ticket/y-fix` | DONE, merged; finding 4 NOT fixed, the dependency audit is done but its react-router finding is open, 2 not proven on pgvector 0.8 (see per-finding status below) |
 | Deploy drafts (Dockerfiles, `deploy/`) | `ticket/z-deploy` | DONE, merged; DRAFT, never deployed, images never built |
 | `owner-install/` (CI workflow, skills, 20 eval cases, thresholds change) | `ticket/z-install` | DONE, merged; cases validated in a copy (60 of 60), CI never run on GitHub |
 | A-039 paired run | `ticket/z-paired` | DONE, merged; result: no measurable difference (n=1 per arm) |
 | Week 3 Day 1 evidence refresh | `ticket/w3d1-complete` | DONE, merged |
+| Request access (public form, admin Access requests list with approve and reject), audit log, rate limit on the public route, Gemini client (code only) | merged into `integration/week3-clean` | Built and tested; browser pass in mock mode: [w5-browser-3.md](w5-browser-3.md) (32 runs, 0 axe violations); local end to end 48 of 48. Gemini client: fake transport tests only, no real call (A-007) |
 | Security review | reviewer | done |
 | Code review | reviewer | done |
 | QA mutation review of the admin API and pgvector store | reviewer | NOT DONE (stopped, no report); the fix worker ran its own 17 mutation proofs instead. Run the real `qa-engineer` review before the first push. |
@@ -123,8 +124,8 @@ Security review (same day) added these. Items 1 and 7 above are confirmed by it 
    **Status: FIXED (Postgres `Finding15_revoke_racing_accept_never_leaves_an_invite_both_accepted_and_revoked`; red when the conditional update is relaxed; 409 `invite_accepted` by the existing accept test).**
 16. MINOR. Accept should also require `email_verified == true` in the token, or document that Supabase enforces confirmation.
    **Status: FIXED (`Finding16_accept_needs_a_verified_email_in_the_token`, `Finding16_the_claim_is_also_read_from_user_metadata_as_supabase_sends_it`; red when the check is removed). Flag `Admin:RequireEmailVerified` (default true) documented in `docs/evidence/w5d2-admin.md`. Not tested: the flag set to false (no test factory override).**
-17. MINOR. Move `pgserver` out of `ai/requirements-service.txt` into a test requirements file; `fk_invites_created_by` should not cascade on delete (Restrict or SetNull); run a dependency audit on the new packages (not done).
-   **Status: FIXED for pgserver (moved to `ai/requirements-test.txt`, `ai/README.md` updated) and for the foreign key (Restrict via the new migration; `Finding17_a_person_who_created_invites_cannot_be_deleted_so_the_invites_do_not_vanish` passes, but was not mutated). NOT FIXED: the dependency audit of the new packages (no network audit run).**
+17. MINOR. Move `pgserver` out of `ai/requirements-service.txt` into a test requirements file; `fk_invites_created_by` should not cascade on delete (Restrict or SetNull); run a dependency audit on the new packages (audit done, see docs/evidence/dependency-audit.md; the web finding is fixed by upgrading to react-router-dom 7.18.7, `npm audit --omit=dev` now reports 0).
+   **Status: FIXED for pgserver (moved to `ai/requirements-test.txt`, `ai/README.md` updated) and for the foreign key (Restrict via the new migration; `Finding17_a_person_who_created_invites_cannot_be_deleted_so_the_invites_do_not_vanish` passes, but was not mutated). Dependency audit RUN on 2026-12-03 (`docs/evidence/dependency-audit.md`): Python 0 findings (transitive packages of `requirements-agent.txt` not audited, the run hung), API 0 findings, web 4 advisories in `react-router` 6.30.6 (high), NOT fixed because the fix is the major upgrade to React Router 7 (needs its own ticket).**
 
 The QA reviewer is still running; add its findings here when it reports.
 
@@ -134,7 +135,7 @@ The QA reviewer is still running; add its findings here when it reports.
 
 ## Not done and blocked on the owner
 
-See `docs/evidence/OWNER-HANDOVER.md` once the Week 5 docs worker has written it. Short list:
+Going live, in order: `docs/GO-LIVE.md`. See `docs/evidence/OWNER-HANDOVER.md` once the Week 5 docs worker has written it. Short list:
 
 - GitHub repo `shr1-live/atlas` (A-100), then push the branches and open PRs into `develop`.
 - Gemini key and a Supabase project (A-007): needed for real model runs (A-121, B-016), real sign-in and JWKS (B-140), pgvector on Supabase (B-142 second part).

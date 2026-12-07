@@ -1,6 +1,6 @@
 # Atlas product
 
-Owner: shr1-live. Last updated: 2026-11-30. Update when: scope, roles or success criteria change.
+Owner: shr1-live. Last updated: 2026-12-03. Update when: scope, roles or success criteria change.
 
 This document follows `plan/01-product-and-scoring.md` and `plan/00-master-plan.md`. It describes the plan. It does not say the product is built. See `evidence/LEARNING-MAP.md` for status.
 
@@ -54,11 +54,13 @@ Every permission is checked by the server. The web page is not the only guard.
 
 | Story | Short form |
 |---|---|
+| US-00 First admin | Before anyone can invite, the owner runs once: `dotnet run --project api/Atlas.Api -- bootstrap-admin --email X --supabase-user-id Y --name Z [--org-name N]` (needs `ConnectionStrings__Core`). It creates the organisation when none exists and one active admin, only when no admin exists (any status); otherwise it refuses with exit code 1. Same person again: no change, exit 0. Bad input: exit 2. It never promotes an existing person. See `docs/evidence/golive-gaps.md`. |
 | US-01 Sign in | Invited real user opens a magic link. Uninvited email creates no account. No token gives 401 on non-health routes. |
 | US-02 Roles on server | Employee calling approve gets 403. Manager approving another team gets 403. Employee calling admin routes gets 403. |
-| US-03 Invite | Admin invites a user with role and department. Bad email or unknown department gives 400. |
+| US-03 Invite | Admin invites a user with role and department. The new person opens the public page `/accept-invite` (linked from the sign-in page: "Have an invite token? Accept invite"), signs in as the invited email (password or magic link), enters the token (or opens the link `<web origin>/accept-invite#token=...` that the Users page shows to the admin; the token after `#` is not sent to any server) and the page calls `POST /api/v1/invites/accept`, then goes to Ask. No email is sent by Atlas. Bad email or unknown department gives 400. The admin can also make the invite by approving an access request (US-23); that uses the same invite code, so every rule here still applies. |
 | US-20 Request log | Every ask logs time, user id, outcome, latency, tokens and cost estimate. No question text or secret is stored. |
 | US-21 Health | `/health/live` and `/health/ready` exist on both services. Render uses live so a Gemini outage does not restart the service. |
+| US-23 Request access | A person with no account opens "New here? Request access" on the sign-in page and sends work email, full name, and optionally department and a short reason. The reply is the same whether or not the email is already known. It never creates an account, an invite or a role; public sign-up stays off (US-01). An admin sees pending requests on the Users page and approves (choosing role and department, which creates the normal invite) or rejects. Anonymous callers get 401 on list, approve and reject; non-admins get 403. The form is throttled per address and limited to 8 KB. Refines D-096 (ADR-0075, proposed). |
 | US-22 Evaluation in CI | A fixed fake-model set runs on every change. It grows from 40 cases at W3 D5 to 60 at W5 D3. Results are committed. |
 
 ## Scope
@@ -67,7 +69,7 @@ Every permission is checked by the server. The web page is not the only guard.
 
 | Group | Stories |
 |---|---|
-| MUST | US-01, US-02, US-03, US-04, US-05, US-06, US-07, US-08, US-09, US-10, US-12, US-13, US-14, US-15, US-16, US-17, US-18, US-20, US-21, US-22. Also deployment and the 5-minute video. |
+| MUST | US-01, US-02, US-03, US-04, US-05, US-06, US-07, US-08, US-09, US-10, US-12, US-13, US-14, US-15, US-16, US-17, US-18, US-20, US-21, US-22, US-23. Also deployment and the 5-minute video. |
 | SHOULD | US-11, US-19, 3 read-only MCP tools, the fixed 4-node leave graph, a simple admin page, and an outbox row for the notice. |
 | COULD | Faded pending leave for managers, `.ics` export, cancel approved future leave, other request types. |
 
@@ -101,7 +103,7 @@ Never cut: approval and "AI cannot approve", server-side roles and departments, 
 
 ## Capstone proposal (planned)
 
-The proposal goes to the mentor at W3 D5. The owner reviews it. It is not approved yet.
+The proposal goes to the mentor at W3 D5. The full draft is `PROPOSAL.md` (problem, users, MUST/SHOULD/COULD, success criteria, risks). The owner reviews it. It is not sent or approved yet.
 
 | Part | Plan |
 |---|---|

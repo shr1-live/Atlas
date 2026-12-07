@@ -277,7 +277,7 @@ public class AdminConcurrencyPostgresTests
         var (sub, c) = await SecondAdmin(f, "creator@example.com");
         await AdminHelpers.Create(c, "made.by.creator@example.com", "admin", []);
         var ex = await Assert.ThrowsAsync<Npgsql.PostgresException>(() =>
-            f.WithDb(db => db.Database.ExecuteSqlRawAsync($"delete from core.users where id = '{sub}'")));
+            f.WithDb(db => db.Database.ExecuteSqlAsync($"delete from core.users where id = {sub}")));
         Assert.Equal("23503", ex.SqlState);
         Assert.Equal(1, await f.WithDb(db => db.Invites.CountAsync(i => i.Email == "made.by.creator@example.com")));
     }

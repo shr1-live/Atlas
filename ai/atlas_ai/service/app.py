@@ -7,6 +7,7 @@ caller's own token on three read-only GET routes and nothing else.
 """
 from __future__ import annotations
 
+import threading
 import hashlib
 import logging
 import re
@@ -28,7 +29,7 @@ from ..leave import CoreClient, HttpCoreClient, LeaveConfig, LeaveWorkflow, Memo
 from ..leave.rule_model import RuleFormModel
 from ..llm import Model
 from .ask import AskPipeline
-from .auth import Authenticator, Caller, KeyFetcher, UserAccess
+from .auth import Authenticator, Caller
 from .chunking import chunk_text
 from .config import Settings
 from .errors import ApiError, error_body
@@ -180,11 +181,17 @@ class _BoundedStore(MemoryStore):
     def __init__(self, max_keys: int = 500) -> None:
         super().__init__()
         self._max = max_keys
+        self._lock = threading.Lock()  # request threads save and evict at the same time
+
+    def load(self, key: str) -> dict | None:
+        with self._lock:
+            return super().load(key)
 
     def save(self, key: str, state: dict) -> None:
-        super().save(key, state)
-        while len(self._d) > self._max:
-            self._d.pop(next(iter(self._d)))
+        with self._lock:
+            super().save(key, state)
+            while len(self._d) > self._max:
+                self._d.pop(next(iter(self._d)))
 
 
 class FeedbackBody(BaseModel):

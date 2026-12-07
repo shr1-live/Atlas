@@ -1,8 +1,24 @@
 """Settings. Defaults follow the master plan (D-030, D-037, D-053)."""
 from __future__ import annotations
 
+import math
 import os
 from dataclasses import dataclass, field
+
+
+def _number(name: str, raw, kind, low, high):
+    """Parse a numeric setting. Fail closed: nan, inf, wrong type or out of range stops start-up.
+
+    A nan ATLAS_MIN_SCORE would make `best < min_score` always false and switch the evidence gate off.
+    The value itself is never put in the message.
+    """
+    try:
+        value = kind(raw)
+    except (TypeError, ValueError):
+        raise RuntimeError(f"{name} must be a number.") from None
+    if (kind is float and not math.isfinite(value)) or not (low <= value <= high):
+        raise RuntimeError(f"{name} must be a number from {low} to {high}.")
+    return value
 
 
 @dataclass(frozen=True)
@@ -66,6 +82,7 @@ class Settings:
             web_origin=origin,
             env=env,
             trusted_proxy=e.get("ATLAS_TRUSTED_PROXY", "") == "1",
-            min_score=float(e.get("ATLAS_MIN_SCORE", d.min_score)),
-            daily_model_answers=int(e.get("ATLAS_DAILY_MODEL_ANSWERS", d.daily_model_answers)),
+            min_score=_number("ATLAS_MIN_SCORE", e.get("ATLAS_MIN_SCORE", d.min_score), float, 0.0, 1.0),
+            daily_model_answers=_number("ATLAS_DAILY_MODEL_ANSWERS",
+                                        e.get("ATLAS_DAILY_MODEL_ANSWERS", d.daily_model_answers), int, 0, 100_000),
         )

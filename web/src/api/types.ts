@@ -204,6 +204,12 @@ export interface InviteCreated extends Omit<Invite, "revoked_at" | "accepted_at"
   token: string;
 }
 
+/** POST /api/v1/invites/accept body. The caller must be signed in (Supabase token) with the invited, verified email. */
+export interface AcceptInviteBody {
+  token: string;
+  display_name?: string;
+}
+
 export interface CreateInviteBody {
   email: string;
   role: Role;
@@ -211,6 +217,61 @@ export interface CreateInviteBody {
   departments: string[];
   manager_id: string | null;
   expires_in_days?: number;
+}
+
+export type AccessRequestStatus = "pending" | "approved" | "rejected";
+
+/** POST /api/v1/access-requests body (public, no sign-in). Nothing else is read by the API. */
+export interface AccessRequestBody {
+  email: string;
+  full_name: string;
+  department?: string;
+  reason?: string;
+}
+
+/** The one reply of the public form: the same for a new address, a repeat and a known person. */
+export interface AccessRequestReceived {
+  status: "received";
+  message: string;
+}
+
+/** GET /api/v1/access-requests items (admin only). The text fields were typed by a stranger: show as plain text only. */
+export interface AccessRequestItem {
+  id: string;
+  email: string;
+  full_name: string;
+  department: string | null;
+  reason: string | null;
+  status: AccessRequestStatus;
+  created_at: string;
+  decided_at: string | null;
+}
+
+/** POST /api/v1/access-requests/{id}/approve body: the admin chooses role and departments. */
+export interface ApproveAccessRequestBody {
+  role: Role;
+  /** Department slugs. */
+  departments: string[];
+  manager_id?: string | null;
+  expires_in_days?: number;
+}
+
+/** GET /api/v1/audit items (admin only). No before/after, no IP: who (id), what, when, on which record. */
+export interface AuditRow {
+  id: number;
+  at: string; // ISO date-time
+  actor_id: string | null;
+  actor_kind: string;
+  action: string;
+  entity_type: string;
+  entity_id: string;
+  request_id: string | null;
+}
+
+export interface AuditQuery {
+  entity_type?: string;
+  cursor?: string;
+  limit?: number;
 }
 
 export interface CallOptions {
@@ -228,10 +289,24 @@ export interface CoreApi {
   approve(id: string, rowVersion: string, note?: string, o?: CallOptions): Promise<LeaveRequest>;
   reject(id: string, rowVersion: string, note: string, o?: CallOptions): Promise<LeaveRequest>;
   listAdminUsers(o?: CallOptions): Promise<Page<AdminUser>>;
+  /** Admin only. Newest first, keyset paged. */
+  listAudit(q?: AuditQuery, o?: CallOptions): Promise<Page<AuditRow>>;
   setUserStatus(id: string, status: UserStatus, o?: CallOptions): Promise<AdminUser>;
   listInvites(o?: CallOptions): Promise<Page<Invite>>;
   createInvite(body: CreateInviteBody, o?: CallOptions): Promise<InviteCreated>;
   revokeInvite(id: string, o?: CallOptions): Promise<void>;
+  /**
+   * Signed in as the invited person: turns a pending invite into an account (201, the new Me). Every failure to match
+   * (unknown, used, revoked, expired, other email) is one 404; 409 user_exists when the person already has an account.
+   */
+  acceptInvite(body: AcceptInviteBody, o?: CallOptions): Promise<Me>;
+  /** Public: works without a session. Never creates an account. Always the same reply (202). */
+  requestAccess(body: AccessRequestBody, o?: CallOptions): Promise<AccessRequestReceived>;
+  /** Admin only. Pending by default. */
+  listAccessRequests(status?: AccessRequestStatus | "all", o?: CallOptions): Promise<Page<AccessRequestItem>>;
+  /** Admin only. Makes the normal invite; the token comes back once. */
+  approveAccessRequest(id: string, body: ApproveAccessRequestBody, o?: CallOptions): Promise<InviteCreated>;
+  rejectAccessRequest(id: string, o?: CallOptions): Promise<void>;
 }
 
 export interface AiApi {

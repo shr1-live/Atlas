@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Atlas.Api.Auth;
 using Atlas.Api.Data;
+using Atlas.Api.Email;
 using Atlas.Api.Endpoints;
 using Atlas.Api.Http;
 using Microsoft.EntityFrameworkCore;
@@ -8,6 +9,8 @@ using Microsoft.EntityFrameworkCore;
 // Command line (run by CI or by hand, never by the running service; D-022):
 //   dotnet run --project Atlas.Api -- migrate   apply EF Core migrations (needs ConnectionStrings__Core)
 //   dotnet run --project Atlas.Api -- seed      load the synthetic data (needs ConnectionStrings__Core)
+//   dotnet run --project Atlas.Api -- bootstrap-admin --email X --supabase-user-id Y --name Z [--org-name N]
+//                                               create the first admin, only while no admin exists (needs ConnectionStrings__Core)
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.ConfigureHttpJsonOptions(o =>
@@ -26,7 +29,10 @@ builder.Services.AddDbContext<AtlasDbContext>(o =>
 
 builder.Services.AddAtlasAuth(builder.Configuration);
 builder.Services.Configure<AdminOptions>(builder.Configuration.GetSection(AdminOptions.Section));
+builder.Services.AddAtlasEmail(builder.Configuration);
 builder.Services.AddAtlasOpenApi();
+builder.Services.AddAtlasLimits(builder.Configuration);
+builder.Services.AddAtlasProxy(builder.Configuration);
 
 var origins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? [];
 builder.Services.AddCors(o => o.AddDefaultPolicy(p =>
@@ -36,7 +42,7 @@ builder.Services.AddCors(o => o.AddDefaultPolicy(p =>
 
 var app = builder.Build();
 
-if (args.Length > 0 && args[0] is "migrate" or "seed")
+if (args.Length > 0 && args[0] is "migrate" or "seed" or "bootstrap-admin")
 {
     using var scope = app.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AtlasDbContext>();
@@ -44,6 +50,12 @@ if (args.Length > 0 && args[0] is "migrate" or "seed")
     {
         await db.Database.MigrateAsync();
         Console.WriteLine("migrations applied");
+    }
+    else if (args[0] == "bootstrap-admin")
+    {
+        var result = await AdminBootstrap.RunAsync(db, AdminBootstrap.Parse(args), TimeProvider.System);
+        (result.ExitCode == 0 ? Console.Out : Console.Error).WriteLine(result.Message);
+        Environment.ExitCode = result.ExitCode;
     }
     else
     {
@@ -57,9 +69,12 @@ if (args.Length > 0 && args[0] is "migrate" or "seed")
 if (!app.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<AuthOptions>>().Value.IsConfigured)
     app.Logger.LogWarning("Auth:Issuer is not set. Every token will be refused and /health/ready will report 503.");
 
+app.UseAtlasForwardedHeaders();
 app.UseAtlasHttp();
+app.UseAtlasBodyCap();
 app.UseCors();
 app.UseAuthentication();
+app.UseAtlasRateLimit();
 app.UseAuthorization();
 
 app.MapOpenApi("/openapi/{documentName}.json").AllowAnonymous();

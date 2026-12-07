@@ -2,7 +2,9 @@
 import { ApiError } from "./errors";
 import { DOCUMENT_EXTENSIONS, MAX_DOCUMENT_BYTES } from "./types";
 import type {
+  AccessRequestItem,
   AdminUser,
+  AuditRow,
   Api,
   AskResponse,
   BalanceRow,
@@ -187,9 +189,25 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
       manager_id: "u-priya",
       status: "pending",
       created_at: "2026-11-28T09:00:00Z",
-      expires_at: "2026-12-05T09:00:00Z",
+      expires_at: futureIso(3),
       revoked_at: null,
       accepted_at: null,
+    },
+  ];
+
+  /** token -> invite id. Real tokens are shown once and only a hash is stored; the mock keeps this map in memory. */
+  const inviteTokens = new Map<string, string>([["demo-invite-token", "inv-1"]]);
+
+  const accessRequests: AccessRequestItem[] = [
+    {
+      id: "ar-1",
+      email: "jo.applicant@example.com",
+      full_name: "Jo Applicant",
+      department: "Engineering",
+      reason: "I joined the platform team this week and need to book leave.",
+      status: "pending",
+      created_at: "2026-12-02T09:30:00Z",
+      decided_at: null,
     },
   ];
 
@@ -257,6 +275,23 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
       sources: [],
     };
   };
+
+  const auditRows: AuditRow[] = [
+    ["leave.approve", "leave_request", "r1", "u-priya"],
+    ["admin.invite_create", "invite", "i1", "u-admin"],
+    ["leave.create", "leave_request", "r1", "u-sam"],
+    ["leave.reject_refused", "leave_request", "r2", "u-sam"],
+    ["admin.user_disable", "user", "u-old", "u-admin"],
+  ].map(([action, entity_type, entity_id, actor_id], i) => ({
+    id: 5 - i,
+    at: new Date(Date.UTC(2026, 11, 3, 14 - i, 5)).toISOString(),
+    actor_id,
+    actor_kind: "user",
+    action,
+    entity_type,
+    entity_id,
+    request_id: `req-${5 - i}`,
+  }));
 
   const requireAdmin = () => {
     if (me().role !== "admin")
@@ -420,6 +455,17 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
         requireAdmin();
         return { items: adminUsers.map((u) => ({ ...u })), next_cursor: null };
       },
+      listAudit: async (q, o) => {
+        await wait(delayMs, o?.signal);
+        requireAdmin();
+        const rows = auditRows.filter((r) => !q?.entity_type || r.entity_type === q.entity_type);
+        const n = Math.min(Math.max(q?.limit ?? 25, 1), 50);
+        const start = q?.cursor ? Number(q.cursor) : 0;
+        if (q?.cursor && !Number.isInteger(start))
+          throw new ApiError({ status: 400, code: "bad_request", message: "The cursor is not valid." });
+        const items = rows.slice(start, start + n);
+        return { items, next_cursor: start + n < rows.length ? String(start + n) : null };
+      },
       setUserStatus: async (id, status, o) => {
         await wait(delayMs, o?.signal);
         requireAdmin();
@@ -457,7 +503,9 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
         };
         invites.unshift(inv);
         const { revoked_at: _r, accepted_at: _a, ...rest } = inv;
-        return { ...rest, token: "mock-token-" + Math.random().toString(36).slice(2) + seq };
+        const token = "mock-token-" + Math.random().toString(36).slice(2) + seq;
+        inviteTokens.set(token, inv.id);
+        return { ...rest, token };
       },
       revokeInvite: async (id, o) => {
         await wait(delayMs, o?.signal);
@@ -468,6 +516,92 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
           throw new ApiError({ status: 409, code: "invite_accepted", message: "This invite was already accepted." });
         i.status = "revoked";
         i.revoked_at = new Date().toISOString();
+      },
+      acceptInvite: async (body, o) => {
+        await wait(delayMs, o?.signal);
+        const email = (getEmail() ?? "").trim().toLowerCase();
+        const inv = invites.find((i) => i.id === inviteTokens.get((body.token ?? "").trim()));
+        if (!inv || inv.status !== "pending" || new Date(inv.expires_at).getTime() <= Date.now() || inv.email !== email)
+          throw new ApiError({ status: 404, code: "not_found", message: "This invite is not valid." });
+        if (adminUsers.some((u) => u.email === email))
+          throw new ApiError({ status: 409, code: "user_exists", message: "This person already has an Atlas account." });
+        inv.status = "accepted";
+        inv.accepted_at = new Date().toISOString();
+        const name = body.display_name?.trim() || email.split("@")[0];
+        const id = "u-" + ++seq;
+        adminUsers.push({
+          id, display_name: name, email, role: inv.role, status: "active", departments: inv.departments,
+          manager_id: inv.manager_id, created_at: inv.accepted_at,
+        });
+        return {
+          id, display_name: name, email, role: inv.role, departments: inv.departments,
+          manager: inv.manager_id === PRIYA.id ? PRIYA : null,
+        };
+      },
+      requestAccess: async (body, o) => {
+        await wait(delayMs, o?.signal);
+        const email = body.email.trim().toLowerCase();
+        // Same reply for a new address, a repeat and a known person: nothing here reveals which one it was.
+        const known = adminUsers.some((u) => u.email === email) || invites.some((i) => i.email === email && i.status === "pending");
+        const pending = accessRequests.some((r) => r.email === email && r.status === "pending");
+        if (!known && !pending)
+          accessRequests.unshift({
+            id: "ar-" + ++seq,
+            email,
+            full_name: body.full_name.trim(),
+            department: body.department?.trim() || null,
+            reason: body.reason?.trim() || null,
+            status: "pending",
+            created_at: new Date().toISOString(),
+            decided_at: null,
+          });
+        return { status: "received", message: "An administrator will review it and, if approved, send you an invite." };
+      },
+      listAccessRequests: async (status, o) => {
+        await wait(delayMs, o?.signal);
+        requireAdmin();
+        const want = status ?? "pending";
+        return { items: accessRequests.filter((r) => want === "all" || r.status === want).map((r) => ({ ...r })), next_cursor: null };
+      },
+      approveAccessRequest: async (id, body, o) => {
+        await wait(delayMs, o?.signal);
+        requireAdmin();
+        const r = accessRequests.find((x) => x.id === id);
+        if (!r) throw new ApiError({ status: 404, code: "not_found", message: "Not found" });
+        if (r.status !== "pending")
+          throw new ApiError({ status: 409, code: "request_not_pending", message: "This request was already decided." });
+        if (body.departments.length === 0 && body.role !== "admin")
+          throw new ApiError({ status: 400, code: "bad_request", message: "At least one department is required." });
+        const now = new Date();
+        const inv: Invite = {
+          id: "inv-" + ++seq,
+          email: r.email,
+          role: body.role,
+          departments: ADMIN_DEPARTMENTS.filter((d) => body.departments.includes(d.slug)),
+          manager_id: body.manager_id ?? null,
+          status: "pending",
+          created_at: now.toISOString(),
+          expires_at: new Date(now.getTime() + (body.expires_in_days ?? 7) * 86_400_000).toISOString(),
+          revoked_at: null,
+          accepted_at: null,
+        };
+        invites.unshift(inv);
+        r.status = "approved";
+        r.decided_at = now.toISOString();
+        const { revoked_at: _r, accepted_at: _a, ...rest } = inv;
+        const token = "mock-token-" + Math.random().toString(36).slice(2) + seq;
+        inviteTokens.set(token, inv.id);
+        return { ...rest, token };
+      },
+      rejectAccessRequest: async (id, o) => {
+        await wait(delayMs, o?.signal);
+        requireAdmin();
+        const r = accessRequests.find((x) => x.id === id);
+        if (!r) throw new ApiError({ status: 404, code: "not_found", message: "Not found" });
+        if (r.status !== "pending")
+          throw new ApiError({ status: 409, code: "request_not_pending", message: "This request was already decided." });
+        r.status = "rejected";
+        r.decided_at = new Date().toISOString();
       },
     },
     ai: {

@@ -18,7 +18,7 @@ The search corpus is synthetic and public. It contains no customer or employer d
 
 ## Identity and startup
 
-The server reads caller identity from `ATLAS_MCP_USER_TOKEN`. If that is empty, it uses `ATLAS_MCP_USER_ID` as a demo-only fallback. That fallback is refused unless `ATLAS_ENV` is `local`, `test`, `development`, or unset. If neither value is set, tool calls return a clean MCP error.
+The server reads caller identity from `ATLAS_MCP_USER_TOKEN`. If that is empty, it uses `ATLAS_MCP_USER_ID` as a demo-only fallback. That fallback is refused unless `ATLAS_ENV` is `local`, `test`, `development`, or unset (unset stays allowed on purpose for local demos), and it is always refused when the process `ATLAS_ENV` is `production` or `prod`, even if a caller passes another environment to `create_server`. If neither value is set, tool calls return a clean MCP error.
 
 The server refuses to start when `ATLAS_ENV` is `production` or `prod`, after trimming spaces and ignoring case. The `environment=` argument of `create_server` is test-only; tests use it to override the environment check. Production startup always reads `ATLAS_ENV`.
 

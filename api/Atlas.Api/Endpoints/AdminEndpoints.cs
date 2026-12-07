@@ -13,9 +13,9 @@ using Microsoft.Extensions.Options;
 namespace Atlas.Api.Endpoints;
 
 public record CreateInviteBody(string? Email, string? Role, IReadOnlyList<string>? Departments, Guid? ManagerId, int? ExpiresInDays);
-/// <summary>The only reply that ever carries the token. It is not stored and cannot be read again.</summary>
+/// <summary>The only reply that ever carries the token. It is not stored and cannot be read again. EmailSent says whether the invite e-mail was handed to the mail server (false when e-mail is off or failed; the invite exists either way).</summary>
 public record InviteCreatedDto(Guid Id, string Email, string Role, IReadOnlyList<DepartmentDto> Departments, Guid? ManagerId, string Status,
-    DateTimeOffset CreatedAt, DateTimeOffset ExpiresAt, string Token);
+    DateTimeOffset CreatedAt, DateTimeOffset ExpiresAt, string Token, bool EmailSent = false);
 public record InviteDto(Guid Id, string Email, string Role, IReadOnlyList<DepartmentDto> Departments, Guid? ManagerId, string Status,
     DateTimeOffset CreatedAt, DateTimeOffset ExpiresAt, DateTimeOffset? RevokedAt, DateTimeOffset? AcceptedAt);
 public record AdminUserDto(Guid Id, string DisplayName, string Email, string Role, string Status, IReadOnlyList<DepartmentDto> Departments,
@@ -152,6 +152,17 @@ public static partial class AdminEndpoints
     {
         var u = Admin(ctx);
         if (body is null) throw ApiException.BadRequest("bad_request", "A JSON body is required.");
+        var dto = await CreateInviteCore(ctx, db, clock, u, body, null, ct);
+        return Results.Created($"/api/v1/admin/invites/{dto.Id}", dto);
+    }
+
+    /// <summary>
+    /// The one invite code path. When <paramref name="accessRequestId"/> is set (approving an access request), the request is flipped
+    /// from pending to approved inside the same transaction, so an invite and its approved request never exist apart.
+    /// </summary>
+    internal static async Task<InviteCreatedDto> CreateInviteCore(HttpContext ctx, AtlasDbContext db, TimeProvider clock, CurrentUser u,
+        CreateInviteBody body, Guid? accessRequestId, CancellationToken ct)
+    {
 
         var email = body.Email?.Trim().ToLowerInvariant();
         if (string.IsNullOrEmpty(email))
@@ -216,6 +227,16 @@ public static partial class AdminEndpoints
         try
         {
             await db.SaveChangesAsync(ct);
+            if (accessRequestId is { } requestId)
+            {
+                var flipped = await db.AccessRequests.Where(x => x.Id == requestId && x.OrgId == u.OrgId && x.Status == AccessRequestStatus.Pending)
+                    .ExecuteUpdateAsync(set => set.SetProperty(x => x.Status, AccessRequestStatus.Approved).SetProperty(x => x.DecidedAt, now)
+                        .SetProperty(x => x.DecidedBy, u.Id).SetProperty(x => x.InviteId, invite.Id), ct);
+                if (flipped != 1) throw new ApiException(409, "request_not_pending", "This request was already decided.");
+                Audit(db, ctx, clock, u.OrgId, u.Id, "admin.access_request_approve", "access_request", requestId.ToString(), new { status = "pending" },
+                    new { status = "approved", invite_id = invite.Id, email, role, departments = slugs.Order().ToArray() });
+                await db.SaveChangesAsync(ct);
+            }
             await tx.CommitAsync(ct);
         }
         catch (DbUpdateException e) when (IsUniqueViolation(e))
@@ -227,9 +248,13 @@ public static partial class AdminEndpoints
             throw ex;
         }
 
-        var dto = new InviteCreatedDto(invite.Id, email, role, depts.OrderBy(d => d.Slug).Select(d => new DepartmentDto(d.Id, d.Slug, d.Name)).ToList(),
-            invite.ManagerId, "pending", invite.CreatedAt, invite.ExpiresAt, token);
-        return Results.Created($"/api/v1/admin/invites/{invite.Id}", dto);
+        // The invite is committed. A mail problem must never fail the request or lose it: the sender never throws for delivery.
+        var sent = false;
+        try { sent = await ctx.RequestServices.GetRequiredService<Email.IInviteEmailSender>().SendAsync(new Email.InviteEmail(email, role, invite.ExpiresAt, token), ct); }
+        catch (Exception ex) when (ex is not OperationCanceledException) { ctx.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("Atlas.Admin").LogWarning("Invite e-mail failed ({ErrorType}).", ex.GetType().Name); }
+
+        return new InviteCreatedDto(invite.Id, email, role, depts.OrderBy(d => d.Slug).Select(d => new DepartmentDto(d.Id, d.Slug, d.Name)).ToList(),
+            invite.ManagerId, "pending", invite.CreatedAt, invite.ExpiresAt, token, sent);
     }
 
     private static async Task<Page<InviteDto>> ListInvites(HttpContext ctx, AtlasDbContext db, TimeProvider clock, string? cursor, int? limit, CancellationToken ct)

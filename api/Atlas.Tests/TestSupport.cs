@@ -10,6 +10,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 
@@ -108,6 +109,10 @@ public sealed class AtlasFactory : WebApplicationFactory<Program>
     private readonly SqliteConnection _conn = new("DataSource=:memory:");
     public TestKeys Keys { get; } = new();
     public FakeJwksHandler Jwks { get; }
+    /// <summary>Set before the first request to replace the invite e-mail sender (the default is the NoOp sender).</summary>
+    public Atlas.Api.Email.IInviteEmailSender? EmailSender { get; init; }
+    /// <summary>Every log line the app wrote, as text (message plus exception), so a test can prove a secret never reached the log.</summary>
+    public CapturedLogs Logs { get; } = new();
 
     public AtlasFactory()
     {
@@ -116,13 +121,20 @@ public sealed class AtlasFactory : WebApplicationFactory<Program>
         Environment.SetEnvironmentVariable("ConnectionStrings__Core", "Host=localhost;Database=unused");
         Environment.SetEnvironmentVariable("Auth__Issuer", TestKeys.Issuer);
         Environment.SetEnvironmentVariable("Auth__Audience", TestKeys.Audience);
+        Environment.SetEnvironmentVariable("Limits__AccessRequestsPerMinute", "1000"); // the dedicated throttle has its own test
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Development");
+        builder.ConfigureLogging(l => l.AddProvider(Logs));
         builder.ConfigureServices(services =>
         {
+            if (EmailSender is not null)
+            {
+                services.RemoveAll<Atlas.Api.Email.IInviteEmailSender>();
+                services.AddSingleton(EmailSender);
+            }
             services.RemoveAll<DbContextOptions<AtlasDbContext>>();
             services.RemoveAll<IDbContextOptionsConfiguration<AtlasDbContext>>();
             _conn.Open();
@@ -185,6 +197,7 @@ public sealed class PgAtlasFactory : WebApplicationFactory<Program>
         Environment.SetEnvironmentVariable("ConnectionStrings__Core", "Host=localhost;Database=unused");
         Environment.SetEnvironmentVariable("Auth__Issuer", TestKeys.Issuer);
         Environment.SetEnvironmentVariable("Auth__Audience", TestKeys.Audience);
+        Environment.SetEnvironmentVariable("Limits__AccessRequestsPerMinute", "1000"); // the dedicated throttle has its own test
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -234,4 +247,16 @@ public sealed class FactIfEnvAttribute : FactAttribute
         if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(variable)))
             Skip = $"Set {variable} to a throwaway Postgres connection string to run this test.";
     }
+}
+
+public sealed class CapturedLogs : ILoggerProvider, ILogger
+{
+    private readonly System.Collections.Concurrent.ConcurrentQueue<string> _lines = new();
+    public string All => string.Join("\n", _lines);
+    public ILogger CreateLogger(string categoryName) => this;
+    public void Dispose() { }
+    public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+    public bool IsEnabled(LogLevel logLevel) => true;
+    public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+        _lines.Enqueue($"{logLevel}: {formatter(state, exception)} {exception}");
 }

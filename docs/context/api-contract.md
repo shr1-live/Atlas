@@ -23,3 +23,5 @@ All `/api/v1/*` routes require a Supabase JWT Bearer token. Health routes are an
 | POST | `/api/v1/leave/requests/{id}/reject` | `RejectLeaveRequest` | yes | Reject request with reason body. |
 
 Errors use the standard body: `{ "error": { "code", "message", "request_id", "details?" } }`.
+
+- `POST /api/v1/access-requests` is public (no token, 202 with one fixed reply, throttled, 8 KB). Admin routes for it: `GET /api/v1/access-requests`, `POST /api/v1/access-requests/{id}/approve` and `POST /api/v1/access-requests/{id}/reject`. It never creates a user. See `docs/API-CONTRACT.md`.

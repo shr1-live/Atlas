@@ -191,3 +191,30 @@ public class InviteDepartment
     public Guid InviteId { get; set; }
     public Guid DepartmentId { get; set; }
 }
+
+public static class AccessRequestStatus
+{
+    public const string Pending = "pending";
+    public const string Approved = "approved";
+    public const string Rejected = "rejected";
+    public static readonly string[] All = [Pending, Approved, Rejected];
+}
+
+/// <summary>
+/// A public "Request access" form entry (ADR-0075). It is only a note for the admins: it never creates a user, an invite or a role.
+/// The email is stored lowercased; department and reason are free text typed by a stranger and are treated as plain data only.
+/// </summary>
+public class AccessRequest
+{
+    public Guid Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string Email { get; set; } = "";
+    public string FullName { get; set; } = "";
+    public string? Department { get; set; }
+    public string? Reason { get; set; }
+    public string Status { get; set; } = AccessRequestStatus.Pending;
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset? DecidedAt { get; set; }
+    public Guid? DecidedBy { get; set; }
+    public Guid? InviteId { get; set; }
+}
