@@ -17,6 +17,12 @@ Every value below is a placeholder. Real secrets are typed by the owner into the
 | `Cors__Origins__0` | `https://<your-web>.vercel.app` | no | Render. One entry per index (`__0`, `__1`). Without it the browser is blocked. |
 | `Ai__HealthUrl` | `https://<your-ai>.onrender.com/health/live` | no | Render, optional. Only adds `ai: up/down/asleep` to `/health/ready`. |
 | `Proxy__ForwardedHeaders` | `true` | no | render.yaml (draft, not deployed). Default off. On: the API reads only `X-Forwarded-For` and `X-Forwarded-Proto` (one hop, last entry) so the rate limiter counts each caller by their own address instead of the proxy's. Known proxies are cleared because Render's proxy addresses are not stable, so set it `true` only when the host is reachable through the host's trusted proxy alone (Render web services are). Never on a host a caller can reach directly. |
+| `Email__AppBaseUrl` | `https://<your-web>.vercel.app` | no | Render, atlas-api. Public https address of the web app. The invite e-mail link is `<this>/accept-invite#token=...` (the token is in the fragment, never in the query). Needed for e-mail. |
+| `Email__Smtp__Host` | `<smtp-host>` | no | Render, atlas-api. Invite e-mail is sent only when Host, Port, User, From and `Email__AppBaseUrl` are all set; otherwise nothing is sent and the admin copies the link (response `email_sent: false`). Uses STARTTLS/TLS. |
+| `Email__Smtp__Port` | `587` | no | Render, atlas-api. |
+| `Email__Smtp__User` | `<smtp-user>` | no | Render, atlas-api. |
+| `Email__Smtp__From` | `Atlas <no-reply@your-domain>` | no | Render, atlas-api. Sender address. |
+| `Email__Smtp__Password` | `<password>` | **yes** (for e-mail) | Render (`sync: false`). Only from the environment; never logged. |
 | `ASPNETCORE_ENVIRONMENT` | `Production` | no | Set in the Dockerfile and render.yaml. |
 | `PORT` | `10000` | no | Render sets it. The Dockerfile starts Kestrel on `${PORT:-8080}`. |
 | `ATLAS_SEED_AUTH_IDS` | path to a JSON file of real Supabase user ids | no | Only for the one-time `seed` run on your laptop. Not a service setting. |
@@ -55,6 +61,6 @@ Every value below is a placeholder. Real secrets are typed by the owner into the
 
 ## Rules
 
-- Secrets: `ConnectionStrings__Core`, `ATLAS_DB_URL`, `GEMINI_API_KEY`, and the smoke-test token `ATLAS_SMOKE_TOKEN` (your laptop only).
+- Secrets: `ConnectionStrings__Core`, `Email__Smtp__Password`, `ATLAS_DB_URL`, `GEMINI_API_KEY`, and the smoke-test token `ATLAS_SMOKE_TOKEN` (your laptop only).
 - Never use the Supabase `service_role` key in either service. Neither needs it (the JWT check uses the public JWKS).
 - Use a different login per service: `atlas_core` for the API, `atlas_ai_svc` for the AI service.

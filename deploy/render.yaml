@@ -30,6 +30,18 @@ services:
         sync: false            # public: https://YOUR-WEB.vercel.app
       - key: Proxy__ForwardedHeaders
         value: "true"          # trust X-Forwarded-For/-Proto from Render's proxy so the rate limiter sees the caller, not the proxy. Only safe because Render is the only way in.
+      - key: Email__AppBaseUrl
+        sync: false            # public, optional: https://YOUR-WEB.vercel.app (invite link base; e-mail stays off until the SMTP values are set)
+      - key: Email__Smtp__Host
+        sync: false            # public, optional
+      - key: Email__Smtp__Port
+        sync: false            # public, optional: 587
+      - key: Email__Smtp__User
+        sync: false            # optional
+      - key: Email__Smtp__From
+        sync: false            # public, optional: sender address
+      - key: Email__Smtp__Password
+        sync: false            # SECRET. SMTP password; only from the environment, never logged
       - key: Ai__HealthUrl
         sync: false            # public, optional: https://YOUR-AI.onrender.com/health/live
 
