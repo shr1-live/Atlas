@@ -13,6 +13,18 @@ using Microsoft.EntityFrameworkCore;
 //                                               create the first admin, only while no admin exists (needs ConnectionStrings__Core)
 var builder = WebApplication.CreateBuilder(args);
 
+// Fewer settings on the host: one SUPABASE_URL gives the token issuer, and Render's own RENDER=true turns on the proxy
+// headers. An explicit Auth__Issuer or Proxy__ForwardedHeaders always wins.
+{
+    var defaults = new Dictionary<string, string?>();
+    var supabase = Environment.GetEnvironmentVariable("SUPABASE_URL")?.Trim().TrimEnd('/');
+    if (!string.IsNullOrEmpty(supabase) && string.IsNullOrWhiteSpace(builder.Configuration["Auth:Issuer"]))
+        defaults["Auth:Issuer"] = supabase + "/auth/v1";
+    if (Environment.GetEnvironmentVariable("RENDER") == "true" && builder.Configuration["Proxy:ForwardedHeaders"] is null)
+        defaults["Proxy:ForwardedHeaders"] = "true";
+    if (defaults.Count > 0) builder.Configuration.AddInMemoryCollection(defaults);
+}
+
 builder.Services.ConfigureHttpJsonOptions(o =>
 {
     o.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower;

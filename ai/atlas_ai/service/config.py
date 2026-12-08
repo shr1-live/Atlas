@@ -56,7 +56,11 @@ class Settings:
     def from_env() -> "Settings":
         e = os.environ
         d = Settings()
-        env = e.get("ATLAS_ENV", d.env).strip().lower()
+        on_render = e.get("RENDER", "") == "true"   # Render sets this itself on every service
+        env = e.get("ATLAS_ENV", "production" if on_render else d.env).strip().lower()
+        supabase = e.get("SUPABASE_URL", "").strip().rstrip("/")   # one address gives the issuer and the key list
+        issuer = e.get("SUPABASE_JWT_ISSUER", f"{supabase}/auth/v1" if supabase else d.jwt_issuer)
+        jwks = e.get("SUPABASE_JWKS_URL", f"{supabase}/auth/v1/.well-known/jwks.json" if supabase else d.jwks_url)
         origin = e.get("ATLAS_WEB_ORIGIN", "")
         if not origin and env != "production":
             origin = d.web_origin  # local dev default; production must set it (create_app checks)
@@ -64,10 +68,10 @@ class Settings:
         source = e.get("ATLAS_ACCESS_SOURCE", "").strip().lower() or ("core" if core_url else "dev")
         if source not in ("core", "dev"):
             raise RuntimeError("ATLAS_ACCESS_SOURCE must be core or dev.")
-        backend = e.get("ATLAS_STORE", "").strip().lower() or "memory"
+        db_url = e.get("ATLAS_DB_URL", "").strip()
+        backend = e.get("ATLAS_STORE", "").strip().lower() or ("pg" if db_url else "memory")
         if backend not in ("memory", "pg"):
             raise RuntimeError("ATLAS_STORE must be memory or pg.")
-        db_url = e.get("ATLAS_DB_URL", "").strip()
         if backend == "pg" and not db_url:
             raise RuntimeError("ATLAS_STORE=pg needs ATLAS_DB_URL (Postgres with pgvector).")
         return Settings(
@@ -76,12 +80,12 @@ class Settings:
             org_id=e.get("ATLAS_ORG_ID", "").strip() or d.org_id,
             core_url=core_url,
             access_source=source,
-            jwt_issuer=e.get("SUPABASE_JWT_ISSUER", d.jwt_issuer),
+            jwt_issuer=issuer,
             jwt_audience=e.get("SUPABASE_JWT_AUDIENCE", d.jwt_audience),
-            jwks_url=e.get("SUPABASE_JWKS_URL", d.jwks_url),
+            jwks_url=jwks,
             web_origin=origin,
             env=env,
-            trusted_proxy=e.get("ATLAS_TRUSTED_PROXY", "") == "1",
+            trusted_proxy=e.get("ATLAS_TRUSTED_PROXY", "1" if on_render else "") == "1",
             min_score=_number("ATLAS_MIN_SCORE", e.get("ATLAS_MIN_SCORE", d.min_score), float, 0.0, 1.0),
             daily_model_answers=_number("ATLAS_DAILY_MODEL_ANSWERS",
                                         e.get("ATLAS_DAILY_MODEL_ANSWERS", d.daily_model_answers), int, 0, 100_000),
