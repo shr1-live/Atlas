@@ -218,9 +218,9 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
   };
   const checkVersion = (r: LeaveRequest, rv: string) => {
     if (r.status !== "pending")
-      throw new ApiError({ status: 409, code: "already_decided", message: "This request was already decided." });
+      throw new ApiError({ status: 409, code: "not_pending", message: "This request was already decided." });
     if (r.row_version !== rv)
-      throw new ApiError({ status: 409, code: "stale_version", message: "This request changed. Reload and try again." });
+      throw new ApiError({ status: 409, code: "conflict", message: "This request changed. Reload and try again." });
   };
   const decide = (id: string, rv: string, status: "approved" | "rejected", note?: string): LeaveRequest => {
     if (me().role !== "manager")
@@ -295,7 +295,7 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
 
   const requireAdmin = () => {
     if (me().role !== "admin")
-      throw new ApiError({ status: 403, code: "not_admin", message: "Only an admin can do this." });
+      throw new ApiError({ status: 403, code: "forbidden", message: "Only an admin can do this." });
   };
   const copyDocument = (d: DocumentRecord): DocumentRecord => ({
     ...d,
