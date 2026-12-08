@@ -57,7 +57,7 @@ Every value below is a placeholder. Real secrets are typed by the owner into the
 
 ## Web (Vercel, for reference)
 
-`web/vercel.json` holds a Content-Security-Policy with the placeholders `YOUR-PROJECT.supabase.co`, `YOUR-CORE-HOST.onrender.com` and `YOUR-AI-HOST.onrender.com` in `connect-src`. Replace them with the real hosts before the web deploy (a change to `web/`, not part of this draft). The web build settings are outside this folder.
+`web/vercel.json` holds a Content-Security-Policy whose `connect-src` allows `https://*.supabase.co` and `https://*.onrender.com`, so no host name has to be typed into it. To lock it to your exact hosts later, replace the two wildcards.
 
 ## Rules
 
