@@ -85,7 +85,7 @@
         },
         "security": [
           {
-            "Bearer": [ ]
+            "Bearer": []
           }
         ]
       }
@@ -116,7 +116,7 @@
         },
         "security": [
           {
-            "Bearer": [ ]
+            "Bearer": []
           }
         ]
       }
@@ -150,7 +150,7 @@
         },
         "security": [
           {
-            "Bearer": [ ]
+            "Bearer": []
           }
         ]
       }
@@ -198,7 +198,7 @@
         },
         "security": [
           {
-            "Bearer": [ ]
+            "Bearer": []
           }
         ]
       }
@@ -245,7 +245,7 @@
         },
         "security": [
           {
-            "Bearer": [ ]
+            "Bearer": []
           }
         ]
       }
@@ -293,7 +293,7 @@
         },
         "security": [
           {
-            "Bearer": [ ]
+            "Bearer": []
           }
         ]
       }
@@ -359,7 +359,7 @@
         },
         "security": [
           {
-            "Bearer": [ ]
+            "Bearer": []
           }
         ]
       }
@@ -399,7 +399,7 @@
         },
         "security": [
           {
-            "Bearer": [ ]
+            "Bearer": []
           }
         ]
       }
@@ -446,16 +446,25 @@
               }
             }
           },
+          "400": {
+            "description": "A field is missing or wrong, or the Idempotency-Key is missing or invalid (codes bad_request, idempotency_key_required, idempotency_key_invalid, bad_dates)."
+          },
           "401": {
             "description": "No token, or a token that is expired, has the wrong issuer or audience, or a bad signature (code unauthorized)."
           },
           "403": {
             "description": "Signed in but not allowed: no Atlas account (no_account), disabled account (account_disabled), or the role lacks the action (forbidden)."
+          },
+          "409": {
+            "description": "The request cannot change now (codes not_pending, overlapping_request, idempotency_key_reused, balance_missing, conflict)."
+          },
+          "422": {
+            "description": "The body is valid but the request is refused (codes too_many_days, insufficient_balance, validation_error)."
           }
         },
         "security": [
           {
-            "Bearer": [ ]
+            "Bearer": []
           }
         ]
       },
@@ -519,7 +528,7 @@
         },
         "security": [
           {
-            "Bearer": [ ]
+            "Bearer": []
           }
         ]
       }
@@ -557,11 +566,14 @@
           },
           "403": {
             "description": "Signed in but not allowed: no Atlas account (no_account), disabled account (account_disabled), or the role lacks the action (forbidden)."
+          },
+          "404": {
+            "description": "The request does not exist, or the caller may not see it (code not_found)."
           }
         },
         "security": [
           {
-            "Bearer": [ ]
+            "Bearer": []
           }
         ]
       }
@@ -599,11 +611,17 @@
           },
           "403": {
             "description": "Signed in but not allowed: no Atlas account (no_account), disabled account (account_disabled), or the role lacks the action (forbidden)."
+          },
+          "404": {
+            "description": "The request does not exist, or the caller may not see it (code not_found)."
+          },
+          "409": {
+            "description": "The request cannot change now (codes not_pending, overlapping_request, idempotency_key_reused, balance_missing, conflict)."
           }
         },
         "security": [
           {
-            "Bearer": [ ]
+            "Bearer": []
           }
         ]
       }
@@ -641,11 +659,17 @@
           },
           "403": {
             "description": "Signed in but not allowed: no Atlas account (no_account), disabled account (account_disabled), or the role lacks the action (forbidden)."
+          },
+          "404": {
+            "description": "The request does not exist, or the caller may not see it (code not_found)."
+          },
+          "409": {
+            "description": "The request cannot change now (codes not_pending, overlapping_request, idempotency_key_reused, balance_missing, conflict)."
           }
         },
         "security": [
           {
-            "Bearer": [ ]
+            "Bearer": []
           }
         ]
       }
@@ -699,11 +723,17 @@
           },
           "403": {
             "description": "Signed in but not allowed: no Atlas account (no_account), disabled account (account_disabled), or the role lacks the action (forbidden)."
+          },
+          "404": {
+            "description": "The request does not exist, or the caller may not see it (code not_found)."
+          },
+          "409": {
+            "description": "The request cannot change now (codes not_pending, overlapping_request, idempotency_key_reused, balance_missing, conflict)."
           }
         },
         "security": [
           {
-            "Bearer": [ ]
+            "Bearer": []
           }
         ]
       }
@@ -753,7 +783,7 @@
         },
         "security": [
           {
-            "Bearer": [ ]
+            "Bearer": []
           }
         ]
       },
@@ -782,7 +812,7 @@
         },
         "security": [
           {
-            "Bearer": [ ]
+            "Bearer": []
           }
         ],
         "parameters": [
@@ -843,7 +873,7 @@
         },
         "security": [
           {
-            "Bearer": [ ]
+            "Bearer": []
           }
         ]
       }
@@ -874,7 +904,7 @@
         },
         "security": [
           {
-            "Bearer": [ ]
+            "Bearer": []
           }
         ],
         "parameters": [
@@ -952,7 +982,7 @@
         },
         "security": [
           {
-            "Bearer": [ ]
+            "Bearer": []
           }
         ]
       }
@@ -1041,7 +1071,7 @@
         },
         "security": [
           {
-            "Bearer": [ ]
+            "Bearer": []
           }
         ]
       }
@@ -1108,7 +1138,7 @@
         },
         "security": [
           {
-            "Bearer": [ ]
+            "Bearer": []
           }
         ]
       }
@@ -1149,7 +1179,7 @@
         },
         "security": [
           {
-            "Bearer": [ ]
+            "Bearer": []
           }
         ]
       }

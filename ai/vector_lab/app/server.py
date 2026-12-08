@@ -8,7 +8,6 @@ import base64
 import binascii
 import hmac
 import os
-from pathlib import Path
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware

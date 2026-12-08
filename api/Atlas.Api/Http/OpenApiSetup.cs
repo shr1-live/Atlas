@@ -43,6 +43,18 @@ public static class OpenApiSetup
                 op.Responses ??= new OpenApiResponses();
                 op.Responses["401"] = new OpenApiResponse { Description = "No token, or a token that is expired, has the wrong issuer or audience, or a bad signature (code unauthorized)." };
                 op.Responses["403"] = new OpenApiResponse { Description = "Signed in but not allowed: no Atlas account (no_account), disabled account (account_disabled), or the role lacks the action (forbidden)." };
+                if (path.StartsWith("api/v1/leave/requests", StringComparison.Ordinal))
+                {
+                    var create = ctx.Description.HttpMethod == "POST" && path == "api/v1/leave/requests";
+                    var list = ctx.Description.HttpMethod == "GET" && path == "api/v1/leave/requests";
+                    if (!list)
+                    {
+                        if (create) op.Responses["400"] = new OpenApiResponse { Description = "A field is missing or wrong, or the Idempotency-Key is missing or invalid (codes bad_request, idempotency_key_required, idempotency_key_invalid, bad_dates)." };
+                        if (path.Contains('{')) op.Responses["404"] = new OpenApiResponse { Description = "The request does not exist, or the caller may not see it (code not_found)." };
+                        if (ctx.Description.HttpMethod != "GET") op.Responses["409"] = new OpenApiResponse { Description = "The request cannot change now (codes not_pending, overlapping_request, idempotency_key_reused, balance_missing, conflict)." };
+                        if (create) op.Responses["422"] = new OpenApiResponse { Description = "The body is valid but the request is refused (codes too_many_days, insufficient_balance, validation_error)." };
+                    }
+                }
                 return Task.CompletedTask;
             });
         });

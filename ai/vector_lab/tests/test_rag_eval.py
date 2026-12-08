@@ -1,5 +1,4 @@
 """Week 2, Day 4: tests for the RAG evaluation set and the scoring code. Pure Python: no model, no database."""
-import pytest
 
 from app.corpus import DOCS
 from app.engine import Hit, matches
