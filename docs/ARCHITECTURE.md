@@ -36,7 +36,7 @@ What the diagram means, and what is not true yet:
 - The AI service has no write route for leave. Its Core client has three GET methods (balance, working days, team calendar). Approve, reject and create exist only in Core, and only for the roles in `docs/API-CONTRACT.md`.
 - Postgres is one database. Core uses schema `core`. The AI service uses schema `ai` with pgvector only when started with `ATLAS_STORE=pg`; otherwise it keeps documents in memory with the seeded fake corpus. The MCP document search reads the older `vector_lab` database, not the service store.
 - No LangGraph. The leave draft is a fixed 4-node Python graph (`docs/evidence/w3d3-graph.svg`).
-- No real Gemini in any recorded run. `GeminiModel` exists in `ai/atlas_ai/llm/gemini.py`, but `create_app_from_env()` in `ai/atlas_ai/service/main.py` builds the service without a model, so a started service answers extractively (open ticket W5-X3). Every number in the docs is from a fake model.
+- No real Gemini in any recorded run. `GeminiModel` exists in `ai/atlas_ai/llm/gemini.py`, but `create_app_from_env()` in `ai/atlas_ai/service/main.py` now builds a `GeminiModel` from the environment when `GEMINI_API_KEY` is set (temperature 0, output cap, retries, circuit breaker; tested with a fake transport only, never called for real). Without a key the service answers extractively. Every number in the docs is from a fake model.
 - Nothing is deployed. `deploy/render.yaml` and `web/vercel.json` are drafts; the CSP in `web/vercel.json` still holds `YOUR-...` placeholders (W5-X8).
 
 ### Flow 1: a question

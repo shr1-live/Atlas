@@ -84,7 +84,7 @@ From decision D-037. Most values are the plan. Two are in the code today: ask 10
 | Per-user model answers | Small share of the project cap. Proposal: 3 per day. After that, extractive. |
 | Ask rate | 10 per minute per user. |
 | Quota reset | Midnight Pacific time. |
-| Model call | Plan: 8 s timeout, one retry on 5xx, 429 opens the circuit, temperature 0, at most 200 output tokens. **Not all built**: the Gemini request has no temperature, output limit or 429 circuit (W5-X3), and the service starts with no model. |
+| Model call | Plan: 8 s timeout, one retry on 5xx, 429 opens the circuit, temperature 0, at most 200 output tokens. Built and tested with a fake transport only (temperature 0, output cap, retries, circuit breaker; timeouts are not retried). The service builds the client only when `GEMINI_API_KEY` is set; without it, it starts with no model and answers extractively. |
 | Retrieval | k 3 by default, max 10. MCP `top_k` is 1 to 5. |
 | Cost estimate | `prompt_tokens * in_price + output_tokens * out_price` at paid list price. Real cost on free tier is 0. The estimate shows scale cost. |
 | Exact free quota | UNVERIFIED. Public reports suggest about 20 requests per day. Record the measured value with its date. |
