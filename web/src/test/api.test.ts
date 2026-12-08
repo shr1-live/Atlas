@@ -201,8 +201,8 @@ describe("mock mode", () => {
   it("allows only an admin to manage mock documents", async () => {
     const employee = createMockApi(() => "sam@example.com", 0);
     const upload = { file: new File(["hello"], "policy.txt"), department: "engineering" };
-    await expect(employee.ai.uploadDocument(upload)).rejects.toMatchObject({ status: 403, code: "not_admin" });
-    await expect(employee.ai.deleteDocument("doc-1")).rejects.toMatchObject({ status: 403, code: "not_admin" });
+    await expect(employee.ai.uploadDocument(upload)).rejects.toMatchObject({ status: 403, code: "forbidden" });
+    await expect(employee.ai.deleteDocument("doc-1")).rejects.toMatchObject({ status: 403, code: "forbidden" });
 
     const admin = createMockApi(() => "admin@example.com", 0);
     const docs = await admin.ai.listDocuments();

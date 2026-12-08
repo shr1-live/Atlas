@@ -65,7 +65,7 @@ Check after the first deploy: as `atlas_ai_svc`, `select * from core.invites` an
 
 ## 6. Web
 
-In Vercel, set the web environment as the web README says, and replace the three placeholder hosts in the CSP in `web/vercel.json` (`connect-src`) with the real Supabase and Render hosts. This is a change in `web/`, to be done in its own commit.
+In Vercel, set the web environment as the web README says, the CSP in `web/vercel.json` already allows `*.supabase.co` and `*.onrender.com`, so nothing to replace.
 
 ## 7. Smoke checks
 

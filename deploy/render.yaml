@@ -5,6 +5,8 @@
 # Every value marked sync: false is entered by the OWNER in the Render dashboard. No secret is written here.
 # Health check: /health/ready as the plan asks. NOTE ADR-0023 says Render should use /health/live so that
 # a database outage does not restart the service. If restarts loop, change healthCheckPath to /health/live.
+# MINIMAL SETTINGS: Render sets RENDER=true itself, which turns on the proxy headers (API) and production plus the proxy (AI).
+# SUPABASE_URL gives the token issuer and key list. ATLAS_DB_URL alone picks Postgres.
 services:
   - type: web
     name: atlas-api
@@ -14,36 +16,15 @@ services:
     dockerfilePath: ./api/Dockerfile
     dockerContext: ./api
     healthCheckPath: /health/ready
-    autoDeploy: false          # the owner deploys by hand; rollback = redeploy the previous commit
+    autoDeploy: false
     envVars:
-      - key: ASPNETCORE_ENVIRONMENT
-        value: Production
       - key: ConnectionStrings__Core
-        sync: false            # SECRET. Supabase connection string of the core login (see deploy/ENVIRONMENT.md)
-      - key: Auth__Issuer
-        sync: false            # public: https://YOUR-PROJECT-REF.supabase.co/auth/v1
-      - key: Auth__Audience
-        value: authenticated
-      - key: Auth__JwksUrl
-        sync: false            # public, optional: defaults to Issuer + /.well-known/jwks.json
+        sync: false            # SECRET. Supabase connection string of the core login
+      - key: SUPABASE_URL
+        sync: false            # public: https://YOUR-PROJECT-REF.supabase.co
       - key: Cors__Origins__0
         sync: false            # public: https://YOUR-WEB.vercel.app
-      - key: Proxy__ForwardedHeaders
-        value: "true"          # trust X-Forwarded-For/-Proto from Render's proxy so the rate limiter sees the caller, not the proxy. Only safe because Render is the only way in.
-      - key: Email__AppBaseUrl
-        sync: false            # public, optional: https://YOUR-WEB.vercel.app (invite link base; e-mail stays off until the SMTP values are set)
-      - key: Email__Smtp__Host
-        sync: false            # public, optional
-      - key: Email__Smtp__Port
-        sync: false            # public, optional: 587
-      - key: Email__Smtp__User
-        sync: false            # optional
-      - key: Email__Smtp__From
-        sync: false            # public, optional: sender address
-      - key: Email__Smtp__Password
-        sync: false            # SECRET. SMTP password; only from the environment, never logged
-      - key: Ai__HealthUrl
-        sync: false            # public, optional: https://YOUR-AI.onrender.com/health/live
+      # Optional: Email__* (invite e-mail), Auth__Issuer / Auth__JwksUrl (override), Ai__HealthUrl
 
   - type: web
     name: atlas-ai
@@ -55,31 +36,12 @@ services:
     healthCheckPath: /health/ready
     autoDeploy: false
     envVars:
-      - key: ATLAS_ENV
-        value: production
-      - key: ATLAS_STORE
-        value: pg
-      - key: ATLAS_TRUSTED_PROXY
-        value: "1"
       - key: ATLAS_DB_URL
         sync: false            # SECRET. Connection string of the limited atlas_ai_svc login
-      - key: ATLAS_WEB_ORIGIN
-        sync: false            # public: https://YOUR-WEB.vercel.app
+      - key: SUPABASE_URL
+        sync: false            # public: https://YOUR-PROJECT-REF.supabase.co
       - key: ATLAS_CORE_URL
         sync: false            # public: https://YOUR-API.onrender.com/api/v1
-      - key: SUPABASE_JWKS_URL
-        sync: false            # public: https://YOUR-PROJECT-REF.supabase.co/auth/v1/.well-known/jwks.json
-      - key: SUPABASE_JWT_ISSUER
-        sync: false            # public: https://YOUR-PROJECT-REF.supabase.co/auth/v1
-      - key: SUPABASE_JWT_AUDIENCE
-        value: authenticated
-      - key: ATLAS_ACCESS_SOURCE
-        value: core
-      - key: ATLAS_DAILY_MODEL_ANSWERS
-        value: "3"
-      - key: GEMINI_API_KEY
-        sync: false            # SECRET. Google AI Studio key. Without it the service answers extractively (no model call).
-      - key: GEMINI_MODEL
-        sync: false            # public: the model id you chose in AI Studio (a Flash or Flash-Lite model). Empty means the code default.
-      # Optional tuning, defaults in ai/atlas_ai/llm/gemini.py: GEMINI_MAX_OUTPUT_TOKENS (512), GEMINI_TIMEOUT_S (15),
-      # GEMINI_RETRIES (2), GEMINI_BREAKER_FAILURES (5), GEMINI_BREAKER_COOLDOWN_S (30). Add them in the dashboard only if needed.
+      - key: ATLAS_WEB_ORIGIN
+        sync: false            # public: https://YOUR-WEB.vercel.app
+      # Optional: GEMINI_API_KEY (secret), GEMINI_MODEL

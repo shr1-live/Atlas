@@ -13,6 +13,11 @@ using Microsoft.EntityFrameworkCore;
 //                                               create the first admin, only while no admin exists (needs ConnectionStrings__Core)
 var builder = WebApplication.CreateBuilder(args);
 
+// Fewer settings on the host: one SUPABASE_URL gives the token issuer, and Render's own RENDER=true turns on the proxy
+// headers. An explicit Auth__Issuer or Proxy__ForwardedHeaders always wins.
+var hostDefaults = Atlas.Api.Http.HostDefaults.From(Environment.GetEnvironmentVariable, builder.Configuration);
+if (hostDefaults.Count > 0) builder.Configuration.AddInMemoryCollection(hostDefaults);
+
 builder.Services.ConfigureHttpJsonOptions(o =>
 {
     o.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower;
