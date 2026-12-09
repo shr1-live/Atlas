@@ -98,7 +98,7 @@ jobs:
             echo "found=false" >> "$GITHUB_OUTPUT"
             echo "No web/package.json yet: skipping."
           fi
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         if: steps.has.outputs.found == 'true'
         with:
           node-version: "22"
