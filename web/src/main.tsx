@@ -8,6 +8,7 @@ import { BrowserRouter } from "react-router-dom";
 import { App } from "./App";
 import { createMockApi, createRealApi } from "./api";
 import { createMockAuth, createSupabaseAuth, type AuthClient } from "./auth/client";
+import { serviceBase } from "./lib/baseUrl";
 
 const env = import.meta.env;
 const mock = env.VITE_MOCK === "1" || env.MODE === "mock";
@@ -21,7 +22,7 @@ if (mock) {
 } else {
   const real = createSupabaseAuth(env.VITE_SUPABASE_URL, env.VITE_SUPABASE_ANON_KEY);
   auth = real;
-  api = createRealApi(env.VITE_CORE_URL ?? "", env.VITE_AI_URL ?? "", async () => (await real.getSession())?.accessToken ?? null);
+  api = createRealApi(serviceBase(env.VITE_CORE_URL), serviceBase(env.VITE_AI_URL), async () => (await real.getSession())?.accessToken ?? null);
 }
 
 createRoot(document.getElementById("root")!).render(
