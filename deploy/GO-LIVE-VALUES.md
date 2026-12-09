@@ -31,7 +31,7 @@ On an older build that does not know `SUPABASE_URL`, use `Auth__Issuer` = `https
 |---|---|
 | `VITE_SUPABASE_URL` | `https://bpixiuropzjotxhjdpqo.supabase.co` |
 | `VITE_SUPABASE_ANON_KEY` | Supabase, Settings, API: the anon / publishable key (public). Never the `service_role` key. |
-| `VITE_CORE_URL` | `https://atlas-d2ir.onrender.com/api/v1` |
+| `VITE_CORE_URL` | `https://atlas-d2ir.onrender.com` (no `/api/v1`: the web app adds it) |
 | `VITE_AI_URL` | `https://<AI-SERVICE>.onrender.com` (leave out until the AI service exists) |
 Redeploy after changing them: the values are read at build time.
 
@@ -41,6 +41,16 @@ Redeploy after changing them: the values are read at build time.
 3. SQL editor: `alter role atlas_core login password '<TYPE>';`
 4. SQL editor: run `ai/atlas_ai/service/sql/001_ai_schema.sql`, then `002_ai_service_role.sql`, then `alter role atlas_ai_svc password '<TYPE>';` (skip 4 until you add the AI service).
 5. Authentication, Users: add yourself, copy your user id, then run `dotnet run --project api/Atlas.Api -- bootstrap-admin --email <YOU> --supabase-user-id <ID> --name "<NAME>"`.
+
+## Supabase Auth, once (shared project: add, never replace)
+Authentication, URL Configuration, Redirect URLs: Add URL `https://atlas-wheat-eta.vercel.app/**` and Save. Leave Site URL alone: other apps in the same project depend on it.
+Without this entry, sign-in emails go to the Site URL instead of Atlas. Test without sending mail:
+`curl -s -o /dev/null -D - "https://<ref>.supabase.co/auth/v1/verify?token=invalid&type=magiclink&redirect_to=https://atlas-wheat-eta.vercel.app/ask" | grep -i ^location` must show the Atlas address.
+Free Supabase mail is rate limited (about one email per minute per address, a few per hour per project): after "Too many tries" wait, or use the Password tab.
+
+## Known mistakes to avoid
+- `VITE_CORE_URL` has NO `/api/v1` (the web app adds it). `ATLAS_CORE_URL` on the AI service DOES have `/api/v1`.
+- A literal `<POOLER-HOST>` left in `ATLAS_DB_URL` crashes the AI service at start.
 
 ## Check
 Open `https://atlas-d2ir.onrender.com/health/ready` (first call can take 60 s), then sign in at the web address.
