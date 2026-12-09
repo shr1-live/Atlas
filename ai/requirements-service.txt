@@ -1,5 +1,5 @@
 # AI service (A-050). Tests also need pytest and httpx (httpx is the FastAPI test client).
-fastapi==0.165.0
+fastapi==0.165.2
 starlette==1.10.0
 uvicorn==0.55.0
 httpx==0.29.0
