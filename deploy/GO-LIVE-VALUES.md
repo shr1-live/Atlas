@@ -1,0 +1,46 @@
+# Go-live values: everything to type, in one place
+
+Public values are filled in. `<TYPE>` means a secret you type yourself in the host (never in chat or in a file).
+Your addresses: Supabase `https://bpixiuropzjotxhjdpqo.supabase.co`, API `https://atlas-d2ir.onrender.com`, web `https://atlas-wheat-eta.vercel.app`, AI `https://<AI-SERVICE>.onrender.com` (fill when it exists).
+
+## Why two services
+- **atlas-api (.NET)**: accounts, roles, leave requests, approvals, calendar, audit. Needed for sign-in and the leave workflow.
+- **atlas-ai (Python)**: reads uploaded documents, searches them, writes cited answers (Gemini). Needed only for "ask your documents".
+They are two languages, so they are two Render services. You can go live with the API and web first and add the AI service later: leave works without it.
+
+## Render: atlas-api  (Environment)
+| Name | Value |
+|---|---|
+| `ConnectionStrings__Core` | `Host=<POOLER-HOST>;Port=5432;Database=postgres;Username=atlas_core.bpixiuropzjotxhjdpqo;Password=<TYPE>;SSL Mode=Require` |
+| `SUPABASE_URL` | `https://bpixiuropzjotxhjdpqo.supabase.co` |
+| `Cors__Origins__0` | `https://atlas-wheat-eta.vercel.app` |
+
+On an older build that does not know `SUPABASE_URL`, use `Auth__Issuer` = `https://bpixiuropzjotxhjdpqo.supabase.co/auth/v1` and `Proxy__ForwardedHeaders` = `true` instead.
+
+## Render: atlas-ai  (Environment)
+| Name | Value |
+|---|---|
+| `ATLAS_DB_URL` | `postgresql://atlas_ai_svc.bpixiuropzjotxhjdpqo:<TYPE>@<POOLER-HOST>:5432/postgres?sslmode=require` |
+| `SUPABASE_URL` | `https://bpixiuropzjotxhjdpqo.supabase.co` |
+| `ATLAS_CORE_URL` | `https://atlas-d2ir.onrender.com/api/v1` |
+| `ATLAS_WEB_ORIGIN` | `https://atlas-wheat-eta.vercel.app` |
+| optional `GEMINI_API_KEY` | `<TYPE>` (without it answers are plain extracts) |
+
+## Vercel: web  (Settings, Environment Variables, Production; Root Directory `web`)
+| Name | Value |
+|---|---|
+| `VITE_SUPABASE_URL` | `https://bpixiuropzjotxhjdpqo.supabase.co` |
+| `VITE_SUPABASE_ANON_KEY` | Supabase, Settings, API: the anon / publishable key (public). Never the `service_role` key. |
+| `VITE_CORE_URL` | `https://atlas-d2ir.onrender.com/api/v1` |
+| `VITE_AI_URL` | `https://<AI-SERVICE>.onrender.com` (leave out until the AI service exists) |
+Redeploy after changing them: the values are read at build time.
+
+## Supabase, once, in this order
+1. Database, Extensions: switch on `vector`.
+2. Laptop: `dotnet run --project api/Atlas.Api -- migrate` with the owner string in `ConnectionStrings__Core` (user `postgres.bpixiuropzjotxhjdpqo`, session pooler, port 5432).
+3. SQL editor: `alter role atlas_core login password '<TYPE>';`
+4. SQL editor: run `ai/atlas_ai/service/sql/001_ai_schema.sql`, then `002_ai_service_role.sql`, then `alter role atlas_ai_svc password '<TYPE>';` (skip 4 until you add the AI service).
+5. Authentication, Users: add yourself, copy your user id, then run `dotnet run --project api/Atlas.Api -- bootstrap-admin --email <YOU> --supabase-user-id <ID> --name "<NAME>"`.
+
+## Check
+Open `https://atlas-d2ir.onrender.com/health/ready` (first call can take 60 s), then sign in at the web address.
