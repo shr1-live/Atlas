@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 import { isAbort, type AskResponse, type Source } from "../api";
 import { ErrorNotice } from "../components/ErrorNotice";
 import { useApp } from "../context";
@@ -67,7 +68,7 @@ function AnswerText({
 }
 
 export function Ask() {
-  const { api } = useApp();
+  const { api, me } = useApp();
   const [q, setQ] = useState("");
   const [qError, setQError] = useState<string | null>(null);
   const [state, setState] = useState<State>({ kind: "idle" });
@@ -146,6 +147,11 @@ export function Ask() {
       <p className="muted">
         Answers come only from documents you can read, with sources. If they do not say, Atlas tells you.
       </p>
+      {me.role === "admin" && (
+        <p className="muted small">
+          To add or remove documents, go to <Link to="/documents">Documents</Link>.
+        </p>
+      )}
       <form onSubmit={submit} className="card stack" noValidate>
         <label className="field">
           <span>Ask about your documents</span>
