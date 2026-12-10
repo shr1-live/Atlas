@@ -68,6 +68,7 @@ const CODE_TITLE: Record<string, string> = {
   too_many_days: "Too many days in one request",
   overlapping_request: "You already have leave on these dates",
   stale_version: "This request has changed",
+  duplicate_document: "Already uploaded",
 };
 
 export function errorTitle(err: unknown): string | null {
