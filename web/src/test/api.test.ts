@@ -198,11 +198,26 @@ describe("mock mode", () => {
     expect(mockUserFor("sam@example.com")).toMatchObject({ role: "employee", manager: { display_name: "Priya Shah" } });
   });
 
-  it("allows only an admin to manage mock documents", async () => {
+  it("lists department documents only to people in that department", async () => {
+    let who = "admin@example.com";
+    const api = createMockApi(() => who, 0);
+    const legal = await api.ai.uploadDocument({ file: new File(["x"], "nda.txt"), department: "legal", visibility: "department" });
+    who = "sam@example.com";
+    const seen = await api.ai.listDocuments();
+    expect(seen.some((d) => d.id === legal.id)).toBe(false);
+    await expect(api.ai.deleteDocument(legal.id)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("lets an employee add documents only to their own department and remove only their own", async () => {
     const employee = createMockApi(() => "sam@example.com", 0);
     const upload = { file: new File(["hello"], "policy.txt"), department: "engineering" };
-    await expect(employee.ai.uploadDocument(upload)).rejects.toMatchObject({ status: 403, code: "forbidden" });
+    await expect(employee.ai.uploadDocument({ ...upload, department: "legal" })).rejects.toMatchObject({ status: 403, code: "forbidden" });
+    await expect(employee.ai.uploadDocument({ ...upload, visibility: "org" })).rejects.toMatchObject({ status: 403, code: "forbidden" });
     await expect(employee.ai.deleteDocument("doc-1")).rejects.toMatchObject({ status: 403, code: "forbidden" });
+    const own = await employee.ai.uploadDocument(upload);
+    expect((await employee.ai.listDocuments()).find((d) => d.id === own.id)?.mine).toBe(true);
+    expect((await employee.ai.listDocuments()).find((d) => d.id === "doc-1")?.mine).toBe(false);
+    await employee.ai.deleteDocument(own.id);
 
     const admin = createMockApi(() => "admin@example.com", 0);
     const docs = await admin.ai.listDocuments();

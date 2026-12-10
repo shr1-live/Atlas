@@ -69,6 +69,10 @@ const CODE_TITLE: Record<string, string> = {
   overlapping_request: "You already have leave on these dates",
   stale_version: "This request has changed",
   duplicate_document: "Already uploaded",
+  duplicate_department: "This department already exists",
+  duplicate_leave_type: "This leave type already exists",
+  duplicate_holiday: "There is already a holiday on this date",
+  below_used: "Fewer days than already used",
 };
 
 export function errorTitle(err: unknown): string | null {

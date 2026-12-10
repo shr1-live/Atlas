@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from "react";
-import { DOCUMENT_EXTENSIONS, MAX_DOCUMENT_BYTES, type DocumentRecord } from "../api";
+import type { DocumentRecord } from "../api";
 import { Link } from "react-router-dom";
 import { ErrorNotice } from "../components/ErrorNotice";
 import { useApp } from "../context";
 import { formatDate, formatSize } from "../lib/format";
+import { ACCEPT, ALLOWED_TEXT, uploadDepartments, uploadErrorMessage, validateUpload } from "../lib/upload";
 import "../documents.css";
+
+export { validateUpload };
 
 const STATUS_LABEL: Record<string, string> = {
   ready: "Ready",
@@ -12,21 +15,6 @@ const STATUS_LABEL: Record<string, string> = {
   processing: "Processing",
   failed: "Failed",
 };
-const ALLOWED_TEXT = `Allowed: ${DOCUMENT_EXTENSIONS.map((e) => `.${e}`).join(", ")}. Up to ${MAX_DOCUMENT_BYTES / (1024 * 1024)} MB`;
-
-export function validateUpload(file: File | null, department: string): Record<string, string> {
-  const errs: Record<string, string> = {};
-  if (!file) {
-    errs.file = "Choose a file.";
-  } else {
-    const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
-    if (!(DOCUMENT_EXTENSIONS as readonly string[]).includes(ext))
-      errs.file = "Choose a .txt, .md, .pdf or .docx file.";
-    else if (file.size > MAX_DOCUMENT_BYTES) errs.file = "The file must be 2 MB or smaller.";
-  }
-  if (!department) errs.department = "Choose a department.";
-  return errs;
-}
 
 export function Documents() {
   const { api, me } = useApp();
@@ -43,11 +31,12 @@ export function Documents() {
   const [removeError, setRemoveError] = useState<unknown>(null);
   const [dragOver, setDragOver] = useState(false);
   const [query, setQuery] = useState("");
+  const [org, setOrg] = useState(false);
+  const isAdmin = me.role === "admin";
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   const latestLoad = useRef(0);
   const load = useCallback(async () => {
-    if (me.role !== "admin") return;
     const token = ++latestLoad.current; // an older list must never overwrite a newer one
     setLoadError(null);
     try {
@@ -56,29 +45,17 @@ export function Documents() {
     } catch (e) {
       if (token === latestLoad.current) setLoadError(e);
     }
-  }, [api, me.role]);
+  }, [api]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  const departments = useMemo(() => {
-    const bySlug = new Map<string, string>();
-    for (const d of me.departments) bySlug.set(d.slug, d.name);
-    for (const d of docs ?? []) if (d.department && !bySlug.has(d.department)) bySlug.set(d.department, d.department);
-    return [...bySlug].map(([slug, name]) => ({ slug, name }));
-  }, [docs, me.departments]);
-
-  if (me.role !== "admin") {
-    return (
-      <main id="main">
-        <h1>Documents</h1>
-        <p className="notice notice-forbidden" role="alert">
-          Documents are for admins. You are not allowed to open this page.
-        </p>
-      </main>
-    );
-  }
+  // Everyone uploads to their own departments; admins also to any department they can see. The API decides.
+  const departments = useMemo(() => uploadDepartments(me, docs), [me, docs]);
+  useEffect(() => {
+    if (!department && departments.length === 1) setDepartment(departments[0].slug);
+  }, [department, departments]);
 
   const fileProblem = file ? validateUpload(file, "x").file : undefined;
   const needle = query.trim().toLowerCase();
@@ -123,6 +100,7 @@ export function Documents() {
         file,
         department,
         title: title.trim() || undefined,
+        visibility: isAdmin && org ? "org" : "department",
       });
       setNotice(
         result.status === "flagged"
@@ -130,7 +108,8 @@ export function Documents() {
           : `Uploaded ${result.title}.`,
       );
       setTitle("");
-      setDepartment("");
+      setDepartment(departments.length === 1 ? departments[0].slug : "");
+      setOrg(false);
       setFile(null);
       setShowErrors(false);
       if (fileRef.current) fileRef.current.value = "";
@@ -161,6 +140,11 @@ export function Documents() {
   return (
     <main id="main">
       <h1>Documents</h1>
+      <p className="muted page-lead">
+        {isAdmin
+          ? "Every document in the company. Atlas answers only from documents that are Ready."
+          : "Documents you can read. Add documents for your own department; Atlas answers from them once they are Ready."}
+      </p>
 
       <section aria-labelledby="upload-h" className="card">
         <h2 id="upload-h">Upload document</h2>
@@ -208,7 +192,16 @@ export function Documents() {
                 {errs.department}
               </span>
             )}
+            {departments.length === 0 && (
+              <span className="muted small">You are not in a department yet, so you cannot add documents. Ask your admin.</span>
+            )}
           </div>
+          {isAdmin && (
+            <label className="check">
+              <input type="checkbox" checked={org} onChange={(e) => setOrg(e.target.checked)} />
+              Share with the whole company
+            </label>
+          )}
           <div className="field">
             <label htmlFor="doc-file">File</label>
             <div
@@ -225,7 +218,7 @@ export function Documents() {
                 ref={fileRef}
                 id="doc-file"
                 type="file"
-                accept={DOCUMENT_EXTENSIONS.map((ext) => `.${ext}`).join(",")}
+                accept={ACCEPT}
                 onChange={(e) => pickFile(e.target.files?.[0] ?? null)}
                 aria-invalid={errs.file || fileProblem ? true : undefined}
                 aria-describedby={errs.file || fileProblem ? "file-hint file-picked file-err" : "file-hint file-picked"}
@@ -243,7 +236,7 @@ export function Documents() {
               </span>
             )}
           </div>
-          {uploadError !== null && <ErrorNotice error={uploadError} />}
+          {uploadError !== null && <ErrorNotice error={uploadError} message={uploadErrorMessage(uploadError)} />}
           <button type="submit" className="btn btn-primary" disabled={uploading}>
             {uploading ? "Uploading" : "Upload document"}
           </button>
@@ -266,7 +259,7 @@ export function Documents() {
       {removeError !== null && <ErrorNotice error={removeError} />}
 
       <section aria-labelledby="list-h">
-        <h2 id="list-h">All documents</h2>
+        <h2 id="list-h">{isAdmin ? "All documents" : "Documents you can read"}</h2>
         {loadError !== null && <ErrorNotice error={loadError} onRetry={() => void load()} />}
         {!docs && !loadError && (
           <>
@@ -323,6 +316,7 @@ export function Documents() {
                     {doc.status === "flagged" && doc.flag_reasons && doc.flag_reasons.length > 0 && (
                       <p className="muted small">Review reasons: {doc.flag_reasons.join(", ")}</p>
                     )}
+                    {(isAdmin || doc.mine) && (
                     <div className="document-actions">
                       <button
                         type="button"
@@ -334,6 +328,7 @@ export function Documents() {
                         {removing === doc.id ? "Removing" : "Remove"}
                       </button>
                     </div>
+                    )}
                   </li>
                 ))}
               </ul>

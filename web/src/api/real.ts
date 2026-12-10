@@ -85,6 +85,21 @@ export function createRealApi(
     approveAccessRequest: (id, body, o) =>
       core("POST", `/api/v1/access-requests/${encodeURIComponent(id)}/approve`, { body, ...o }),
     rejectAccessRequest: (id, o) => core("POST", `/api/v1/access-requests/${encodeURIComponent(id)}/reject`, o),
+    setup: {
+      overview: (y, o) => core("GET", `/api/v1/admin/setup${y ? `?year=${encodeURIComponent(String(y))}` : ""}`, o),
+      renameOrg: (name, o) => core("PATCH", "/api/v1/admin/org", { body: { name }, ...o }),
+      createDepartment: (name, o) => core("POST", "/api/v1/admin/departments", { body: { name }, ...o }),
+      renameDepartment: (id, name, o) =>
+        core("PATCH", `/api/v1/admin/departments/${encodeURIComponent(id)}`, { body: { name }, ...o }),
+      createLeaveType: (body, o) => core("POST", "/api/v1/admin/leave-types", { body, ...o }),
+      updateLeaveType: (id, body, o) =>
+        core("PATCH", `/api/v1/admin/leave-types/${encodeURIComponent(id)}`, { body, ...o }),
+      addHoliday: (date, name, o) => core("POST", "/api/v1/admin/holidays", { body: { date, name }, ...o }),
+      removeHoliday: (date, o) => core("DELETE", `/api/v1/admin/holidays/${encodeURIComponent(date)}`, o),
+      applyAllowance: (body, o) => core("POST", "/api/v1/admin/allowance", { body, ...o }),
+      setUserBalance: (userId, body, o) =>
+        core("PUT", `/api/v1/admin/users/${encodeURIComponent(userId)}/balances`, { body, ...o }),
+    },
   };
 
   const aiApi: AiApi = {

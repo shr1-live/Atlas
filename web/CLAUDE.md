@@ -1,7 +1,8 @@
 # web/ (React + Vite + TypeScript). Read the root `CLAUDE.md` first.
 
 Stack: React 18, react-router 6, Vite, Vitest + Testing Library, supabase-js for sign-in. Static host with the CSP in `web/vercel.json`.
-Layout: `src/api/` (typed client: `real.ts`, `mock.ts`, `types.ts`, `errors.ts`), `src/auth/client.ts`, `src/components/`, `src/App.tsx`, `src/styles.css`.
+Layout: `src/api/` (typed client: `real.ts`, `mock.ts`, `types.ts`, `errors.ts`), `src/auth/client.ts`, `src/components/`, `src/App.tsx` (sidebar shell), `src/chat.tsx` (chats kept for the tab), `src/styles.css`.
+Design: `DESIGN.md` in this folder. Tokens live once at the top of `src/styles.css`.
 
 ## Run (from `web/`)
 - `npm run dev:mock` (fake data, no backend), `npm run dev` (real).

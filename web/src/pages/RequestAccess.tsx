@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import type { Api } from "../api";
+import { AuthBrand } from "./SignIn";
 import { ErrorNotice } from "../components/ErrorNotice";
 
 export const RECEIVED_MESSAGE = "An administrator will review it and, if approved, send you an invite.";
@@ -84,7 +85,8 @@ export function RequestAccess({ api }: { api: Api }) {
   if (done)
     return (
       <main className="signin" id="main">
-        <h1>Request access</h1>
+        <AuthBrand />
+      <h1>Request access</h1>
         <div className="notice notice-success stack" role="status" tabIndex={-1} ref={doneRef}>
           <p className="notice-title">Request received</p>
           <p>{RECEIVED_MESSAGE}</p>
@@ -98,6 +100,7 @@ export function RequestAccess({ api }: { api: Api }) {
 
   return (
     <main className="signin" id="main">
+      <AuthBrand />
       <h1>Request access</h1>
       <p>
         Atlas is invite-only. Tell us who you are and an admin will review your request. Sending this form does not create an

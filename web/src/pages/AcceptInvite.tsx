@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { ApiError, describeError, type Api } from "../api";
 import type { AuthClient, Session } from "../auth/client";
 import { ErrorNotice } from "../components/ErrorNotice";
-import { SignIn } from "./SignIn";
+import { AuthBrand, SignIn } from "./SignIn";
 
 const STASH = "atlas-invite-token";
 const MAX_TOKEN = 200;
@@ -97,6 +97,7 @@ export function AcceptInvite({
   const status = error instanceof ApiError ? error.status : 0;
   return (
     <main className="signin" id="main">
+      <AuthBrand />
       <h1>Accept your invite</h1>
       <p>
         Two steps: sign in with the email address your admin invited, then enter the invite token. If you have no password yet,

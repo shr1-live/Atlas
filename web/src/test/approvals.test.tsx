@@ -132,6 +132,56 @@ describe("Approvals", () => {
     expect(screen.getByText("Sam Lee")).toBeInTheDocument();
   });
 
+  it("shows Waiting for their manager instead of buttons when the API says the caller cannot decide", async () => {
+    renderApp({
+      email: "priya@example.com",
+      route: "/approvals",
+      api: (b) => ({
+        ...b,
+        core: {
+          ...b.core,
+          listRequests: async (...a: Parameters<typeof b.core.listRequests>) => {
+            const page = await b.core.listRequests(...a);
+            return { ...page, items: page.items.map((r) => ({ ...r, can_decide: r.id !== "r1" })) };
+          },
+        },
+      }),
+    });
+    await screen.findByText("Sam Lee");
+    expect(screen.getByText("Waiting for their manager to decide.")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Approve" })).toHaveLength(1); // only Ana's request
+    expect(screen.getAllByRole("button", { name: "Reject" })).toHaveLength(1);
+  });
+
+  it("still shows the buttons when an older API leaves can_decide out", async () => {
+    renderApp({
+      email: "priya@example.com",
+      route: "/approvals",
+      api: (b) => ({
+        ...b,
+        core: {
+          ...b.core,
+          listRequests: async (...a: Parameters<typeof b.core.listRequests>) => {
+            const page = await b.core.listRequests(...a);
+            return {
+              ...page,
+              items: page.items.map(({ can_decide: _c, ...r }) => r),
+            };
+          },
+        },
+      }),
+    });
+    await screen.findByText("Sam Lee");
+    expect(screen.getAllByRole("button", { name: "Approve" })).toHaveLength(2);
+    expect(screen.queryByText("Waiting for their manager to decide.")).not.toBeInTheDocument();
+  });
+
+  it("an admin who is not the manager sees who decides, with no buttons (mock sets can_decide)", async () => {
+    renderApp({ email: "admin@example.com", route: "/approvals" });
+    expect(await screen.findAllByText("Waiting for their manager to decide.")).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
+  });
+
   it("switches between waiting and decided requests", async () => {
     renderApp({ email: "priya@example.com", route: "/approvals" });
     await screen.findByText("Sam Lee");
