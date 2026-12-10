@@ -1,0 +1,37 @@
+flowchart LR
+  subgraph Users["People"]
+    E["Employee"]
+    M["Manager"]
+    A["Admin"]
+  end
+
+  subgraph Clients["Clients"]
+    W["Web app<br/>React 18 + Vite + TS<br/>Vercel"]
+    X["Browser extension<br/>Chrome / Edge MV3"]
+  end
+
+  subgraph Render["Render (free plan)"]
+    C["Core API<br/>.NET 10 minimal APIs + EF Core<br/>leave, people, setup, audit"]
+    AI["AI service<br/>Python 3.12 FastAPI<br/>upload, ask, leave draft"]
+  end
+
+  subgraph Supabase["Supabase (one Postgres)"]
+    AU["Auth<br/>sign-in, JWT (ES256)"]
+    CS[("schema core<br/>users, leave, audit")]
+    AS[("schema ai<br/>documents, chunks<br/>pgvector")]
+  end
+
+  G["Gemini<br/>(optional writer)"]
+
+  E & M & A --> W
+  E --> X
+  W -- "sign in" --> AU
+  X -- "sign in" --> AU
+  W -- "JWT" --> C
+  W -- "JWT" --> AI
+  X -- "JWT" --> AI
+  C --> CS
+  AI --> AS
+  AI -- "GET /me with the caller's own JWT<br/>role + departments" --> C
+  AI -- "3 read-only leave routes" --> C
+  AI -. "synthetic text only" .-> G

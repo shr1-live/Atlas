@@ -1,0 +1,17 @@
+flowchart LR
+  subgraph AIdev["AI-assisted development"]
+    O["Owner<br/>decides scope, merges"]
+    CL["Claude Code<br/>main session"]
+    WK["Worker agents<br/>one ticket, own worktree"]
+    RV["Reviewers<br/>code, security, QA"]
+  end
+  F["feature branch<br/>wave/name"] --> D["develop01"] --> MN["main"]
+  CL --> WK --> F
+  RV -- "read the diff before push" --> F
+  O -- "merges" --> D
+  O -- "promotes (release)" --> MN
+  F -. "CI: tests, eval gate,<br/>gitleaks, CodeQL, Sonar" .-> CI(("checks"))
+  MN --> V["Vercel<br/>web"]
+  MN --> R["Render<br/>Core API + AI service"]
+  MN --> T["Tag vX.Y.Z<br/>+ CHANGELOG + Release"]
+  V & R --> L["Live check<br/>health, bundle, sign-in, ask"]

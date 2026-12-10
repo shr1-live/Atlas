@@ -3,6 +3,9 @@
 Versions follow `vMAJOR.MINOR.PATCH`. Below `v1.0.0` means working but not finished.
 Each version is a git tag on `main`: https://github.com/shr1-live/Atlas/tags
 
+## Unreleased
+- Showcase folder `docs/showcase/`: a 17-slide deck, a Gamma outline, 5 architecture and flow diagrams, 25 live screenshots, a plan-vs-done count (about 78% of the planned scope) and a project summary. The narrated demo video and the Figma design are linked from its README.
+
 ## v0.5.1 (next, in the open pull request from `wave/security-fix`)
 - Security: `Microsoft.Bcl.Cryptography` raised from 10.0.2 to 10.0.16 in the Core API (high severity, GHSA-jhxf-6qff-p2jg). `dotnet list package --vulnerable` now reports none.
 
