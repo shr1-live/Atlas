@@ -205,9 +205,15 @@ class PatchBody(BaseModel):
     action: str = Field(pattern=r"^(flag|clear)$")
 
 
-def _public(d: DocRecord, admin: bool) -> dict:
+NON_ADMIN_UPLOADS_PER_MINUTE = 5
+NON_ADMIN_MAX_DOCUMENTS = 20
+
+
+def _public(d: DocRecord, admin: bool, caller_id: str | None = None) -> dict:
     out = {"id": d.id, "title": d.title, "department": d.department, "visibility": d.visibility,
-           "status": d.status, "chunk_count": d.chunk_count, "created_at": d.created_at}
+           "status": d.status, "chunk_count": d.chunk_count, "created_at": d.created_at,
+           # true when the caller uploaded it (they may remove it); never reveals who else did
+           "mine": caller_id is not None and d.uploaded_by == caller_id}
     if admin:
         out["flag_reasons"] = list(d.flag_reasons)
     return out
@@ -369,7 +375,7 @@ def create_app(svc: Services) -> FastAPI:
         docs = svc.store.list_all()
         if not c.is_admin:
             docs = [d for d in docs if visible_to(d, scope)]
-        return [_public(d, c.is_admin) for d in docs]
+        return [_public(d, c.is_admin, c.user_id) for d in docs]
 
     @app.post("/v1/documents", status_code=201)
     async def upload(request: Request, c: Caller = Depends(caller_of)):
@@ -403,6 +409,13 @@ def create_app(svc: Services) -> FastAPI:
                 raise ApiError(403, "forbidden", "You can only add documents to your own department.")
             if visibility != "department":
                 raise ApiError(403, "forbidden", "Only an admin can share a document with the whole company.")
+            # Free-tier storage: a non-admin gets a small upload rate and a cap on their own documents.
+            limited(c, "uploads", NON_ADMIN_UPLOADS_PER_MINUTE)
+            owned = await run_in_threadpool(
+                lambda: sum(1 for d in svc.store.list_all() if d.uploaded_by == c.user_id))
+            if owned >= NON_ADMIN_MAX_DOCUMENTS:
+                raise ApiError(413, "too_many_documents",
+                               f"You can keep up to {NON_ADMIN_MAX_DOCUMENTS} documents. Remove one first.")
         sha = hashlib.sha256(data).hexdigest()
         if await run_in_threadpool(svc.store.find_sha, sha) is not None:   # a database call: keep it off the event loop
             raise ApiError(409, "duplicate_document", "This file is already uploaded.")
@@ -423,7 +436,8 @@ def create_app(svc: Services) -> FastAPI:
                         detail=",".join(reasons) or None)
         request.state.log["outcome"] = "flagged" if reasons else "created"
         return {"id": rec.id, "title": rec.title, "chunks": rec.chunk_count, "status": status,
-                "flag_reasons": reasons,
+                # which scanner rule fired is for admins only (it would be a guide for rewording around it)
+                "flag_reasons": reasons if c.is_admin else [],
                 "warning": "Flagged for review: excluded from answers until cleared."
                 if reasons else None}
 
@@ -433,7 +447,7 @@ def create_app(svc: Services) -> FastAPI:
         d = svc.store.get(_doc_id(doc_id))
         if d is None or (not c.is_admin and not visible_to(d, AccessScope(c.departments, s.org_id))):
             raise ApiError(404, "not_found", "Document not found.")
-        out = _public(d, c.is_admin)
+        out = _public(d, c.is_admin, c.user_id)
         out["passages"] = [{"n": i, "text": t} for i, t in enumerate(d.passages, start=1)]
         return out
 
@@ -444,7 +458,8 @@ def create_app(svc: Services) -> FastAPI:
         if not c.is_admin:
             # A non-admin may remove only what they uploaded; anything else looks like it does not exist.
             d = svc.store.get(did)
-            if d is None or d.uploaded_by != c.user_id:
+            # a flagged upload stays until an admin has looked at it
+            if d is None or d.uploaded_by != c.user_id or d.status != "ready":
                 raise ApiError(404, "not_found", "Document not found.")
         if not svc.store.delete(did):
             raise ApiError(404, "not_found", "Document not found.")
