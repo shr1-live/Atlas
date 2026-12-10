@@ -3,7 +3,10 @@
 Versions follow `vMAJOR.MINOR.PATCH`. Below `v1.0.0` means working but not finished.
 Each version is a git tag on `main`: https://github.com/shr1-live/Atlas/tags
 
-## v0.4.1 (next, in the open pull request)
+## v0.4.2 (next, in the open pull request)
+- Security: `Microsoft.Bcl.Cryptography` raised from 10.0.2 to 10.0.16 in the Core API (high severity, GHSA-jhxf-6qff-p2jg). `dotnet list package --vulnerable` now reports none.
+
+## v0.4.1 (10 Dec 2026, `326310c`)
 - A duplicate upload now shows the heading "Already uploaded" instead of "Something went wrong".
 - Added this changelog.
 
