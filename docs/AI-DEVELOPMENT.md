@@ -70,6 +70,10 @@ Rule: log each AI failure on the day it is found. Each row names a concrete chan
 | 2026-12-01 | `create_app_from_env()` builds the service with no model, so a deployed service would answer extractively even with a Gemini key; the cap, fallback and citation code only run in tests | Reading `service/main.py` while writing the W5 D3 page | Not fixed. Recorded as W5-X3 in `evidence/w5d4.md` | B-142 |
 | 2026-12-01 | RUNBOOK, QA and EVALS still said no service can be started, no test has run and the eval runner does not exist, after those were built | Running the documented commands for the W5 D4 runbook check | Drift recorded in `evidence/w5d4.md`; those three files were not rewritten in this ticket | A-130 |
 
+| 2026-12-10 | I moved a helper agent's work into the main workspace and removed its worktree while the agent was still saving. Its Documents page rebuild was lost and the commit had the old page | A screenshot of the Documents page showed no drop zone or search box; `git show --stat` listed no `Documents.tsx` | The page was rebuilt by a second agent. Rule for me: wait for every helper agent to finish and check the file list before moving or committing | UX-2 |
+| 2026-12-10 | I told the owner the live web app was still the old build, because I searched the served file with a wrong pattern. The fix was in it | Searching again for the exact minified text (`replace(/\/api\/v1$/i,...)`) | Corrected in chat the same day. Rule for me: prove "not deployed" with the Vercel status of the commit, not with one search | UX-4 |
+| 2026-12-10 | I called the first UX screenshot run a pass, but every screenshot showed the sign-in page (the demo session was lost on each page load) | Opening the screenshots instead of reading only the "no overflow" lines | Script changed to click the menu links so the session stays. Rule for me: open the images before saying a visual check passed | UX-4 |
+
 Sources: the 2026-11-27 rows come from section 6 of the status report `CAPSTONE-STATUS-REPORT.md` (training repo `FDE-Learning-Tracker-api`, docs folder). The 2026-11-30 rows come from the work session that day.
 
 ## 6. Patterns so far
