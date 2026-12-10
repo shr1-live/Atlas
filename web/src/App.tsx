@@ -56,8 +56,8 @@ function readTheme(): ThemeChoice {
 }
 
 /** Role-based navigation hides what a role cannot do. The API is still the real guard. */
-export function navFor(me: Me): { to: string; label: string }[] {
-  const items = [
+export function navFor(me: Me): { to: string; label: string; group?: "admin" }[] {
+  const items: { to: string; label: string; group?: "admin" }[] = [
     { to: "/ask", label: "Ask" },
     { to: "/requests", label: "My requests" },
     { to: "/calendar", label: "Team calendar" },
@@ -65,8 +65,8 @@ export function navFor(me: Me): { to: string; label: string }[] {
   if (me.role === "manager" || me.role === "admin") items.push({ to: "/approvals", label: "Approvals" });
   if (me.role === "admin") {
     items.push({ to: "/documents", label: "Documents" });
-    items.push({ to: "/admin/users", label: "Users" });
-    items.push({ to: "/admin/audit", label: "Audit log" });
+    items.push({ to: "/admin/users", label: "Users", group: "admin" });
+    items.push({ to: "/admin/audit", label: "Audit log", group: "admin" });
   }
   return items;
 }
@@ -160,11 +160,29 @@ function Shell({ auth, api, session }: { auth: AuthClient; api: Api; session: Se
         <div id="site-menu" className="site-menu" hidden={narrow && !menuOpen}>
           <nav aria-label="Main">
             <ul className="nav">
-              {navFor(me).map((n) => (
-                <li key={n.to}>
-                  <NavLink to={n.to}>{n.label}</NavLink>
+              {navFor(me)
+                .filter((n) => !n.group)
+                .map((n) => (
+                  <li key={n.to}>
+                    <NavLink to={n.to}>{n.label}</NavLink>
+                  </li>
+                ))}
+              {navFor(me).some((n) => n.group === "admin") && (
+                <li className="nav-group">
+                  <span id="nav-admin-label" className="nav-label">
+                    Admin
+                  </span>
+                  <ul className="nav" aria-labelledby="nav-admin-label">
+                    {navFor(me)
+                      .filter((n) => n.group === "admin")
+                      .map((n) => (
+                        <li key={n.to}>
+                          <NavLink to={n.to}>{n.label}</NavLink>
+                        </li>
+                      ))}
+                  </ul>
                 </li>
-              ))}
+              )}
             </ul>
           </nav>
           <div className="tools">

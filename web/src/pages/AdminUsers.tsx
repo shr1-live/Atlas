@@ -200,6 +200,9 @@ export function AdminUsers() {
   return (
     <main id="main" className="lv-page">
       <h1>Users</h1>
+      <p className="muted page-lead">
+        Invite people, approve access requests and set roles. Everyone you add can ask questions as soon as documents exist.
+      </p>
 
       <section aria-labelledby="invite-h" className="card">
         <h2 id="invite-h">Invite a person</h2>

@@ -256,7 +256,9 @@ export function Documents() {
           {notice.startsWith("Uploaded") && !notice.includes("Flagged") && (
             <>
               {" "}
-              <Link to="/ask">Ask a question about your documents</Link>
+              <Link to="/ask" className="btn btn-primary">
+                Ask a question now
+              </Link>
             </>
           )}
         </p>

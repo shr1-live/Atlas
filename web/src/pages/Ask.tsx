@@ -187,6 +187,11 @@ export function Ask() {
       <p className="muted page-lead">
         Answers come only from documents you can read, with sources. If they do not say, Atlas tells you.
       </p>
+      {me.role !== "admin" && (
+        <p className="muted page-lead">
+          Your admin adds the documents. Ask anything they cover and Atlas answers with sources.
+        </p>
+      )}
       <form onSubmit={submit} className="card stack ask-form" noValidate>
         <label className="field">
           <span>Ask about your documents</span>
@@ -279,10 +284,12 @@ export function Ask() {
             <p>I could not find this in the documents you can read, so I will not guess.</p>
             <p className="muted">{(REFUSALS[state.resp.reason ?? ""] ?? REFUSALS.no_evidence).line}</p>
             <p className="muted small">Try asking it another way, or ask your manager or HR directly.</p>
-            {me.role === "admin" && (
+            {me.role === "admin" ? (
               <p className="small">
                 Admins can <Link to="/documents">add documents</Link> that cover this.
               </p>
+            ) : (
+              <p className="small">If you expected an answer, ask your admin to add the document.</p>
             )}
           </div>
         )}
