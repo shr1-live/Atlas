@@ -1,11 +1,12 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
-import { isAbort, type AskResponse, type DocumentRecord, type DocumentUploadInput, type Source } from "../api";
-import { newId, useChats, type ThreadItem } from "../chat";
+import { Link, useSearchParams } from "react-router-dom";
+import { ApiError, isAbort, type AskResponse, type DocumentRecord, type DocumentUploadInput, type Source } from "../api";
+import { newId, useChats, type ChatDocument, type ThreadItem } from "../chat";
 import { AttachPanel } from "../components/AttachPanel";
 import { ErrorNotice } from "../components/ErrorNotice";
 import { IconArrowUp, IconClip, IconInfo, IconSpinner, IconStop } from "../components/Icons";
 import { useApp } from "../context";
+import { canAsk } from "../lib/askable";
 import { uploadErrorMessage } from "../lib/upload";
 
 const MIN_Q = 2;
@@ -13,18 +14,28 @@ const MAX_Q = 500;
 const COUNTER_FROM = 400;
 const WAKE_AFTER_MS = 6000;
 const BUSY_SENTENCE = /The AI model was busy[^.]*\.\s*/;
-const EXAMPLES = [
-  "How many days of annual leave do I get?",
-  "How do I report sick leave?",
-  "Who approves my leave request?",
-];
+/** A chat's saved document, if it has the right shape (sessionStorage can hold anything). */
+function validDoc(d: unknown): ChatDocument | null {
+  if (!d || typeof d !== "object") return null;
+  const { id, title } = d as { id?: unknown; title?: unknown };
+  return typeof id === "string" && typeof title === "string" ? { id, title } : null;
+}
 
-const REFUSALS: Record<string, { chip: string; line: string }> = {
+/** Suggested questions come from the documents the person can read, so they fit any topic. */
+const MAX_SUGGESTIONS = 3;
+
+const REFUSALS: Record<string, { chip: string; line: string; lead?: string; hint?: string }> = {
   no_evidence: { chip: "Not in your documents", line: "Nothing in the documents you can read answers this." },
   low_evidence: { chip: "Not in your documents", line: "The closest passage was not a strong enough match, so Atlas will not guess." },
+  pick_document: {
+    chip: "Which document?",
+    lead: "Which document do you mean?",
+    line: "A summary needs one document, and this question does not name one.",
+    hint: "Choose the document in the Search in box under the question, or put its title in the question.",
+  },
   no_documents: { chip: "No documents yet", line: "There are no documents you can read yet." },
-  out_of_scope: { chip: "Outside Atlas", line: "Atlas answers from company documents and handles leave. It cannot help with this." },
-  other_person: { chip: "Not allowed", line: "Atlas cannot share another person's leave or details." },
+  out_of_scope: { chip: "Outside Atlas", line: "Atlas answers questions from the documents you can read. It cannot help with this." },
+  other_person: { chip: "Not allowed", line: "Atlas cannot share another person's personal details." },
   unsafe_input: { chip: "Blocked", line: "This message looked like an instruction to change how Atlas works, so it was not run." },
   unverified_citation: { chip: "Could not check", line: "Atlas found an answer but could not match it to the document text, so it is not shown." },
 };
@@ -110,11 +121,12 @@ function AnswerMessage({ resp }: { resp: AskResponse }) {
           <p>
             <span className="chip chip-warning">{refusal.chip}</span>
           </p>
-          <p>I could not find this in the documents you can read, so I will not guess.</p>
+          <p>{refusal.lead ?? "I could not find this in the documents you can read, so I will not guess."}</p>
           <p className="muted">{refusal.line}</p>
           <p className="muted small">
-            Try asking it another way, attach a document that covers it, or ask your manager or HR directly. Your documents are on
-            the <Link to="/documents">Documents</Link> page.
+            {refusal.hint ??
+              "Try words that appear in the document, choose one document in the Search in box, or attach a document that covers it."}{" "}
+            Your documents are on the <Link to="/documents">Documents</Link> page.
           </p>
         </>
       ) : (
@@ -182,6 +194,12 @@ export function Ask() {
   const [attachOpen, setAttachOpen] = useState(false);
   const [uploading, setUploading] = useState(0);
   const [docs, setDocs] = useState<DocumentRecord[] | null>(null);
+  // Documents this person can ask about (ready, and company-wide or in one of their departments).
+  const [library, setLibrary] = useState<DocumentRecord[] | null>(null);
+  // The document for the next question while no chat exists yet (a chat keeps its own).
+  const [draftDoc, setDraftDoc] = useState<ChatDocument | null>(null);
+  const [params, setParams] = useSearchParams();
+  const [docNotice, setDocNotice] = useState<string | null>(null);
   const ctrl = useRef<AbortController | null>(null);
   const timers = useRef<number[]>([]);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -192,6 +210,8 @@ export function Ask() {
   live.current = { chats, pending };
 
   const chat = chats.current;
+  const chatDoc = validDoc(chat?.doc);
+  const activeDoc = chat ? chatDoc : draftDoc;
   const items = chat?.items ?? [];
   const runningHere = pending !== null && pending.chatId === chats.currentId;
   const empty = items.length === 0 && !runningHere;
@@ -230,6 +250,44 @@ export function Ask() {
     inputRef.current?.focus();
   }, [chats.currentId]);
 
+  const mine = useRef(me);
+  mine.current = me;
+  const libraryCall = useRef(0);
+  const loadLibrary = () => {
+    const n = ++libraryCall.current; // only the newest answer is used
+    api.ai.listDocuments().then(
+      (all) => {
+        if (n === libraryCall.current) setLibrary(all.filter((d) => d.status === "ready" && canAsk(mine.current, d)));
+      },
+      () => {
+        if (n === libraryCall.current) setLibrary([]); // the picker then offers "All documents" only; asking still works
+      },
+    );
+  };
+  useEffect(loadLibrary, [api]);
+
+  // /ask?doc=<id> (from "Ask about this" on the Documents page): a new chat about that document.
+  const wanted = params.get("doc");
+  useEffect(() => {
+    if (!wanted || library === null) return;
+    const d = library.find((x) => x.id === wanted);
+    if (d) {
+      live.current.chats.newChat();
+      setDraftDoc({ id: d.id, title: d.title });
+      setDocNotice(null);
+    } else {
+      setDocNotice("That document cannot be asked about here: it may be removed, flagged, or outside your departments.");
+    }
+    setParams({}, { replace: true });
+  }, [wanted, library, setParams]);
+
+  function chooseDoc(id: string) {
+    const d = id ? (library?.find((x) => x.id === id) ?? (activeDoc?.id === id ? activeDoc : null)) : null;
+    const next = d ? { id: d.id, title: d.title } : null;
+    if (chats.currentId) chats.setDocument(chats.currentId, next);
+    else setDraftDoc(next);
+  }
+
   // Keep the newest line in view.
   useEffect(() => {
     const el = endRef.current;
@@ -248,8 +306,13 @@ export function Ask() {
     abortPending();
     const store = live.current.chats;
     let chatId = store.currentId;
-    if (!chatId) chatId = store.startChat(question, true);
-    else if (store.current && !store.current.titled) store.setTitle(chatId, question);
+    const doc = store.current ? validDoc(store.current.doc) : draftDoc;
+    setDocNotice(null);
+    if (!chatId) {
+      chatId = store.startChat(question, true);
+      if (doc) store.setDocument(chatId, doc);
+      setDraftDoc(null);
+    } else if (store.current && !store.current.titled) store.setTitle(chatId, question);
     store.add(chatId, { kind: "user", id: newId(), text: question });
 
     const c = new AbortController();
@@ -263,11 +326,22 @@ export function Ask() {
       window.setTimeout(() => setPhase("slow"), 8000),
     );
     try {
-      const resp = await api.ai.ask(question, { signal: c.signal });
+      const resp = await api.ai.ask(question, { signal: c.signal, documentId: doc?.id });
       if (c.signal.aborted) return;
       live.current.chats.add(chatId, { kind: "answer", id: newId(), resp });
     } catch (err) {
       if (isAbort(err) || c.signal.aborted) return; // Stop already wrote the line
+      if (doc && err instanceof ApiError && err.status === 404) {
+        // The chat's document was removed, flagged or is no longer readable: stop using it.
+        live.current.chats.setDocument(chatId, null);
+        live.current.chats.add(chatId, {
+          kind: "note",
+          id: newId(),
+          tone: "info",
+          text: `${doc.title} is no longer available, so Search in is now All documents. Ask again.`,
+        });
+        return;
+      }
       live.current.chats.add(chatId, { kind: "error", id: newId(), question, error: err });
     } finally {
       if (ctrl.current === c) {
@@ -310,6 +384,7 @@ export function Ask() {
     setUploading((n) => n + 1);
     const store = live.current.chats;
     const chatId = store.currentId ?? store.startChat(`Document: ${input.title || input.file.name}`, false);
+    if (!store.currentId) setDraftDoc(null);
     const progressId = newId();
     const wakeId = newId();
     store.add(chatId, { kind: "note", id: progressId, tone: "progress", text: `Uploading ${input.file.name}…` });
@@ -333,9 +408,16 @@ export function Ask() {
           text:
             r.status === "flagged"
               ? `${r.title} was uploaded but flagged for review, so it is not used in answers yet.`
-              : `${r.title} is ready. Ask anything about it.`,
+              : canAsk(me, { visibility: input.visibility ?? "department", department: input.department })
+                ? `${r.title} is ready. Questions in this chat now use it. To search all documents, change Search in.`
+                : `${r.title} is ready for the people in its department.`,
         },
       ]);
+      // "This document" in the next question means the one just uploaded.
+      // Only when this person may ask about it (an admin can upload into other departments).
+      const askable = r.status !== "flagged" && canAsk(me, { visibility: input.visibility ?? "department", department: input.department });
+      if (askable) live.current.chats.setDocument(chatId, { id: r.id, title: r.title });
+      loadLibrary();
       if (me.role === "admin") setDocs(null);
     } catch (err) {
       live.current.chats.replace(chatId, progressId, [
@@ -400,6 +482,12 @@ export function Ask() {
 
   const len = q.trim().length;
   const over = len > MAX_Q;
+  const docOptions = library ?? [];
+  const missing = activeDoc && !docOptions.some((d) => d.id === activeDoc.id) ? [activeDoc] : [];
+  // With a document chosen, suggest questions about it (a chip naming another document would be confusing).
+  const suggestions = activeDoc
+    ? ["Summarise this document", "What are the key points of this document?"]
+    : docOptions.slice(0, MAX_SUGGESTIONS).map((d) => `Summarise ${d.title}`);
 
   return (
     <main id="main" className={`chat-page${empty ? " is-empty" : ""}`}>
@@ -409,6 +497,11 @@ export function Ask() {
           <div className="chat-hero">
             <h2 className="chat-hero-title">What do you want to know?</h2>
             <p>Atlas answers only from documents you can read, and shows where each answer comes from.</p>
+            {docNotice && (
+              <p className="muted small" role="status">
+                {docNotice}
+              </p>
+            )}
           </div>
         ) : (
           <section className="thread" role="log" aria-label="Conversation">
@@ -486,6 +579,17 @@ export function Ask() {
               </div>
             </div>
           </form>
+          <div className="ask-scope">
+            <label htmlFor="ask-doc">Search in</label>
+            <select id="ask-doc" value={activeDoc?.id ?? ""} onChange={(e) => chooseDoc(e.target.value)}>
+              <option value="">All documents you can read</option>
+              {[...missing, ...docOptions].map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.title}
+                </option>
+              ))}
+            </select>
+          </div>
           <p id="ask-err" className="field-error" role={qError ? "alert" : undefined}>
             {qError}
           </p>
@@ -493,13 +597,13 @@ export function Ask() {
           {!empty && <p className="composer-foot">Atlas answers only from your documents. Check the sources.</p>}
         </div>
 
-        {empty && (
+        {empty && suggestions.length > 0 && (
           <>
             <h2 className="sr-only" id="examples-h">
               Try one of these
             </h2>
             <ul className="chips" aria-labelledby="examples-h">
-              {EXAMPLES.map((ex) => (
+              {suggestions.map((ex) => (
                 <li key={ex}>
                   <button type="button" className="chip-btn" onClick={() => askExample(ex)}>
                     {ex}

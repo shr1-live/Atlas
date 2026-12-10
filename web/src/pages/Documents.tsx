@@ -3,6 +3,7 @@ import type { DocumentRecord } from "../api";
 import { Link } from "react-router-dom";
 import { ErrorNotice } from "../components/ErrorNotice";
 import { useApp } from "../context";
+import { canAsk } from "../lib/askable";
 import { formatDate, formatSize } from "../lib/format";
 import { ACCEPT, ALLOWED_TEXT, uploadDepartments, uploadErrorMessage, validateUpload } from "../lib/upload";
 import "../documents.css";
@@ -316,8 +317,18 @@ export function Documents() {
                     {doc.status === "flagged" && doc.flag_reasons && doc.flag_reasons.length > 0 && (
                       <p className="muted small">Review reasons: {doc.flag_reasons.join(", ")}</p>
                     )}
-                    {(isAdmin || doc.mine) && (
+                    {((doc.status === "ready" && canAsk(me, doc)) || isAdmin || doc.mine) && (
                     <div className="document-actions">
+                      {doc.status === "ready" && canAsk(me, doc) && (
+                        <Link
+                          className="btn btn-small"
+                          to={`/ask?doc=${encodeURIComponent(doc.id)}`}
+                          aria-label={`Ask about ${doc.title}`}
+                        >
+                          Ask about this
+                        </Link>
+                      )}
+                      {(isAdmin || doc.mine) && (
                       <button
                         type="button"
                         className="btn btn-small btn-danger"
@@ -327,6 +338,7 @@ export function Documents() {
                       >
                         {removing === doc.id ? "Removing" : "Remove"}
                       </button>
+                      )}
                     </div>
                     )}
                   </li>

@@ -167,6 +167,8 @@ class _Middleware:
 class AskBody(BaseModel):
     # Unknown fields (for example "departments" or "role") are ignored, never used.
     question: str = Field(min_length=2, max_length=500)
+    # Optional: answer from this one document only. The caller must be able to read it (404 otherwise).
+    document_id: str | None = Field(default=None, max_length=64)
 
 
 class LeaveDraftBody(BaseModel):
@@ -324,7 +326,13 @@ def create_app(svc: Services) -> FastAPI:
         if wait is not None:
             raise ApiError(429, "rate_limited", "Too many questions. Try again soon.",
                            headers={"Retry-After": str(int(wait) + 1)})
-        out = pipeline.run(question, c)
+        document = None
+        if body.document_id is not None:
+            # Same answer for "does not exist", "flagged" and "not yours to read": 404, nothing leaks.
+            document = svc.store.get(_doc_id(body.document_id))
+            if document is None or not visible_to(document, AccessScope(c.departments, s.org_id)):
+                raise ApiError(404, "not_found", "Document not found.")
+        out = pipeline.run(question, c, document)
         request.state.log.update(
             outcome="refused" if out.refused else "answered", generator=out.generator,
             fallback_reason=out.fallback_reason, hits=out.hits,

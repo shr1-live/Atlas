@@ -395,6 +395,9 @@ input[type="checkbox"] { width: 20px; height: 20px; flex: none; }
 .composer .icon-btn:hover:not(:disabled), .composer .icon-btn[aria-expanded="true"] { background: var(--surface-2); }
 .composer-foot { text-align: center; margin: var(--s-2) 0 0; font-size: var(--fs-caption); color: var(--text-3); }
 .composer-wrap .field-error { padding: 0 var(--s-5); }
+/* "Search in": all documents, or the one document a chat asks about */
+.ask-scope { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2); margin: var(--s-2) var(--s-5) 0; font-size: var(--fs-caption); color: var(--text-2); }
+.ask-scope select { width: auto; flex: 1 1 12rem; min-width: 0; max-width: 100%; }
 
 /* Attach panel */
 .attach-panel { margin-top: var(--s-2); padding: var(--s-5); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); box-shadow: var(--shadow-float); display: grid; gap: var(--s-3); max-height: 60vh; overflow-y: auto; }
