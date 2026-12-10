@@ -70,7 +70,13 @@ class KnowledgeStore(Protocol):
     def delete(self, doc_id: str) -> bool: ...
     def find_sha(self, sha256: str) -> DocRecord | None: ...
     def set_status(self, doc_id: str, status: str, reasons: list[str]) -> None: ...
-    def search(self, question: str, k: int, scope: AccessScope) -> list[Hit]: ...
+    def readable_titles(self, scope: AccessScope) -> list[tuple[str, str]]:
+        """(id, title) of every document the scope may read. Titles only: no passages are loaded."""
+        ...
+
+    def search(self, question: str, k: int, scope: AccessScope, document_id: str | None = None) -> list[Hit]:
+        """`document_id` limits the search to that one document (the access rule still applies)."""
+        ...
 
 
 _WORD = re.compile(r"[a-z0-9]+")
@@ -112,11 +118,15 @@ class InMemoryStore:
         d = self._docs[doc_id]
         d.status, d.flag_reasons = status, list(reasons)
 
-    def search(self, question: str, k: int, scope: AccessScope) -> list[Hit]:
+    def readable_titles(self, scope: AccessScope) -> list[tuple[str, str]]:
+        return [(d.id, d.title) for d in self.list_all() if visible_to(d, scope)]
+
+    def search(self, question: str, k: int, scope: AccessScope, document_id: str | None = None) -> list[Hit]:
         q = _terms(question)
         if not q:
             return []
-        pool = [(d, p, _terms(p)) for d in self._docs.values() if visible_to(d, scope)
+        pool = [(d, p, _terms(p)) for d in self._docs.values()
+                if visible_to(d, scope) and (document_id is None or d.id == document_id)
                 for p in d.passages]            # access filter inside the query
         n = max(1, len(pool))
         df = {t: sum(1 for _, _, pt in pool if t in pt) for t in q}
@@ -160,6 +170,9 @@ class VectorLabRetriever:
     def __init__(self, lab, mode: str = "semantic"):
         self._lab, self._mode = lab, mode
 
-    def search(self, question: str, k: int, scope: AccessScope) -> list[Hit]:
+    def search(self, question: str, k: int, scope: AccessScope, document_id: str | None = None) -> list[Hit]:
+        # The lab filter has no document field, so one-document search filters the hits afterwards
+        # (fewer than k may come back). The access filter itself still runs inside the query.
         hits, _ = self._lab.search(question, mode=self._mode, k=k, flt=vector_lab_filter(scope))
-        return [Hit(h.doc_id, h.title, h.text, float(h.score)) for h in hits]
+        return [Hit(h.doc_id, h.title, h.text, float(h.score)) for h in hits
+                if document_id is None or h.doc_id == document_id]
