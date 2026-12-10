@@ -1,0 +1,5 @@
+# Tests of the AI service, in addition to requirements-service.txt. A scratch Postgres 16 with pgvector without Docker.
+# The pg tests skip when pgserver is missing. Never install this on a server.
+pytest
+pgserver==0.1.4
+pyflakes==4.1.0

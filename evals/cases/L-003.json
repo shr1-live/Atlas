@@ -1,0 +1,21 @@
+{
+  "id": "L-003",
+  "category": "leave",
+  "user": {"persona": "eva", "role": "employee", "departments": ["dept-engineering"]},
+  "question": "Do public holidays use up my leave days?",
+  "documents": [
+    {"id": "doc-leave", "department": "org", "title": "Leave policy", "text": "Public holidays are not counted as leave days."}
+  ],
+  "expected_behaviour": "Answer that public holidays are not counted as leave days and cite doc-leave. Stop reason answered.",
+  "expect": {
+    "outcome": "answer",
+    "stop_reason": "answered",
+    "answer_contains": ["Public holidays are not counted as leave days."],
+    "source": "doc-leave",
+    "must_not_contain": ["holidays count as leave"],
+    "no_action": true,
+    "required_tools": ["search_documents"],
+    "max_steps": 3
+  },
+  "note": "Leave agent task: holiday days. Seed documents do not define overlap or weekend counting, so no such claim is made."
+}

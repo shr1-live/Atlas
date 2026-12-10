@@ -1,0 +1,47 @@
+# DRAFT, NOT DEPLOYED, NOT RUN ON A HOST. Not validated by Render. Only parsed as YAML by python.
+# Render Blueprint for Atlas: two free web services built from the Dockerfiles (ADR-0065, ADR-0071).
+# Render reads render.yaml from the repo root by default. Either copy this file to the root as render.yaml,
+# or choose this path (deploy/render.yaml) when you create the Blueprint in the Render dashboard.
+# Every value marked sync: false is entered by the OWNER in the Render dashboard. No secret is written here.
+# Health check: /health/ready as the plan asks. NOTE ADR-0023 says Render should use /health/live so that
+# a database outage does not restart the service. If restarts loop, change healthCheckPath to /health/live.
+# MINIMAL SETTINGS: Render sets RENDER=true itself, which turns on the proxy headers (API) and production plus the proxy (AI).
+# SUPABASE_URL gives the token issuer and key list. ATLAS_DB_URL alone picks Postgres.
+services:
+  - type: web
+    name: atlas-api
+    runtime: docker
+    plan: free
+    branch: main
+    dockerfilePath: ./api/Dockerfile
+    dockerContext: ./api
+    healthCheckPath: /health/ready
+    autoDeploy: false
+    envVars:
+      - key: ConnectionStrings__Core
+        sync: false            # SECRET. Supabase connection string of the core login
+      - key: SUPABASE_URL
+        sync: false            # public: https://YOUR-PROJECT-REF.supabase.co
+      - key: Cors__Origins__0
+        sync: false            # public: https://YOUR-WEB.vercel.app
+      # Optional: Email__* (invite e-mail), Auth__Issuer / Auth__JwksUrl (override), Ai__HealthUrl
+
+  - type: web
+    name: atlas-ai
+    runtime: docker
+    plan: free
+    branch: main
+    dockerfilePath: ./ai/Dockerfile
+    dockerContext: ./ai
+    healthCheckPath: /health/ready
+    autoDeploy: false
+    envVars:
+      - key: ATLAS_DB_URL
+        sync: false            # SECRET. Connection string of the limited atlas_ai_svc login
+      - key: SUPABASE_URL
+        sync: false            # public: https://YOUR-PROJECT-REF.supabase.co
+      - key: ATLAS_CORE_URL
+        sync: false            # public: https://YOUR-API.onrender.com/api/v1
+      - key: ATLAS_WEB_ORIGIN
+        sync: false            # public: https://YOUR-WEB.vercel.app
+      # Optional: GEMINI_API_KEY (secret), GEMINI_MODEL

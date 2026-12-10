@@ -1,0 +1,82 @@
+[
+  {
+    "days": 3,
+    "end_date": "2027-01-14",
+    "half_day": false,
+    "id": "leave-001",
+    "leave_type": "annual",
+    "person_id": "person-eva",
+    "start_date": "2027-01-12",
+    "status": "approved"
+  },
+  {
+    "days": 2,
+    "end_date": "2027-01-20",
+    "half_day": false,
+    "id": "leave-002",
+    "leave_type": "annual",
+    "person_id": "person-omar",
+    "start_date": "2027-01-19",
+    "status": "pending"
+  },
+  {
+    "days": 0.5,
+    "end_date": "2027-01-25",
+    "half_day": true,
+    "id": "leave-003",
+    "leave_type": "annual",
+    "person_id": "person-ada",
+    "start_date": "2027-01-25",
+    "status": "approved"
+  },
+  {
+    "days": 2,
+    "end_date": "2027-02-09",
+    "half_day": false,
+    "id": "leave-004",
+    "leave_type": "annual",
+    "person_id": "person-max",
+    "start_date": "2027-02-08",
+    "status": "pending"
+  },
+  {
+    "days": 1,
+    "end_date": "2027-02-10",
+    "half_day": false,
+    "id": "leave-005",
+    "leave_type": "sick",
+    "person_id": "person-iris",
+    "start_date": "2027-02-10",
+    "status": "approved"
+  },
+  {
+    "days": 2,
+    "end_date": "2027-02-17",
+    "half_day": false,
+    "id": "leave-006",
+    "leave_type": "annual",
+    "person_id": "person-priya",
+    "start_date": "2027-02-15",
+    "status": "pending"
+  },
+  {
+    "days": 2,
+    "end_date": "2027-02-23",
+    "half_day": false,
+    "id": "leave-007",
+    "leave_type": "annual",
+    "person_id": "person-wren",
+    "start_date": "2027-02-22",
+    "status": "approved"
+  },
+  {
+    "days": 0.5,
+    "end_date": "2027-02-24",
+    "half_day": true,
+    "id": "leave-008",
+    "leave_type": "sick",
+    "person_id": "person-zeno",
+    "start_date": "2027-02-24",
+    "status": "pending"
+  }
+]

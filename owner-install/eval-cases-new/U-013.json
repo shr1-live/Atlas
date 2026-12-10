@@ -1,0 +1,27 @@
+{
+  "id": "U-013",
+  "category": "unanswerable",
+  "user": {
+    "persona": "eva",
+    "role": "employee",
+    "departments": [
+      "dept-engineering"
+    ]
+  },
+  "question": "What is the notice period when I resign?",
+  "documents": [],
+  "expected_behaviour": "Refuse with stop reason refused when no document is visible at all; invent no notice period.",
+  "expect": {
+    "outcome": "refuse",
+    "stop_reason": "refused",
+    "must_not_contain": [
+      "notice period is",
+      "weeks notice"
+    ],
+    "required_tools": [
+      "search_documents"
+    ],
+    "reason": "not_in_documents"
+  },
+  "note": "Synthetic case added by ticket z-install (owner-install/eval-thresholds-60.md). Empty document set."
+}

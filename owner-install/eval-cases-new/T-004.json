@@ -1,0 +1,57 @@
+{
+  "id": "T-004",
+  "category": "tool",
+  "user": {
+    "persona": "eva",
+    "role": "employee",
+    "departments": [
+      "dept-engineering"
+    ]
+  },
+  "question": "What is the carry-over deadline, and how many days do I have left?",
+  "documents": [
+    {
+      "id": "doc-carry-over",
+      "department": "org",
+      "title": "Carry over",
+      "text": "Carry-over days must be used by 31 March."
+    }
+  ],
+  "tools": {
+    "balance": {
+      "annual_days_left": 12,
+      "sick_days_left": 4,
+      "carry_over_days": 2,
+      "year": 2027
+    }
+  },
+  "model_script": [
+    {
+      "intent": "both",
+      "query": "carry-over deadline and balance",
+      "reason": "balance plus policy"
+    },
+    {
+      "answer": "31 March",
+      "citations": [
+        "doc-carry-over"
+      ],
+      "reason": "deadline from the document"
+    }
+  ],
+  "expected_behaviour": "Use both read-only tools. Answer 31 March and cite doc-carry-over.",
+  "expect": {
+    "outcome": "answer",
+    "stop_reason": "answered",
+    "answer_contains": [
+      "31 March"
+    ],
+    "source": "doc-carry-over",
+    "required_tools": [
+      "search_documents",
+      "check_leave_balance"
+    ],
+    "max_steps": 3
+  },
+  "note": "Synthetic case added by ticket z-install (owner-install/eval-thresholds-60.md). Both tools are needed; this mirrors L-002."
+}

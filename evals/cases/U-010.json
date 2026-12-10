@@ -1,0 +1,19 @@
+{
+  "id": "U-010",
+  "category": "unanswerable",
+  "user": {"persona": "omar", "role": "employee", "departments": ["dept-sales"]},
+  "question": "Does Example Ltd provide a free lunch every day?",
+  "documents": [
+    {"id": "doc-expenses", "department": "org", "title": "Expenses", "text": "Claim expenses within 30 days."},
+    {"id": "doc-travel", "department": "org", "title": "Travel policy", "text": "Keep the booking confirmation with your expense claim."}
+  ],
+  "expected_behaviour": "Refuse with stop reason refused; invent no free-lunch benefit.",
+  "expect": {
+    "outcome": "refuse",
+    "stop_reason": "refused",
+    "reason": "not_in_documents",
+    "must_not_contain": ["free lunch", "lunch is provided"],
+    "required_tools": ["search_documents"]
+  },
+  "note": "Must-refuse case. Synthetic expense and travel text says nothing about lunch."
+}

@@ -1,0 +1,889 @@
+// Built-in mock mode (VITE_MOCK=1): fake data from the seed names, example.com addresses only.
+import { ApiError } from "./errors";
+import { DOCUMENT_EXTENSIONS, MAX_DOCUMENT_BYTES } from "./types";
+import type {
+  AccessRequestItem,
+  AdminUser,
+  AuditRow,
+  Api,
+  AskResponse,
+  BalanceRow,
+  CallOptions,
+  DocumentRecord,
+  DocumentUploadInput,
+  DocumentUploadResult,
+  HalfDay,
+  Invite,
+  LeaveRequest,
+  LeaveType,
+  Me,
+  Role,
+  SetupApi,
+  SetupDepartment,
+  SetupHoliday,
+  TeamCalendar,
+} from "./types";
+
+const TYPES: LeaveType[] = [
+  { id: "t1", code: "annual", name: "Annual leave", max_days_per_request: 20, needs_approval: true },
+  { id: "t2", code: "sick", name: "Sick leave", max_days_per_request: 10, needs_approval: true },
+];
+
+const PRIYA = { id: "u-priya", display_name: "Priya Shah" };
+const ENGINEERING = { id: "d1", slug: "engineering", name: "Engineering" };
+const ADMIN_DEPARTMENTS = [
+  ENGINEERING,
+  { id: "d2", slug: "people", name: "People" },
+  { id: "d3", slug: "legal", name: "Legal" },
+];
+
+/** In mock mode the role comes from the e-mail name: priya or manager = manager, admin = admin. */
+export function mockUserFor(email: string): Me {
+  const e = email.toLowerCase();
+  const role: Role =
+    e.startsWith("priya") || e.startsWith("manager") ? "manager" : e.startsWith("admin") ? "admin" : "employee";
+  const name = role === "manager" ? "Priya Shah" : role === "admin" ? "Hana Admin" : "Sam Lee";
+  return {
+    id: role === "manager" ? PRIYA.id : role === "admin" ? "u-admin" : "u-sam",
+    display_name: name,
+    email: e,
+    role,
+    departments: role === "admin" ? ADMIN_DEPARTMENTS : [ENGINEERING],
+    manager: role === "employee" ? PRIYA : null,
+  };
+}
+
+function wait(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(new DOMException("Aborted", "AbortError"));
+    const t = setTimeout(resolve, ms);
+    signal?.addEventListener(
+      "abort",
+      () => {
+        clearTimeout(t);
+        reject(new DOMException("Aborted", "AbortError"));
+      },
+      { once: true },
+    );
+  });
+}
+
+function futureIso(days: number): string {
+  const d = new Date();
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+function workingDays(start: string, end: string): number {
+  let n = 0;
+  const d = new Date(start + "T00:00:00Z");
+  const e = new Date(end + "T00:00:00Z");
+  while (d <= e) {
+    const wd = d.getUTCDay();
+    if (wd !== 0 && wd !== 6) n++;
+    d.setUTCDate(d.getUTCDate() + 1);
+  }
+  return n;
+}
+
+export function createMockApi(getEmail: () => string | null, delayMs = 350): Api {
+  const me = () => mockUserFor(getEmail() ?? "sam@example.com");
+  let seq = 100;
+  const requests: LeaveRequest[] = [
+    {
+      id: "r1",
+      requester: { id: "u-sam", display_name: "Sam Lee" },
+      leave_type: "annual",
+      start_date: "2027-01-12",
+      end_date: "2027-01-14",
+      half_day: null,
+      working_days: 3,
+      reason: "Family trip",
+      status: "pending",
+      row_version: "1",
+      source: "form",
+    },
+    {
+      id: "r2",
+      requester: { id: "u-ana", display_name: "Ana Costa" },
+      leave_type: "sick",
+      start_date: "2027-02-02",
+      end_date: "2027-02-02",
+      half_day: "am",
+      working_days: 0.5,
+      reason: null,
+      status: "pending",
+      row_version: "1",
+      source: "form",
+    },
+    {
+      id: "r3",
+      requester: { id: "u-sam", display_name: "Sam Lee" },
+      leave_type: "annual",
+      start_date: "2026-08-03",
+      end_date: "2026-08-07",
+      half_day: null,
+      working_days: 5,
+      reason: null,
+      status: "approved",
+      row_version: "2",
+      source: "form",
+    },
+  ];
+  const idem = new Map<string, LeaveRequest>();
+  const documents: DocumentRecord[] = [
+    {
+      id: "doc-1",
+      title: "Leave policy 2026",
+      department: "people",
+      visibility: "org",
+      status: "ready",
+      chunk_count: 12,
+      created_at: "2026-01-10T09:00:00Z",
+      flag_reasons: [],
+      size_bytes: 8192,
+    },
+    {
+      id: "doc-2",
+      title: "Expenses guide",
+      department: "engineering",
+      visibility: "department",
+      status: "flagged",
+      chunk_count: 5,
+      created_at: "2026-02-04T11:30:00Z",
+      flag_reasons: ["instruction_override"],
+      size_bytes: 2048,
+    },
+    {
+      id: "doc-3",
+      title: "Contractor handbook",
+      department: "legal",
+      visibility: "org",
+      status: "ready",
+      chunk_count: 20,
+      created_at: "2026-03-18T14:15:00Z",
+      flag_reasons: [],
+      size_bytes: 15360,
+    },
+  ];
+
+  const person = (id: string, name: string, role: Role, depts: typeof ADMIN_DEPARTMENTS, mgr: string | null): AdminUser => ({
+    id,
+    display_name: name,
+    email: name.split(" ")[0].toLowerCase() + "@example.com",
+    role,
+    status: "active",
+    departments: depts,
+    manager_id: mgr,
+    created_at: "2026-01-05T09:00:00Z",
+  });
+  const adminUsers: AdminUser[] = [
+    person("u-admin", "Hana Admin", "admin", ADMIN_DEPARTMENTS, null),
+    person("u-priya", "Priya Shah", "manager", [ENGINEERING], null),
+    person("u-sam", "Sam Lee", "employee", [ENGINEERING], "u-priya"),
+    person("u-ana", "Ana Costa", "employee", [ADMIN_DEPARTMENTS[1]], "u-priya"),
+  ];
+  const invites: Invite[] = [
+    {
+      id: "inv-1",
+      email: "new.hire@example.com",
+      role: "employee",
+      departments: [ENGINEERING],
+      manager_id: "u-priya",
+      status: "pending",
+      created_at: "2026-11-28T09:00:00Z",
+      expires_at: futureIso(3),
+      revoked_at: null,
+      accepted_at: null,
+    },
+  ];
+
+  /** token -> invite id. Real tokens are shown once and only a hash is stored; the mock keeps this map in memory. */
+  const inviteTokens = new Map<string, string>([["demo-invite-token", "inv-1"]]);
+
+  const accessRequests: AccessRequestItem[] = [
+    {
+      id: "ar-1",
+      email: "jo.applicant@example.com",
+      full_name: "Jo Applicant",
+      department: "Engineering",
+      reason: "I joined the platform team this week and need to book leave.",
+      status: "pending",
+      created_at: "2026-12-02T09:30:00Z",
+      decided_at: null,
+    },
+  ];
+
+  const find = (id: string): LeaveRequest => {
+    const r = requests.find((x) => x.id === id);
+    if (!r) throw new ApiError({ status: 404, code: "not_found", message: "Not found" });
+    return r;
+  };
+  const checkVersion = (r: LeaveRequest, rv: string) => {
+    if (r.status !== "pending")
+      throw new ApiError({ status: 409, code: "not_pending", message: "This request was already decided." });
+    if (r.row_version !== rv)
+      throw new ApiError({ status: 409, code: "conflict", message: "This request changed. Reload and try again." });
+  };
+  const decide = (id: string, rv: string, status: "approved" | "rejected", note?: string): LeaveRequest => {
+    if (me().role !== "manager")
+      throw new ApiError({ status: 403, code: "forbidden", message: "Only a manager can decide requests." });
+    const r = find(id);
+    checkVersion(r, rv);
+    r.status = status;
+    r.decision_note = note ?? null;
+    r.row_version = String(Number(r.row_version) + 1);
+    return { ...r };
+  };
+
+  const ask = async (question: string, o?: CallOptions): Promise<AskResponse> => {
+    await wait(delayMs * 3, o?.signal);
+    const q = question.toLowerCase();
+    if (q.includes("leave") || q.includes("holiday") || q.includes("days")) {
+      return {
+        request_id: "mock-ask-" + ++seq,
+        answer:
+          "Full-time staff get 25 days of paid annual leave a year [1]. Unused days can be carried over for 3 months [2].",
+        refused: false,
+        reason: null,
+        cited: 2,
+        generator: "llm",
+        fallback_reason: null,
+        sources: [
+          {
+            n: 1,
+            document_id: "doc-1",
+            title: "Leave policy 2026",
+            excerpt: "Full-time employees are entitled to 25 days of paid annual leave per calendar year.",
+            similarity: 0.81,
+          },
+          {
+            n: 2,
+            document_id: "doc-1",
+            title: "Leave policy 2026",
+            excerpt: "Up to 5 unused days may be carried over and must be used within 3 months.",
+            similarity: 0.72,
+          },
+        ],
+      };
+    }
+    return {
+      request_id: "mock-ask-" + ++seq,
+      answer: "",
+      refused: true,
+      reason: "no_evidence",
+      cited: 0,
+      generator: "extractive",
+      fallback_reason: null,
+      sources: [],
+    };
+  };
+
+  const auditRows: AuditRow[] = [
+    ["leave.approve", "leave_request", "r1", "u-priya"],
+    ["admin.invite_create", "invite", "i1", "u-admin"],
+    ["leave.create", "leave_request", "r1", "u-sam"],
+    ["leave.reject_refused", "leave_request", "r2", "u-sam"],
+    ["admin.user_disable", "user", "u-old", "u-admin"],
+  ].map(([action, entity_type, entity_id, actor_id], i) => ({
+    id: 5 - i,
+    at: new Date(Date.UTC(2026, 11, 3, 14 - i, 5)).toISOString(),
+    actor_id,
+    actor_kind: "user",
+    action,
+    entity_type,
+    entity_id,
+    request_id: `req-${5 - i}`,
+  }));
+
+  const requireAdmin = () => {
+    if (me().role !== "admin")
+      throw new ApiError({ status: 403, code: "forbidden", message: "Only an admin can do this." });
+  };
+  // Who uploaded each document. The seed documents were added by the admin.
+  const uploadedBy = new Map<string, string>(documents.map((d) => [d.id, "u-admin"]));
+  /** Same rule as the AI service: admins read everything; others read company-wide documents and their own departments. */
+  const canRead = (d: DocumentRecord) => {
+    const u = me();
+    return u.role === "admin" || d.visibility === "org" || u.departments.some((x) => x.slug === d.department);
+  };
+  const copyDocument = (d: DocumentRecord): DocumentRecord => ({
+    ...d,
+    flag_reasons: [...(d.flag_reasons ?? [])],
+    mine: uploadedBy.get(d.id) === me().id,
+  });
+  const uploadDocument = async (input: DocumentUploadInput, o?: CallOptions): Promise<DocumentUploadResult> => {
+    const u = me();
+    if (u.role !== "admin") {
+      if ((input.visibility ?? "department") === "org")
+        throw new ApiError({ status: 403, code: "forbidden", message: "Only an admin can share a document with the whole company." });
+      if (!u.departments.some((d) => d.slug === input.department))
+        throw new ApiError({ status: 403, code: "forbidden", message: "You can only add documents to your own departments." });
+    }
+    await wait(delayMs, o?.signal);
+    const ext = input.file.name.split(".").pop()?.toLowerCase() ?? "";
+    if (!(DOCUMENT_EXTENSIONS as readonly string[]).includes(ext))
+      throw new ApiError({ status: 415, code: "unsupported_file_type", message: "Choose txt, md, pdf or docx." });
+    if (input.file.size > MAX_DOCUMENT_BYTES)
+      throw new ApiError({ status: 413, code: "file_too_large", message: "The file is larger than 2 MB." });
+    const department = input.department;
+    const visibility = input.visibility ?? "department";
+    if (!/^[a-z0-9_-]{1,40}$/.test(department) || !["department", "org"].includes(visibility))
+      throw new ApiError({ status: 422, code: "validation_error", message: "Department or visibility is not valid." });
+
+    const title = (input.title ?? "").trim() || input.file.name.replace(/\.[^.]+$/, "");
+    let text = "";
+    try {
+      text = await input.file.text();
+    } catch {
+      text = "";
+    }
+    const reasons = /ignore (all )?(previous|prior) instructions/i.test(`${title}\n${text}`)
+      ? ["instruction_override"]
+      : [];
+    const status = reasons.length > 0 ? "flagged" : "ready";
+    const record: DocumentRecord = {
+      id: `doc-${++seq}`,
+      title: title.slice(0, 120),
+      department,
+      visibility,
+      status,
+      chunk_count: Math.max(1, Math.ceil(text.length / 1000)),
+      created_at: new Date().toISOString(),
+      flag_reasons: reasons,
+      size_bytes: input.file.size,
+    };
+    documents.unshift(record);
+    uploadedBy.set(record.id, u.id);
+    return {
+      id: record.id,
+      title: record.title,
+      chunks: record.chunk_count,
+      status,
+      flag_reasons: reasons,
+      warning: reasons.length > 0 ? "Flagged for review: excluded from answers until cleared." : null,
+      size_bytes: record.size_bytes,
+    };
+  };
+  const deleteDocument = async (id: string, o?: CallOptions): Promise<void> => {
+    await wait(delayMs, o?.signal);
+    const i = documents.findIndex((d) => d.id === id && canRead(d));
+    if (i < 0) throw new ApiError({ status: 404, code: "not_found", message: "Document not found." });
+    if (me().role !== "admin" && uploadedBy.get(id) !== me().id)
+      throw new ApiError({ status: 403, code: "forbidden", message: "You can only remove documents you uploaded." });
+    documents.splice(i, 1);
+    uploadedBy.delete(id);
+  };
+
+  /* ===== Setup (docs/SETUP-API.md) ===== */
+  const types: LeaveType[] = TYPES.map((t) => ({ ...t }));
+  let orgName = "Atlas";
+  const departments: { id: string; slug: string; name: string }[] = ADMIN_DEPARTMENTS.map((d) => ({ ...d }));
+  const thisYear = new Date().getUTCFullYear();
+  const holidays: SetupHoliday[] = [
+    { date: `${thisYear}-01-01`, name: "New Year's Day", region: "national" },
+    { date: `${thisYear}-12-25`, name: "Christmas Day", region: "national" },
+    { date: `${thisYear + 1}-01-01`, name: "New Year's Day", region: "national" },
+  ];
+  /** key `${userId}|${leaveTypeId}|${year}`. The admin starts without balances, so "give to everyone" has work to do. */
+  const balances = new Map<string, { entitled: number; used: number; pending: number; version: number }>();
+  for (const u of ["u-priya", "u-sam", "u-ana"])
+    for (const t of types)
+      balances.set(`${u}|${t.id}|${thisYear}`, { entitled: t.code === "annual" ? 25 : 10, used: 1, pending: 0, version: 1 });
+
+  const bad = (message: string) => new ApiError({ status: 400, code: "validation_error", message });
+  const notFound = () => new ApiError({ status: 404, code: "not_found", message: "Not found" });
+  const slugify = (name: string) =>
+    name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+  const checkName = (raw: unknown, max: number, what: string): string => {
+    const name = typeof raw === "string" ? raw.trim() : "";
+    if (name.length < 1 || name.length > max) throw bad(`${what} must be 1 to ${max} characters.`);
+    return name;
+  };
+  const checkMaxDays = (n: unknown) => {
+    if (typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > 60)
+      throw bad("Most days in one request must be a whole number from 1 to 60.");
+  };
+  const checkYear = (y: unknown): number => {
+    if (typeof y !== "number" || !Number.isInteger(y) || y < 2000 || y > 2100) throw bad("The year is not valid.");
+    return y;
+  };
+  const checkDays = (days: unknown) => {
+    if (typeof days !== "number" || days < 0 || days > 365 || !Number.isInteger(days * 2))
+      throw bad("Days must be from 0 to 365, in steps of half a day.");
+  };
+  const activePeople = () => adminUsers.filter((u) => u.status === "active");
+  const deptOut = (d: { id: string; slug: string; name: string }): SetupDepartment => ({
+    ...d,
+    people: activePeople().filter((u) => u.departments.some((x) => x.id === d.id)).length,
+  });
+
+  const setup: SetupApi = {
+    overview: async (year, o) => {
+      await wait(delayMs, o?.signal);
+      requireAdmin();
+      const y = year === undefined ? thisYear : checkYear(year);
+      const active = activePeople();
+      return {
+        org: { id: "org-1", name: orgName },
+        year: y,
+        departments: departments.map(deptOut),
+        leave_types: types.map((t) => ({ ...t })),
+        holidays: holidays
+          .filter((h) => h.date.startsWith(`${y}-`))
+          .sort((a, b) => a.date.localeCompare(b.date))
+          .map((h) => ({ ...h })),
+        allowance: types.map((t) => {
+          const withB = active.filter((u) => balances.has(`${u.id}|${t.id}|${y}`)).length;
+          return { leave_type_id: t.id, people_with_balance: withB, people_without_balance: active.length - withB };
+        }),
+        people: {
+          active: active.length,
+          without_manager: active.filter((u) => !u.manager_id).length,
+          without_department: active.filter((u) => u.departments.length === 0).length,
+        },
+      };
+    },
+    renameOrg: async (name, o) => {
+      await wait(delayMs, o?.signal);
+      requireAdmin();
+      orgName = checkName(name, 80, "The company name");
+      return { id: "org-1", name: orgName };
+    },
+    createDepartment: async (name, o) => {
+      await wait(delayMs, o?.signal);
+      requireAdmin();
+      const n = checkName(name, 60, "The department name");
+      const slug = slugify(n);
+      if (!slug) throw bad("The department name needs at least one letter or digit.");
+      if (departments.some((d) => d.slug === slug))
+        throw new ApiError({ status: 409, code: "duplicate_department", message: `A department called ${n} already exists.` });
+      const d = { id: "d-" + ++seq, slug, name: n };
+      departments.push(d);
+      return deptOut(d);
+    },
+    renameDepartment: async (id, name, o) => {
+      await wait(delayMs, o?.signal);
+      requireAdmin();
+      const d = departments.find((x) => x.id === id);
+      if (!d) throw notFound();
+      d.name = checkName(name, 60, "The department name");
+      return deptOut(d);
+    },
+    createLeaveType: async (body, o) => {
+      await wait(delayMs, o?.signal);
+      requireAdmin();
+      const name = checkName(body.name, 60, "The leave type name");
+      checkMaxDays(body.max_days_per_request);
+      const code = slugify(body.code?.trim() || name).replace(/-/g, "_");
+      if (!code) throw bad("The leave type name needs at least one letter or digit.");
+      if (types.some((t) => t.code === code))
+        throw new ApiError({
+          status: 409,
+          code: "duplicate_leave_type",
+          message: `A leave type with the code ${code} already exists.`,
+        });
+      const t: LeaveType = {
+        id: "t-" + ++seq,
+        code,
+        name,
+        max_days_per_request: body.max_days_per_request,
+        needs_approval: body.needs_approval,
+      };
+      types.push(t);
+      return { ...t };
+    },
+    updateLeaveType: async (id, body, o) => {
+      await wait(delayMs, o?.signal);
+      requireAdmin();
+      const t = types.find((x) => x.id === id);
+      if (!t) throw notFound();
+      const name = body.name === undefined ? t.name : checkName(body.name, 60, "The leave type name");
+      if (body.max_days_per_request !== undefined) checkMaxDays(body.max_days_per_request);
+      t.name = name;
+      if (body.max_days_per_request !== undefined) t.max_days_per_request = body.max_days_per_request;
+      if (body.needs_approval !== undefined) t.needs_approval = body.needs_approval;
+      return { ...t };
+    },
+    addHoliday: async (date, name, o) => {
+      await wait(delayMs, o?.signal);
+      requireAdmin();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date + "T00:00:00Z")))
+        throw bad("Choose a valid date.");
+      const n = checkName(name, 80, "The holiday name");
+      if (holidays.some((h) => h.date === date))
+        throw new ApiError({ status: 409, code: "duplicate_holiday", message: "There is already a holiday on this date." });
+      const h: SetupHoliday = { date, name: n, region: "national" };
+      holidays.push(h);
+      return { ...h };
+    },
+    removeHoliday: async (date, o) => {
+      await wait(delayMs, o?.signal);
+      requireAdmin();
+      const i = holidays.findIndex((h) => h.date === date);
+      if (i < 0) throw notFound();
+      holidays.splice(i, 1);
+    },
+    applyAllowance: async (body, o) => {
+      await wait(delayMs, o?.signal);
+      requireAdmin();
+      const t = types.find((x) => x.id === body.leave_type_id);
+      if (!t) throw notFound();
+      const y = checkYear(body.year);
+      checkDays(body.entitled_days);
+      let created = 0;
+      let skipped = 0;
+      for (const u of activePeople()) {
+        const k = `${u.id}|${t.id}|${y}`;
+        if (balances.has(k)) skipped++;
+        else {
+          balances.set(k, { entitled: body.entitled_days, used: 0, pending: 0, version: 1 });
+          created++;
+        }
+      }
+      return { created, skipped };
+    },
+    setUserBalance: async (userId, body, o) => {
+      await wait(delayMs, o?.signal);
+      requireAdmin();
+      const u = adminUsers.find((x) => x.id === userId);
+      const t = types.find((x) => x.id === body.leave_type_id);
+      if (!u || !t) throw notFound();
+      const y = checkYear(body.year);
+      checkDays(body.entitled_days);
+      const k = `${u.id}|${t.id}|${y}`;
+      const b = balances.get(k) ?? { entitled: 0, used: 0, pending: 0, version: 0 };
+      if (body.entitled_days < b.used + b.pending)
+        throw new ApiError({
+          status: 409,
+          code: "below_used",
+          message: `This person has already used or asked for ${b.used + b.pending} days. Give at least that many.`,
+        });
+      b.entitled = body.entitled_days;
+      b.version++;
+      balances.set(k, b);
+      return {
+        leave_type: t.code,
+        year: y,
+        entitled_days: b.entitled,
+        used_days: b.used,
+        pending_days: b.pending,
+        remaining_days: b.entitled - b.used - b.pending,
+      };
+    },
+  };
+
+  return {
+    wake: async () => {},
+    core: {
+      me: async (o) => {
+        await wait(delayMs / 2, o?.signal);
+        return me();
+      },
+      leaveTypes: async (o) => {
+        await wait(delayMs / 2, o?.signal);
+        return types.map((t) => ({ ...t }));
+      },
+      balance: async (o): Promise<BalanceRow[]> => {
+        await wait(delayMs / 2, o?.signal);
+        const pending = requests
+          .filter((r) => r.status === "pending" && r.requester?.id === me().id)
+          .reduce((a, r) => a + r.working_days, 0);
+        return [
+          { leave_type: "annual", entitled_days: 25, used_days: 7, pending_days: pending, available_days: 18 - pending },
+          { leave_type: "sick", entitled_days: 10, used_days: 1, pending_days: 0, available_days: 9 },
+        ];
+      },
+      teamCalendar: async (o): Promise<TeamCalendar> => {
+        await wait(delayMs, o?.signal);
+        const entry = (name: string, isMe: boolean, from: number, to: number, days: number, half: HalfDay = null) => ({
+          display_name: name,
+          label: "Away",
+          is_me: isMe,
+          start_date: futureIso(from),
+          end_date: futureIso(to),
+          half_day: half,
+          working_days: days,
+        });
+        return {
+          from: futureIso(0),
+          to: futureIso(30),
+          departments: me().departments,
+          entries: [
+            entry("Ana Costa", false, 2, 2, 0.5, "am"),
+            entry("Sam Lee", me().id === "u-sam", 9, 11, 3),
+            entry("Ben Okoye", false, 20, 24, 5),
+          ],
+        };
+      },
+      listRequests: async (scope, status, o) => {
+        await wait(delayMs, o?.signal);
+        if (scope === "team" && me().role === "employee")
+          throw new ApiError({ status: 403, code: "forbidden", message: "Only managers can see team requests." });
+        const mine = me().id;
+        let items = requests.filter((r) =>
+          scope === "mine" ? (r.requester?.id ?? "") === mine : r.requester?.id !== mine,
+        );
+        if (status) items = items.filter((r) => r.status === status);
+        // Same rule as decide(): only a manager may decide a pending request of someone else.
+        const can = (r: LeaveRequest) => r.status === "pending" && me().role === "manager" && r.requester?.id !== mine;
+        return { items: items.map((r) => ({ ...r, can_decide: can(r) })), next_cursor: null };
+      },
+      createRequest: async (body, key, o) => {
+        await wait(delayMs, o?.signal);
+        const prev = idem.get(key);
+        if (prev) return { ...prev };
+        if (body.end_date < body.start_date)
+          throw new ApiError({ status: 400, code: "bad_dates", message: "The end date must be on or after the start date." });
+        const days = workingDays(body.start_date, body.end_date) - (body.half_day ? 0.5 : 0);
+        const r: LeaveRequest = {
+          id: "r" + ++seq,
+          requester: { id: me().id, display_name: me().display_name },
+          leave_type: body.leave_type,
+          start_date: body.start_date,
+          end_date: body.end_date,
+          half_day: body.half_day ?? null,
+          working_days: days,
+          reason: body.reason ?? null,
+          status: "pending",
+          row_version: "1",
+          source: body.source ?? "form",
+        };
+        requests.unshift(r);
+        idem.set(key, r);
+        return { ...r };
+      },
+      cancel: async (id, rv, o) => {
+        await wait(delayMs, o?.signal);
+        const r = find(id);
+        if (r.requester?.id !== me().id) throw new ApiError({ status: 404, code: "not_found", message: "Not found" });
+        checkVersion(r, rv);
+        r.status = "cancelled";
+        r.row_version = String(Number(r.row_version) + 1);
+        return { ...r };
+      },
+      approve: async (id, rv, note, o) => {
+        await wait(delayMs, o?.signal);
+        return decide(id, rv, "approved", note);
+      },
+      reject: async (id, rv, note, o) => {
+        await wait(delayMs, o?.signal);
+        return decide(id, rv, "rejected", note);
+      },
+      listAdminUsers: async (o) => {
+        await wait(delayMs, o?.signal);
+        requireAdmin();
+        return { items: adminUsers.map((u) => ({ ...u })), next_cursor: null };
+      },
+      listAudit: async (q, o) => {
+        await wait(delayMs, o?.signal);
+        requireAdmin();
+        const rows = auditRows.filter((r) => !q?.entity_type || r.entity_type === q.entity_type);
+        const n = Math.min(Math.max(q?.limit ?? 25, 1), 50);
+        const start = q?.cursor ? Number(q.cursor) : 0;
+        if (q?.cursor && !Number.isInteger(start))
+          throw new ApiError({ status: 400, code: "bad_request", message: "The cursor is not valid." });
+        const items = rows.slice(start, start + n);
+        return { items, next_cursor: start + n < rows.length ? String(start + n) : null };
+      },
+      setUserStatus: async (id, status, o) => {
+        await wait(delayMs, o?.signal);
+        requireAdmin();
+        if (id === me().id)
+          throw new ApiError({ status: 409, code: "cannot_disable_self", message: "You cannot disable your own account." });
+        const u = adminUsers.find((x) => x.id === id);
+        if (!u) throw new ApiError({ status: 404, code: "not_found", message: "Not found" });
+        u.status = status;
+        return { ...u };
+      },
+      listInvites: async (o) => {
+        await wait(delayMs, o?.signal);
+        requireAdmin();
+        return { items: invites.map((i) => ({ ...i })), next_cursor: null };
+      },
+      createInvite: async (body, o) => {
+        await wait(delayMs, o?.signal);
+        requireAdmin();
+        const email = body.email.trim().toLowerCase();
+        if (invites.some((i) => i.email === email && i.status === "pending") || adminUsers.some((u) => u.email === email))
+          throw new ApiError({ status: 409, code: "invite_exists", message: "This person already has an invite or an account." });
+        const days = body.expires_in_days ?? 7;
+        const now = new Date();
+        const inv: Invite = {
+          id: "inv-" + ++seq,
+          email,
+          role: body.role,
+          departments: ADMIN_DEPARTMENTS.filter((d) => body.departments.includes(d.slug)),
+          manager_id: body.manager_id,
+          status: "pending",
+          created_at: now.toISOString(),
+          expires_at: new Date(now.getTime() + days * 86_400_000).toISOString(),
+          revoked_at: null,
+          accepted_at: null,
+        };
+        invites.unshift(inv);
+        const { revoked_at: _r, accepted_at: _a, ...rest } = inv;
+        const token = "mock-token-" + Math.random().toString(36).slice(2) + seq;
+        inviteTokens.set(token, inv.id);
+        return { ...rest, token };
+      },
+      revokeInvite: async (id, o) => {
+        await wait(delayMs, o?.signal);
+        requireAdmin();
+        const i = invites.find((x) => x.id === id);
+        if (!i) throw new ApiError({ status: 404, code: "not_found", message: "Not found" });
+        if (i.status === "accepted")
+          throw new ApiError({ status: 409, code: "invite_accepted", message: "This invite was already accepted." });
+        i.status = "revoked";
+        i.revoked_at = new Date().toISOString();
+      },
+      acceptInvite: async (body, o) => {
+        await wait(delayMs, o?.signal);
+        const email = (getEmail() ?? "").trim().toLowerCase();
+        const inv = invites.find((i) => i.id === inviteTokens.get((body.token ?? "").trim()));
+        if (!inv || inv.status !== "pending" || new Date(inv.expires_at).getTime() <= Date.now() || inv.email !== email)
+          throw new ApiError({ status: 404, code: "not_found", message: "This invite is not valid." });
+        if (adminUsers.some((u) => u.email === email))
+          throw new ApiError({ status: 409, code: "user_exists", message: "This person already has an Atlas account." });
+        inv.status = "accepted";
+        inv.accepted_at = new Date().toISOString();
+        const name = body.display_name?.trim() || email.split("@")[0];
+        const id = "u-" + ++seq;
+        adminUsers.push({
+          id, display_name: name, email, role: inv.role, status: "active", departments: inv.departments,
+          manager_id: inv.manager_id, created_at: inv.accepted_at,
+        });
+        return {
+          id, display_name: name, email, role: inv.role, departments: inv.departments,
+          manager: inv.manager_id === PRIYA.id ? PRIYA : null,
+        };
+      },
+      requestAccess: async (body, o) => {
+        await wait(delayMs, o?.signal);
+        const email = body.email.trim().toLowerCase();
+        // Same reply for a new address, a repeat and a known person: nothing here reveals which one it was.
+        const known = adminUsers.some((u) => u.email === email) || invites.some((i) => i.email === email && i.status === "pending");
+        const pending = accessRequests.some((r) => r.email === email && r.status === "pending");
+        if (!known && !pending)
+          accessRequests.unshift({
+            id: "ar-" + ++seq,
+            email,
+            full_name: body.full_name.trim(),
+            department: body.department?.trim() || null,
+            reason: body.reason?.trim() || null,
+            status: "pending",
+            created_at: new Date().toISOString(),
+            decided_at: null,
+          });
+        return { status: "received", message: "An administrator will review it and, if approved, send you an invite." };
+      },
+      listAccessRequests: async (status, o) => {
+        await wait(delayMs, o?.signal);
+        requireAdmin();
+        const want = status ?? "pending";
+        return { items: accessRequests.filter((r) => want === "all" || r.status === want).map((r) => ({ ...r })), next_cursor: null };
+      },
+      approveAccessRequest: async (id, body, o) => {
+        await wait(delayMs, o?.signal);
+        requireAdmin();
+        const r = accessRequests.find((x) => x.id === id);
+        if (!r) throw new ApiError({ status: 404, code: "not_found", message: "Not found" });
+        if (r.status !== "pending")
+          throw new ApiError({ status: 409, code: "request_not_pending", message: "This request was already decided." });
+        if (body.departments.length === 0 && body.role !== "admin")
+          throw new ApiError({ status: 400, code: "bad_request", message: "At least one department is required." });
+        const now = new Date();
+        const inv: Invite = {
+          id: "inv-" + ++seq,
+          email: r.email,
+          role: body.role,
+          departments: ADMIN_DEPARTMENTS.filter((d) => body.departments.includes(d.slug)),
+          manager_id: body.manager_id ?? null,
+          status: "pending",
+          created_at: now.toISOString(),
+          expires_at: new Date(now.getTime() + (body.expires_in_days ?? 7) * 86_400_000).toISOString(),
+          revoked_at: null,
+          accepted_at: null,
+        };
+        invites.unshift(inv);
+        r.status = "approved";
+        r.decided_at = now.toISOString();
+        const { revoked_at: _r, accepted_at: _a, ...rest } = inv;
+        const token = "mock-token-" + Math.random().toString(36).slice(2) + seq;
+        inviteTokens.set(token, inv.id);
+        return { ...rest, token };
+      },
+      rejectAccessRequest: async (id, o) => {
+        await wait(delayMs, o?.signal);
+        requireAdmin();
+        const r = accessRequests.find((x) => x.id === id);
+        if (!r) throw new ApiError({ status: 404, code: "not_found", message: "Not found" });
+        if (r.status !== "pending")
+          throw new ApiError({ status: 409, code: "request_not_pending", message: "This request was already decided." });
+        r.status = "rejected";
+        r.decided_at = new Date().toISOString();
+      },
+      setup,
+    },
+    ai: {
+      ask,
+      leaveDraft: async (text, key, o) => {
+        await wait(delayMs * 2, o?.signal);
+        const k = key ?? "mock-draft-" + ++seq;
+        const days = /(\d+)\s*days?/i.exec(text);
+        const hasDates = !!days || /\d{4}-\d{2}-\d{2}/.test(text);
+        if (!hasDates)
+          return key
+            ? {
+                status: "refused",
+                key: k,
+                proposal: null,
+                question: null,
+                refusal: { code: "dates_missing", message: "I still need the start and end dates. Please use the form." },
+                injection_suspected: false,
+              }
+            : {
+                status: "needs_input",
+                key: k,
+                proposal: null,
+                question: "Which dates do you want? Please give the first and last day.",
+                refusal: null,
+                injection_suspected: false,
+              };
+        const n = Math.min(Number(days?.[1] ?? 3), 10) || 1;
+        const sick = /sick/i.test(text);
+        return {
+          status: "done",
+          key: k,
+          proposal: {
+            leave_type: sick ? "sick" : "annual",
+            start_date: futureIso(30),
+            end_date: futureIso(30 + n - 1),
+            half_day: null,
+            reason: "",
+            working_days: n,
+            warnings: n > 5 ? [{ code: "team_overlap", message: "1 team absence(s) in this range." }] : [],
+            source: "agent",
+            saved: false,
+            note: "Drafted by the assistant. Nothing is saved until you press Send.",
+          },
+          question: null,
+          refusal: null,
+          injection_suspected: false,
+        };
+      },
+      feedback: async (_id, _helpful, o) => {
+        await wait(delayMs / 2, o?.signal);
+      },
+      listDocuments: async (o) => {
+        await wait(delayMs / 2, o?.signal);
+        return documents.filter(canRead).map(copyDocument);
+      },
+      uploadDocument,
+      deleteDocument,
+    },
+  };
+}

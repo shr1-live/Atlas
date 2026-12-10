@@ -1,0 +1,86 @@
+[
+ {
+  "name": "signin-error",
+  "w": 375,
+  "scheme": "light",
+  "sw": "375/375",
+  "axe": []
+ },
+ {
+  "name": "ask-answer",
+  "w": 375,
+  "scheme": "light",
+  "sw": "375/375",
+  "axe": []
+ },
+ {
+  "name": "requests-employee",
+  "w": 375,
+  "scheme": "light",
+  "sw": "375/375",
+  "axe": []
+ },
+ {
+  "name": "signin-error",
+  "w": 375,
+  "scheme": "dark",
+  "sw": "375/375",
+  "axe": []
+ },
+ {
+  "name": "ask-answer",
+  "w": 375,
+  "scheme": "dark",
+  "sw": "375/375",
+  "axe": []
+ },
+ {
+  "name": "requests-employee",
+  "w": 375,
+  "scheme": "dark",
+  "sw": "375/375",
+  "axe": []
+ },
+ {
+  "name": "signin-error",
+  "w": 1280,
+  "scheme": "light",
+  "sw": "1280/1280",
+  "axe": []
+ },
+ {
+  "name": "ask-answer",
+  "w": 1280,
+  "scheme": "light",
+  "sw": "1280/1280",
+  "axe": []
+ },
+ {
+  "name": "requests-employee",
+  "w": 1280,
+  "scheme": "light",
+  "sw": "1280/1280",
+  "axe": []
+ },
+ {
+  "name": "signin-error",
+  "w": 1280,
+  "scheme": "dark",
+  "sw": "1280/1280",
+  "axe": []
+ },
+ {
+  "name": "ask-answer",
+  "w": 1280,
+  "scheme": "dark",
+  "sw": "1280/1280",
+  "axe": []
+ },
+ {
+  "name": "requests-employee",
+  "w": 1280,
+  "scheme": "dark",
+  "sw": "1280/1280",
+  "axe": []
+ }
+]

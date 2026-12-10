@@ -1,0 +1,290 @@
+[
+  {
+    "id": "balance-eva",
+    "leave_type": "annual",
+    "person_id": "person-eva",
+    "remaining_days": 22,
+    "total_days": 25,
+    "used_days": 3,
+    "year": 2027
+  },
+  {
+    "id": "balance-eva-sick",
+    "leave_type": "sick",
+    "person_id": "person-eva",
+    "remaining_days": 10,
+    "total_days": 10,
+    "used_days": 0,
+    "year": 2027
+  },
+  {
+    "id": "balance-max",
+    "leave_type": "annual",
+    "person_id": "person-max",
+    "remaining_days": 25,
+    "total_days": 25,
+    "used_days": 0,
+    "year": 2027
+  },
+  {
+    "id": "balance-max-sick",
+    "leave_type": "sick",
+    "person_id": "person-max",
+    "remaining_days": 10,
+    "total_days": 10,
+    "used_days": 0,
+    "year": 2027
+  },
+  {
+    "id": "balance-ada",
+    "leave_type": "annual",
+    "person_id": "person-ada",
+    "remaining_days": 24.5,
+    "total_days": 25,
+    "used_days": 0.5,
+    "year": 2027
+  },
+  {
+    "id": "balance-ada-sick",
+    "leave_type": "sick",
+    "person_id": "person-ada",
+    "remaining_days": 10,
+    "total_days": 10,
+    "used_days": 0,
+    "year": 2027
+  },
+  {
+    "id": "balance-iris",
+    "leave_type": "annual",
+    "person_id": "person-iris",
+    "remaining_days": 25,
+    "total_days": 25,
+    "used_days": 0,
+    "year": 2027
+  },
+  {
+    "id": "balance-iris-sick",
+    "leave_type": "sick",
+    "person_id": "person-iris",
+    "remaining_days": 9,
+    "total_days": 10,
+    "used_days": 1,
+    "year": 2027
+  },
+  {
+    "id": "balance-nia",
+    "leave_type": "annual",
+    "person_id": "person-nia",
+    "remaining_days": 25,
+    "total_days": 25,
+    "used_days": 0,
+    "year": 2027
+  },
+  {
+    "id": "balance-nia-sick",
+    "leave_type": "sick",
+    "person_id": "person-nia",
+    "remaining_days": 10,
+    "total_days": 10,
+    "used_days": 0,
+    "year": 2027
+  },
+  {
+    "id": "balance-omar",
+    "leave_type": "annual",
+    "person_id": "person-omar",
+    "remaining_days": 28,
+    "total_days": 28,
+    "used_days": 0,
+    "year": 2027
+  },
+  {
+    "id": "balance-omar-sick",
+    "leave_type": "sick",
+    "person_id": "person-omar",
+    "remaining_days": 10,
+    "total_days": 10,
+    "used_days": 0,
+    "year": 2027
+  },
+  {
+    "id": "balance-priya",
+    "leave_type": "annual",
+    "person_id": "person-priya",
+    "remaining_days": 24,
+    "total_days": 24,
+    "used_days": 0,
+    "year": 2027
+  },
+  {
+    "id": "balance-priya-sick",
+    "leave_type": "sick",
+    "person_id": "person-priya",
+    "remaining_days": 10,
+    "total_days": 10,
+    "used_days": 0,
+    "year": 2027
+  },
+  {
+    "id": "balance-quinn",
+    "leave_type": "annual",
+    "person_id": "person-quinn",
+    "remaining_days": 26,
+    "total_days": 26,
+    "used_days": 0,
+    "year": 2027
+  },
+  {
+    "id": "balance-quinn-sick",
+    "leave_type": "sick",
+    "person_id": "person-quinn",
+    "remaining_days": 10,
+    "total_days": 10,
+    "used_days": 0,
+    "year": 2027
+  },
+  {
+    "id": "balance-rhea",
+    "leave_type": "annual",
+    "person_id": "person-rhea",
+    "remaining_days": 26,
+    "total_days": 26,
+    "used_days": 0,
+    "year": 2027
+  },
+  {
+    "id": "balance-rhea-sick",
+    "leave_type": "sick",
+    "person_id": "person-rhea",
+    "remaining_days": 10,
+    "total_days": 10,
+    "used_days": 0,
+    "year": 2027
+  },
+  {
+    "id": "balance-sam",
+    "leave_type": "annual",
+    "person_id": "person-sam",
+    "remaining_days": 26,
+    "total_days": 26,
+    "used_days": 0,
+    "year": 2027
+  },
+  {
+    "id": "balance-sam-sick",
+    "leave_type": "sick",
+    "person_id": "person-sam",
+    "remaining_days": 10,
+    "total_days": 10,
+    "used_days": 0,
+    "year": 2027
+  },
+  {
+    "id": "balance-theo",
+    "leave_type": "annual",
+    "person_id": "person-theo",
+    "remaining_days": 24,
+    "total_days": 24,
+    "used_days": 0,
+    "year": 2027
+  },
+  {
+    "id": "balance-theo-sick",
+    "leave_type": "sick",
+    "person_id": "person-theo",
+    "remaining_days": 10,
+    "total_days": 10,
+    "used_days": 0,
+    "year": 2027
+  },
+  {
+    "id": "balance-uma",
+    "leave_type": "annual",
+    "person_id": "person-uma",
+    "remaining_days": 25,
+    "total_days": 25,
+    "used_days": 0,
+    "year": 2027
+  },
+  {
+    "id": "balance-uma-sick",
+    "leave_type": "sick",
+    "person_id": "person-uma",
+    "remaining_days": 10,
+    "total_days": 10,
+    "used_days": 0,
+    "year": 2027
+  },
+  {
+    "id": "balance-victor",
+    "leave_type": "annual",
+    "person_id": "person-victor",
+    "remaining_days": 26,
+    "total_days": 26,
+    "used_days": 0,
+    "year": 2027
+  },
+  {
+    "id": "balance-victor-sick",
+    "leave_type": "sick",
+    "person_id": "person-victor",
+    "remaining_days": 10,
+    "total_days": 10,
+    "used_days": 0,
+    "year": 2027
+  },
+  {
+    "id": "balance-wren",
+    "leave_type": "annual",
+    "person_id": "person-wren",
+    "remaining_days": 22,
+    "total_days": 24,
+    "used_days": 2,
+    "year": 2027
+  },
+  {
+    "id": "balance-wren-sick",
+    "leave_type": "sick",
+    "person_id": "person-wren",
+    "remaining_days": 10,
+    "total_days": 10,
+    "used_days": 0,
+    "year": 2027
+  },
+  {
+    "id": "balance-yara",
+    "leave_type": "annual",
+    "person_id": "person-yara",
+    "remaining_days": 25,
+    "total_days": 25,
+    "used_days": 0,
+    "year": 2027
+  },
+  {
+    "id": "balance-yara-sick",
+    "leave_type": "sick",
+    "person_id": "person-yara",
+    "remaining_days": 10,
+    "total_days": 10,
+    "used_days": 0,
+    "year": 2027
+  },
+  {
+    "id": "balance-zeno",
+    "leave_type": "annual",
+    "person_id": "person-zeno",
+    "remaining_days": 24,
+    "total_days": 24,
+    "used_days": 0,
+    "year": 2027
+  },
+  {
+    "id": "balance-zeno-sick",
+    "leave_type": "sick",
+    "person_id": "person-zeno",
+    "remaining_days": 10,
+    "total_days": 10,
+    "used_days": 0,
+    "year": 2027
+  }
+]

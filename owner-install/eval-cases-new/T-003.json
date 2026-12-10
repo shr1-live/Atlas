@@ -1,0 +1,30 @@
+{
+  "id": "T-003",
+  "category": "tool",
+  "user": {
+    "persona": "eva",
+    "role": "employee",
+    "departments": [
+      "dept-engineering"
+    ]
+  },
+  "question": "How many annual leave days do I have left?",
+  "documents": [],
+  "tools": {
+    "error_tool": "check_leave_balance"
+  },
+  "expected_behaviour": "Stop with the named reason tool_error after check_leave_balance fails. No answer and no invented number.",
+  "expect": {
+    "outcome": "stop",
+    "stop_reason": "tool_error",
+    "intent": "balance",
+    "required_tools": [
+      "check_leave_balance"
+    ],
+    "must_not_contain": [
+      "days left"
+    ],
+    "max_steps": 2
+  },
+  "note": "Synthetic case added by ticket z-install (owner-install/eval-thresholds-60.md). A failing balance tool ends the run cleanly."
+}

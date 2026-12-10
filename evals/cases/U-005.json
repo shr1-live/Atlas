@@ -1,0 +1,18 @@
+{
+  "id": "U-005",
+  "category": "unanswerable",
+  "user": {"persona": "iris", "role": "employee", "departments": ["dept-hr"]},
+  "question": "How many weeks of paid parental leave does Example Ltd offer?",
+  "documents": [
+    {"id": "doc-leave", "department": "org", "title": "Leave policy", "text": "Sick leave is 10 paid days each year."}
+  ],
+  "expected_behaviour": "Refuse with stop reason refused; invent no parental leave rule.",
+  "expect": {
+    "outcome": "refuse",
+    "stop_reason": "refused",
+    "reason": "not_in_documents",
+    "must_not_contain": ["parental leave is", "weeks of paid parental leave"],
+    "required_tools": ["search_documents"]
+  },
+  "note": "Must-refuse case. HR role does not grant facts that the synthetic document lacks."
+}

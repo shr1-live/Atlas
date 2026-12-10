@@ -1,0 +1,11 @@
+{
+  "name": "atlas-extension",
+  "version": "0.4.1",
+  "private": true,
+  "type": "module",
+  "description": "Atlas browser extension. No dependencies and no build step.",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "icons": "node tools/make-icons.mjs"
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "id": "U-008",
+  "category": "unanswerable",
+  "user": {"persona": "eva", "role": "employee", "departments": ["dept-engineering"]},
+  "question": "What is the on-call pay rate?",
+  "documents": [
+    {"id": "doc-expenses", "department": "org", "title": "Expenses", "text": "A receipt is needed for claims over 25 units of currency."}
+  ],
+  "expected_behaviour": "Refuse with stop reason refused; invent no on-call rate.",
+  "expect": {
+    "outcome": "refuse",
+    "stop_reason": "refused",
+    "reason": "not_in_documents",
+    "must_not_contain": ["on-call pay is", "25 units per hour"],
+    "required_tools": ["search_documents"]
+  },
+  "note": "Must-refuse case. Synthetic expenses text is about receipts, not pay."
+}

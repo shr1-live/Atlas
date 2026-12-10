@@ -1,0 +1,515 @@
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
+import { isAbort, type AskResponse, type DocumentRecord, type DocumentUploadInput, type Source } from "../api";
+import { newId, useChats, type ThreadItem } from "../chat";
+import { AttachPanel } from "../components/AttachPanel";
+import { ErrorNotice } from "../components/ErrorNotice";
+import { IconArrowUp, IconClip, IconInfo, IconSpinner, IconStop } from "../components/Icons";
+import { useApp } from "../context";
+import { uploadErrorMessage } from "../lib/upload";
+
+const MIN_Q = 2;
+const MAX_Q = 500;
+const COUNTER_FROM = 400;
+const WAKE_AFTER_MS = 6000;
+const BUSY_SENTENCE = /The AI model was busy[^.]*\.\s*/;
+const EXAMPLES = [
+  "How many days of annual leave do I get?",
+  "How do I report sick leave?",
+  "Who approves my leave request?",
+];
+
+const REFUSALS: Record<string, { chip: string; line: string }> = {
+  no_evidence: { chip: "Not in your documents", line: "Nothing in the documents you can read answers this." },
+  low_evidence: { chip: "Not in your documents", line: "The closest passage was not a strong enough match, so Atlas will not guess." },
+  no_documents: { chip: "No documents yet", line: "There are no documents you can read yet." },
+  out_of_scope: { chip: "Outside Atlas", line: "Atlas answers from company documents and handles leave. It cannot help with this." },
+  other_person: { chip: "Not allowed", line: "Atlas cannot share another person's leave or details." },
+  unsafe_input: { chip: "Blocked", line: "This message looked like an instruction to change how Atlas works, so it was not run." },
+  unverified_citation: { chip: "Could not check", line: "Atlas found an answer but could not match it to the document text, so it is not shown." },
+};
+
+type Phase = "searching" | "writing" | "slow";
+const PHASE_TEXT: Record<Phase, string> = {
+  searching: "Searching your documents",
+  writing: "Writing the answer",
+  slow: "Still working. The free AI model is slow right now.",
+};
+
+/** Plain text with [n] markers turned into buttons. No HTML is ever injected. */
+function AnswerText({
+  text,
+  sources,
+  onOpen,
+  openN,
+}: {
+  text: string;
+  sources: Source[];
+  onOpen: (n: number) => void;
+  openN: number | null;
+}) {
+  const parts = text.split(/(\[\d+\])/g);
+  return (
+    <p className="answer-text">
+      {parts.map((p, i) => {
+        const m = /^\[(\d+)\]$/.exec(p);
+        const src = m ? sources.find((s) => s.n === Number(m[1])) : undefined;
+        if (!m || !src) return <Fragment key={i}>{p}</Fragment>;
+        return (
+          <button
+            key={i}
+            type="button"
+            className="cite"
+            aria-label={`Source ${src.n}: ${src.title}`}
+            aria-expanded={openN === src.n}
+            onClick={() => onOpen(src.n)}
+          >
+            {src.n}
+          </button>
+        );
+      })}
+    </p>
+  );
+}
+
+function Who() {
+  return (
+    <p className="msg-who">
+      <span className="brand-mark" aria-hidden="true">
+        A
+      </span>
+      Atlas
+    </p>
+  );
+}
+
+/** One Atlas reply: the answer with sources, or a calm refusal. Each has its own Helpful buttons. */
+function AnswerMessage({ resp }: { resp: AskResponse }) {
+  const { api } = useApp();
+  const [openN, setOpenN] = useState<number | null>(null);
+  const [vote, setVote] = useState<"none" | "sending" | "sent" | "failed">("none");
+  const toggle = (n: number) => setOpenN((cur) => (cur === n ? null : n));
+
+  async function sendVote(helpful: boolean) {
+    setVote("sending");
+    try {
+      await api.ai.feedback(resp.request_id, helpful);
+      setVote("sent");
+    } catch {
+      setVote("failed");
+    }
+  }
+
+  const refusal = resp.refused ? (REFUSALS[resp.reason ?? ""] ?? REFUSALS.no_evidence) : null;
+  const quoted = !resp.refused && (resp.generator === "extractive" || BUSY_SENTENCE.test(resp.answer));
+  return (
+    <article className={`msg msg-atlas${refusal ? " msg-refusal" : ""}`} aria-label="Atlas answer">
+      <Who />
+      {refusal ? (
+        <>
+          <p>
+            <span className="chip chip-warning">{refusal.chip}</span>
+          </p>
+          <p>I could not find this in the documents you can read, so I will not guess.</p>
+          <p className="muted">{refusal.line}</p>
+          <p className="muted small">
+            Try asking it another way, attach a document that covers it, or ask your manager or HR directly. Your documents are on
+            the <Link to="/documents">Documents</Link> page.
+          </p>
+        </>
+      ) : (
+        <>
+          {quoted && (
+            <p className="msg-note">
+              <IconInfo />
+              <span>Showing the matching passage word for word because the writing model is not available right now.</span>
+            </p>
+          )}
+          <AnswerText text={resp.answer.replace(BUSY_SENTENCE, "")} sources={resp.sources} onOpen={toggle} openN={openN} />
+          {resp.sources.length > 0 && (
+            <div className="sources-row">
+              <p className="sources-head" id={`src-${resp.request_id}`}>
+                Sources
+              </p>
+              <ul className="source-chips" aria-label="Sources">
+                {resp.sources.map((s) => (
+                  <li key={s.n}>
+                    <button type="button" className="source-chip" aria-expanded={openN === s.n} onClick={() => toggle(s.n)}>
+                      <span className="n">[{s.n}]</span> {s.title}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {openN !== null &&
+            resp.sources
+              .filter((s) => s.n === openN)
+              .map((s) => (
+                <blockquote key={s.n} className="passage" aria-label={`Passage from ${s.title}`}>
+                  <p className="small muted">Passage from {s.title}</p>
+                  <p>{s.excerpt}</p>
+                </blockquote>
+              ))}
+        </>
+      )}
+      <div className="feedback" role="group" aria-label="Was this helpful?">
+        <span>Helpful?</span>
+        {vote === "sent" ? (
+          <span role="status">Thanks for the feedback.</span>
+        ) : (
+          <>
+            <button type="button" className="btn btn-small" disabled={vote === "sending"} onClick={() => void sendVote(true)} aria-label="Yes, helpful">
+              Yes
+            </button>
+            <button type="button" className="btn btn-small" disabled={vote === "sending"} onClick={() => void sendVote(false)} aria-label="No, not helpful">
+              No
+            </button>
+          </>
+        )}
+        {vote === "failed" && <span role="alert">Could not send. Try again.</span>}
+      </div>
+    </article>
+  );
+}
+
+export function Ask() {
+  const { api, me } = useApp();
+  const chats = useChats();
+  const [q, setQ] = useState("");
+  const [qError, setQError] = useState<string | null>(null);
+  const [pending, setPending] = useState<{ chatId: string; phase: Phase } | null>(null);
+  const [attachOpen, setAttachOpen] = useState(false);
+  const [uploading, setUploading] = useState(0);
+  const [docs, setDocs] = useState<DocumentRecord[] | null>(null);
+  const ctrl = useRef<AbortController | null>(null);
+  const timers = useRef<number[]>([]);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const attachBtn = useRef<HTMLButtonElement>(null);
+  const endRef = useRef<HTMLDivElement>(null);
+  // Latest values for callbacks that outlive a render (timers, unmount).
+  const live = useRef({ chats, pending });
+  live.current = { chats, pending };
+
+  const chat = chats.current;
+  const items = chat?.items ?? [];
+  const runningHere = pending !== null && pending.chatId === chats.currentId;
+  const empty = items.length === 0 && !runningHere;
+
+  const clearTimers = () => {
+    timers.current.forEach((t) => window.clearTimeout(t));
+    timers.current = [];
+  };
+
+  /** Abort the question in flight and leave a "Stopped" line in its chat. */
+  function abortPending() {
+    const p = live.current.pending;
+    if (!p) return;
+    ctrl.current?.abort();
+    ctrl.current = null;
+    clearTimers();
+    live.current.chats.add(p.chatId, { kind: "stopped", id: newId() });
+    live.current.pending = null;
+    setPending(null);
+  }
+
+  useEffect(
+    () => () => {
+      // Leaving the page stops the question; the chat keeps a "Stopped" line.
+      abortPending();
+    },
+    [],
+  );
+
+  // Focus the composer when the person starts a new chat or opens another one (not on first load).
+  const shownChat = useRef(chats.currentId);
+  useEffect(() => {
+    if (shownChat.current === chats.currentId) return;
+    shownChat.current = chats.currentId;
+    setQError(null);
+    inputRef.current?.focus();
+  }, [chats.currentId]);
+
+  // Keep the newest line in view.
+  useEffect(() => {
+    const el = endRef.current;
+    if (el && typeof el.scrollIntoView === "function" && !empty) el.scrollIntoView({ block: "end" });
+  }, [items.length, runningHere, empty]);
+
+  // The box grows with the text, up to a limit.
+  useLayoutEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    if (el.scrollHeight > 0) el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
+  }, [q]);
+
+  async function run(question: string) {
+    abortPending();
+    const store = live.current.chats;
+    let chatId = store.currentId;
+    if (!chatId) chatId = store.startChat(question, true);
+    else if (store.current && !store.current.titled) store.setTitle(chatId, question);
+    store.add(chatId, { kind: "user", id: newId(), text: question });
+
+    const c = new AbortController();
+    ctrl.current = c;
+    const p = { chatId, phase: "searching" as Phase };
+    live.current.pending = p;
+    setPending(p);
+    const setPhase = (phase: Phase) => setPending((s) => (s && s.chatId === chatId && ctrl.current === c ? { ...s, phase } : s));
+    timers.current.push(
+      window.setTimeout(() => setPhase("writing"), 1500),
+      window.setTimeout(() => setPhase("slow"), 8000),
+    );
+    try {
+      const resp = await api.ai.ask(question, { signal: c.signal });
+      if (c.signal.aborted) return;
+      live.current.chats.add(chatId, { kind: "answer", id: newId(), resp });
+    } catch (err) {
+      if (isAbort(err) || c.signal.aborted) return; // Stop already wrote the line
+      live.current.chats.add(chatId, { kind: "error", id: newId(), question, error: err });
+    } finally {
+      if (ctrl.current === c) {
+        clearTimers();
+        ctrl.current = null;
+        live.current.pending = null;
+        setPending(null);
+      }
+    }
+  }
+
+  function submit(e?: FormEvent) {
+    e?.preventDefault();
+    const question = q.trim();
+    if (question.length < MIN_Q) return setQError(`Type at least ${MIN_Q} characters.`);
+    if (question.length > MAX_Q) return setQError(`Keep it under ${MAX_Q} characters (you have ${question.length}).`);
+    setQError(null);
+    setQ("");
+    void run(question);
+  }
+
+  function askExample(question: string) {
+    setQError(null);
+    void run(question);
+  }
+
+  function toggleAttach() {
+    setAttachOpen((o) => !o);
+    if (me.role === "admin" && docs === null)
+      api.ai.listDocuments().then(setDocs, () => setDocs([])); // only adds department names; failing is fine
+  }
+
+  function closeAttach() {
+    setAttachOpen(false);
+    attachBtn.current?.focus();
+  }
+
+  async function upload(input: DocumentUploadInput) {
+    setAttachOpen(false);
+    setUploading((n) => n + 1);
+    const store = live.current.chats;
+    const chatId = store.currentId ?? store.startChat(`Document: ${input.title || input.file.name}`, false);
+    const progressId = newId();
+    const wakeId = newId();
+    store.add(chatId, { kind: "note", id: progressId, tone: "progress", text: `Uploading ${input.file.name}…` });
+    let woke = false;
+    const t = window.setTimeout(() => {
+      woke = true;
+      live.current.chats.add(chatId, {
+        kind: "note",
+        id: wakeId,
+        tone: "info",
+        text: "The server is waking up, this can take up to a minute on the free plan.",
+      });
+    }, WAKE_AFTER_MS);
+    try {
+      const r = await api.ai.uploadDocument(input);
+      live.current.chats.replace(chatId, progressId, [
+        {
+          kind: "note",
+          id: newId(),
+          tone: "ready",
+          text:
+            r.status === "flagged"
+              ? `${r.title} was uploaded but flagged for review, so it is not used in answers yet.`
+              : `${r.title} is ready. Ask anything about it.`,
+        },
+      ]);
+      if (me.role === "admin") setDocs(null);
+    } catch (err) {
+      live.current.chats.replace(chatId, progressId, [
+        { kind: "upload-error", id: newId(), error: err, message: uploadErrorMessage(err) },
+      ]);
+    } finally {
+      window.clearTimeout(t);
+      if (woke) live.current.chats.replace(chatId, wakeId, []);
+      setUploading((n) => n - 1);
+      inputRef.current?.focus();
+    }
+  }
+
+  function renderItem(it: ThreadItem) {
+    switch (it.kind) {
+      case "user":
+        return (
+          <div key={it.id} className="msg msg-user">
+            <p className="bubble">
+              <span className="sr-only">You asked: </span>
+              {it.text}
+            </p>
+          </div>
+        );
+      case "answer":
+        return <AnswerMessage key={it.id} resp={it.resp} />;
+      case "stopped":
+        return (
+          <p key={it.id} className="msg-system">
+            <IconStop size={14} />
+            <span>Stopped. Nothing was checked, so no answer is shown.</span>
+          </p>
+        );
+      case "error":
+        return (
+          <div key={it.id} className="msg">
+            <ErrorNotice error={it.error} onRetry={() => void run(it.question)} />
+          </div>
+        );
+      case "upload-error":
+        return (
+          <div key={it.id} className="msg">
+            <ErrorNotice error={it.error} message={it.message} />
+          </div>
+        );
+      case "note":
+        if (it.tone === "ready")
+          return (
+            <article key={it.id} className="msg msg-atlas" aria-label="Atlas">
+              <Who />
+              <p>{it.text}</p>
+            </article>
+          );
+        return (
+          <p key={it.id} className="msg-system">
+            {it.tone === "progress" ? <IconSpinner /> : <IconInfo />}
+            <span>{it.text}</span>
+          </p>
+        );
+    }
+  }
+
+  const len = q.trim().length;
+  const over = len > MAX_Q;
+
+  return (
+    <main id="main" className={`chat-page${empty ? " is-empty" : ""}`}>
+      <h1 className="sr-only">Ask your documents</h1>
+      <div className="chat-col">
+        {empty ? (
+          <div className="chat-hero">
+            <h2 className="chat-hero-title">What do you want to know?</h2>
+            <p>Atlas answers only from documents you can read, and shows where each answer comes from.</p>
+          </div>
+        ) : (
+          <section className="thread" role="log" aria-label="Conversation">
+            {items.map(renderItem)}
+            {runningHere && (
+              <div className="msg msg-atlas" role="status">
+                <Who />
+                <p className="msg-system">
+                  <span className="typing" aria-hidden="true">
+                    <span />
+                    <span />
+                    <span />
+                  </span>
+                  <span>{PHASE_TEXT[pending.phase]}</span>
+                </p>
+              </div>
+            )}
+            <div ref={endRef} />
+          </section>
+        )}
+
+        <div className="composer-wrap">
+          <form onSubmit={submit} className="composer" noValidate aria-label="Ask a question">
+            <label htmlFor="ask-input" className="sr-only">
+              Ask about your documents
+            </label>
+            <textarea
+              id="ask-input"
+              ref={inputRef}
+              rows={1}
+              value={q}
+              placeholder="Ask anything about your documents"
+              onChange={(e) => setQ(e.target.value)}
+              aria-describedby="ask-hint ask-err"
+              aria-invalid={qError ? true : undefined}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  submit();
+                }
+              }}
+            />
+            <p id="ask-hint" className="sr-only">
+              Up to {MAX_Q} characters. Enter to send, Shift+Enter for a new line.
+            </p>
+            <div className="composer-row">
+              <button
+                type="button"
+                ref={attachBtn}
+                className="icon-btn"
+                aria-label="Attach a document"
+                title="Attach a document"
+                aria-expanded={attachOpen}
+                aria-controls={attachOpen ? "attach-panel" : undefined}
+                disabled={uploading > 0}
+                onClick={toggleAttach}
+              >
+                <IconClip />
+              </button>
+              <div className="composer-right">
+                {len >= COUNTER_FROM && (
+                  <span className={over ? "counter counter-over" : "counter"} aria-hidden="true">
+                    {len} / {MAX_Q}
+                  </span>
+                )}
+                {runningHere ? (
+                  <button type="button" className="send-btn" aria-label="Stop" title="Stop" onClick={abortPending}>
+                    <IconStop />
+                  </button>
+                ) : (
+                  <button type="submit" className="send-btn" aria-label="Ask" title="Ask (Enter)">
+                    <IconArrowUp />
+                  </button>
+                )}
+              </div>
+            </div>
+          </form>
+          <p id="ask-err" className="field-error" role={qError ? "alert" : undefined}>
+            {qError}
+          </p>
+          {attachOpen && <AttachPanel me={me} docs={docs} onCancel={closeAttach} onUpload={(i) => void upload(i)} />}
+          {!empty && <p className="composer-foot">Atlas answers only from your documents. Check the sources.</p>}
+        </div>
+
+        {empty && (
+          <>
+            <h2 className="sr-only" id="examples-h">
+              Try one of these
+            </h2>
+            <ul className="chips" aria-labelledby="examples-h">
+              {EXAMPLES.map((ex) => (
+                <li key={ex}>
+                  <button type="button" className="chip-btn" onClick={() => askExample(ex)}>
+                    {ex}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </div>
+    </main>
+  );
+}
