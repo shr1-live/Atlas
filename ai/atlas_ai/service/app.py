@@ -411,14 +411,28 @@ def create_app(svc: Services) -> FastAPI:
                 raise ApiError(403, "forbidden", "Only an admin can share a document with the whole company.")
             # Free-tier storage: a non-admin gets a small upload rate and a cap on their own documents.
             limited(c, "uploads", NON_ADMIN_UPLOADS_PER_MINUTE)
-            owned = await run_in_threadpool(
-                lambda: sum(1 for d in svc.store.list_all() if d.uploaded_by == c.user_id))
+        sha = hashlib.sha256(data).hexdigest()
+        if c.is_admin:
+            if await run_in_threadpool(svc.store.find_sha, sha) is not None:   # a database call: keep it off the event loop
+                raise ApiError(409, "duplicate_document", "This file is already uploaded.")
+        else:
+            scope = AccessScope(c.departments, s.org_id)
+
+            def check_own():
+                docs = svc.store.list_all()
+                # Only ready uploads count: a flagged one is hidden from its uploader and cannot be removed by them.
+                owned = sum(1 for d in docs if d.uploaded_by == c.user_id and d.status == "ready")
+                # A duplicate is reported only when the copy is one this person can see or uploaded,
+                # so a 409 never proves a file exists in a department they cannot read.
+                dup = any(d.sha256 == sha and (d.uploaded_by == c.user_id or visible_to(d, scope)) for d in docs)
+                return owned, dup
+
+            owned, dup = await run_in_threadpool(check_own)
             if owned >= NON_ADMIN_MAX_DOCUMENTS:
                 raise ApiError(413, "too_many_documents",
                                f"You can keep up to {NON_ADMIN_MAX_DOCUMENTS} documents. Remove one first.")
-        sha = hashlib.sha256(data).hexdigest()
-        if await run_in_threadpool(svc.store.find_sha, sha) is not None:   # a database call: keep it off the event loop
-            raise ApiError(409, "duplicate_document", "This file is already uploaded.")
+            if dup:
+                raise ApiError(409, "duplicate_document", "This file is already uploaded.")
 
         def work():  # blocking: worker subprocess, regex scan, store write
             text = extract_text(filename, data, s)

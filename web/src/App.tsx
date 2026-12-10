@@ -41,9 +41,14 @@ type ThemeChoice = "system" | "light" | "dark";
 
 
 /** Sign out and forget the conversations kept for this tab (they can hold personal details). */
-function signOutAndClear(auth: { signOut: () => Promise<unknown> | void }) {
+async function signOutAndClear(auth: { signOut: () => Promise<unknown> | void }) {
   clearChatStorage();
-  return auth.signOut();
+  try {
+    return await auth.signOut();
+  } finally {
+    // again after the session is gone: an answer that arrived in between may have saved a chat
+    clearChatStorage();
+  }
 }
 
 function applyTheme(t: ThemeChoice) {
@@ -323,7 +328,7 @@ function Shell({ auth, api, session }: { auth: AuthClient; api: Api; session: Se
 
   return (
     <AppContext.Provider value={{ api, auth, me }}>
-      <ChatProvider userId={me.id}>
+      <ChatProvider key={me.id} userId={me.id}>
         <Frame auth={auth} me={me} />
       </ChatProvider>
     </AppContext.Provider>
