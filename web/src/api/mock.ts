@@ -18,6 +18,9 @@ import type {
   LeaveType,
   Me,
   Role,
+  SetupApi,
+  SetupDepartment,
+  SetupHoliday,
   TeamCalendar,
 } from "./types";
 
@@ -355,6 +358,207 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
     documents.splice(i, 1);
   };
 
+  /* ===== Setup (docs/SETUP-API.md) ===== */
+  const types: LeaveType[] = TYPES.map((t) => ({ ...t }));
+  let orgName = "Atlas";
+  const departments: { id: string; slug: string; name: string }[] = ADMIN_DEPARTMENTS.map((d) => ({ ...d }));
+  const thisYear = new Date().getUTCFullYear();
+  const holidays: SetupHoliday[] = [
+    { date: `${thisYear}-01-01`, name: "New Year's Day", region: "national" },
+    { date: `${thisYear}-12-25`, name: "Christmas Day", region: "national" },
+    { date: `${thisYear + 1}-01-01`, name: "New Year's Day", region: "national" },
+  ];
+  /** key `${userId}|${leaveTypeId}|${year}`. The admin starts without balances, so "give to everyone" has work to do. */
+  const balances = new Map<string, { entitled: number; used: number; pending: number; version: number }>();
+  for (const u of ["u-priya", "u-sam", "u-ana"])
+    for (const t of types)
+      balances.set(`${u}|${t.id}|${thisYear}`, { entitled: t.code === "annual" ? 25 : 10, used: 1, pending: 0, version: 1 });
+
+  const bad = (message: string) => new ApiError({ status: 400, code: "validation_error", message });
+  const notFound = () => new ApiError({ status: 404, code: "not_found", message: "Not found" });
+  const slugify = (name: string) =>
+    name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+  const checkName = (raw: unknown, max: number, what: string): string => {
+    const name = typeof raw === "string" ? raw.trim() : "";
+    if (name.length < 1 || name.length > max) throw bad(`${what} must be 1 to ${max} characters.`);
+    return name;
+  };
+  const checkMaxDays = (n: unknown) => {
+    if (typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > 60)
+      throw bad("Most days in one request must be a whole number from 1 to 60.");
+  };
+  const checkYear = (y: unknown): number => {
+    if (typeof y !== "number" || !Number.isInteger(y) || y < 2000 || y > 2100) throw bad("The year is not valid.");
+    return y;
+  };
+  const checkDays = (days: unknown) => {
+    if (typeof days !== "number" || days < 0 || days > 365 || !Number.isInteger(days * 2))
+      throw bad("Days must be from 0 to 365, in steps of half a day.");
+  };
+  const activePeople = () => adminUsers.filter((u) => u.status === "active");
+  const deptOut = (d: { id: string; slug: string; name: string }): SetupDepartment => ({
+    ...d,
+    people: activePeople().filter((u) => u.departments.some((x) => x.id === d.id)).length,
+  });
+
+  const setup: SetupApi = {
+    overview: async (year, o) => {
+      await wait(delayMs, o?.signal);
+      requireAdmin();
+      const y = year === undefined ? thisYear : checkYear(year);
+      const active = activePeople();
+      return {
+        org: { id: "org-1", name: orgName },
+        year: y,
+        departments: departments.map(deptOut),
+        leave_types: types.map((t) => ({ ...t })),
+        holidays: holidays
+          .filter((h) => h.date.startsWith(`${y}-`))
+          .sort((a, b) => a.date.localeCompare(b.date))
+          .map((h) => ({ ...h })),
+        allowance: types.map((t) => {
+          const withB = active.filter((u) => balances.has(`${u.id}|${t.id}|${y}`)).length;
+          return { leave_type_id: t.id, people_with_balance: withB, people_without_balance: active.length - withB };
+        }),
+        people: {
+          active: active.length,
+          without_manager: active.filter((u) => !u.manager_id).length,
+          without_department: active.filter((u) => u.departments.length === 0).length,
+        },
+      };
+    },
+    renameOrg: async (name, o) => {
+      await wait(delayMs, o?.signal);
+      requireAdmin();
+      orgName = checkName(name, 80, "The company name");
+      return { id: "org-1", name: orgName };
+    },
+    createDepartment: async (name, o) => {
+      await wait(delayMs, o?.signal);
+      requireAdmin();
+      const n = checkName(name, 60, "The department name");
+      const slug = slugify(n);
+      if (!slug) throw bad("The department name needs at least one letter or digit.");
+      if (departments.some((d) => d.slug === slug))
+        throw new ApiError({ status: 409, code: "duplicate_department", message: `A department called ${n} already exists.` });
+      const d = { id: "d-" + ++seq, slug, name: n };
+      departments.push(d);
+      return deptOut(d);
+    },
+    renameDepartment: async (id, name, o) => {
+      await wait(delayMs, o?.signal);
+      requireAdmin();
+      const d = departments.find((x) => x.id === id);
+      if (!d) throw notFound();
+      d.name = checkName(name, 60, "The department name");
+      return deptOut(d);
+    },
+    createLeaveType: async (body, o) => {
+      await wait(delayMs, o?.signal);
+      requireAdmin();
+      const name = checkName(body.name, 60, "The leave type name");
+      checkMaxDays(body.max_days_per_request);
+      const code = slugify(body.code?.trim() || name).replace(/-/g, "_");
+      if (!code) throw bad("The leave type name needs at least one letter or digit.");
+      if (types.some((t) => t.code === code))
+        throw new ApiError({
+          status: 409,
+          code: "duplicate_leave_type",
+          message: `A leave type with the code ${code} already exists.`,
+        });
+      const t: LeaveType = {
+        id: "t-" + ++seq,
+        code,
+        name,
+        max_days_per_request: body.max_days_per_request,
+        needs_approval: body.needs_approval,
+      };
+      types.push(t);
+      return { ...t };
+    },
+    updateLeaveType: async (id, body, o) => {
+      await wait(delayMs, o?.signal);
+      requireAdmin();
+      const t = types.find((x) => x.id === id);
+      if (!t) throw notFound();
+      const name = body.name === undefined ? t.name : checkName(body.name, 60, "The leave type name");
+      if (body.max_days_per_request !== undefined) checkMaxDays(body.max_days_per_request);
+      t.name = name;
+      if (body.max_days_per_request !== undefined) t.max_days_per_request = body.max_days_per_request;
+      if (body.needs_approval !== undefined) t.needs_approval = body.needs_approval;
+      return { ...t };
+    },
+    addHoliday: async (date, name, o) => {
+      await wait(delayMs, o?.signal);
+      requireAdmin();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date + "T00:00:00Z")))
+        throw bad("Choose a valid date.");
+      const n = checkName(name, 80, "The holiday name");
+      if (holidays.some((h) => h.date === date))
+        throw new ApiError({ status: 409, code: "duplicate_holiday", message: "There is already a holiday on this date." });
+      const h: SetupHoliday = { date, name: n, region: "national" };
+      holidays.push(h);
+      return { ...h };
+    },
+    removeHoliday: async (date, o) => {
+      await wait(delayMs, o?.signal);
+      requireAdmin();
+      const i = holidays.findIndex((h) => h.date === date);
+      if (i < 0) throw notFound();
+      holidays.splice(i, 1);
+    },
+    applyAllowance: async (body, o) => {
+      await wait(delayMs, o?.signal);
+      requireAdmin();
+      const t = types.find((x) => x.id === body.leave_type_id);
+      if (!t) throw notFound();
+      const y = checkYear(body.year);
+      checkDays(body.entitled_days);
+      let created = 0;
+      let skipped = 0;
+      for (const u of activePeople()) {
+        const k = `${u.id}|${t.id}|${y}`;
+        if (balances.has(k)) skipped++;
+        else {
+          balances.set(k, { entitled: body.entitled_days, used: 0, pending: 0, version: 1 });
+          created++;
+        }
+      }
+      return { created, skipped };
+    },
+    setUserBalance: async (userId, body, o) => {
+      await wait(delayMs, o?.signal);
+      requireAdmin();
+      const u = adminUsers.find((x) => x.id === userId);
+      const t = types.find((x) => x.id === body.leave_type_id);
+      if (!u || !t) throw notFound();
+      const y = checkYear(body.year);
+      checkDays(body.entitled_days);
+      const k = `${u.id}|${t.id}|${y}`;
+      const b = balances.get(k) ?? { entitled: 0, used: 0, pending: 0, version: 0 };
+      if (body.entitled_days < b.used + b.pending)
+        throw new ApiError({
+          status: 409,
+          code: "below_used",
+          message: `This person has already used or asked for ${b.used + b.pending} days. Give at least that many.`,
+        });
+      b.entitled = body.entitled_days;
+      b.version++;
+      balances.set(k, b);
+      return {
+        leave_type: t.code,
+        year: y,
+        entitled_days: b.entitled,
+        used_days: b.used,
+        pending_days: b.pending,
+        remaining_days: b.entitled - b.used - b.pending,
+      };
+    },
+  };
+
   return {
     wake: async () => {},
     core: {
@@ -364,7 +568,7 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
       },
       leaveTypes: async (o) => {
         await wait(delayMs / 2, o?.signal);
-        return TYPES;
+        return types.map((t) => ({ ...t }));
       },
       balance: async (o): Promise<BalanceRow[]> => {
         await wait(delayMs / 2, o?.signal);
@@ -407,7 +611,9 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
           scope === "mine" ? (r.requester?.id ?? "") === mine : r.requester?.id !== mine,
         );
         if (status) items = items.filter((r) => r.status === status);
-        return { items: items.map((r) => ({ ...r })), next_cursor: null };
+        // Same rule as decide(): only a manager may decide a pending request of someone else.
+        const can = (r: LeaveRequest) => r.status === "pending" && me().role === "manager" && r.requester?.id !== mine;
+        return { items: items.map((r) => ({ ...r, can_decide: can(r) })), next_cursor: null };
       },
       createRequest: async (body, key, o) => {
         await wait(delayMs, o?.signal);
@@ -603,6 +809,7 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
         r.status = "rejected";
         r.decided_at = new Date().toISOString();
       },
+      setup,
     },
     ai: {
       ask,

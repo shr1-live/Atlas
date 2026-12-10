@@ -1183,6 +1183,545 @@
           }
         ]
       }
+    },
+    "/api/v1/admin/setup": {
+      "get": {
+        "tags": [
+          "setup"
+        ],
+        "operationId": "GetSetup",
+        "parameters": [
+          {
+            "name": "year",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or a token that is expired, has the wrong issuer or audience, or a bad signature (code unauthorized)."
+          },
+          "403": {
+            "description": "Signed in but not an admin (code forbidden), or no or a disabled account (no_account, account_disabled)."
+          },
+          "400": {
+            "description": "A field is missing, too long, out of range or not allowed, or the year or date is not valid (code bad_request, see details)."
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/org": {
+      "patch": {
+        "tags": [
+          "setup"
+        ],
+        "operationId": "RenameOrg",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/NameBody"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or a token that is expired, has the wrong issuer or audience, or a bad signature (code unauthorized)."
+          },
+          "403": {
+            "description": "Signed in but not an admin (code forbidden), or no or a disabled account (no_account, account_disabled)."
+          },
+          "400": {
+            "description": "A field is missing, too long, out of range or not allowed, or the year or date is not valid (code bad_request, see details)."
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/departments": {
+      "post": {
+        "tags": [
+          "setup"
+        ],
+        "operationId": "CreateDepartment",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/NameBody"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupDepartmentDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or a token that is expired, has the wrong issuer or audience, or a bad signature (code unauthorized)."
+          },
+          "403": {
+            "description": "Signed in but not an admin (code forbidden), or no or a disabled account (no_account, account_disabled)."
+          },
+          "400": {
+            "description": "A field is missing, too long, out of range or not allowed, or the year or date is not valid (code bad_request, see details)."
+          },
+          "409": {
+            "description": "Refused because of existing data (codes duplicate_department, duplicate_leave_type, duplicate_holiday, below_used, stale_version, conflict)."
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/departments/{id}": {
+      "patch": {
+        "tags": [
+          "setup"
+        ],
+        "operationId": "RenameDepartment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/NameBody"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupDepartmentDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or a token that is expired, has the wrong issuer or audience, or a bad signature (code unauthorized)."
+          },
+          "403": {
+            "description": "Signed in but not an admin (code forbidden), or no or a disabled account (no_account, account_disabled)."
+          },
+          "400": {
+            "description": "A field is missing, too long, out of range or not allowed, or the year or date is not valid (code bad_request, see details)."
+          },
+          "404": {
+            "description": "Not found in the caller's organisation (code not_found)."
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/leave-types": {
+      "post": {
+        "tags": [
+          "setup"
+        ],
+        "operationId": "CreateLeaveType",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CreateLeaveTypeBody"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeaveTypeDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or a token that is expired, has the wrong issuer or audience, or a bad signature (code unauthorized)."
+          },
+          "403": {
+            "description": "Signed in but not an admin (code forbidden), or no or a disabled account (no_account, account_disabled)."
+          },
+          "400": {
+            "description": "A field is missing, too long, out of range or not allowed, or the year or date is not valid (code bad_request, see details)."
+          },
+          "409": {
+            "description": "Refused because of existing data (codes duplicate_department, duplicate_leave_type, duplicate_holiday, below_used, stale_version, conflict)."
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/leave-types/{id}": {
+      "patch": {
+        "tags": [
+          "setup"
+        ],
+        "operationId": "UpdateLeaveType",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatchLeaveTypeBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeaveTypeDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or a token that is expired, has the wrong issuer or audience, or a bad signature (code unauthorized)."
+          },
+          "403": {
+            "description": "Signed in but not an admin (code forbidden), or no or a disabled account (no_account, account_disabled)."
+          },
+          "400": {
+            "description": "A field is missing, too long, out of range or not allowed, or the year or date is not valid (code bad_request, see details)."
+          },
+          "404": {
+            "description": "Not found in the caller's organisation (code not_found)."
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/holidays": {
+      "post": {
+        "tags": [
+          "setup"
+        ],
+        "operationId": "AddHoliday",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CreateHolidayBody"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupHolidayDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or a token that is expired, has the wrong issuer or audience, or a bad signature (code unauthorized)."
+          },
+          "403": {
+            "description": "Signed in but not an admin (code forbidden), or no or a disabled account (no_account, account_disabled)."
+          },
+          "400": {
+            "description": "A field is missing, too long, out of range or not allowed, or the year or date is not valid (code bad_request, see details)."
+          },
+          "409": {
+            "description": "Refused because of existing data (codes duplicate_department, duplicate_leave_type, duplicate_holiday, below_used, stale_version, conflict)."
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/holidays/{date}": {
+      "delete": {
+        "tags": [
+          "setup"
+        ],
+        "operationId": "RemoveHoliday",
+        "parameters": [
+          {
+            "name": "date",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "description": "No token, or a token that is expired, has the wrong issuer or audience, or a bad signature (code unauthorized)."
+          },
+          "403": {
+            "description": "Signed in but not an admin (code forbidden), or no or a disabled account (no_account, account_disabled)."
+          },
+          "400": {
+            "description": "A field is missing, too long, out of range or not allowed, or the year or date is not valid (code bad_request, see details)."
+          },
+          "404": {
+            "description": "Not found in the caller's organisation (code not_found)."
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/allowance": {
+      "post": {
+        "tags": [
+          "setup"
+        ],
+        "operationId": "ApplyAllowance",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/AllowanceBody"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AllowanceResultDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or a token that is expired, has the wrong issuer or audience, or a bad signature (code unauthorized)."
+          },
+          "403": {
+            "description": "Signed in but not an admin (code forbidden), or no or a disabled account (no_account, account_disabled)."
+          },
+          "400": {
+            "description": "A field is missing, too long, out of range or not allowed, or the year or date is not valid (code bad_request, see details)."
+          },
+          "409": {
+            "description": "Refused because of existing data (codes duplicate_department, duplicate_leave_type, duplicate_holiday, below_used, stale_version, conflict)."
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/users/{id}/balances": {
+      "put": {
+        "tags": [
+          "setup"
+        ],
+        "operationId": "SetUserBalance",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SetBalanceBody"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupBalanceDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or a token that is expired, has the wrong issuer or audience, or a bad signature (code unauthorized)."
+          },
+          "403": {
+            "description": "Signed in but not an admin (code forbidden), or no or a disabled account (no_account, account_disabled)."
+          },
+          "400": {
+            "description": "A field is missing, too long, out of range or not allowed, or the year or date is not valid (code bad_request, see details)."
+          },
+          "404": {
+            "description": "Not found in the caller's organisation (code not_found)."
+          },
+          "409": {
+            "description": "Refused because of existing data (codes duplicate_department, duplicate_leave_type, duplicate_holiday, below_used, stale_version, conflict)."
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -1711,6 +2250,10 @@
           "updated_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "can_decide": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -2140,6 +2683,431 @@
             ]
           }
         }
+      },
+      "AllowanceBody": {
+        "required": [
+          "leave_type_id",
+          "year",
+          "entitled_days"
+        ],
+        "type": "object",
+        "properties": {
+          "leave_type_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "year": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "entitled_days": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          }
+        }
+      },
+      "AllowanceResultDto": {
+        "required": [
+          "created",
+          "skipped"
+        ],
+        "type": "object",
+        "properties": {
+          "created": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "skipped": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "CreateHolidayBody": {
+        "required": [
+          "date",
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "CreateLeaveTypeBody": {
+        "required": [
+          "name",
+          "code",
+          "max_days_per_request",
+          "needs_approval"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "code": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "max_days_per_request": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "needs_approval": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        }
+      },
+      "NameBody": {
+        "required": [
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "OrgDto": {
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "SetBalanceBody": {
+        "required": [
+          "leave_type_id",
+          "year",
+          "entitled_days"
+        ],
+        "type": "object",
+        "properties": {
+          "leave_type_id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "year": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "entitled_days": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          }
+        }
+      },
+      "SetupAllowanceDto": {
+        "required": [
+          "leave_type_id",
+          "people_with_balance",
+          "people_without_balance"
+        ],
+        "type": "object",
+        "properties": {
+          "leave_type_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "people_with_balance": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "people_without_balance": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "SetupBalanceDto": {
+        "required": [
+          "leave_type",
+          "year",
+          "entitled_days",
+          "used_days",
+          "pending_days",
+          "remaining_days"
+        ],
+        "type": "object",
+        "properties": {
+          "leave_type": {
+            "type": "string"
+          },
+          "year": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "entitled_days": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "used_days": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "pending_days": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "remaining_days": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          }
+        }
+      },
+      "SetupDepartmentDto": {
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "people"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "people": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "SetupDto": {
+        "required": [
+          "org",
+          "year",
+          "departments",
+          "leave_types",
+          "holidays",
+          "allowance",
+          "people"
+        ],
+        "type": "object",
+        "properties": {
+          "org": {
+            "$ref": "#/components/schemas/OrgDto"
+          },
+          "year": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "departments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SetupDepartmentDto"
+            }
+          },
+          "leave_types": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LeaveTypeDto"
+            }
+          },
+          "holidays": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SetupHolidayDto"
+            }
+          },
+          "allowance": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SetupAllowanceDto"
+            }
+          },
+          "people": {
+            "$ref": "#/components/schemas/SetupPeopleDto"
+          }
+        }
+      },
+      "SetupHolidayDto": {
+        "required": [
+          "date",
+          "name",
+          "region"
+        ],
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "name": {
+            "type": "string"
+          },
+          "region": {
+            "type": "string"
+          }
+        }
+      },
+      "SetupPeopleDto": {
+        "required": [
+          "active",
+          "without_manager",
+          "without_department"
+        ],
+        "type": "object",
+        "properties": {
+          "active": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "without_manager": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "without_department": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "PatchLeaveTypeBody": {
+        "type": "object",
+        "description": "Any of the three fields; at least one. code and other fields are refused (400).",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "max_days_per_request": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1,
+            "maximum": 60
+          },
+          "needs_approval": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
       }
     },
     "securitySchemes": {

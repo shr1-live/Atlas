@@ -13,6 +13,7 @@ import { Documents } from "./pages/Documents";
 import { MyRequests } from "./pages/MyRequests";
 import { TeamCalendarPage } from "./pages/TeamCalendar";
 import { RequestAccess } from "./pages/RequestAccess";
+import { Setup } from "./pages/Setup";
 import { SignIn } from "./pages/SignIn";
 
 export interface AppProps {
@@ -65,6 +66,7 @@ export function navFor(me: Me): { to: string; label: string; group?: "admin" }[]
   if (me.role === "manager" || me.role === "admin") items.push({ to: "/approvals", label: "Approvals" });
   if (me.role === "admin") {
     items.push({ to: "/documents", label: "Documents" });
+    items.push({ to: "/admin/setup", label: "Setup", group: "admin" });
     items.push({ to: "/admin/users", label: "Users", group: "admin" });
     items.push({ to: "/admin/audit", label: "Audit log", group: "admin" });
   }
@@ -220,6 +222,7 @@ function Shell({ auth, api, session }: { auth: AuthClient; api: Api; session: Se
         <Route path="/calendar" element={<TeamCalendarPage />} />
         <Route path="/approvals" element={<Approvals />} />
         <Route path="/documents" element={<Documents />} />
+        <Route path="/admin/setup" element={<Setup />} />
         <Route path="/admin/users" element={<AdminUsers />} />
         <Route path="/admin/audit" element={<AuditLog />} />
         <Route path="*" element={<Navigate to="/ask" replace />} />

@@ -43,6 +43,17 @@ public static class OpenApiSetup
                 op.Responses ??= new OpenApiResponses();
                 op.Responses["401"] = new OpenApiResponse { Description = "No token, or a token that is expired, has the wrong issuer or audience, or a bad signature (code unauthorized)." };
                 op.Responses["403"] = new OpenApiResponse { Description = "Signed in but not allowed: no Atlas account (no_account), disabled account (account_disabled), or the role lacks the action (forbidden)." };
+                // Setup routes (docs/SETUP-API.md): admin only, org from the caller.
+                if (ctx.Description.ActionDescriptor.EndpointMetadata.OfType<Microsoft.AspNetCore.Http.Metadata.ITagsMetadata>()
+                        .Any(t => t.Tags.Contains("setup")))
+                {
+                    var method = ctx.Description.HttpMethod;
+                    op.Responses["403"] = new OpenApiResponse { Description = "Signed in but not an admin (code forbidden), or no or a disabled account (no_account, account_disabled)." };
+                    op.Responses["400"] = new OpenApiResponse { Description = "A field is missing, too long, out of range or not allowed, or the year or date is not valid (code bad_request, see details)." };
+                    if (path.Contains('{')) op.Responses["404"] = new OpenApiResponse { Description = "Not found in the caller's organisation (code not_found)." };
+                    if (method is "POST" or "PUT")
+                        op.Responses["409"] = new OpenApiResponse { Description = "Refused because of existing data (codes duplicate_department, duplicate_leave_type, duplicate_holiday, below_used, stale_version, conflict)." };
+                }
                 if (path.StartsWith("api/v1/leave/requests", StringComparison.Ordinal))
                 {
                     var create = ctx.Description.HttpMethod == "POST" && path == "api/v1/leave/requests";

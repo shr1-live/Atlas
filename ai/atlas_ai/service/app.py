@@ -372,7 +372,9 @@ def create_app(svc: Services) -> FastAPI:
         return [_public(d, c.is_admin) for d in docs]
 
     @app.post("/v1/documents", status_code=201)
-    async def upload(request: Request, c: Caller = Depends(admin_of)):
+    async def upload(request: Request, c: Caller = Depends(caller_of)):
+        # Anyone signed in may add a document. A non-admin only to a department they belong to,
+        # and only visible to that department; whole-company visibility stays an admin choice.
         limited(c, "documents", s.documents_per_minute)
         form = await request.form(max_files=1, max_fields=8)
         try:
@@ -396,6 +398,11 @@ def create_app(svc: Services) -> FastAPI:
         title = str(form.get("title") or filename.rsplit(".", 1)[0])[:120].strip()
         if not _DEPT.fullmatch(department) or visibility not in ("department", "org") or not title:
             raise ApiError(422, "validation_error", "Department, visibility or title is not valid.")
+        if not c.is_admin:
+            if department not in c.departments:
+                raise ApiError(403, "forbidden", "You can only add documents to your own department.")
+            if visibility != "department":
+                raise ApiError(403, "forbidden", "Only an admin can share a document with the whole company.")
         sha = hashlib.sha256(data).hexdigest()
         if await run_in_threadpool(svc.store.find_sha, sha) is not None:   # a database call: keep it off the event loop
             raise ApiError(409, "duplicate_document", "This file is already uploaded.")
@@ -431,9 +438,14 @@ def create_app(svc: Services) -> FastAPI:
         return out
 
     @app.delete("/v1/documents/{doc_id}", status_code=204)
-    def delete_document(doc_id: str, request: Request, c: Caller = Depends(admin_of)):
+    def delete_document(doc_id: str, request: Request, c: Caller = Depends(caller_of)):
         limited(c, "documents", s.documents_per_minute)
         did = _doc_id(doc_id)
+        if not c.is_admin:
+            # A non-admin may remove only what they uploaded; anything else looks like it does not exist.
+            d = svc.store.get(did)
+            if d is None or d.uploaded_by != c.user_id:
+                raise ApiError(404, "not_found", "Document not found.")
         if not svc.store.delete(did):
             raise ApiError(404, "not_found", "Document not found.")
         svc.audit.write(actor=c.user_id, action="document.delete", document_id=did,

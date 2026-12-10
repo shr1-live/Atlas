@@ -60,7 +60,10 @@ def extract_text(filename: str, data: bytes, settings: Settings) -> str:
     if len(text) > MAX_CHARS:
         raise ApiError(413, "document_too_complex", "The document has too much text.")
     if not text:
-        raise ApiError(422, "document_empty", "No text could be read from this file.")
+        raise ApiError(422, "document_empty",
+                       "No text could be read from this file. It may be scanned pages or images "
+                       "(for example slides saved as PDF). Upload a version with real text, "
+                       "such as Word (.docx), Markdown or a PDF where you can select the text.")
     return text
 
 

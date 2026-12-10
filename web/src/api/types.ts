@@ -43,6 +43,8 @@ export interface LeaveRequest {
   decision_note?: string | null;
   source?: "form" | "agent";
   row_version: string;
+  /** True only when the request is pending and the caller may approve or reject it now. Older servers leave it out. */
+  can_decide?: boolean;
 }
 
 export interface TeamLeaveEntry {
@@ -274,6 +276,95 @@ export interface AuditQuery {
   limit?: number;
 }
 
+/* ===== Setup (docs/SETUP-API.md, admin only, org from the caller) ===== */
+
+export interface SetupDepartment {
+  id: string;
+  slug: string;
+  name: string;
+  people: number;
+}
+
+export interface SetupHoliday {
+  date: string; // YYYY-MM-DD
+  name: string;
+  region: string;
+}
+
+export interface SetupAllowance {
+  leave_type_id: string;
+  people_with_balance: number;
+  people_without_balance: number;
+}
+
+/** GET /api/v1/admin/setup?year= */
+export interface SetupOverview {
+  org: { id: string; name: string };
+  year: number;
+  departments: SetupDepartment[];
+  leave_types: LeaveType[];
+  holidays: SetupHoliday[];
+  allowance: SetupAllowance[];
+  people: { active: number; without_manager: number; without_department: number };
+}
+
+export interface CreateLeaveTypeBody {
+  name: string;
+  code?: string;
+  max_days_per_request: number;
+  needs_approval: boolean;
+}
+
+export interface UpdateLeaveTypeBody {
+  name?: string;
+  max_days_per_request?: number;
+  needs_approval?: boolean;
+}
+
+export interface AllowanceBody {
+  leave_type_id: string;
+  year: number;
+  entitled_days: number;
+}
+
+export interface AllowanceResult {
+  created: number;
+  skipped: number;
+}
+
+export interface SetBalanceBody {
+  leave_type_id: string;
+  year: number;
+  entitled_days: number;
+}
+
+export interface UserBalance {
+  leave_type: string;
+  year: number;
+  entitled_days: number;
+  used_days: number;
+  pending_days: number;
+  remaining_days: number;
+}
+
+export interface SetupApi {
+  overview(year?: number, o?: CallOptions): Promise<SetupOverview>;
+  renameOrg(name: string, o?: CallOptions): Promise<{ id: string; name: string }>;
+  /** 409 duplicate_department when the slug made from the name exists. */
+  createDepartment(name: string, o?: CallOptions): Promise<SetupDepartment>;
+  renameDepartment(id: string, name: string, o?: CallOptions): Promise<SetupDepartment>;
+  /** 409 duplicate_leave_type when the code exists. */
+  createLeaveType(body: CreateLeaveTypeBody, o?: CallOptions): Promise<LeaveType>;
+  updateLeaveType(id: string, body: UpdateLeaveTypeBody, o?: CallOptions): Promise<LeaveType>;
+  /** 409 duplicate_holiday when that date exists. */
+  addHoliday(date: string, name: string, o?: CallOptions): Promise<SetupHoliday>;
+  removeHoliday(date: string, o?: CallOptions): Promise<void>;
+  /** Creates a balance only for active people without one; never changes an existing balance. */
+  applyAllowance(body: AllowanceBody, o?: CallOptions): Promise<AllowanceResult>;
+  /** 409 below_used when entitled_days is less than used plus pending; 409 stale_version on a concurrent change. */
+  setUserBalance(userId: string, body: SetBalanceBody, o?: CallOptions): Promise<UserBalance>;
+}
+
 export interface CallOptions {
   signal?: AbortSignal;
 }
@@ -307,6 +398,8 @@ export interface CoreApi {
   /** Admin only. Makes the normal invite; the token comes back once. */
   approveAccessRequest(id: string, body: ApproveAccessRequestBody, o?: CallOptions): Promise<InviteCreated>;
   rejectAccessRequest(id: string, o?: CallOptions): Promise<void>;
+  /** Admin setup routes (docs/SETUP-API.md). */
+  setup: SetupApi;
 }
 
 export interface AiApi {
