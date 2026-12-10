@@ -63,7 +63,7 @@ const cases: PageCase[] = [
     email: "admin@example.com",
     route: "/documents",
     ready: "Leave policy 2026",
-    links: [...EMPLOYEE_LINKS, "Documents", "Users", "Audit log"],
+    links: [...EMPLOYEE_LINKS, "Approvals", "Documents", "Users", "Audit log"],
     first: [
       { role: "textbox", name: /Title/ },
       { role: "combobox", name: "Department" },
@@ -74,7 +74,7 @@ const cases: PageCase[] = [
     email: "admin@example.com",
     route: "/admin/users",
     ready: "Sam Lee",
-    links: [...EMPLOYEE_LINKS, "Documents", "Users", "Audit log"],
+    links: [...EMPLOYEE_LINKS, "Approvals", "Documents", "Users", "Audit log"],
     first: [
       { role: "textbox", name: "Email" },
       { role: "combobox", name: "Role" },
@@ -86,7 +86,7 @@ const cases: PageCase[] = [
     email: "admin@example.com",
     route: "/admin/audit",
     ready: /approved a leave request/,
-    links: [...EMPLOYEE_LINKS, "Documents", "Users", "Audit log"],
+    links: [...EMPLOYEE_LINKS, "Approvals", "Documents", "Users", "Audit log"],
     first: [{ role: "combobox", name: "Show" }],
   },
 ];

@@ -29,7 +29,7 @@ export function Approvals() {
   }, [api, me.id]);
 
   useEffect(() => {
-    if (me.role === "manager") void load();
+    if (me.role === "manager" || me.role === "admin") void load();
   }, [load, me.role]);
 
   // Keyboard users: the button that was pressed disappears when the form swaps, so focus is moved on purpose.
@@ -48,12 +48,12 @@ export function Approvals() {
     if (done) noticeRef.current?.focus();
   }, [done]);
 
-  if (me.role !== "manager") {
+  if (me.role !== "manager" && me.role !== "admin") {
     return (
       <main id="main">
         <h1>Approvals</h1>
         <p className="notice notice-forbidden" role="alert">
-          Approvals are for managers. You are not allowed to open this page.
+          Approvals are for managers and admins. You are not allowed to open this page.
         </p>
       </main>
     );

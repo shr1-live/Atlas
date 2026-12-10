@@ -51,7 +51,7 @@ export function navFor(me: Me): { to: string; label: string }[] {
     { to: "/requests", label: "My requests" },
     { to: "/calendar", label: "Team calendar" },
   ];
-  if (me.role === "manager") items.push({ to: "/approvals", label: "Approvals" });
+  if (me.role === "manager" || me.role === "admin") items.push({ to: "/approvals", label: "Approvals" });
   if (me.role === "admin") {
     items.push({ to: "/documents", label: "Documents" });
     items.push({ to: "/admin/users", label: "Users" });
