@@ -35,6 +35,7 @@ public static class AtlasEndpoints
         api.MapLeaveRequests();
         api.MapTeamCalendar();
         api.MapAdmin();
+        api.MapSetup();
         app.MapInviteAccept();
         app.MapAccessRequests();
     }

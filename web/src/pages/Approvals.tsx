@@ -162,14 +162,17 @@ export function Approvals() {
               <p>
                 {formatRange(r.start_date, r.end_date, r.half_day)} ({formatDays(r.working_days)})
               </p>
-              {view === "pending" && (
+              {view === "pending" && r.can_decide !== false && (
                 <p className="lv-impact">
                   If you approve, {formatDays(r.working_days)} of {r.leave_type} leave will be taken from their balance.
                 </p>
               )}
               {r.reason && <p className="muted">Note: {r.reason}</p>}
               {r.decision_note && <p className="muted">Reason: {r.decision_note}</p>}
-              {view === "decided" ? null : rejecting === r.id ? (
+              {view === "decided" ? null : r.can_decide === false ? (
+                // Older servers leave can_decide out: undefined still shows the buttons. The API is the real guard.
+                <p className="muted">Waiting for their manager to decide.</p>
+              ) : rejecting === r.id ? (
                 <div className="stack">
                   <label className="field">
                     <span>Reason for rejecting (required)</span>

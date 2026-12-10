@@ -70,7 +70,7 @@ public static partial class AdminEndpoints
 
     // ---------- helpers ----------
 
-    private static CurrentUser Admin(HttpContext ctx)
+    internal static CurrentUser Admin(HttpContext ctx)
     {
         var u = ctx.User();
         AccessRules.RequireRole(u, Roles.Admin);
@@ -84,7 +84,7 @@ public static partial class AdminEndpoints
     private static string InviteStatus(Invite i, DateTimeOffset now) =>
         i.AcceptedAt is not null ? "accepted" : i.RevokedAt is not null ? "revoked" : i.ExpiresAt <= now ? "expired" : "pending";
 
-    private static void Audit(AtlasDbContext db, HttpContext ctx, TimeProvider clock, Guid orgId, Guid actor, string action, string entityType,
+    internal static void Audit(AtlasDbContext db, HttpContext ctx, TimeProvider clock, Guid orgId, Guid actor, string action, string entityType,
         string entityId, object? before, object? after) =>
         db.AuditLogs.Add(new AuditLog
         {
@@ -93,7 +93,7 @@ public static partial class AdminEndpoints
         });
 
     /// <summary>Writes the audit row of a refused action. The caller still gets the original refusal, but a failed audit write is logged.</summary>
-    private static async Task AuditRefusal(AtlasDbContext db, HttpContext ctx, TimeProvider clock, CurrentUser u, string action, string entityType,
+    internal static async Task AuditRefusal(AtlasDbContext db, HttpContext ctx, TimeProvider clock, CurrentUser u, string action, string entityType,
         string entityId, ApiException ex, CancellationToken ct)
     {
         try

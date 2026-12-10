@@ -1,7 +1,7 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
-import type { AskResponse } from "../api";
+import { ApiError, type AskResponse } from "../api";
 import { renderApp } from "./utils";
 
 const ANSWER: AskResponse = {
@@ -82,5 +82,81 @@ describe("Ask", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Yes, helpful" }));
     await waitFor(() => expect(feedback).toHaveBeenCalledWith("req-1", true));
     expect(await screen.findByText("Thanks for the feedback.")).toBeInTheDocument();
+  });
+
+  it("keeps chats in Recent: New chat clears the view and a Recent item reopens it", async () => {
+    sessionStorage.clear();
+    renderApp({ api: (b) => ({ ...b, ai: { ...b.ai, ask: async () => ANSWER } }) });
+    await userEvent.type(await screen.findByLabelText("Ask about your documents"), "Leave days in 2026?");
+    await userEvent.click(screen.getByRole("button", { name: "Ask" }));
+    await screen.findByRole("button", { name: "Source 1: Leave policy 2026" });
+    const recent = screen.getByRole("list", { name: "Recent" });
+    expect(within(recent).getByRole("button", { name: "Leave days in 2026?" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "New chat" }));
+    expect(await screen.findByRole("heading", { name: "What do you want to know?" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Ask about your documents")).toHaveFocus();
+    await userEvent.click(within(recent).getByRole("button", { name: "Leave days in 2026?" }));
+    expect(await screen.findByRole("button", { name: "Source 1: Leave policy 2026" })).toBeInTheDocument();
+    expect(sessionStorage.getItem("atlas-chats:u-sam")).toContain("Leave days in 2026?");
+  });
+
+  it("forgets the chats kept for the tab on sign-out", async () => {
+    sessionStorage.setItem("atlas-chats:u-sam", "[]");
+    sessionStorage.setItem("atlas-ask-history", "[]");
+    renderApp();
+    await userEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+    expect(sessionStorage.getItem("atlas-chats:u-sam")).toBeNull();
+    expect(sessionStorage.getItem("atlas-ask-history")).toBeNull();
+  });
+
+  it("attaches a document to the employee's own department and says when it is ready", async () => {
+    const upload = vi.fn();
+    renderApp({
+      api: (b) => ({
+        ...b,
+        ai: {
+          ...b.ai,
+          uploadDocument: (i, o) => {
+            upload(i);
+            return b.ai.uploadDocument(i, o);
+          },
+        },
+      }),
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Attach a document" }));
+    const panel = screen.getByRole("form", { name: "Attach a document" });
+    const dept = within(panel).getByLabelText("Department") as HTMLSelectElement;
+    expect(Array.from(dept.options).map((o) => o.value)).toEqual(["", "engineering"]);
+    expect(within(panel).queryByRole("checkbox")).not.toBeInTheDocument();
+    await userEvent.upload(within(panel).getByLabelText("File"), new File(["Team rules."], "team.txt", { type: "text/plain" }));
+    await userEvent.type(within(panel).getByLabelText("Title (optional)"), "Team rules");
+    await userEvent.click(within(panel).getByRole("button", { name: "Upload" }));
+    expect(await screen.findByText("Team rules is ready. Ask anything about it.")).toBeInTheDocument();
+    expect(upload.mock.calls[0][0]).toMatchObject({ department: "engineering", title: "Team rules", visibility: "department" });
+    expect(screen.getByLabelText("Ask about your documents")).toHaveFocus();
+  });
+
+  it("shows an admin every department and the company-wide option", async () => {
+    renderApp({ email: "admin@example.com" });
+    await userEvent.click(await screen.findByRole("button", { name: "Attach a document" }));
+    const panel = screen.getByRole("form", { name: "Attach a document" });
+    expect(within(panel).getByRole("checkbox", { name: "Share with the whole company" })).toBeInTheDocument();
+    const dept = within(panel).getByLabelText("Department") as HTMLSelectElement;
+    expect(Array.from(dept.options).map((o) => o.value)).toEqual(["", "engineering", "people", "legal"]);
+  });
+
+  it.each([
+    [
+      new ApiError({ status: 422, code: "no_text", message: "No text could be read from this file. It may be scanned pages or images." }),
+      "No text could be read from this file. It may be scanned pages or images.",
+    ],
+    [new ApiError({ status: 0, code: "network", message: "Network error" }), "Could not reach Atlas. The server may be waking up; try again in a minute."],
+  ])("shows a failed upload in the thread in plain words (%#)", async (err, words) => {
+    renderApp({ api: (b) => ({ ...b, ai: { ...b.ai, uploadDocument: async () => Promise.reject(err) } }) });
+    await userEvent.click(await screen.findByRole("button", { name: "Attach a document" }));
+    const panel = screen.getByRole("form", { name: "Attach a document" });
+    await userEvent.upload(within(panel).getByLabelText("File"), new File(["x"], "scan.pdf", { type: "application/pdf" }));
+    await userEvent.click(within(panel).getByRole("button", { name: "Upload" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(words);
   });
 });

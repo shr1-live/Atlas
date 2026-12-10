@@ -37,10 +37,10 @@ describe("Documents", () => {
     expect(within(nav).getByRole("link", { name: "Documents" })).toHaveAttribute("href", "/documents");
   });
 
-  it("hides the nav link from an employee", async () => {
+  it("shows the nav link to an employee too (everyone can add documents)", async () => {
     renderApp({ email: "sam@example.com" });
     const nav = await screen.findByRole("navigation", { name: "Main" });
-    expect(within(nav).queryByRole("link", { name: "Documents" })).not.toBeInTheDocument();
+    expect(within(nav).getByRole("link", { name: "Documents" })).toHaveAttribute("href", "/documents");
   });
 
   it("lists title, department, status and size", async () => {
@@ -54,10 +54,54 @@ describe("Documents", () => {
     expect(within(list).getByText("Review reasons: instruction_override")).toBeInTheDocument();
   });
 
-  it("blocks a non-admin who opens the route directly", async () => {
+  it("lets an employee open the page and see only documents they can read, without Remove on others' documents", async () => {
     renderApp({ email: "sam@example.com", route: "/documents" });
-    expect(await screen.findByRole("alert")).toHaveTextContent("Documents are for admins");
-    expect(screen.queryByRole("list", { name: "Documents" })).not.toBeInTheDocument();
+    const list = await screen.findByRole("list", { name: "Documents" });
+    expect(screen.getByRole("heading", { name: "Documents you can read" })).toBeInTheDocument();
+    expect(within(list).getByText("Leave policy 2026")).toBeInTheDocument(); // company-wide
+    expect(within(list).getByText("Expenses guide")).toBeInTheDocument(); // own department
+    expect(within(list).getByText("Contractor handbook")).toBeInTheDocument(); // company-wide
+    expect(within(list).queryByRole("button", { name: /^Remove/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: "Share with the whole company" })).not.toBeInTheDocument();
+  });
+
+  it("limits an employee to their own departments and lets them remove what they uploaded", async () => {
+    const upload = vi.fn();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    renderApp({ email: "sam@example.com", route: "/documents", api: (b) => spyAi(b, "uploadDocument", upload) });
+    await screen.findByRole("list", { name: "Documents" });
+    const dept = screen.getByLabelText("Department") as HTMLSelectElement;
+    expect(Array.from(dept.options).map((o) => o.value)).toEqual(["", "engineering"]);
+    expect(dept.value).toBe("engineering");
+    await userEvent.upload(screen.getByLabelText("File"), file("team.txt", "Team rules."));
+    await userEvent.type(screen.getByLabelText("Title (optional)"), "Team rules");
+    await userEvent.click(screen.getByRole("button", { name: "Upload document" }));
+    expect(await screen.findByText(/Uploaded Team rules/)).toBeInTheDocument();
+    expect(upload.mock.calls[0][0]).toMatchObject({ department: "engineering", visibility: "department" });
+    const list = screen.getByRole("list", { name: "Documents" });
+    await userEvent.click(await within(list).findByRole("button", { name: "Remove Team rules" }));
+    await waitFor(() => expect(within(list).queryByText("Team rules")).not.toBeInTheDocument());
+  });
+
+  it("the mock refuses an employee upload to another department or to the whole company (as the API does)", async () => {
+    const { api } = renderApp({ email: "sam@example.com", route: "/documents" });
+    await screen.findByRole("list", { name: "Documents" });
+    await expect(api.ai.uploadDocument({ file: file(), department: "legal" })).rejects.toMatchObject({ status: 403 });
+    await expect(
+      api.ai.uploadDocument({ file: file(), department: "engineering", visibility: "org" }),
+    ).rejects.toMatchObject({ status: 403 });
+  });
+
+  it("gives an admin the company-wide option", async () => {
+    const upload = vi.fn();
+    renderApp({ email: "admin@example.com", route: "/documents", api: (b) => spyAi(b, "uploadDocument", upload) });
+    await screen.findByRole("list", { name: "Documents" });
+    await userEvent.upload(screen.getByLabelText("File"), file("all.txt", "For everyone."));
+    await userEvent.selectOptions(screen.getByLabelText("Department"), "people");
+    await userEvent.click(screen.getByRole("checkbox", { name: "Share with the whole company" }));
+    await userEvent.click(screen.getByRole("button", { name: "Upload document" }));
+    await screen.findByText(/Uploaded all/);
+    expect(upload.mock.calls[0][0]).toMatchObject({ department: "people", visibility: "org" });
   });
 
   it("uploads a valid file through the document client", async () => {

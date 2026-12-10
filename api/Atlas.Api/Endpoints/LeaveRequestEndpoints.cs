@@ -14,7 +14,7 @@ public record CreateLeaveRequestBody(string? LeaveType, string? StartDate, strin
 public record RejectBody(string? Reason);
 public record LeaveRequestDto(Guid Id, Guid UserId, string UserName, string LeaveType, DateOnly StartDate, DateOnly EndDate, string? HalfDay,
     decimal WorkingDays, string? Reason, string Status, string Source, Guid? ApproverId, DateTimeOffset? DecidedAt, string? DecisionNote,
-    DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt);
+    DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, bool CanDecide = false);
 
 /// <summary>
 /// Leave requests (A-020) and the decision (A-025), all in Core: no route here is reachable by the AI service,
@@ -192,7 +192,7 @@ public static class LeaveRequestEndpoints
             var last = rows[^1].R;
             next = Convert.ToBase64String(Encoding.UTF8.GetBytes(last.StartDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + "|" + last.Id));
         }
-        return Results.Ok(new Page<LeaveRequestDto>(rows.Select(x => ToDto(x.R, x.Code, x.UserName)).ToList(), next));
+        return Results.Ok(new Page<LeaveRequestDto>(rows.Select(x => ToDto(x.R, x.Code, x.UserName, CanDecide(u, x.R, x.RequesterManagerId))).ToList(), next));
     }
 
     private static async Task<IResult> Get(Guid id, HttpContext ctx, AtlasDbContext db, CancellationToken ct)
@@ -200,7 +200,7 @@ public static class LeaveRequestEndpoints
         var u = ctx.User();
         var row = await Rows(db, u.OrgId).SingleOrDefaultAsync(x => x.R.Id == id, ct);
         if (row is null || !AccessRules.CanSeePerson(u, row.R.UserId, row.R.OrgId, row.RequesterManagerId)) throw ApiException.NotFound();
-        return Results.Ok(ToDto(row.R, row.Code, row.UserName));
+        return Results.Ok(ToDto(row.R, row.Code, row.UserName, CanDecide(u, row.R, row.RequesterManagerId)));
     }
 
     // ---------- cancel, approve, reject ----------
@@ -347,7 +347,16 @@ public static class LeaveRequestEndpoints
     private static JsonSerializerOptions JsonOptions(HttpContext ctx) =>
         ctx.RequestServices.GetRequiredService<Microsoft.Extensions.Options.IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions>>().Value.SerializerOptions;
 
-    private static LeaveRequestDto ToDto(LeaveRequest r, string code, string userName) =>
+    /// <summary>
+    /// can_decide (docs/SETUP-API.md): the same rule as the approve and reject routes (role, sight, LeaveRules.WhyNotApprover), and only
+    /// while the request is pending. Every other response (create, cancel, approve, reject) is never pending for a possible decider, so false.
+    /// </summary>
+    internal static bool CanDecide(CurrentUser u, LeaveRequest r, Guid? requesterManagerId) =>
+        r.Status == LeaveStatus.Pending && u.Role is Roles.Manager or Roles.Admin
+        && AccessRules.CanSeePerson(u, r.UserId, r.OrgId, requesterManagerId)
+        && LeaveRules.WhyNotApprover(u.Id, u.Role, r.UserId, requesterManagerId) is null;
+
+    private static LeaveRequestDto ToDto(LeaveRequest r, string code, string userName, bool canDecide = false) =>
         new(r.Id, r.UserId, userName, code, r.StartDate, r.EndDate, r.HalfDay, r.WorkingDays, r.Reason, r.Status, r.Source, r.ApproverId,
-            r.DecidedAt, r.DecisionNote, r.CreatedAt, r.UpdatedAt);
+            r.DecidedAt, r.DecisionNote, r.CreatedAt, r.UpdatedAt, canDecide);
 }

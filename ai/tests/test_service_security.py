@@ -107,8 +107,9 @@ def test_role_comes_from_lookup_not_token(env):
               user_metadata={"role": "admin"})
     r = env.upload("x.txt", b"Hello world of policies.", sub="u-eng", **{})
     assert r.status_code == 403
+    # sharing with the whole company is admin only: a token that claims admin must not unlock it
     r = env.client.post("/v1/documents", headers=h, files={"file": ("x.txt", b"hello")},
-                        data={"department": "it"})
+                        data={"department": "it", "visibility": "org"})
     assert r.status_code == 403
     # and the other way: a token that says employee does not demote a lookup admin
     h2 = env.h("u-admin", role="employee", app_metadata={"role": "employee"})
@@ -128,7 +129,7 @@ def test_error_body_shape(env):
     cases = [env.client.get("/v1/documents"),                                  # 401
              env.client.get("/v1/nothing", headers=env.h()),                   # 404 route
              env.client.post("/v1/ask", json={}, headers=env.h()),             # 422
-             env.client.delete("/v1/documents/x", headers=env.h()),            # 403
+             env.client.patch("/v1/documents/x", json={"action": "flag"}, headers=env.h()),  # 403 (admin only)
              env.client.put("/v1/ask", headers=env.h())]                       # 405
     assert [c.status_code for c in cases] == [401, 404, 422, 403, 405]
     for r in cases:
