@@ -3,6 +3,15 @@
 Versions follow `vMAJOR.MINOR.PATCH`. Below `v1.0.0` means working but not finished.
 Each version is a git tag on `main`: https://github.com/shr1-live/Atlas/tags
 
+## Unreleased (pull request from `wave/ask-any-document` into `develop01`)
+- Ask about any document, not only leave. "What is this document about?" and "Summarise ..." now give a short summary with sources instead of "Not in your documents".
+- After you upload a document in a chat, the next questions in that chat use that document. A new "Search in" box under the question picks all documents or one.
+- Documents page: "Ask about this" on every ready document.
+- Suggested questions come from your own documents (no more fixed leave questions). Wording no longer says Atlas is about leave.
+- A summary with no document named now asks "Which document do you mean?". Refusals say what to try next.
+- Local demo mode (`VITE_MOCK=1`) answers from document text on any topic; before, it only answered questions with the word "leave", "holiday" or "days".
+- API: `POST /v1/ask` takes an optional `document_id` (404 if you cannot read it) and can return reason `pick_document`.
+
 ## v0.5.1 (next, in the open pull request from `wave/security-fix`)
 - Security: `Microsoft.Bcl.Cryptography` raised from 10.0.2 to 10.0.16 in the Core API (high severity, GHSA-jhxf-6qff-p2jg). `dotnet list package --vulnerable` now reports none.
 

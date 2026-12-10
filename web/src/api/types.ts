@@ -123,7 +123,8 @@ export interface Source {
   document_id: string;
   title: string;
   excerpt: string;
-  similarity: number;
+  /** Search similarity 0..1. null for a summary: the passages were read in order, not searched. */
+  similarity: number | null;
 }
 
 export interface AskResponse {
@@ -371,6 +372,11 @@ export interface CallOptions {
   signal?: AbortSignal;
 }
 
+export interface AskOptions extends CallOptions {
+  /** Answer from this one document only (the service returns 404 if the caller cannot read it). */
+  documentId?: string;
+}
+
 export interface CoreApi {
   me(o?: CallOptions): Promise<Me>;
   leaveTypes(o?: CallOptions): Promise<LeaveType[]>;
@@ -405,7 +411,7 @@ export interface CoreApi {
 }
 
 export interface AiApi {
-  ask(question: string, o?: CallOptions): Promise<AskResponse>;
+  ask(question: string, o?: AskOptions): Promise<AskResponse>;
   /** key: only to answer a needs_input question; it continues the same round. */
   leaveDraft(text: string, key?: string, o?: CallOptions): Promise<LeaveDraftResult>;
   feedback(requestId: string, helpful: boolean, o?: CallOptions): Promise<void>;

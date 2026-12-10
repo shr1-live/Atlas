@@ -16,6 +16,13 @@ export interface Chat {
   /** True once the title came from a question (a chat opened by an upload gets the first question as title later). */
   titled: boolean;
   items: ThreadItem[];
+  /** The one document this chat asks about ("this document"); unset means all readable documents. */
+  doc?: ChatDocument | null;
+}
+
+export interface ChatDocument {
+  id: string;
+  title: string;
 }
 
 export const CHAT_MAX = 20;
@@ -78,6 +85,8 @@ export interface ChatStore {
   /** Replace one item with others (or remove it when `next` is empty). */
   replace: (chatId: string, itemId: string, next: ThreadItem[]) => void;
   setTitle: (chatId: string, title: string) => void;
+  /** Set or clear the document a chat asks about. */
+  setDocument: (chatId: string, doc: ChatDocument | null) => void;
 }
 
 const ChatContext = createContext<ChatStore | null>(null);
@@ -133,6 +142,12 @@ export function ChatProvider({ userId, children }: { userId: string; children: R
     [],
   );
 
+  const setDocument = useCallback(
+    (chatId: string, doc: ChatDocument | null) =>
+      setChats((list) => touch(list, chatId, (c) => ({ ...c, doc: doc ? { id: doc.id, title: doc.title.slice(0, 120) } : null }))),
+    [],
+  );
+
   const value = useMemo<ChatStore>(
     () => ({
       chats,
@@ -144,8 +159,9 @@ export function ChatProvider({ userId, children }: { userId: string; children: R
       add,
       replace,
       setTitle,
+      setDocument,
     }),
-    [chats, currentId, newChat, openChat, startChat, add, replace, setTitle],
+    [chats, currentId, newChat, openChat, startChat, add, replace, setTitle, setDocument],
   );
   return <ChatContext.Provider value={value}>{children}</ChatContext.Provider>;
 }
