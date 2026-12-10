@@ -13,7 +13,7 @@
 
 /* Checklist */
 .setup-check { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-2); grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); }
-.setup-check li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2); min-width: 0; padding: var(--s-2) var(--s-3); border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface-2); }
+.setup-check li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2); min-width: 0; padding: var(--s-2) var(--s-4); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); }
 .setup-check a { display: inline-flex; align-items: center; min-height: 44px; font-weight: var(--fw-control); overflow-wrap: anywhere; min-width: 0; }
 .setup-check .small { flex-basis: 100%; margin: 0; }
 .setup-chip-done { background: var(--success-soft); color: var(--success); }

@@ -6,6 +6,8 @@ type Stop = { role: string; name: string | RegExp };
 
 const SHELL_STOPS = (links: string[]): Stop[] => [
   { role: "link", name: "Skip to content" },
+  { role: "button", name: "Hide sidebar" },
+  { role: "button", name: "New chat" },
   ...links.map((n) => ({ role: "link", name: n })),
   { role: "combobox", name: "Theme" },
   { role: "button", name: "Sign out" },
@@ -20,7 +22,7 @@ interface PageCase {
   first: Stop[]; // first controls inside the page, after the shell
 }
 
-const EMPLOYEE_LINKS = ["Ask", "My requests", "Team calendar"];
+const EMPLOYEE_LINKS = ["Ask", "Documents", "My requests", "Team calendar"];
 const cases: PageCase[] = [
   {
     label: "Ask",
@@ -67,7 +69,7 @@ const cases: PageCase[] = [
     email: "admin@example.com",
     route: "/documents",
     ready: "Leave policy 2026",
-    links: [...EMPLOYEE_LINKS, "Approvals", "Documents", "Setup", "Users", "Audit log"],
+    links: [...EMPLOYEE_LINKS, "Approvals", "Setup", "Users", "Audit log"],
     first: [
       { role: "textbox", name: /Title/ },
       { role: "combobox", name: "Department" },
@@ -78,7 +80,7 @@ const cases: PageCase[] = [
     email: "admin@example.com",
     route: "/admin/users",
     ready: "Sam Lee",
-    links: [...EMPLOYEE_LINKS, "Approvals", "Documents", "Setup", "Users", "Audit log"],
+    links: [...EMPLOYEE_LINKS, "Approvals", "Setup", "Users", "Audit log"],
     first: [
       { role: "textbox", name: "Email" },
       { role: "combobox", name: "Role" },
@@ -90,7 +92,7 @@ const cases: PageCase[] = [
     email: "admin@example.com",
     route: "/admin/setup",
     ready: "Company named",
-    links: [...EMPLOYEE_LINKS, "Approvals", "Documents", "Setup", "Users", "Audit log"],
+    links: [...EMPLOYEE_LINKS, "Approvals", "Setup", "Users", "Audit log"],
     first: [
       { role: "combobox", name: "Year" },
       { role: "link", name: "Company named" },
@@ -101,7 +103,7 @@ const cases: PageCase[] = [
     email: "admin@example.com",
     route: "/admin/audit",
     ready: /approved a leave request/,
-    links: [...EMPLOYEE_LINKS, "Approvals", "Documents", "Setup", "Users", "Audit log"],
+    links: [...EMPLOYEE_LINKS, "Approvals", "Setup", "Users", "Audit log"],
     first: [{ role: "combobox", name: "Show" }],
   },
 ];
@@ -137,7 +139,7 @@ describe.each(cases)("Accessibility: $label", (c) => {
     expect(bare.map((e) => e.outerHTML.slice(0, 100))).toEqual([]);
   });
 
-  it("tabs through the shell first (skip link, nav, theme, sign out) and then the page", async () => {
+  it("tabs through the shell first (skip link, sidebar, new chat, nav, theme, sign out) and then the page", async () => {
     await open();
     const stops = [...SHELL_STOPS(c.links), ...c.first];
     for (const s of stops) {

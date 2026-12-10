@@ -55,7 +55,7 @@
 .lv-grid { width: 100%; border-collapse: collapse; table-layout: fixed; background: var(--surface, #fff); border: 1px solid var(--border, #e4e4e7); }
 .lv-grid th { font-size: var(--fs-sm, 13px); font-weight: var(--fw-title, 600); color: var(--text-2, #52525b); padding: var(--s-2, 8px) var(--s-1, 4px); background: var(--surface-2, #f4f4f5); border-bottom: 1px solid var(--border, #e4e4e7); }
 .lv-grid td { vertical-align: top; height: 88px; padding: var(--s-1, 4px); border: 1px solid var(--border, #e4e4e7); overflow: hidden; }
-.lv-out { background: var(--surface-2, #f4f4f5); color: var(--text-3, #6b6b74); }
+.lv-out { background: var(--surface-2, #f4f4f5); color: var(--text-2, #52525b); }
 .lv-weekend { background: var(--surface-2, #f4f4f5); }
 .lv-today { outline: 2px solid var(--accent, #4f46e5); outline-offset: -2px; }
 .lv-daynum { display: block; font-size: var(--fs-sm, 13px); font-weight: var(--fw-control, 500); }
@@ -83,6 +83,6 @@
 /* Cancelled requests: a quiet grey chip (no colour of its own existed before). */
 .chip-cancelled {
   background: var(--surface-2, #eceff1);
-  color: var(--text-muted, #555);
+  color: var(--text-2);
   border-color: var(--border, #c9ced3);
 }

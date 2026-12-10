@@ -1,9 +1,24 @@
-import { useCallback, useEffect, useState } from "react";
-import { NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import type { Api, Me } from "./api";
 import type { AuthClient, Session } from "./auth/client";
 import { ErrorNotice } from "./components/ErrorNotice";
 import { AppContext } from "./context";
+import { ChatProvider, clearChatStorage, useChats } from "./chat";
+import {
+  IconCalendar,
+  IconChat,
+  IconCheck,
+  IconClose,
+  IconCompose,
+  IconDoc,
+  IconList,
+  IconLog,
+  IconMenu,
+  IconSettings,
+  IconSidebar,
+  IconUsers,
+} from "./components/Icons";
 import { AcceptInvite } from "./pages/AcceptInvite";
 import { AdminUsers } from "./pages/AdminUsers";
 import { AuditLog } from "./pages/AuditLog";
@@ -25,13 +40,9 @@ export interface AppProps {
 type ThemeChoice = "system" | "light" | "dark";
 
 
-/** Sign out and forget the question history kept for this tab (it can hold personal details). */
+/** Sign out and forget the conversations kept for this tab (they can hold personal details). */
 function signOutAndClear(auth: { signOut: () => Promise<unknown> | void }) {
-  try {
-    sessionStorage.removeItem("atlas-ask-history");
-  } catch {
-    /* storage may be blocked; nothing to clear */
-  }
+  clearChatStorage();
   return auth.signOut();
 }
 
@@ -56,16 +67,23 @@ function readTheme(): ThemeChoice {
   }
 }
 
+type NavGroup = "main" | "leave" | "admin";
+export interface NavItem {
+  to: string;
+  label: string;
+  group: NavGroup;
+}
+
 /** Role-based navigation hides what a role cannot do. The API is still the real guard. */
-export function navFor(me: Me): { to: string; label: string; group?: "admin" }[] {
-  const items: { to: string; label: string; group?: "admin" }[] = [
-    { to: "/ask", label: "Ask" },
-    { to: "/requests", label: "My requests" },
-    { to: "/calendar", label: "Team calendar" },
+export function navFor(me: Me): NavItem[] {
+  const items: NavItem[] = [
+    { to: "/ask", label: "Ask", group: "main" },
+    { to: "/documents", label: "Documents", group: "main" },
+    { to: "/requests", label: "My requests", group: "leave" },
+    { to: "/calendar", label: "Team calendar", group: "leave" },
   ];
-  if (me.role === "manager" || me.role === "admin") items.push({ to: "/approvals", label: "Approvals" });
+  if (me.role === "manager" || me.role === "admin") items.push({ to: "/approvals", label: "Approvals", group: "leave" });
   if (me.role === "admin") {
-    items.push({ to: "/documents", label: "Documents" });
     items.push({ to: "/admin/setup", label: "Setup", group: "admin" });
     items.push({ to: "/admin/users", label: "Users", group: "admin" });
     items.push({ to: "/admin/audit", label: "Audit log", group: "admin" });
@@ -73,9 +91,20 @@ export function navFor(me: Me): { to: string; label: string; group?: "admin" }[]
   return items;
 }
 
+const NAV_ICON: Record<string, ReactNode> = {
+  "/ask": <IconChat />,
+  "/documents": <IconDoc />,
+  "/requests": <IconList />,
+  "/calendar": <IconCalendar />,
+  "/approvals": <IconCheck />,
+  "/admin/setup": <IconSettings />,
+  "/admin/users": <IconUsers />,
+  "/admin/audit": <IconLog />,
+};
+
 const NARROW = "(max-width: 760px)";
 
-/** True on phone widths. Where matchMedia does not exist (tests) the full menu is always shown. */
+/** True on phone widths. Where matchMedia does not exist (tests) the full sidebar is always shown. */
 function useNarrow(): boolean {
   const get = () => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(NARROW).matches;
   const [narrow, setNarrow] = useState(get);
@@ -97,14 +126,168 @@ function initials(name: string): string {
   return ((parts[0]?.[0] ?? "?") + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase();
 }
 
+const SIDEBAR_KEY = "atlas-sidebar";
+function readCollapsed(): boolean {
+  try {
+    return localStorage.getItem(SIDEBAR_KEY) === "collapsed";
+  } catch {
+    return false;
+  }
+}
+function writeCollapsed(v: boolean) {
+  try {
+    if (v) localStorage.setItem(SIDEBAR_KEY, "collapsed");
+    else localStorage.removeItem(SIDEBAR_KEY);
+  } catch {
+    /* storage can be blocked */
+  }
+}
+
+function Brand() {
+  return (
+    <span className="brand">
+      <span className="brand-mark" aria-hidden="true">
+        A
+      </span>
+      Atlas
+    </span>
+  );
+}
+
+interface SidebarProps {
+  me: Me;
+  narrow: boolean;
+  theme: ThemeChoice;
+  onTheme: (t: ThemeChoice) => void;
+  onSignOut: () => void;
+  /** Phone drawer: close it. Desktop: collapse the sidebar. */
+  onHide: () => void;
+  onNewChat: () => void;
+  closeRef: RefObject<HTMLButtonElement>;
+}
+
+function Sidebar({ me, narrow, theme, onTheme, onSignOut, onHide, onNewChat, closeRef }: SidebarProps) {
+  const chats = useChats();
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const items = navFor(me);
+  const group = (g: NavGroup) =>
+    items
+      .filter((n) => n.group === g)
+      .map((n) => (
+        <li key={n.to}>
+          <NavLink to={n.to}>
+            {NAV_ICON[n.to]}
+            <span>{n.label}</span>
+          </NavLink>
+        </li>
+      ));
+  const admin = group("admin");
+
+  return (
+    <>
+      <div className="sb-top">
+        <Brand />
+        <button
+          type="button"
+          ref={closeRef}
+          className="icon-btn"
+          aria-label={narrow ? "Close menu" : "Hide sidebar"}
+          title={narrow ? "Close menu" : "Hide sidebar"}
+          aria-expanded="true"
+          aria-controls="sidebar"
+          onClick={onHide}
+        >
+          {narrow ? <IconClose /> : <IconSidebar />}
+        </button>
+      </div>
+      <button type="button" className="sb-item" onClick={onNewChat}>
+        <IconCompose />
+        <span>New chat</span>
+      </button>
+
+      <p className="sb-label" id="recent-label">
+        Recent
+      </p>
+      {chats.chats.length === 0 ? (
+        <p className="sb-empty">Your chats in this tab show here.</p>
+      ) : (
+        <ul className="sb-list sb-recent" aria-labelledby="recent-label">
+          {chats.chats.map((c) => (
+            <li key={c.id}>
+              <button
+                type="button"
+                aria-current={pathname === "/ask" && c.id === chats.currentId ? "true" : undefined}
+                title={c.title}
+                onClick={() => {
+                  chats.openChat(c.id);
+                  navigate("/ask");
+                  if (narrow) onHide();
+                }}
+              >
+                <span>{c.title}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <nav aria-label="Main" className="sb-nav">
+        <p className="sb-label" id="nav-main-label">
+          Workspace
+        </p>
+        <ul className="sb-list" aria-labelledby="nav-main-label">
+          {group("main")}
+        </ul>
+        <p className="sb-label" id="nav-leave-label">
+          Leave
+        </p>
+        <ul className="sb-list" aria-labelledby="nav-leave-label">
+          {group("leave")}
+        </ul>
+        {admin.length > 0 && (
+          <>
+            <p className="sb-label" id="nav-admin-label">
+              Admin
+            </p>
+            <ul className="sb-list" aria-labelledby="nav-admin-label">
+              {admin}
+            </ul>
+          </>
+        )}
+      </nav>
+
+      <div className="sb-bottom">
+        <div className="user">
+          <span className="avatar" aria-hidden="true">
+            {initials(me.display_name)}
+          </span>
+          <span className="user-text">
+            <span className="who">{me.display_name}</span>
+            <span className="role small">{ROLE_LABEL[me.role] ?? me.role}</span>
+          </span>
+        </div>
+        <div className="sb-tools">
+          <label className="theme">
+            <span className="sr-only">Theme</span>
+            <select value={theme} onChange={(e) => onTheme(e.target.value as ThemeChoice)}>
+              <option value="system">System</option>
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+            </select>
+          </label>
+          <button type="button" className="btn btn-small" onClick={onSignOut}>
+            Sign out
+          </button>
+        </div>
+      </div>
+    </>
+  );
+}
+
 function Shell({ auth, api, session }: { auth: AuthClient; api: Api; session: Session }) {
   const [me, setMe] = useState<Me | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const [theme, setTheme] = useState<ThemeChoice>(readTheme);
-  const narrow = useNarrow();
-  const [menuOpen, setMenuOpen] = useState(false);
-  const { pathname } = useLocation();
-  useEffect(() => setMenuOpen(false), [pathname]);
 
   const loadMe = useCallback(async () => {
     setError(null);
@@ -140,94 +323,143 @@ function Shell({ auth, api, session }: { auth: AuthClient; api: Api; session: Se
 
   return (
     <AppContext.Provider value={{ api, auth, me }}>
+      <ChatProvider userId={me.id}>
+        <Frame auth={auth} me={me} />
+      </ChatProvider>
+    </AppContext.Provider>
+  );
+}
+
+function Frame({ auth, me }: { auth: AuthClient; me: Me }) {
+  const [theme, setTheme] = useState<ThemeChoice>(readTheme);
+  const narrow = useNarrow();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(readCollapsed);
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const chats = useChats();
+  const menuBtn = useRef<HTMLButtonElement>(null);
+  const showBtn = useRef<HTMLButtonElement>(null);
+  const closeBtn = useRef<HTMLButtonElement>(null);
+  const wasOpen = useRef(false);
+
+  useEffect(() => setMenuOpen(false), [pathname]);
+  useEffect(() => {
+    if (!narrow) setMenuOpen(false);
+  }, [narrow]);
+
+  // Phone drawer: focus moves in when it opens and back to Menu when it closes. Escape closes it.
+  useEffect(() => {
+    if (!narrow) return;
+    if (menuOpen) closeBtn.current?.focus();
+    else if (wasOpen.current) menuBtn.current?.focus();
+    wasOpen.current = menuOpen;
+    if (!menuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMenuOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [menuOpen, narrow]);
+
+  const newChat = () => {
+    chats.newChat();
+    setMenuOpen(false);
+    navigate("/ask");
+  };
+  const hide = () => {
+    if (narrow) {
+      setMenuOpen(false);
+      menuBtn.current?.focus();
+      return;
+    }
+    setCollapsed(true);
+    writeCollapsed(true);
+    window.setTimeout(() => showBtn.current?.focus(), 0);
+  };
+  const show = () => {
+    setCollapsed(false);
+    writeCollapsed(false);
+    window.setTimeout(() => closeBtn.current?.focus(), 0);
+  };
+  const sidebarHidden = narrow ? !menuOpen : collapsed;
+
+  return (
+    <>
       <a href="#main" className="skip">
         Skip to content
       </a>
-      <header className="topbar">
-        <span className="brand">
-          <span className="brand-mark" aria-hidden="true">A</span>
-          Atlas
-        </span>
+      <div className="app">
         {narrow && (
-          <button
-            type="button"
-            className="btn btn-small menu-toggle"
-            aria-expanded={menuOpen}
-            aria-controls="site-menu"
-            onClick={() => setMenuOpen((o) => !o)}
-          >
-            {menuOpen ? "Close menu" : "Menu"}
-          </button>
+          <header className="mobilebar">
+            <button
+              type="button"
+              ref={menuBtn}
+              className="icon-btn"
+              aria-label="Menu"
+              title="Menu"
+              aria-expanded={menuOpen}
+              aria-controls="sidebar"
+              onClick={() => setMenuOpen(true)}
+            >
+              <IconMenu />
+            </button>
+            <Brand />
+            <button type="button" className="icon-btn" aria-label="New chat" title="New chat" onClick={newChat}>
+              <IconCompose />
+            </button>
+          </header>
         )}
-        <div id="site-menu" className="site-menu" hidden={narrow && !menuOpen}>
-          <nav aria-label="Main">
-            <ul className="nav">
-              {navFor(me)
-                .filter((n) => !n.group)
-                .map((n) => (
-                  <li key={n.to}>
-                    <NavLink to={n.to}>{n.label}</NavLink>
-                  </li>
-                ))}
-              {navFor(me).some((n) => n.group === "admin") && (
-                <li className="nav-group">
-                  <span id="nav-admin-label" className="nav-label">
-                    Admin
-                  </span>
-                  <ul className="nav" aria-labelledby="nav-admin-label">
-                    {navFor(me)
-                      .filter((n) => n.group === "admin")
-                      .map((n) => (
-                        <li key={n.to}>
-                          <NavLink to={n.to}>{n.label}</NavLink>
-                        </li>
-                      ))}
-                  </ul>
-                </li>
-              )}
-            </ul>
-          </nav>
-          <div className="tools">
-            <label className="theme">
-              <span className="sr-only">Theme</span>
-              <select
-                value={theme}
-                onChange={(e) => {
-                  const t = e.target.value as ThemeChoice;
-                  setTheme(t);
-                  applyTheme(t);
-                }}
-              >
-                <option value="system">System</option>
-                <option value="light">Light</option>
-                <option value="dark">Dark</option>
-              </select>
-            </label>
-            <span className="user">
-              <span className="avatar" aria-hidden="true">{initials(me.display_name)}</span>
-              <span className="user-text">
-                <span className="who">{me.display_name}</span>
-                <span className="role small muted">{ROLE_LABEL[me.role] ?? me.role}</span>
-              </span>
-            </span>
-            <button type="button" className="btn btn-small" onClick={() => void signOutAndClear(auth)}>
-              Sign out
+        {!narrow && collapsed && (
+          <div className="rail">
+            <button
+              type="button"
+              ref={showBtn}
+              className="icon-btn"
+              aria-label="Show sidebar"
+              title="Show sidebar"
+              aria-expanded="false"
+              aria-controls="sidebar"
+              onClick={show}
+            >
+              <IconSidebar />
+            </button>
+            <button type="button" className="icon-btn" aria-label="New chat" title="New chat" onClick={newChat}>
+              <IconCompose />
             </button>
           </div>
+        )}
+        {narrow && menuOpen && <div className="scrim" aria-hidden="true" onClick={() => setMenuOpen(false)} />}
+        <aside id="sidebar" className="sidebar" aria-label="Sidebar" hidden={sidebarHidden}>
+          <Sidebar
+            me={me}
+            narrow={narrow}
+            theme={theme}
+            onTheme={(t) => {
+              setTheme(t);
+              applyTheme(t);
+            }}
+            onSignOut={() => void signOutAndClear(auth)}
+            onHide={hide}
+            onNewChat={newChat}
+            closeRef={closeBtn}
+          />
+        </aside>
+        <div className="app-main">
+          <Routes>
+            <Route path="/ask" element={<Ask />} />
+            <Route path="/requests" element={<MyRequests />} />
+            <Route path="/calendar" element={<TeamCalendarPage />} />
+            <Route path="/approvals" element={<Approvals />} />
+            <Route path="/documents" element={<Documents />} />
+            <Route path="/admin/setup" element={<Setup />} />
+            <Route path="/admin/users" element={<AdminUsers />} />
+            <Route path="/admin/audit" element={<AuditLog />} />
+            <Route path="*" element={<Navigate to="/ask" replace />} />
+          </Routes>
         </div>
-      </header>
-      <Routes>
-        <Route path="/ask" element={<Ask />} />
-        <Route path="/requests" element={<MyRequests />} />
-        <Route path="/calendar" element={<TeamCalendarPage />} />
-        <Route path="/approvals" element={<Approvals />} />
-        <Route path="/documents" element={<Documents />} />
-        <Route path="/admin/setup" element={<Setup />} />
-        <Route path="/admin/users" element={<AdminUsers />} />
-        <Route path="/admin/audit" element={<AuditLog />} />
-        <Route path="*" element={<Navigate to="/ask" replace />} />
-      </Routes>
-    </AppContext.Provider>
+      </div>
+    </>
   );
 }
 

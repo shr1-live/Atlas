@@ -300,12 +300,26 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
     if (me().role !== "admin")
       throw new ApiError({ status: 403, code: "forbidden", message: "Only an admin can do this." });
   };
+  // Who uploaded each document. The seed documents were added by the admin.
+  const uploadedBy = new Map<string, string>(documents.map((d) => [d.id, "u-admin"]));
+  /** Same rule as the AI service: admins read everything; others read company-wide documents and their own departments. */
+  const canRead = (d: DocumentRecord) => {
+    const u = me();
+    return u.role === "admin" || d.visibility === "org" || u.departments.some((x) => x.slug === d.department);
+  };
   const copyDocument = (d: DocumentRecord): DocumentRecord => ({
     ...d,
     flag_reasons: [...(d.flag_reasons ?? [])],
+    mine: uploadedBy.get(d.id) === me().id,
   });
   const uploadDocument = async (input: DocumentUploadInput, o?: CallOptions): Promise<DocumentUploadResult> => {
-    requireAdmin();
+    const u = me();
+    if (u.role !== "admin") {
+      if ((input.visibility ?? "department") === "org")
+        throw new ApiError({ status: 403, code: "forbidden", message: "Only an admin can share a document with the whole company." });
+      if (!u.departments.some((d) => d.slug === input.department))
+        throw new ApiError({ status: 403, code: "forbidden", message: "You can only add documents to your own departments." });
+    }
     await wait(delayMs, o?.signal);
     const ext = input.file.name.split(".").pop()?.toLowerCase() ?? "";
     if (!(DOCUMENT_EXTENSIONS as readonly string[]).includes(ext))
@@ -340,6 +354,7 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
       size_bytes: input.file.size,
     };
     documents.unshift(record);
+    uploadedBy.set(record.id, u.id);
     return {
       id: record.id,
       title: record.title,
@@ -351,11 +366,13 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
     };
   };
   const deleteDocument = async (id: string, o?: CallOptions): Promise<void> => {
-    requireAdmin();
     await wait(delayMs, o?.signal);
-    const i = documents.findIndex((d) => d.id === id);
+    const i = documents.findIndex((d) => d.id === id && canRead(d));
     if (i < 0) throw new ApiError({ status: 404, code: "not_found", message: "Document not found." });
+    if (me().role !== "admin" && uploadedBy.get(id) !== me().id)
+      throw new ApiError({ status: 403, code: "forbidden", message: "You can only remove documents you uploaded." });
     documents.splice(i, 1);
+    uploadedBy.delete(id);
   };
 
   /* ===== Setup (docs/SETUP-API.md) ===== */
@@ -863,7 +880,7 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
       },
       listDocuments: async (o) => {
         await wait(delayMs / 2, o?.signal);
-        return documents.map(copyDocument);
+        return documents.filter(canRead).map(copyDocument);
       },
       uploadDocument,
       deleteDocument,

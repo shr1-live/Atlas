@@ -3,6 +3,18 @@ import { Link } from "react-router-dom";
 import { AuthFailure, type AuthClient } from "../auth/client";
 
 type Mode = "password" | "magic";
+
+/** The Atlas mark at the top of the public pages. */
+export function AuthBrand() {
+  return (
+    <p className="auth-brand">
+      <span className="brand-mark" aria-hidden="true">
+        A
+      </span>
+      Atlas
+    </p>
+  );
+}
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /**
@@ -51,7 +63,13 @@ export function SignIn({
   const Wrap = embedded ? "div" : "main";
   return (
     <Wrap className={embedded ? "stack" : "signin"} {...(embedded ? {} : { id: "main" })}>
-      {!embedded && <h1>Sign in to Atlas</h1>}
+      {!embedded && (
+        <>
+          <AuthBrand />
+          <h1>Welcome back</h1>
+          <p className="lead">Sign in to Atlas to continue.</p>
+        </>
+      )}
       {mock && !embedded && (
         <p className="notice notice-info" role="note">
           Demo mode with fake data. Use any email at example.com and any password. Start the address with
@@ -71,7 +89,7 @@ export function SignIn({
           Email me a link
         </button>
       </div>
-      <form onSubmit={submit} noValidate className="card stack">
+      <form onSubmit={submit} noValidate className={embedded ? "stack" : "card stack"}>
         <label className="field">
           <span>Email</span>
           <input
@@ -108,7 +126,7 @@ export function SignIn({
         </button>
       </form>
       {!embedded && (
-        <>
+        <div className="auth-links">
           <p>Atlas is invite-only.</p>
           <p>
             New here? <Link to="/request-access">Request access</Link>
@@ -116,7 +134,7 @@ export function SignIn({
           <p>
             Have an invite token? <Link to="/accept-invite">Accept invite</Link>
           </p>
-        </>
+        </div>
       )}
     </Wrap>
   );

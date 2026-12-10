@@ -27,7 +27,7 @@ describe("sign-in page", () => {
     await userEvent.click(await screen.findByRole("link", { name: "Request access" }));
     expect(await screen.findByRole("heading", { name: "Request access" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("link", { name: "Back to sign in" }));
-    expect(await screen.findByRole("heading", { name: "Sign in to Atlas" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Welcome back" })).toBeInTheDocument();
   });
 });
 

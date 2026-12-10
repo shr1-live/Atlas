@@ -1,0 +1,102 @@
+# Atlas design
+
+Atlas should feel like a calm chat app: one place where you ask about your documents and attach new ones. This file is our own design guide. It is inspired by the OpenAI DESIGN.md analysis at https://getdesign.md/openai/design-md, adapted to Atlas and to WCAG 2.2 AA.
+
+The values live once, as tokens, at the top of `src/styles.css`. Pages use tokens and shared classes; they never pick their own colours. Change the token, not the page.
+
+## Principles
+
+1. Ink on white. Black is the only "brand" colour. Colour is kept for meaning (ready, waiting, refused, error), and the meaning is always also said in words.
+2. Hairlines, not shadows. Cards have a 1 px hairline border. Only things that float (the composer, menus, the phone drawer) get a soft shadow.
+3. Pills for anything you press or type in. Buttons, inputs and chips are fully round. Cards are 12 px. The composer is 28 px.
+4. One reading column. The chat is a centred column of about 768 px. Other pages use up to 1040 px.
+5. Everyone can use it. 44 px targets, a visible blue focus ring, no sideways scrolling at 360, 390, 768, 1280 and 1366 px, light and dark.
+
+## Colour tokens
+
+| Role | Token | Light | Dark |
+| --- | --- | --- | --- |
+| Canvas (page) | `--bg` | #FFFFFF | #0D0D0D |
+| Surface (cards, composer) | `--surface` | #FFFFFF | #171717 |
+| Soft cloud (user bubble, secondary button, hover) | `--surface-2` | #F1F1F1 | #212121 (raised) |
+| Chips, skeleton | `--surface-3` | #E5E7EB | #2F2F2F |
+| Sidebar | `--sidebar-bg` | #F9F9F9 | #171717 |
+| Sidebar current page | `--sidebar-active` | #ECECEC | #2F2F2F |
+| Hairline | `--border` | #E5E7EB | #2F2F2F |
+| Input edge (needs 3:1) | `--border-strong` | #767881 (steel) | #737373 |
+| Text (ink) | `--text` | #000000 | #ECECEC |
+| Secondary text (graphite) | `--text-2` | #47484F | #A3A3A3 |
+| Quiet text (ash) | `--text-3` | #707070 | #8F8F8F |
+| Primary button | `--accent-bg` / `--accent-on` | #000000 on #FFFFFF text | #FFFFFF with #000000 text |
+| Primary hover (charcoal) | `--accent-bg-hover` | #333333 | #D4D4D4 |
+| Links | `--accent` | #000000, underlined | #ECECEC, underlined |
+| Focus ring | `--focus-color` | #3B82F6 | #60A5FA |
+| Danger button | `--danger-bg` | #B91C1C, white text | #B91C1C, white text |
+
+Meaning colours (`--success`, `--warning`, `--danger`, `--info`, `--leave` and their `-soft` backgrounds) are unchanged from before; each one always comes with a word ("Status: Ready", "Needs attention").
+
+The old token names (`--accent`, `--surface-2`, `--fs-lg` and so on) are kept so every page follows the new values without edits.
+
+### Contrast (checked with the WCAG formula)
+
+| Pair | Ratio | Rule |
+| --- | --- | --- |
+| Ink on canvas | 21:1 | text 4.5:1 |
+| Graphite on canvas / on soft cloud | 9.1:1 / 8.1:1 | text |
+| Ash on canvas / on sidebar | 4.95:1 / 4.7:1 | text; ash is NOT used on soft cloud (4.38:1) |
+| Steel input edge on canvas | 4.4:1 | UI parts 3:1 |
+| Focus ring on canvas / on sidebar | 3.7:1 / 3.5:1 | UI parts 3:1 |
+| White on danger red | 6.5:1 | text |
+| Dark: text on canvas / surface / raised | 16.5 / 15.2 / 13.6:1 | text |
+| Dark: muted on raised | 6.4:1 | text |
+| Dark: quiet on raised | 4.98:1 | text; not used on #2F2F2F |
+| Dark: input edge on surface | 3.8:1 | UI parts 3:1 |
+| Dark: focus ring on canvas | 7.6:1 | UI parts 3:1 |
+
+Rule of thumb: `--text-3` only sits on `--bg`, `--surface` or `--sidebar-bg`.
+
+## Type
+
+Inter, bundled with the app through `@fontsource/inter` (400, 500, 600). No remote fonts, so the Content Security Policy keeps `font-src 'self'`.
+
+| Style | Token | Size / weight | Used for |
+| --- | --- | --- | --- |
+| Display | `--fs-display` | 48 / 500 | "What do you want to know?" (shrinks to 30 on phones) |
+| Heading L | `--fs-h-l` | 28 / 600 | Page titles (`h1`) |
+| Heading M | `--fs-h-m` | 22 / 500 | Large numbers, rare section titles |
+| Heading S | `--fs-h-s` | 18 / 500 | Card and section titles (`h2`) |
+| Body L | `--fs-body-lg` | 17 / 400, line height 1.65 | Atlas answers |
+| Body M | `--fs-body` | 16 / 400, line height 1.5 | Everything else |
+| Label | `--fs-label` | 14 / 500 | Buttons, field labels, sidebar |
+| Caption | `--fs-caption` | 13 / 500 | Chips, hints, timestamps |
+
+## Space, radius, elevation
+
+- Spacing on an 8 px base: 8, 12, 16, 20, 24, 32, 48 (`--s-2` to `--s-12`; `--s-1` is 4 px for tight gaps).
+- Radius: cards 12 px (`--r-md`), inputs, buttons and chips 9999 px (`--r-full`), textareas and bubbles 16 px (`--r-lg`), composer 28 px (`--r-composer`).
+- Elevation: none on cards. `--shadow-float` (0 4px 6px rgba(0,0,0,0.02), 0 0 2px rgba(0,0,0,0.05)) only for the composer, the attach panel and the phone drawer.
+
+## Components
+
+- Buttons (`.btn`): outline hairline pill by default. `.btn-primary` black pill with white text (white with black in dark). `.btn-secondary` soft-cloud pill. `.btn-danger` red pill. All at least 44 px tall.
+- Inputs and selects: 44 px pills with a steel edge. On the sign-in page they are 56 px.
+- Chips (`.chip`): small pills with a word. Source chips under an answer read "[1] Title" and open the passage in place.
+- Cards (`.card`): surface, hairline, 12 px, 24 px padding (16 px on phones).
+- Notices (`.notice`): a heading in words plus a coloured left edge.
+- Segmented control (`.seg`): a quiet soft-cloud track; the chosen option is a white pill.
+
+## Layout
+
+- App shell: a 260 px left sidebar (brand, New chat, Recent chats of this tab, Workspace, Leave, Admin, then the person, the theme choice and Sign out). It can be hidden on wide screens. At 760 px and below it becomes a drawer opened by the Menu button in a slim top bar; Escape closes it and focus returns to Menu.
+- Chat: an empty chat shows the big question, one line about sources, the composer and three examples. In a conversation, your questions are soft-cloud bubbles on the right; Atlas answers sit on the left with no bubble. The composer is pinned to the bottom: a growing text box, the paperclip (Attach a document) and a round black send button (Stop while Atlas works). A character counter appears from 400 of 500 characters.
+- Attach: a small panel under the composer. File, department (your own; admins see all and can share with the whole company), optional title, Upload. Progress and results appear as lines in the chat.
+- Public pages (sign in, request access, accept invite): one centred column of 440 px with the Atlas mark on top.
+
+## Accessibility checklist
+
+- Every control has a visible or programmatic label; icon buttons carry an `aria-label` that matches their tooltip.
+- Focus is always visible (2 px ring, 2 px offset). The composer shows the ring around the whole pill.
+- Targets are 44 px. The only exception is the inline citation number inside an answer sentence (24 px), which WCAG 2.5.8 allows for inline targets; the same source is also a full-size chip below the answer.
+- Status is never colour alone: chips and notices always say the word.
+- No sideways scrolling at 360, 390, 768, 1280 and 1366 px (checked in a browser for sign-in, chat, attach, Documents, My requests and Setup).
+- Motion is reduced when the system asks for it.

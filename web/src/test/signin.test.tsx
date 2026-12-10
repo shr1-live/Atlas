@@ -7,7 +7,7 @@ import { renderApp } from "./utils";
 describe("sign-in", () => {
   it("shows the sign-in form when there is no session and rejects a bad email", async () => {
     renderApp({ email: null });
-    expect(await screen.findByRole("heading", { name: "Sign in to Atlas" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Welcome back" })).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText("Email"), "not-an-email");
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(screen.getByRole("alert")).toHaveTextContent("Enter a valid email address.");

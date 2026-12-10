@@ -97,6 +97,8 @@ export interface DocumentRecord {
   created_at: string;
   flag_reasons?: string[];
   size_bytes?: number | null;
+  /** True when the signed-in person uploaded this document (they may remove it). Older services leave it out. */
+  mine?: boolean;
 }
 
 export interface DocumentUploadInput {
