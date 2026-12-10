@@ -3,7 +3,10 @@
 Versions follow `vMAJOR.MINOR.PATCH`. Below `v1.0.0` means working but not finished.
 Each version is a git tag on `main`: https://github.com/shr1-live/Atlas/tags
 
-## v0.5.0 (next, in the open pull request from `wave/setup`)
+## v0.5.1 (next, in the open pull request from `wave/security-fix`)
+- Security: `Microsoft.Bcl.Cryptography` raised from 10.0.2 to 10.0.16 in the Core API (high severity, GHSA-jhxf-6qff-p2jg). `dotnet list package --vulnerable` now reports none.
+
+## v0.5.0 (10 Dec 2026, `f2bcd66`)
 - New look: one chat page like ChatGPT. A sidebar with New chat and Recent chats; attach a document and ask in the same box. Light and dark.
 - Anyone signed in can add a document to their own department and ask about it at once. Limits: 5 uploads a minute, 20 documents each. Flagged files stay hidden until an admin looks.
 - Documents page open to everyone; you can remove your own uploads.
@@ -12,7 +15,7 @@ Each version is a git tag on `main`: https://github.com/shr1-live/Atlas/tags
 - Clearer message when a file has no readable text (scanned pages, slides saved as PDF).
 - Review fixes: recent chats can no longer carry over to another account in the same tab; the duplicate check no longer reveals files in other departments.
 
-## v0.4.1 (10 Dec 2026)
+## v0.4.1 (10 Dec 2026, `326310c`)
 - A duplicate upload now shows the heading "Already uploaded" instead of "Something went wrong".
 - Added this changelog.
 
