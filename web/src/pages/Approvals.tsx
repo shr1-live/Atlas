@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { LeaveRequest } from "../api";
 import { ErrorNotice } from "../components/ErrorNotice";
 import { useApp } from "../context";
-import { formatDays, formatRange } from "../lib/format";
+import { formatDays, formatRange, STATUS_LABEL } from "../lib/format";
+import "../leave.css";
 
 export const REJECT_MIN = 5;
 export const REJECT_MAX = 500;
@@ -17,16 +18,22 @@ export function Approvals() {
   const [reason, setReason] = useState("");
   const [reasonErr, setReasonErr] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  const [view, setView] = useState<"pending" | "decided">("pending");
 
   const load = useCallback(async () => {
     setError(null);
     try {
       // Core answers scope=team with the manager's own requests too; she can never decide those (403 self_approval).
-      setItems((await api.core.listRequests("team", "pending")).items.filter((r) => r.requester?.id !== me.id));
+      const page = await api.core.listRequests("team", view === "pending" ? "pending" : undefined);
+      setItems(
+        page.items.filter(
+          (r) => r.requester?.id !== me.id && (view === "pending" ? r.status === "pending" : r.status !== "pending"),
+        ),
+      );
     } catch (e) {
       setError(e);
     }
-  }, [api, me.id]);
+  }, [api, me.id, view]);
 
   useEffect(() => {
     if (me.role === "manager" || me.role === "admin") void load();
@@ -98,8 +105,25 @@ export function Approvals() {
   }
 
   return (
-    <main id="main">
+    <main id="main" className="lv-page">
       <h1>Approvals</h1>
+      <div className="seg" role="group" aria-label="Show requests">
+        {(["pending", "decided"] as const).map((v) => (
+          <button
+            key={v}
+            type="button"
+            aria-pressed={view === v}
+            onClick={() => {
+              if (v === view) return;
+              setItems(null);
+              setRejecting(null);
+              setView(v);
+            }}
+          >
+            {v === "pending" ? "Waiting for you" : "Decided"}
+          </button>
+        ))}
+      </div>
       {error ? <ErrorNotice error={error} onRetry={() => void load()} /> : null}
       {actionError ? <ErrorNotice error={actionError} /> : null}
       {done && (
@@ -108,19 +132,39 @@ export function Approvals() {
         </p>
       )}
       {!items && !error && <div className="skeleton" aria-hidden="true" />}
-      {items && items.length === 0 && <p className="muted">Nothing waiting for you.</p>}
+      {items && items.length === 0 && view === "pending" && (
+        <div className="card lv-empty">
+          <h3>Nothing waiting for you.</h3>
+          <p className="muted">New requests from your team will appear here. Check Decided to see past answers.</p>
+        </div>
+      )}
+      {items && items.length === 0 && view === "decided" && (
+        <div className="card lv-empty">
+          <h3>No decided requests yet.</h3>
+          <p className="muted">Requests you approve or reject will be listed here.</p>
+        </div>
+      )}
       {items && items.length > 0 && (
         <ul className="cards">
           {items.map((r) => (
             <li key={r.id} className="card stack">
-              <p>
-                <strong>{r.requester?.display_name ?? "Someone"}</strong> asks for {r.leave_type} leave
-              </p>
+              <div className="lv-req-head">
+                <p className="lv-req-title">
+                  <strong>{r.requester?.display_name ?? "Someone"}</strong> asks for {r.leave_type} leave
+                </p>
+                {view === "decided" && <span className={`chip chip-${r.status}`}>{STATUS_LABEL[r.status]}</span>}
+              </div>
               <p>
                 {formatRange(r.start_date, r.end_date, r.half_day)} ({formatDays(r.working_days)})
               </p>
+              {view === "pending" && (
+                <p className="lv-impact">
+                  If you approve, {formatDays(r.working_days)} of {r.leave_type} leave will be taken from their balance.
+                </p>
+              )}
               {r.reason && <p className="muted">Note: {r.reason}</p>}
-              {rejecting === r.id ? (
+              {r.decision_note && <p className="muted">Your reason: {r.decision_note}</p>}
+              {view === "decided" ? null : rejecting === r.id ? (
                 <div className="stack">
                   <label className="field">
                     <span>Reason for rejecting (required)</span>
@@ -137,7 +181,7 @@ export function Approvals() {
                   <p id="reject-err" className="field-error" role={reasonErr ? "alert" : undefined}>
                     {reasonErr}
                   </p>
-                  <div className="row">
+                  <div className="lv-actions">
                     <button type="button" className="btn btn-danger" disabled={busy === r.id} onClick={() => void reject(r)}>
                       Confirm reject
                     </button>
@@ -147,7 +191,7 @@ export function Approvals() {
                   </div>
                 </div>
               ) : (
-                <div className="row">
+                <div className="lv-actions">
                   <button type="button" className="btn btn-primary" disabled={busy === r.id} onClick={() => void approve(r)}>
                     Approve
                   </button>

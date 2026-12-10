@@ -62,11 +62,25 @@ export async function errorFromResponse(res: Response): Promise<ApiError> {
   });
 }
 
+/** Short headings for known API codes; anything else keeps the generic heading. */
+const CODE_TITLE: Record<string, string> = {
+  insufficient_balance: "Not enough leave days",
+  too_many_days: "Too many days in one request",
+  overlapping_request: "You already have leave on these dates",
+  stale_version: "This request has changed",
+};
+
+export function errorTitle(err: unknown): string | null {
+  return err instanceof ApiError ? (CODE_TITLE[err.code] ?? null) : null;
+}
+
 /** The words shown to a person. 404 and 403 are deliberately different. */
 export function describeError(err: unknown): string {
   if (!(err instanceof ApiError)) {
     return "Something went wrong. Try again.";
   }
+  if (err.code === "insufficient_balance")
+    return "You do not have enough leave days left for these dates. Choose fewer days or a different leave type.";
   switch (err.status) {
     case 0:
       return "We could not reach the server. Check your connection and try again.";

@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 import { ApiError } from "../api";
@@ -130,5 +130,16 @@ describe("Approvals", () => {
     expect(await screen.findByText("Not allowed")).toBeInTheDocument();
     expect(screen.getByText("Only the requester's manager can decide this request.")).toBeInTheDocument();
     expect(screen.getByText("Sam Lee")).toBeInTheDocument();
+  });
+
+  it("switches between waiting and decided requests", async () => {
+    renderApp({ email: "priya@example.com", route: "/approvals" });
+    await screen.findByText("Sam Lee");
+    await userEvent.click(screen.getByRole("button", { name: "Decided" }));
+    expect(screen.getByRole("button", { name: "Decided" })).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Waiting for you" }));
+    expect(await screen.findByText("Sam Lee")).toBeInTheDocument();
   });
 });

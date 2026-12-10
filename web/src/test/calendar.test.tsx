@@ -145,4 +145,17 @@ describe("team calendar", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Something went wrong");
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
+
+  it("shows a month grid with the legend, own leave marked and no leave type", async () => {
+    renderApp({ route: "/calendar" });
+    await screen.findByRole("list", { name: /approved leave/i });
+    await userEvent.click(screen.getByRole("button", { name: "Month view" }));
+    expect(screen.queryByRole("list", { name: /approved leave/i })).not.toBeInTheDocument();
+    const tables = screen.getAllByRole("table");
+    expect(tables.length).toBeGreaterThan(0);
+    expect(within(tables[0]!).getAllByRole("columnheader")).toHaveLength(7);
+    expect(screen.getByRole("list", { name: "Legend" })).toBeInTheDocument();
+    expect(screen.getAllByText(/Sam Lee \(you\)/).length).toBeGreaterThan(0);
+    expect(document.body).not.toHaveTextContent(/sick|annual/i);
+  });
 });

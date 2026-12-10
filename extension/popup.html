@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Atlas</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <h1>Atlas</h1>
+    <button type="button" id="signout" class="btn btn-small" hidden>Sign out</button>
+  </header>
+
+  <main id="main">
+    <form id="signin" class="card" novalidate hidden>
+      <h2>Sign in</h2>
+      <label>Email
+        <input id="email" type="email" autocomplete="username" required>
+      </label>
+      <label>Password
+        <input id="password" type="password" autocomplete="current-password" required>
+      </label>
+      <p id="signin-err" class="error" role="alert"></p>
+      <button type="submit" class="btn btn-primary" id="signin-btn">Sign in</button>
+      <p class="muted small">Use the same account as the Atlas web app.</p>
+    </form>
+
+    <form id="askform" class="card" novalidate hidden>
+      <label for="q">Ask about your documents</label>
+      <textarea id="q" rows="3" aria-describedby="q-hint q-err"></textarea>
+      <p id="q-hint" class="muted small">Up to 500 characters. Enter to send, Shift+Enter for a new line.</p>
+      <p id="q-err" class="error" role="alert"></p>
+      <div class="row">
+        <button type="submit" class="btn btn-primary" id="ask-btn">Ask</button>
+        <button type="button" class="btn" id="stop-btn" hidden>Stop</button>
+      </div>
+    </form>
+
+    <section id="result" aria-label="Answer" aria-live="polite"></section>
+  </main>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

@@ -1,4 +1,4 @@
-import { ApiError, describeError } from "../api";
+import { ApiError, describeError, errorTitle } from "../api";
 
 /** One place that shows an API failure: plain message, reference id, optional retry. */
 export function ErrorNotice({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
@@ -7,7 +7,8 @@ export function ErrorNotice({ error, onRetry }: { error: unknown; onRetry?: () =
   return (
     <div className={`notice notice-${kind}`} role="alert" data-kind={kind}>
       <p className="notice-title">
-        {kind === "notfound" ? "Not found" : kind === "forbidden" ? "Not allowed" : "Something went wrong"}
+        {errorTitle(error) ??
+          (kind === "notfound" ? "Not found" : kind === "forbidden" ? "Not allowed" : "Something went wrong")}
       </p>
       <p>{describeError(error)}</p>
       {api?.requestId && <p className="muted small">Reference: {api.requestId}</p>}

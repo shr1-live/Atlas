@@ -56,7 +56,11 @@ const cases: PageCase[] = [
     route: "/approvals",
     ready: /Ana Costa/,
     links: [...EMPLOYEE_LINKS, "Approvals"],
-    first: [{ role: "button", name: /Approve/ }],
+    first: [
+      { role: "button", name: /Waiting for you/ },
+      { role: "button", name: /Decided/ },
+      { role: "button", name: /Approve/ },
+    ],
   },
   {
     label: "Documents",

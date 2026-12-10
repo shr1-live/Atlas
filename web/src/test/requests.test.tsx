@@ -62,4 +62,38 @@ describe("My requests", () => {
     await userEvent.click(await screen.findByRole("button", { name: /Cancel request for 12 Jan 2027/ }));
     await waitFor(() => expect(screen.getByText("Cancelled")).toBeInTheDocument());
   });
+
+  it("shows a live working-days preview and the balance left", async () => {
+    renderApp({ route: "/requests" });
+    await fill("annual", "2099-01-05", "2099-01-09"); // Monday to Friday
+    expect(await screen.findByText(/About/)).toHaveTextContent("5 days");
+  });
+
+  it("shows each request with a status timeline and the manager", async () => {
+    renderApp({ route: "/requests" });
+    const tl = await screen.findAllByRole("list", { name: "Progress of this request" });
+    expect(tl.length).toBeGreaterThan(0);
+    expect(tl[0]).toHaveTextContent("Sent");
+    expect(screen.getAllByText("Priya Shah").length).toBeGreaterThan(0);
+  });
+
+  it("shows a clear heading when there are not enough leave days", async () => {
+    const { ApiError } = await import("../api");
+    renderApp({
+      route: "/requests",
+      api: (b) => ({
+        ...b,
+        core: {
+          ...b.core,
+          createRequest: async () => {
+            throw new ApiError({ status: 422, code: "insufficient_balance", message: "There are not enough leave days left." });
+          },
+        },
+      }),
+    });
+    await fill();
+    await userEvent.click(screen.getByRole("button", { name: "Send request" }));
+    expect(await screen.findByText("Not enough leave days")).toBeInTheDocument();
+    expect(screen.queryByText("Something went wrong")).not.toBeInTheDocument();
+  });
 });

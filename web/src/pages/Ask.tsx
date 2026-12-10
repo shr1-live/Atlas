@@ -6,6 +6,31 @@ import { useApp } from "../context";
 
 const MIN_Q = 2;
 const MAX_Q = 500;
+const HISTORY_KEY = "atlas-ask-history";
+const HISTORY_MAX = 6;
+const BUSY_SENTENCE = /The AI model was busy[^.]*\.\s*/;
+const EXAMPLES = [
+  "How many days of annual leave do I get?",
+  "How do I report sick leave?",
+  "Who approves my leave request?",
+];
+
+/** Questions only (never answers), kept for this browser tab session. */
+function readHistory(): string[] {
+  try {
+    const raw: unknown = JSON.parse(sessionStorage.getItem(HISTORY_KEY) ?? "[]");
+    return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string").slice(0, HISTORY_MAX) : [];
+  } catch {
+    return [];
+  }
+}
+function writeHistory(list: string[]) {
+  try {
+    sessionStorage.setItem(HISTORY_KEY, JSON.stringify(list));
+  } catch {
+    /* storage can be blocked */
+  }
+}
 
 const REFUSALS: Record<string, { chip: string; line: string }> = {
   no_evidence: { chip: "Not in your documents", line: "Nothing in the documents you can read answers this." },
@@ -74,6 +99,7 @@ export function Ask() {
   const [state, setState] = useState<State>({ kind: "idle" });
   const [openN, setOpenN] = useState<number | null>(null);
   const [vote, setVote] = useState<"none" | "sending" | "sent" | "failed">("none");
+  const [history, setHistory] = useState<string[]>(readHistory);
   const ctrl = useRef<AbortController | null>(null);
   const timers = useRef<number[]>([]);
 
@@ -97,6 +123,11 @@ export function Ask() {
     setOpenN(null);
     setVote("none");
     setState({ kind: "running", question, phase: "searching" });
+    setHistory((h) => {
+      const next = [question, ...h.filter((x) => x !== question)].slice(0, HISTORY_MAX);
+      writeHistory(next);
+      return next;
+    });
     timers.current.push(
       window.setTimeout(() => setState((s) => (s.kind === "running" ? { ...s, phase: "writing" } : s)), 1500),
       window.setTimeout(() => setState((s) => (s.kind === "running" ? { ...s, phase: "slow" } : s)), 8000),
@@ -122,6 +153,12 @@ export function Ask() {
     void run(question);
   }
 
+  function askAgain(question: string) {
+    setQ(question);
+    setQError(null);
+    void run(question);
+  }
+
   function stop() {
     if (state.kind !== "running") return;
     ctrl.current?.abort();
@@ -140,19 +177,17 @@ export function Ask() {
   }
 
   const running = state.kind === "running";
+  const asked = state.kind === "idle" ? null : state.question;
+  const earlier = history.filter((h) => h !== asked);
+  const over = q.trim().length > MAX_Q;
 
   return (
     <main id="main" className="ask">
       <h1>Ask your documents</h1>
-      <p className="muted">
+      <p className="muted page-lead">
         Answers come only from documents you can read, with sources. If they do not say, Atlas tells you.
       </p>
-      {me.role === "admin" && (
-        <p className="muted small">
-          To add or remove documents, go to <Link to="/documents">Documents</Link>.
-        </p>
-      )}
-      <form onSubmit={submit} className="card stack" noValidate>
+      <form onSubmit={submit} className="card stack ask-form" noValidate>
         <label className="field">
           <span>Ask about your documents</span>
           <textarea
@@ -169,12 +204,17 @@ export function Ask() {
             }}
           />
         </label>
-        <p id="ask-hint" className="muted small">
-          Up to {MAX_Q} characters. Enter to send, Shift+Enter for a new line.
-        </p>
         <p id="ask-err" className="field-error" role={qError ? "alert" : undefined}>
           {qError}
         </p>
+        <div className="ask-actions">
+          <p id="ask-hint" className="muted small" style={{ margin: 0 }}>
+            Up to {MAX_Q} characters. Enter to send, Shift+Enter for a new line.
+          </p>
+          <span className={over ? "counter counter-over" : "counter"} aria-hidden="true">
+            {q.trim().length} / {MAX_Q}
+          </span>
+        </div>
         {running ? (
           <button type="button" className="btn" onClick={stop}>
             Stop
@@ -186,10 +226,39 @@ export function Ask() {
         )}
       </form>
 
-      <section aria-label="Answer" className="answer-area">
-        {state.kind !== "idle" && <p className="question">{state.question}</p>}
+      {state.kind === "idle" && (
+        <>
+          <h2 className="section-label" id="examples-h">
+            Try one of these
+          </h2>
+          <ul className="chips" aria-labelledby="examples-h">
+            {EXAMPLES.map((ex) => (
+              <li key={ex}>
+                <button type="button" className="chip-btn" onClick={() => askAgain(ex)}>
+                  {ex}
+                </button>
+              </li>
+            ))}
+          </ul>
+          {me.role === "admin" && (
+            <p className="muted small" style={{ marginTop: "var(--s-4)" }}>
+              Nothing to ask about yet?{" "}
+              <Link to="/documents" className="btn btn-small">
+                Add documents
+              </Link>
+            </p>
+          )}
+        </>
+      )}
+
+      <section aria-label="Answer" className="chat">
+        {state.kind !== "idle" && (
+          <div className="bubble-row">
+            <p className="bubble">{state.question}</p>
+          </div>
+        )}
         {state.kind === "running" && (
-          <div className="card" role="status">
+          <div className="card answer-card" role="status">
             <p>{PHASE_TEXT[state.phase]}</p>
             <div className="skeleton" aria-hidden="true" />
           </div>
@@ -201,7 +270,7 @@ export function Ask() {
         )}
         {state.kind === "error" && <ErrorNotice error={state.error} onRetry={() => void run(state.question)} />}
         {state.kind === "done" && state.resp.refused && (
-          <div className="card refusal" role="status">
+          <div className="card answer-card refusal" role="status">
             <p>
               <span className="chip chip-warning">
                 {(REFUSALS[state.resp.reason ?? ""] ?? REFUSALS.no_evidence).chip}
@@ -210,36 +279,45 @@ export function Ask() {
             <p>I could not find this in the documents you can read, so I will not guess.</p>
             <p className="muted">{(REFUSALS[state.resp.reason ?? ""] ?? REFUSALS.no_evidence).line}</p>
             <p className="muted small">Try asking it another way, or ask your manager or HR directly.</p>
+            {me.role === "admin" && (
+              <p className="small">
+                Admins can <Link to="/documents">add documents</Link> that cover this.
+              </p>
+            )}
           </div>
         )}
         {state.kind === "done" && !state.resp.refused && (
-          <div className="card answer" role="status">
-            {state.resp.generator === "extractive" && (
-              <p>
-                <span className="chip">Quoted answer</span>
-              </p>
-            )}
-            <AnswerText text={state.resp.answer} sources={state.resp.sources} onOpen={(n) => setOpenN(openN === n ? null : n)} openN={openN} />
-            {state.resp.generator === "extractive" && (
-              <p className="muted small">
-                The AI model was busy, so this is the matching passage word for word.
+          <div className="card answer-card answer" role="status">
+            <div className="answer-label">Atlas</div>
+            <AnswerText
+              text={state.resp.answer.replace(BUSY_SENTENCE, "")}
+              sources={state.resp.sources}
+              onOpen={(n) => setOpenN(openN === n ? null : n)}
+              openN={openN}
+            />
+            {(state.resp.generator === "extractive" || BUSY_SENTENCE.test(state.resp.answer)) && (
+              <p className="notice notice-info small">
+                Showing the matching passage word for word because the writing model is not available.
               </p>
             )}
             {state.resp.sources.length > 0 && (
-              <ol className="sources" aria-label="Sources">
-                {state.resp.sources.map((s) => (
-                  <li key={s.n}>
-                    <button
-                      type="button"
-                      className="link-btn"
-                      aria-expanded={openN === s.n}
-                      onClick={() => setOpenN(openN === s.n ? null : s.n)}
-                    >
-                      [{s.n}] {s.title}
-                    </button>
-                  </li>
-                ))}
-              </ol>
+              <>
+                <p className="sources-head">Sources</p>
+                <ol className="sources" aria-label="Sources">
+                  {state.resp.sources.map((s) => (
+                    <li key={s.n}>
+                      <button
+                        type="button"
+                        className="link-btn"
+                        aria-expanded={openN === s.n}
+                        onClick={() => setOpenN(openN === s.n ? null : s.n)}
+                      >
+                        [{s.n}] {s.title}
+                      </button>
+                    </li>
+                  ))}
+                </ol>
+              </>
             )}
             {openN !== null &&
               state.resp.sources
@@ -259,10 +337,10 @@ export function Ask() {
               <span role="status">Thanks for the feedback.</span>
             ) : (
               <>
-                <button type="button" className="btn btn-small" disabled={vote === "sending"} onClick={() => void sendVote(true, (state as { resp: AskResponse }).resp.request_id)} aria-label="Yes, helpful">
+                <button type="button" className="btn btn-small" disabled={vote === "sending"} onClick={() => void sendVote(true, state.resp.request_id)} aria-label="Yes, helpful">
                   Yes
                 </button>
-                <button type="button" className="btn btn-small" disabled={vote === "sending"} onClick={() => void sendVote(false, (state as { resp: AskResponse }).resp.request_id)} aria-label="No, not helpful">
+                <button type="button" className="btn btn-small" disabled={vote === "sending"} onClick={() => void sendVote(false, state.resp.request_id)} aria-label="No, not helpful">
                   No
                 </button>
               </>
@@ -271,6 +349,23 @@ export function Ask() {
           </div>
         )}
       </section>
+
+      {earlier.length > 0 && (
+        <>
+          <h2 className="section-label" id="history-h">
+            Earlier in this session
+          </h2>
+          <ul className="history" aria-labelledby="history-h">
+            {earlier.map((h) => (
+              <li key={h}>
+                <button type="button" className="link-btn" disabled={running} onClick={() => askAgain(h)}>
+                  {h}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </main>
   );
 }
