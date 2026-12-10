@@ -1,8 +1,18 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from "react";
 import { DOCUMENT_EXTENSIONS, MAX_DOCUMENT_BYTES, type DocumentRecord } from "../api";
+import { Link } from "react-router-dom";
 import { ErrorNotice } from "../components/ErrorNotice";
 import { useApp } from "../context";
 import { formatDate, formatSize } from "../lib/format";
+import "../documents.css";
+
+const STATUS_LABEL: Record<string, string> = {
+  ready: "Ready",
+  flagged: "Flagged",
+  processing: "Processing",
+  failed: "Failed",
+};
+const ALLOWED_TEXT = `Allowed: ${DOCUMENT_EXTENSIONS.map((e) => `.${e}`).join(", ")}. Up to ${MAX_DOCUMENT_BYTES / (1024 * 1024)} MB`;
 
 export function validateUpload(file: File | null, department: string): Record<string, string> {
   const errs: Record<string, string> = {};
@@ -31,15 +41,20 @@ export function Documents() {
   const [notice, setNotice] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const [removeError, setRemoveError] = useState<unknown>(null);
+  const [dragOver, setDragOver] = useState(false);
+  const [query, setQuery] = useState("");
   const fileRef = useRef<HTMLInputElement | null>(null);
 
+  const latestLoad = useRef(0);
   const load = useCallback(async () => {
     if (me.role !== "admin") return;
+    const token = ++latestLoad.current; // an older list must never overwrite a newer one
     setLoadError(null);
     try {
-      setDocs(await api.ai.listDocuments());
+      const list = await api.ai.listDocuments();
+      if (token === latestLoad.current) setDocs(list);
     } catch (e) {
-      setLoadError(e);
+      if (token === latestLoad.current) setLoadError(e);
     }
   }, [api, me.role]);
 
@@ -63,6 +78,34 @@ export function Documents() {
         </p>
       </main>
     );
+  }
+
+  const fileProblem = file ? validateUpload(file, "x").file : undefined;
+  const needle = query.trim().toLowerCase();
+  const visibleDocs = (docs ?? []).filter(
+    (d) => !needle || d.title.toLowerCase().includes(needle) || d.department.toLowerCase().includes(needle),
+  );
+
+  function pickFile(f: File | null) {
+    setFile(f);
+    setShowErrors(false);
+  }
+
+  function onDrop(e: DragEvent<HTMLDivElement>) {
+    e.preventDefault();
+    setDragOver(false);
+    const dropped = e.dataTransfer?.files?.[0];
+    if (!dropped) return;
+    if (fileRef.current) {
+      try {
+        const dt = new DataTransfer();
+        dt.items.add(dropped);
+        fileRef.current.files = dt.files;
+      } catch {
+        /* the chosen file is still kept in state */
+      }
+    }
+    pickFile(dropped);
   }
 
   const errs = showErrors ? validateUpload(file, department) : {};
@@ -168,24 +211,35 @@ export function Documents() {
           </div>
           <div className="field">
             <label htmlFor="doc-file">File</label>
-            <input
-              ref={fileRef}
-              id="doc-file"
-              type="file"
-              accept={DOCUMENT_EXTENSIONS.map((ext) => `.${ext}`).join(",")}
-              onChange={(e) => {
-                setFile(e.target.files?.[0] ?? null);
-                setShowErrors(false);
+            <div
+              className={`dropzone docs-drop${dragOver ? " is-over" : ""}`}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragOver(true);
               }}
-              aria-invalid={errs.file ? true : undefined}
-              aria-describedby={errs.file ? "file-hint file-err" : "file-hint"}
-            />
-            <span id="file-hint" className="muted small">
-              .txt, .md, .pdf or .docx, up to 2 MB
-            </span>
-            {errs.file && (
+              onDragLeave={() => setDragOver(false)}
+              onDrop={onDrop}
+            >
+              <p className="docs-drop-text">Drag a file here, or choose one below.</p>
+              <input
+                ref={fileRef}
+                id="doc-file"
+                type="file"
+                accept={DOCUMENT_EXTENSIONS.map((ext) => `.${ext}`).join(",")}
+                onChange={(e) => pickFile(e.target.files?.[0] ?? null)}
+                aria-invalid={errs.file || fileProblem ? true : undefined}
+                aria-describedby={errs.file || fileProblem ? "file-hint file-picked file-err" : "file-hint file-picked"}
+              />
+              <span id="file-hint" className="muted small">
+                {ALLOWED_TEXT}
+              </span>
+              <span id="file-picked" className="picked small" aria-live="polite">
+                {file ? `Chosen file: ${file.name} (${formatSize(file.size)})` : "No file chosen."}
+              </span>
+            </div>
+            {(errs.file || fileProblem) && (
               <span id="file-err" className="field-error">
-                {errs.file}
+                {errs.file ?? fileProblem}
               </span>
             )}
           </div>
@@ -199,6 +253,14 @@ export function Documents() {
       {notice && (
         <p className="notice notice-success" role="status">
           {notice}
+          {notice.startsWith("Uploaded") && !notice.includes("Flagged") && (
+            <>
+              {" "}
+              <Link to="/ask" className="btn btn-primary">
+                Ask a question now
+              </Link>
+            </>
+          )}
         </p>
       )}
       {removeError !== null && <ErrorNotice error={removeError} />}
@@ -212,48 +274,71 @@ export function Documents() {
             <div className="skeleton" aria-hidden="true" />
           </>
         )}
-        {docs && docs.length === 0 && <p className="muted">No documents have been uploaded.</p>}
+        {docs && docs.length === 0 && (
+          <div className="empty-state docs-empty">
+            <h3>No documents yet</h3>
+            <p className="muted">
+              Upload a policy or guide above. Once it is Ready, people can ask questions about it on the Ask page.
+            </p>
+          </div>
+        )}
         {docs && docs.length > 0 && (
-          <ul className="document-list" aria-label="Documents">
-            {docs.map((doc) => (
-              <li key={doc.id} className="document-item">
-                <div className="document-head">
-                  <h3 className="document-title">{doc.title}</h3>
-                  <span className={`chip chip-${doc.status}`}>
-                    Status: {doc.status === "flagged" ? "Flagged" : "Ready"}
-                  </span>
-                </div>
-                <dl className="document-meta">
-                  <div>
-                    <dt>Department</dt>
-                    <dd>{doc.department}</dd>
-                  </div>
-                  <div>
-                    <dt>Size</dt>
-                    <dd>{formatSize(doc.size_bytes)}</dd>
-                  </div>
-                  <div>
-                    <dt>Added</dt>
-                    <dd>{formatDate(doc.created_at.slice(0, 10))}</dd>
-                  </div>
-                </dl>
-                {doc.status === "flagged" && doc.flag_reasons && doc.flag_reasons.length > 0 && (
-                  <p className="muted small">Review reasons: {doc.flag_reasons.join(", ")}</p>
-                )}
-                <div className="document-actions">
-                  <button
-                    type="button"
-                    className="btn btn-small btn-danger"
-                    disabled={removing === doc.id}
-                    onClick={() => void remove(doc)}
-                    aria-label={`Remove ${doc.title}`}
-                  >
-                    {removing === doc.id ? "Removing" : "Remove"}
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
+          <>
+            <div className="toolbar">
+              <div className="field">
+                <label htmlFor="doc-search">Search documents</label>
+                <input
+                  id="doc-search"
+                  type="search"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Title or department"
+                  autoComplete="off"
+                />
+              </div>
+              <p className="muted small docs-count" role="status">
+                Showing {visibleDocs.length} of {docs.length}
+              </p>
+            </div>
+            {visibleDocs.length === 0 && (
+              <div className="empty-state docs-empty">
+                <p>No documents match your search. Try a different title or department.</p>
+              </div>
+            )}
+            {visibleDocs.length > 0 && (
+              <ul className="document-list" aria-label="Documents">
+                {visibleDocs.map((doc) => (
+                  <li key={doc.id} className="document-item">
+                    <div className="document-head">
+                      <h3 className="document-title">{doc.title}</h3>
+                      <span className={`chip chip-${doc.status}`}>
+                        Status: {STATUS_LABEL[doc.status] ?? "Ready"}
+                      </span>
+                    </div>
+                    <p className="docs-meta">
+                      <span className="chip docs-dept">{doc.department}</span>
+                      {typeof doc.size_bytes === "number" && <span>{formatSize(doc.size_bytes)}</span>}
+                      <span>Added {formatDate(doc.created_at.slice(0, 10))}</span>
+                    </p>
+                    {doc.status === "flagged" && doc.flag_reasons && doc.flag_reasons.length > 0 && (
+                      <p className="muted small">Review reasons: {doc.flag_reasons.join(", ")}</p>
+                    )}
+                    <div className="document-actions">
+                      <button
+                        type="button"
+                        className="btn btn-small btn-danger"
+                        disabled={removing === doc.id}
+                        onClick={() => void remove(doc)}
+                        aria-label={`Remove ${doc.title}`}
+                      >
+                        {removing === doc.id ? "Removing" : "Remove"}
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
         )}
       </section>
     </main>

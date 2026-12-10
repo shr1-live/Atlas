@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 import { MAX_DOCUMENT_BYTES, type Api } from "../api";
@@ -128,5 +128,45 @@ describe("Documents", () => {
     await userEvent.click(within(list).getByRole("button", { name: "Remove Leave policy 2026" }));
     expect(remove).not.toHaveBeenCalled();
     expect(within(list).getByText("Leave policy 2026")).toBeInTheDocument();
+  });
+
+  it("shows help text built from the allowed types and size", async () => {
+    renderApp({ email: "admin@example.com", route: "/documents" });
+    expect(await screen.findByText("Allowed: .txt, .md, .pdf, .docx. Up to 2 MB")).toBeInTheDocument();
+  });
+
+  it("shows the chosen file name and size, and a clear error for a bad file at once", async () => {
+    renderApp({ email: "admin@example.com", route: "/documents" });
+    const input = await screen.findByLabelText("File");
+    await userEvent.upload(input, file("rules.txt", "Holiday rules."));
+    expect(screen.getByText(/Chosen file: rules\.txt \(14 B\)/)).toBeInTheDocument();
+    await userEvent.upload(input, file("notes.exe"), { applyAccept: false });
+    expect(screen.getByText("Choose a .txt, .md, .pdf or .docx file.")).toBeInTheDocument();
+  });
+
+  it("accepts a dropped file and highlights the drop zone", async () => {
+    renderApp({ email: "admin@example.com", route: "/documents" });
+    const input = await screen.findByLabelText("File");
+    const zone = input.closest(".dropzone") as HTMLElement;
+    fireEvent.dragOver(zone);
+    expect(zone).toHaveClass("is-over");
+    fireEvent.drop(zone, { dataTransfer: { files: [file("dropped.md", "# Hi")] } });
+    expect(zone).not.toHaveClass("is-over");
+    expect(screen.getByText(/Chosen file: dropped\.md/)).toBeInTheDocument();
+  });
+
+  it("filters the list by title or department and shows the count", async () => {
+    renderApp({ email: "admin@example.com", route: "/documents" });
+    await screen.findByRole("list", { name: "Documents" });
+    expect(screen.getByText("Showing 3 of 3")).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Search documents"), "legal");
+    expect(screen.getByText("Showing 1 of 3")).toBeInTheDocument();
+    const list = screen.getByRole("list", { name: "Documents" });
+    expect(within(list).getByText("Contractor handbook")).toBeInTheDocument();
+    expect(within(list).queryByText("Leave policy 2026")).not.toBeInTheDocument();
+    await userEvent.clear(screen.getByLabelText("Search documents"));
+    await userEvent.type(screen.getByLabelText("Search documents"), "zzz");
+    expect(screen.getByText("Showing 0 of 3")).toBeInTheDocument();
+    expect(screen.getByText(/No documents match your search/)).toBeInTheDocument();
   });
 });

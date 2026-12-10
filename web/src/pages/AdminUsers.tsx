@@ -5,6 +5,7 @@ import { acceptLink } from "./AcceptInvite";
 import { AccessRequests } from "./AccessRequests";
 import { useApp } from "../context";
 import { formatDate } from "../lib/format";
+import "../leave.css";
 
 export const MAX_EXPIRY_DAYS = 30;
 const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -197,8 +198,11 @@ export function AdminUsers() {
     setDepts((cur) => (cur.includes(slug) ? cur.filter((s) => s !== slug) : [...cur, slug]));
 
   return (
-    <main id="main">
+    <main id="main" className="lv-page">
       <h1>Users</h1>
+      <p className="muted page-lead">
+        Invite people, approve access requests and set roles. Everyone you add can ask questions as soon as documents exist.
+      </p>
 
       <section aria-labelledby="invite-h" className="card">
         <h2 id="invite-h">Invite a person</h2>
@@ -356,7 +360,12 @@ export function AdminUsers() {
             <div className="skeleton" aria-hidden="true" />
           </>
         )}
-        {users && users.length === 0 && <p className="muted">No people yet.</p>}
+        {users && users.length === 0 && (
+          <div className="card lv-empty">
+            <h3>No people yet</h3>
+            <p className="muted">Create an invite above to add the first person.</p>
+          </div>
+        )}
         {users && users.length > 0 && (
           <ul className="cards" aria-label="People">
             {users.map((u) => {
@@ -365,7 +374,7 @@ export function AdminUsers() {
                 <li key={u.id} className="card">
                   <div className="document-head">
                     <h3 className="document-title">{u.display_name}</h3>
-                    <span className={`chip ${u.status === "active" ? "chip-ready" : "chip-flagged"}`}>
+                    <span className={`chip ${u.status === "active" ? "chip-active" : "chip-disabled"}`}>
                       Status: {cap(u.status)}
                     </span>
                   </div>
@@ -376,7 +385,9 @@ export function AdminUsers() {
                     </div>
                     <div>
                       <dt>Role</dt>
-                      <dd>{cap(u.role)}</dd>
+                      <dd>
+                        <span className={`chip chip-role-${u.role}`}>{cap(u.role)}</span>
+                      </dd>
                     </div>
                     <div>
                       <dt>Departments</dt>
@@ -410,7 +421,12 @@ export function AdminUsers() {
       <section aria-labelledby="invites-h">
         <h2 id="invites-h">Invites</h2>
         {!invites && !loadError && <div className="skeleton" aria-hidden="true" />}
-        {invites && invites.length === 0 && <p className="muted">No invites yet.</p>}
+        {invites && invites.length === 0 && (
+          <div className="card lv-empty">
+            <h3>No invites yet</h3>
+            <p className="muted">Invites you create show here with their status.</p>
+          </div>
+        )}
         {invites && invites.length > 0 && (
           <ul className="cards" aria-label="Invites">
             {invites.map((i) => (
@@ -418,7 +434,7 @@ export function AdminUsers() {
                 <div className="document-head">
                   <h3 className="document-title">{i.email}</h3>
                   <span
-                    className={`chip ${i.status === "pending" ? "chip-pending" : i.status === "accepted" ? "chip-approved" : "chip-flagged"}`}
+                    className={`chip ${i.status === "pending" ? "chip-pending" : i.status === "accepted" ? "chip-approved" : "chip-" + i.status}`}
                   >
                     Status: {cap(i.status)}
                   </span>
@@ -426,7 +442,9 @@ export function AdminUsers() {
                 <dl className="document-meta">
                   <div>
                     <dt>Role</dt>
-                    <dd>{cap(i.role)}</dd>
+                    <dd>
+                      <span className={`chip chip-role-${i.role}`}>{cap(i.role)}</span>
+                    </dd>
                   </div>
                   <div>
                     <dt>Departments</dt>

@@ -1,0 +1,13 @@
+/* Documents page */
+.docs-drop { text-align: left; justify-items: stretch; }
+.docs-drop-text { margin: 0; color: var(--text-2); }
+.docs-drop input[type="file"] { min-height: 44px; padding: var(--s-2) 0; }
+.docs-drop:focus-within { border-color: var(--accent); }
+.docs-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); margin: var(--s-3) 0 0; color: var(--text-2); font-size: var(--fs-md); min-width: 0; }
+.docs-dept { background: var(--accent-soft); color: var(--accent-soft-text); overflow-wrap: anywhere; }
+.docs-count { margin: 0 0 var(--s-2); }
+.docs-empty { margin-top: var(--s-3); }
+.docs-empty h3 { margin: 0 0 var(--s-2); }
+.docs-empty p { margin: 0; }
+#doc-search { width: 100%; min-height: 44px; }
+.document-actions .btn { min-height: 44px; min-width: 44px; }

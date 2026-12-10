@@ -3,6 +3,7 @@ import type { AccessRequestItem, DepartmentRef, InviteCreated, Role } from "../a
 import { ErrorNotice } from "../components/ErrorNotice";
 import { useApp } from "../context";
 import { formatDate } from "../lib/format";
+import "../leave.css";
 
 const ROLES: Role[] = ["employee", "manager", "admin"];
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -111,7 +112,12 @@ export function AccessRequests({
           <div className="skeleton" aria-hidden="true" />
         </>
       )}
-      {items && items.length === 0 && <p className="muted">No pending requests.</p>}
+      {items && items.length === 0 && (
+        <div className="card lv-empty">
+          <h3>No pending requests.</h3>
+          <p className="muted">When someone asks for access on the sign-in page, it shows up here.</p>
+        </div>
+      )}
       {items && items.length > 0 && (
         <ul className="cards" aria-label="Access requests">
           {items.map((r) => {

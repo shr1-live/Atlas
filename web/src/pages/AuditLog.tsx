@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { AuditRow } from "../api";
 import { ErrorNotice } from "../components/ErrorNotice";
 import { useApp } from "../context";
+import "../leave.css";
 
 /** [done, tried] phrases, lower case, read after the person's name. */
 const ACTION_LABEL: Record<string, [string, string]> = {
@@ -113,9 +114,10 @@ export function AuditLog() {
     r.actor_id ? (names[r.actor_id] ?? `User ${r.actor_id.slice(0, 8)}`) : r.actor_kind === "user" ? "Unknown" : r.actor_kind;
 
   return (
-    <main id="main">
+    <main id="main" className="lv-page">
       <h1>Audit log</h1>
       <p className="muted">Who did what and when. Read only, newest first. Times are in UTC.</p>
+      <div className="lv-toolbar">
       <label className="field">
         <span>Show</span>
         <select value={entity} onChange={(e) => setEntity(e.target.value)}>
@@ -125,25 +127,35 @@ export function AuditLog() {
           <option value="user">People</option>
         </select>
       </label>
+      </div>
       {error ? <ErrorNotice error={error} onRetry={() => void load()} /> : null}
       {!rows && !error && (
         <div className="skeleton" role="status" aria-label="Loading the audit log" />
       )}
-      {rows && rows.length === 0 && <p className="muted">Nothing has been recorded yet.</p>}
+      {rows && rows.length === 0 && (
+        <div className="card lv-empty">
+          <h3>Nothing has been recorded yet.</h3>
+          <p className="muted">Leave, invite and account actions will be listed here as they happen.</p>
+        </div>
+      )}
       {rows && rows.length > 0 && (
-        <ul className="cards" aria-label="Audit entries">
+        <ul className="lv-audit" aria-label="Audit entries">
           {rows.map((r) => {
             const a = describeAction(r.action);
             return (
-              <li key={r.id} className="card stack">
-                <p>
-                  <strong>{who(r)}</strong> {a.text}{" "}
-                  {a.refused && <span className="chip chip-rejected">Refused</span>}
-                </p>
+              <li key={r.id} className="lv-audit-item">
                 <p className="small muted">
-                  <time dateTime={r.at}>{formatWhen(r.at)}</time> · {ENTITY_LABEL[r.entity_type] ?? r.entity_type}{" "}
-                  <span className="audit-id">{r.entity_id}</span>
+                  <time dateTime={r.at}>{formatWhen(r.at)}</time>
                 </p>
+                <div>
+                  <p>
+                    <strong>{who(r)}</strong> {a.text}{" "}
+                    {a.refused && <span className="chip chip-rejected">Refused</span>}
+                  </p>
+                  <p className="small muted">
+                    {ENTITY_LABEL[r.entity_type] ?? r.entity_type} <span className="audit-id">{r.entity_id}</span>
+                  </p>
+                </div>
               </li>
             );
           })}
