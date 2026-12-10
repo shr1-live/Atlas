@@ -160,7 +160,7 @@ test("manifest parses, files exist, permissions stay minimal, CSP strict", () =>
   ];
   for (const f of files) assert.ok(existsSync(join(root, f)), `${f} exists`);
   assert.deepEqual(m.permissions.sort(), ["contextMenus", "storage"]);
-  assert.equal(m.host_permissions.length, 3);
+  assert.equal(m.host_permissions.length, 2);
   assert.ok(m.host_permissions.every((h) => h.startsWith("https://")));
   const csp = m.content_security_policy.extension_pages;
   assert.ok(!csp.includes("unsafe-inline") && !csp.includes("unsafe-eval") && !/script-src[^;]*https:/.test(csp));

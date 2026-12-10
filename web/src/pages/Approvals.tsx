@@ -20,18 +20,22 @@ export function Approvals() {
   const [done, setDone] = useState<string | null>(null);
   const [view, setView] = useState<"pending" | "decided">("pending");
 
+  const latest = useRef(0);
   const load = useCallback(async () => {
+    const token = ++latest.current; // only the newest request may change the screen
     setError(null);
     try {
       // Core answers scope=team with the manager's own requests too; she can never decide those (403 self_approval).
-      const page = await api.core.listRequests("team", view === "pending" ? "pending" : undefined);
-      setItems(
-        page.items.filter(
-          (r) => r.requester?.id !== me.id && (view === "pending" ? r.status === "pending" : r.status !== "pending"),
-        ),
-      );
+      const pages =
+        view === "pending"
+          ? [await api.core.listRequests("team", "pending")]
+          : await Promise.all([api.core.listRequests("team", "approved"), api.core.listRequests("team", "rejected")]);
+      if (token !== latest.current) return;
+      const rows = pages.flatMap((p) => p.items).filter((r) => r.requester?.id !== me.id);
+      if (view === "decided") rows.sort((a, b) => b.start_date.localeCompare(a.start_date));
+      setItems(rows);
     } catch (e) {
-      setError(e);
+      if (token === latest.current) setError(e);
     }
   }, [api, me.id, view]);
 
@@ -116,6 +120,7 @@ export function Approvals() {
             onClick={() => {
               if (v === view) return;
               setItems(null);
+              setError(null);
               setRejecting(null);
               setView(v);
             }}
@@ -163,7 +168,7 @@ export function Approvals() {
                 </p>
               )}
               {r.reason && <p className="muted">Note: {r.reason}</p>}
-              {r.decision_note && <p className="muted">Your reason: {r.decision_note}</p>}
+              {r.decision_note && <p className="muted">Reason: {r.decision_note}</p>}
               {view === "decided" ? null : rejecting === r.id ? (
                 <div className="stack">
                   <label className="field">

@@ -79,3 +79,10 @@
 .lv-audit-item { display: grid; gap: var(--s-1, 4px) var(--s-3, 12px); grid-template-columns: minmax(0, 1fr); background: var(--surface, #fff); border: 1px solid var(--border, #e4e4e7); border-radius: var(--r-md, 10px); padding: var(--s-3, 12px) var(--s-4, 16px); }
 @media (min-width: 768px) { .lv-audit-item { grid-template-columns: 170px minmax(0, 1fr); } }
 .lv-audit-item p { margin: 0; }
+
+/* Cancelled requests: a quiet grey chip (no colour of its own existed before). */
+.chip-cancelled {
+  background: var(--surface-2, #eceff1);
+  color: var(--text-muted, #555);
+  border-color: var(--border, #c9ced3);
+}

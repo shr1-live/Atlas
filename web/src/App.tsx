@@ -23,6 +23,17 @@ export interface AppProps {
 
 type ThemeChoice = "system" | "light" | "dark";
 
+
+/** Sign out and forget the question history kept for this tab (it can hold personal details). */
+function signOutAndClear(auth: { signOut: () => Promise<unknown> | void }) {
+  try {
+    sessionStorage.removeItem("atlas-ask-history");
+  } catch {
+    /* storage may be blocked; nothing to clear */
+  }
+  return auth.signOut();
+}
+
 function applyTheme(t: ThemeChoice) {
   const root = document.documentElement;
   if (t === "system") root.removeAttribute("data-theme");
@@ -113,7 +124,7 @@ function Shell({ auth, api, session }: { auth: AuthClient; api: Api; session: Se
     return (
       <main id="main" className="center">
         <ErrorNotice error={error} onRetry={() => void loadMe()} />
-        <button type="button" className="btn" onClick={() => void auth.signOut()}>
+        <button type="button" className="btn" onClick={() => void signOutAndClear(auth)}>
           Sign out
         </button>
       </main>
@@ -179,7 +190,7 @@ function Shell({ auth, api, session }: { auth: AuthClient; api: Api; session: Se
                 <span className="role small muted">{ROLE_LABEL[me.role] ?? me.role}</span>
               </span>
             </span>
-            <button type="button" className="btn btn-small" onClick={() => void auth.signOut()}>
+            <button type="button" className="btn btn-small" onClick={() => void signOutAndClear(auth)}>
               Sign out
             </button>
           </div>

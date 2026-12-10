@@ -14,10 +14,9 @@
   "permissions": ["storage", "contextMenus"],
   "host_permissions": [
     "https://bpixiuropzjotxhjdpqo.supabase.co/*",
-    "https://atlas-ai-vjt0.onrender.com/*",
-    "https://atlas-d2ir.onrender.com/*"
+    "https://atlas-ai-vjt0.onrender.com/*"
   ],
   "content_security_policy": {
-    "extension_pages": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src https://bpixiuropzjotxhjdpqo.supabase.co https://atlas-ai-vjt0.onrender.com https://atlas-d2ir.onrender.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    "extension_pages": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src https://bpixiuropzjotxhjdpqo.supabase.co https://atlas-ai-vjt0.onrender.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
   }
 }
