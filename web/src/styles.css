@@ -72,7 +72,7 @@
   --raised-border: 0 0 0 0 transparent;
   /* Layout */
   --sidebar: 260px; --topbar-h: 56px;
-  --content: 1040px; --reading: 72ch; --ask-width: 768px;
+  --content: 960px; --reading: 72ch; --ask-width: 768px;
   --target: 44px;
   --input-h: 44px; --input-h-lg: 56px;
   /* Motion */
@@ -157,9 +157,10 @@ a:hover { text-decoration-thickness: 2px; }
 /* ===== Page frame ===== */
 main { max-width: var(--content); margin: 0 auto; padding: var(--s-8) var(--s-8) var(--s-12); min-width: 0; }
 main.center { max-width: 480px; text-align: center; padding-top: var(--s-12); }
-.stack > * + * { margin-top: var(--s-4); }
+.stack > * + * { margin-top: var(--s-5); }
 .row { display: flex; flex-wrap: wrap; gap: var(--s-3); align-items: flex-start; }
 .row > .field { flex: 1 1 140px; min-width: 0; }
+.row-wide > .field { flex-basis: 240px; }
 .plain { list-style: none; margin: 0; padding: 0; }
 .cards { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-3); }
 .page-lead { max-width: var(--reading); margin-bottom: var(--s-6); }

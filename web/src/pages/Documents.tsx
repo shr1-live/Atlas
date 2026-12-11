@@ -160,42 +160,45 @@ export function Documents() {
               </ul>
             </div>
           )}
-          <div className="field">
-            <label htmlFor="doc-title">Title (optional)</label>
-            <input
-              id="doc-title"
-              value={title}
-              maxLength={120}
-              onChange={(e) => setTitle(e.target.value)}
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="doc-department">Department</label>
-            <select
-              id="doc-department"
-              value={department}
-              onChange={(e) => {
-                setDepartment(e.target.value);
-                setShowErrors(false);
-              }}
-              aria-invalid={errs.department ? true : undefined}
-              aria-describedby={errs.department ? "department-err" : undefined}
-            >
-              <option value="">Choose a department</option>
-              {departments.map((d) => (
-                <option key={d.slug} value={d.slug}>
-                  {d.name}
-                </option>
-              ))}
-            </select>
-            {errs.department && (
-              <span id="department-err" className="field-error">
-                {errs.department}
-              </span>
-            )}
-            {departments.length === 0 && (
-              <span className="muted small">You are not in a department yet, so you cannot add documents. Ask your admin.</span>
-            )}
+          {/* Title and department side by side on wide screens; they stack on phones */}
+          <div className="row row-wide">
+            <div className="field">
+              <label htmlFor="doc-title">Title (optional)</label>
+              <input
+                id="doc-title"
+                value={title}
+                maxLength={120}
+                onChange={(e) => setTitle(e.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="doc-department">Department</label>
+              <select
+                id="doc-department"
+                value={department}
+                onChange={(e) => {
+                  setDepartment(e.target.value);
+                  setShowErrors(false);
+                }}
+                aria-invalid={errs.department ? true : undefined}
+                aria-describedby={errs.department ? "department-err" : undefined}
+              >
+                <option value="">Choose a department</option>
+                {departments.map((d) => (
+                  <option key={d.slug} value={d.slug}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+              {errs.department && (
+                <span id="department-err" className="field-error">
+                  {errs.department}
+                </span>
+              )}
+              {departments.length === 0 && (
+                <span className="muted small">You are not in a department yet, so you cannot add documents. Ask your admin.</span>
+              )}
+            </div>
           </div>
           {isAdmin && (
             <label className="check">
