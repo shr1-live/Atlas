@@ -15,3 +15,6 @@ psycopg_pool==3.3.3
 pgvector==0.5.1
 numpy==2.5.5
 fastembed==0.9.1
+# Error tracking (off unless SENTRY_DSN is set). Kept on the 2.x line: 3.x replaced send_default_pii with
+# data_collection, whose defaults collect request bodies and more. The scrubber in service/monitoring.py drops them anyway.
+sentry-sdk[fastapi]==2.78.0

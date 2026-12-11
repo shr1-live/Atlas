@@ -1,3 +1,4 @@
+import { reportError, routeLabel } from "../lib/monitoring";
 import { ApiError, errorFromResponse, isAbort } from "./errors";
 
 export type TokenGetter = () => Promise<string | null>;
@@ -26,9 +27,15 @@ export function makeHttp(baseUrl: string, getToken: TokenGetter, fetchImpl?: typ
       });
     } catch (e) {
       if (isAbort(e)) throw e;
-      throw new ApiError({ status: 0, code: "network", message: "Network error" });
+      const err = new ApiError({ status: 0, code: "network", message: "Network error" });
+      reportError(err, { route: routeLabel(method, path) }); // no-op without VITE_SENTRY_DSN
+      throw err;
     }
-    if (!res.ok) throw await errorFromResponse(res);
+    if (!res.ok) {
+      const err = await errorFromResponse(res);
+      reportError(err, { route: routeLabel(method, path) }); // 5xx only; never a body
+      throw err;
+    }
     if (res.status === 204) return undefined as T;
     return (await res.json()) as T;
   };

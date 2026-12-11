@@ -3,7 +3,7 @@
 Versions follow `vMAJOR.MINOR.PATCH`. Below `v1.0.0` means working but not finished.
 Each version is a git tag on `main`: https://github.com/shr1-live/Atlas/tags
 
-## Unreleased (pull request from `wave/ask-any-document` into `develop01`)
+## Unreleased (`develop01`, plus the pull request from `wave/ui-revamp-errors`)
 - Ask about any document, not only leave. "What is this document about?" and "Summarise ..." now give a short summary with sources instead of "Not in your documents".
 - After you upload a document in a chat, the next questions in that chat use that document. A new "Search in" box under the question picks all documents or one.
 - Documents page: "Ask about this" on every ready document.
@@ -11,6 +11,10 @@ Each version is a git tag on `main`: https://github.com/shr1-live/Atlas/tags
 - A summary with no document named now asks "Which document do you mean?". Refusals say what to try next.
 - Local demo mode (`VITE_MOCK=1`) answers from document text on any topic; before, it only answered questions with the word "leave", "holiday" or "days".
 - API: `POST /v1/ask` takes an optional `document_id` (404 if you cannot read it) and can return reason `pick_document`.
+- Error tracking with Sentry in the web app, the AI service and the Core API. Off until a DSN is set (`VITE_SENTRY_DSN`, `SENTRY_DSN`). Errors only: no tracing, no session replay, no breadcrumbs. Headers, cookies, bodies, query strings, URL fragments, the user and exception message text are removed before anything is sent. The web app shows a plain "Something went wrong" message instead of a blank page if a screen crashes.
+- Chat looks more like ChatGPT (per `web/DESIGN.md`): the sidebar's middle scrolls on its own so Recent chats are never cut off; one account row with Theme and Sign out icons; "Search in" is a small pill inside the question box; under each answer, Copy, thumbs up and thumbs down icons; the "quoted word for word" note is one quiet line under the answer.
+- "Atlas is waking up": when the free server is asleep (502, 503, 504 or no answer), pages that can retry say so and try again by themselves after 10 seconds (at most 6 times in 5 minutes).
+- Content pages are a narrower 960 px column with more room between form fields; on Documents, Title and Department sit side by side.
 
 ## v0.5.1 (next, in the open pull request from `wave/security-fix`)
 - Security: `Microsoft.Bcl.Cryptography` raised from 10.0.2 to 10.0.16 in the Core API (high severity, GHSA-jhxf-6qff-p2jg). `dotnet list package --vulnerable` now reports none.

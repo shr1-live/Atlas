@@ -27,6 +27,9 @@ Every value below is a placeholder. Real secrets are typed by the owner into the
 | `PORT` | `10000` | no | Render sets it. The Dockerfile starts Kestrel on `${PORT:-8080}`. |
 | `ATLAS_SEED_AUTH_IDS` | path to a JSON file of real Supabase user ids | no | Only for the one-time `seed` run on your laptop. Not a service setting. |
 | `ATLAS_SEED_DIR` | `data/synthetic` | no | Only for the one-time `seed` run on your laptop. |
+| `SENTRY_DSN` (or `Sentry__Dsn`) | `https://<key>@<org>.ingest.<region>.sentry.io/<project>` | no (the DSN only lets a caller send events) | Render, atlas-api, optional. Empty or unset: error tracking is off and Sentry is never started. Use the DSN of the Sentry project made for the API. |
+| `SENTRY_ENVIRONMENT` | `production` | no | Render, optional. Default `production` on Render (`RENDER=true`), else `development`. |
+| `SENTRY_RELEASE` | `<git-sha>` | no | Optional. Default is `RENDER_GIT_COMMIT`, which Render sets itself. |
 
 ## AI service (Render service `atlas-ai`)
 
@@ -54,10 +57,19 @@ Every value below is a placeholder. Real secrets are typed by the owner into the
 | `GEMINI_BREAKER_FAILURES` | `5` | no | Consecutive failures that open the circuit breaker. |
 | `GEMINI_BREAKER_COOLDOWN_S` | `30` | no | Seconds the breaker stays open before one trial call. A non-numeric value makes the call fail with a clear error (the value is not echoed). |
 | `PORT` | `10000` | no | Render sets it. The Dockerfile starts uvicorn on `${PORT:-8000}`. |
+| `SENTRY_DSN` | `https://<key>@<org>.ingest.<region>.sentry.io/<project>` | no (the DSN only lets a caller send events) | Render, atlas-ai, optional. Empty or unset: error tracking is off, `sentry_sdk` is not even imported. Use the DSN of the Sentry project made for the AI service. The extraction worker never gets it (it runs with `PATH` and `SYSTEMROOT` only). |
+| `SENTRY_ENVIRONMENT` | `production` | no | Render, optional. Default `production` on Render, else `development`. |
+| `SENTRY_RELEASE` | `<git-sha>` | no | Optional. Default is `RENDER_GIT_COMMIT`, which Render sets itself. |
 
 ## Web (Vercel, for reference)
 
-`web/vercel.json` holds a Content-Security-Policy whose `connect-src` allows `https://*.supabase.co` and `https://*.onrender.com`, so no host name has to be typed into it. To lock it to your exact hosts later, replace the two wildcards.
+`web/vercel.json` holds a Content-Security-Policy whose `connect-src` allows `https://*.supabase.co`, `https://*.onrender.com` and the Sentry ingest hosts (`https://*.ingest.sentry.io`, `https://*.ingest.us.sentry.io`, `https://*.ingest.de.sentry.io`), so no host name has to be typed into it. To lock it to your exact hosts later, replace the wildcards.
+
+| Name | Placeholder example | Secret | Where to set |
+|---|---|---|---|
+| `VITE_SENTRY_DSN` | `https://<key>@<org>.ingest.<region>.sentry.io/<project>` | no (public: it is in the browser bundle) | Vercel, optional. Empty or unset: error tracking is off and the Sentry code is never downloaded. Use the DSN of the Sentry project made for the web app. Read at build time: redeploy after changing it. |
+| `VITE_SENTRY_ENVIRONMENT` | `production` | no | Vercel, optional. Default is Vercel's own `VITE_VERCEL_ENV` (`production` or `preview`), else `development`. |
+| `VITE_SENTRY_RELEASE` | `<git-sha>` | no | Optional. Default is `VITE_VERCEL_GIT_COMMIT_SHA`, which Vercel sets when "Automatically expose System Environment Variables" is on (the default). |
 
 ## Rules
 

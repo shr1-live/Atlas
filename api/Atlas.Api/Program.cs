@@ -18,6 +18,10 @@ var builder = WebApplication.CreateBuilder(args);
 var hostDefaults = Atlas.Api.Http.HostDefaults.From(Environment.GetEnvironmentVariable, builder.Configuration);
 if (hostDefaults.Count > 0) builder.Configuration.AddInMemoryCollection(hostDefaults);
 
+// Error tracking only when a DSN is set (SENTRY_DSN or Sentry__Dsn). Without one, Sentry is never started.
+var sentryDsn = Monitoring.Dsn(builder.Configuration, Environment.GetEnvironmentVariable);
+if (sentryDsn is not null) builder.WebHost.UseSentry(o => Monitoring.Configure(o, sentryDsn, Environment.GetEnvironmentVariable));
+
 builder.Services.ConfigureHttpJsonOptions(o =>
 {
     o.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower;

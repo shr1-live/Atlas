@@ -7,6 +7,7 @@ The JWKS comes from SUPABASE_JWKS_URL. Role and departments come from Core (GET 
 caller's token) when ATLAS_ACCESS_SOURCE=core, which is the default when ATLAS_CORE_URL is set.
 Otherwise (ATLAS_ACCESS_SOURCE=dev) a dev stand-in is read from the JSON file named in
 ATLAS_DEV_USERS (synthetic users only).
+Error tracking (Sentry) starts only when SENTRY_DSN is set; see service/monitoring.py for what is scrubbed.
 """
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ import contextlib
 import json
 import os
 
+from . import monitoring
 from .app import Services, create_app
 from .auth import AccessRecord, Authenticator, FakeUserAccess, JwksKeyFetcher, UserAccess
 from .config import Settings
@@ -49,6 +51,7 @@ def build_store(s: Settings) -> tuple[KnowledgeStore, DailyCounter]:
 
 
 def create_app_from_env():
+    monitoring.init_from_env()   # error tracking only when SENTRY_DSN is set; nothing happens without it
     s = Settings.from_env()
     if not s.jwks_url:
         raise RuntimeError("Set SUPABASE_JWKS_URL (public JWKS address).")

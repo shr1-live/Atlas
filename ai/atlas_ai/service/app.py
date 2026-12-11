@@ -38,6 +38,7 @@ from .injection import scan
 from .limits import (DailyCounter, FailureLimiter, InMemoryDailyCounter, InMemoryRateLimiter,
                      RateLimiter)
 from .logs import AuditLog, FeedbackStore, RequestLog
+from . import monitoring
 from .store import AccessScope, DocRecord, KnowledgeStore, new_record, visible_to
 
 log = logging.getLogger("atlas_ai.service")
@@ -74,6 +75,11 @@ class Services:
 
 class _BodyTooLarge(Exception):
     pass
+
+
+def _route_of(scope) -> str:
+    """The route template (for example /v1/documents/{document_id}), never the concrete URL."""
+    return getattr(scope.get("route"), "path", None) or "unmatched"
 
 
 class _Middleware:
@@ -143,14 +149,18 @@ class _Middleware:
                 await reply(413, "payload_too_large", "The request body is too large.")
         except Exception as exc:  # no stack trace and no message text leave the service
             log.error("unhandled error type=%s request_id=%s", type(exc).__name__, rid)
+            info["reported"] = True
+            monitoring.capture_exception(exc, request_id=rid, route=_route_of(scope))  # no-op without SENTRY_DSN
             if not info["started"]:
                 await reply(500, "internal_error", "Something went wrong. Try again later.")
         finally:
+            if info["status"] >= 500 and not info.get("reported"):
+                monitoring.capture_server_error(info["status"], request_id=rid, route=_route_of(scope))
             self._log(scope, state, info["status"], rid, t0)
 
     def _log(self, scope, state, status, rid, t0):
         extra = state.get("log", {})
-        route = getattr(scope.get("route"), "path", None) or "unmatched"
+        route = _route_of(scope)
         outcome = extra.get("outcome") or ("ok" if 0 < status < 400 else "error")
         self.svc.request_log.write(
             request_id=rid, client_request_id=extra.get("client_request_id"),

@@ -41,6 +41,7 @@ pypdf==7.2.0
 python-multipart==0.0.34
 pyyaml==6.0.4
 requests==2.34.2
+sentry-sdk==2.78.0
 starlette==1.10.0
 tokenizers==0.23.3
 tqdm==4.70.1
