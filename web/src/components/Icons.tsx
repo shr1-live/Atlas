@@ -151,3 +151,21 @@ export const IconCheckSmall = ({ size = 18 }: P) => (
     <path d="M5 12l5 5 9-10" />
   </svg>
 );
+export const IconSearch = ({ size = 18 }: P) => (
+  <svg {...base(size)}>
+    <circle cx="11" cy="11" r="6.5" />
+    <path d="m20 20-4.2-4.2" />
+  </svg>
+);
+export const IconPencil = ({ size = 18 }: P) => (
+  <svg {...base(size)}>
+    <path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4Z" />
+    <path d="m13.5 6.5 4 4" />
+  </svg>
+);
+export const IconTrash = ({ size = 18 }: P) => (
+  <svg {...base(size)}>
+    <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" />
+    <path d="M10 11v6M14 11v6" />
+  </svg>
+);

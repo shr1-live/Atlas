@@ -2,7 +2,6 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState, type FormEvent 
 import { Link, useSearchParams } from "react-router-dom";
 import { ApiError, isAbort, type AskResponse, type DocumentRecord, type DocumentUploadInput, type Source } from "../api";
 import { newId, useChats, type ChatDocument, type ThreadItem } from "../chat";
-import { AttachPanel } from "../components/AttachPanel";
 import { ErrorNotice } from "../components/ErrorNotice";
 import {
   IconArrowUp,
@@ -18,7 +17,7 @@ import {
 } from "../components/Icons";
 import { useApp } from "../context";
 import { canAsk } from "../lib/askable";
-import { uploadErrorMessage } from "../lib/upload";
+import { ACCEPT, uploadErrorMessage, validateUpload } from "../lib/upload";
 
 const MIN_Q = 2;
 const MAX_Q = 500;
@@ -254,9 +253,7 @@ export function Ask() {
   const [q, setQ] = useState("");
   const [qError, setQError] = useState<string | null>(null);
   const [pending, setPending] = useState<{ chatId: string; phase: Phase } | null>(null);
-  const [attachOpen, setAttachOpen] = useState(false);
   const [uploading, setUploading] = useState(0);
-  const [docs, setDocs] = useState<DocumentRecord[] | null>(null);
   // Documents this person can ask about (ready, and company-wide or in one of their departments).
   const [library, setLibrary] = useState<DocumentRecord[] | null>(null);
   // The document for the next question while no chat exists yet (a chat keeps its own).
@@ -267,6 +264,8 @@ export function Ask() {
   const timers = useRef<number[]>([]);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const attachBtn = useRef<HTMLButtonElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [dragging, setDragging] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
   // Latest values for callbacks that outlive a render (timers, unmount).
   const live = useRef({ chats, pending });
@@ -431,19 +430,22 @@ export function Ask() {
     void run(question);
   }
 
-  function toggleAttach() {
-    setAttachOpen((o) => !o);
-    if (me.role === "admin" && docs === null)
-      api.ai.listDocuments().then(setDocs, () => setDocs([])); // only adds department names; failing is fine
-  }
-
-  function closeAttach() {
-    setAttachOpen(false);
-    attachBtn.current?.focus();
+  /**
+   * ChatGPT-style attach: the paperclip opens the file picker, and the chosen (or dropped) file uploads at once to the
+   * person's own department, titled after the file. Company-wide sharing and other departments stay on the Documents page.
+   */
+  function attachFile(file: File | undefined) {
+    if (!file) return;
+    const department = me.departments[0]?.slug ?? "";
+    const errs = validateUpload(file, department);
+    if (errs.file) return setQError(errs.file);
+    if (errs.department) return setQError("You are not in a department yet, so you cannot add documents. Ask your admin.");
+    setQError(null);
+    const title = file.name.replace(/\.[^.]+$/, "").trim() || undefined;
+    void upload({ file, department, title, visibility: "department" });
   }
 
   async function upload(input: DocumentUploadInput) {
-    setAttachOpen(false);
     setUploading((n) => n + 1);
     const store = live.current.chats;
     const chatId = store.currentId ?? store.startChat(`Document: ${input.title || input.file.name}`, false);
@@ -481,7 +483,6 @@ export function Ask() {
       const askable = r.status !== "flagged" && canAsk(me, { visibility: input.visibility ?? "department", department: input.department });
       if (askable) live.current.chats.setDocument(chatId, { id: r.id, title: r.title });
       loadLibrary();
-      if (me.role === "admin") setDocs(null);
     } catch (err) {
       live.current.chats.replace(chatId, progressId, [
         { kind: "upload-error", id: newId(), error: err, message: uploadErrorMessage(err) },
@@ -587,7 +588,24 @@ export function Ask() {
         )}
 
         <div className="composer-wrap">
-          <form onSubmit={submit} className="composer" noValidate aria-label="Ask a question">
+          <form
+            onSubmit={submit}
+            className={dragging ? "composer composer-drop" : "composer"}
+            noValidate
+            aria-label="Ask a question"
+            onDragOver={(e) => {
+              if (!e.dataTransfer.types.includes("Files")) return;
+              e.preventDefault();
+              setDragging(true);
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(e) => {
+              if (!e.dataTransfer.files.length) return;
+              e.preventDefault();
+              setDragging(false);
+              if (uploading === 0) attachFile(e.dataTransfer.files[0]);
+            }}
+          >
             <label htmlFor="ask-input" className="sr-only">
               Ask about your documents
             </label>
@@ -616,14 +634,24 @@ export function Ask() {
                 ref={attachBtn}
                 className="icon-btn"
                 aria-label="Attach a document"
-                title="Attach a document"
-                aria-expanded={attachOpen}
-                aria-controls={attachOpen ? "attach-panel" : undefined}
+                title="Attach a document (.txt, .md, .pdf, .docx up to 2 MB)"
                 disabled={uploading > 0}
-                onClick={toggleAttach}
+                onClick={() => fileRef.current?.click()}
               >
                 <IconClip />
               </button>
+              <input
+                ref={fileRef}
+                type="file"
+                accept={ACCEPT}
+                className="sr-only"
+                tabIndex={-1}
+                aria-label="Choose a document to attach"
+                onChange={(e) => {
+                  attachFile(e.target.files?.[0]);
+                  e.target.value = ""; // the same file can be chosen again
+                }}
+              />
               <div className="scope-pill" title={activeDoc ? `Search in: ${activeDoc.title}` : "Search in: all documents"}>
                 <IconDoc size={16} />
                 <label htmlFor="ask-doc" className="sr-only">
@@ -659,7 +687,6 @@ export function Ask() {
           <p id="ask-err" className="field-error" role={qError ? "alert" : undefined}>
             {qError}
           </p>
-          {attachOpen && <AttachPanel me={me} docs={docs} onCancel={closeAttach} onUpload={(i) => void upload(i)} />}
           {!empty && <p className="composer-foot">Atlas answers only from your documents. Check the sources.</p>}
         </div>
 

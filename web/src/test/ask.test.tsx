@@ -136,26 +136,18 @@ describe("Ask", () => {
         },
       }),
     });
-    await userEvent.click(await screen.findByRole("button", { name: "Attach a document" }));
-    const panel = screen.getByRole("form", { name: "Attach a document" });
-    const dept = within(panel).getByLabelText("Department") as HTMLSelectElement;
-    expect(Array.from(dept.options).map((o) => o.value)).toEqual(["", "engineering"]);
-    expect(within(panel).queryByRole("checkbox")).not.toBeInTheDocument();
-    await userEvent.upload(within(panel).getByLabelText("File"), new File(["Team rules."], "team.txt", { type: "text/plain" }));
-    await userEvent.type(within(panel).getByLabelText("Title (optional)"), "Team rules");
-    await userEvent.click(within(panel).getByRole("button", { name: "Upload" }));
+    await userEvent.upload(await screen.findByLabelText("Choose a document to attach"), new File(["Team rules."], "Team rules.txt", { type: "text/plain" }));
     expect(await screen.findByText(/Team rules is ready\. Questions in this chat now use it\./)).toBeInTheDocument();
     expect(upload.mock.calls[0][0]).toMatchObject({ department: "engineering", title: "Team rules", visibility: "department" });
     expect(screen.getByLabelText("Ask about your documents")).toHaveFocus();
   });
 
-  it("shows an admin every department and the company-wide option", async () => {
-    renderApp({ email: "admin@example.com" });
-    await userEvent.click(await screen.findByRole("button", { name: "Attach a document" }));
-    const panel = screen.getByRole("form", { name: "Attach a document" });
-    expect(within(panel).getByRole("checkbox", { name: "Share with the whole company" })).toBeInTheDocument();
-    const dept = within(panel).getByLabelText("Department") as HTMLSelectElement;
-    expect(Array.from(dept.options).map((o) => o.value)).toEqual(["", "engineering", "people", "legal"]);
+  it("attaches in one step and says why a wrong file type is refused", async () => {
+    const upload = vi.fn();
+    renderApp({ api: (b) => ({ ...b, ai: { ...b.ai, uploadDocument: async (i, o) => (upload(i), b.ai.uploadDocument(i, o)) } }) });
+    await userEvent.upload(await screen.findByLabelText("Choose a document to attach"), new File(["x"], "photo.png", { type: "image/png" }), { applyAccept: false });
+    expect(await screen.findByText("Choose a .txt, .md, .pdf or .docx file.")).toBeInTheDocument();
+    expect(upload).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -166,10 +158,7 @@ describe("Ask", () => {
     [new ApiError({ status: 0, code: "network", message: "Network error" }), "Could not reach Atlas. The server may be waking up; try again in a minute."],
   ])("shows a failed upload in the thread in plain words (%#)", async (err, words) => {
     renderApp({ api: (b) => ({ ...b, ai: { ...b.ai, uploadDocument: async () => Promise.reject(err) } }) });
-    await userEvent.click(await screen.findByRole("button", { name: "Attach a document" }));
-    const panel = screen.getByRole("form", { name: "Attach a document" });
-    await userEvent.upload(within(panel).getByLabelText("File"), new File(["x"], "scan.pdf", { type: "application/pdf" }));
-    await userEvent.click(within(panel).getByRole("button", { name: "Upload" }));
+    await userEvent.upload(await screen.findByLabelText("Choose a document to attach"), new File(["x"], "scan.pdf", { type: "application/pdf" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(words);
   });
 });

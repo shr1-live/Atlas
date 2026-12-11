@@ -15,6 +15,9 @@ import {
   IconList,
   IconLog,
   IconLogout,
+  IconPencil,
+  IconSearch,
+  IconTrash,
   IconMenu,
   IconMonitor,
   IconMoon,
@@ -88,7 +91,6 @@ export interface NavItem {
 /** Role-based navigation hides what a role cannot do. The API is still the real guard. */
 export function navFor(me: Me): NavItem[] {
   const items: NavItem[] = [
-    { to: "/ask", label: "Ask", group: "main" },
     { to: "/documents", label: "Documents", group: "main" },
     { to: "/requests", label: "My requests", group: "leave" },
     { to: "/calendar", label: "Team calendar", group: "leave" },
@@ -194,6 +196,25 @@ function Sidebar({ me, narrow, theme, onTheme, onSignOut, onHide, onNewChat, clo
         </li>
       ));
   const admin = group("admin");
+  const [query, setQuery] = useState("");
+  const [editing, setEditing] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
+  const q = query.trim().toLowerCase();
+  const shown = q ? chats.chats.filter((c) => c.title.toLowerCase().includes(q)) : chats.chats;
+
+  function openChat(id: string) {
+    chats.openChat(id);
+    navigate("/ask");
+    if (narrow) onHide();
+  }
+  function saveRename(id: string) {
+    const t = draft.trim();
+    if (t) chats.setTitle(id, t);
+    setEditing(null);
+  }
+  function remove(id: string, title: string) {
+    if (window.confirm(`Delete the chat "${title}"? This cannot be undone.`)) chats.removeChat(id);
+  }
 
   return (
     <>
@@ -217,15 +238,27 @@ function Sidebar({ me, narrow, theme, onTheme, onSignOut, onHide, onNewChat, clo
         <span>New chat</span>
       </button>
 
+      {chats.chats.length > 0 && (
+        <div className="sb-search">
+          <IconSearch size={16} />
+          <label htmlFor="chat-search" className="sr-only">
+            Search chats
+          </label>
+          <input
+            id="chat-search"
+            type="search"
+            placeholder="Search chats"
+            autoComplete="off"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </div>
+      )}
+
       {/* ChatGPT-style: the middle scrolls (pages, then chats); the account row stays at the bottom. */}
       <div className="sb-scroll">
       <nav aria-label="Main" className="sb-nav">
-        <p className="sb-label" id="nav-main-label">
-          Workspace
-        </p>
-        <ul className="sb-list" aria-labelledby="nav-main-label">
-          {group("main")}
-        </ul>
+        <ul className="sb-list">{group("main")}</ul>
         <p className="sb-label" id="nav-leave-label">
           Leave
         </p>
@@ -249,22 +282,68 @@ function Sidebar({ me, narrow, theme, onTheme, onSignOut, onHide, onNewChat, clo
       </p>
       {chats.chats.length === 0 ? (
         <p className="sb-empty">Your chats in this tab show here.</p>
+      ) : shown.length === 0 ? (
+        <p className="sb-empty" role="status">
+          No chats match.
+        </p>
       ) : (
         <ul className="sb-list sb-recent" aria-labelledby="recent-label">
-          {chats.chats.map((c) => (
-            <li key={c.id}>
-              <button
-                type="button"
-                aria-current={pathname === "/ask" && c.id === chats.currentId ? "true" : undefined}
-                title={c.title}
-                onClick={() => {
-                  chats.openChat(c.id);
-                  navigate("/ask");
-                  if (narrow) onHide();
-                }}
-              >
-                <span>{c.title}</span>
-              </button>
+          {shown.map((c) => (
+            <li key={c.id} className="sb-chat">
+              {editing === c.id ? (
+                <input
+                  className="sb-rename"
+                  aria-label="Chat name"
+                  value={draft}
+                  maxLength={120}
+                  autoFocus
+                  onChange={(e) => setDraft(e.target.value)}
+                  onBlur={() => saveRename(c.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      saveRename(c.id);
+                    } else if (e.key === "Escape") {
+                      e.preventDefault();
+                      setEditing(null);
+                    }
+                  }}
+                />
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    aria-current={pathname === "/ask" && c.id === chats.currentId ? "true" : undefined}
+                    title={c.title}
+                    onClick={() => openChat(c.id)}
+                  >
+                    <span>{c.title}</span>
+                  </button>
+                  <span className="sb-chat-actions">
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      aria-label={`Rename ${c.title}`}
+                      title="Rename"
+                      onClick={() => {
+                        setDraft(c.title);
+                        setEditing(c.id);
+                      }}
+                    >
+                      <IconPencil size={16} />
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      aria-label={`Delete ${c.title}`}
+                      title="Delete"
+                      onClick={() => remove(c.id, c.title)}
+                    >
+                      <IconTrash size={16} />
+                    </button>
+                  </span>
+                </>
+              )}
             </li>
           ))}
         </ul>

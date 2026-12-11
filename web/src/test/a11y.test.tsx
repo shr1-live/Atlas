@@ -22,7 +22,7 @@ interface PageCase {
   first: Stop[]; // first controls inside the page, after the shell
 }
 
-const EMPLOYEE_LINKS = ["Ask", "Documents", "My requests", "Team calendar"];
+const EMPLOYEE_LINKS = ["Documents", "My requests", "Team calendar"];
 const cases: PageCase[] = [
   {
     label: "Ask",
