@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { createPortal } from "react-dom";
+import { SettingsDialog } from "./components/Settings";
 import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import type { Api, Me } from "./api";
 import type { AuthClient, Session } from "./auth/client";
@@ -19,9 +21,6 @@ import {
   IconSearch,
   IconTrash,
   IconMenu,
-  IconMonitor,
-  IconMoon,
-  IconSun,
   IconSettings,
   IconSidebar,
   IconUsers,
@@ -45,8 +44,6 @@ export interface AppProps {
 }
 
 type ThemeChoice = "system" | "light" | "dark";
-const THEME_LABEL: Record<ThemeChoice, string> = { system: "System", light: "Light", dark: "Dark" };
-const NEXT_THEME: Record<ThemeChoice, ThemeChoice> = { system: "light", light: "dark", dark: "system" };
 
 
 /** Sign out and forget the conversations kept for this tab (they can hold personal details). */
@@ -197,6 +194,8 @@ function Sidebar({ me, narrow, theme, onTheme, onSignOut, onHide, onNewChat, clo
       ));
   const admin = group("admin");
   const [query, setQuery] = useState("");
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const settingsBtn = useRef<HTMLButtonElement>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const q = query.trim().toLowerCase();
@@ -352,27 +351,43 @@ function Sidebar({ me, narrow, theme, onTheme, onSignOut, onHide, onNewChat, clo
 
       <div className="sb-bottom">
         <div className="user">
-          <span className="avatar" aria-hidden="true">
-            {initials(me.display_name)}
-          </span>
-          <span className="user-text">
-            <span className="who">{me.display_name}</span>
-            <span className="role small">{ROLE_LABEL[me.role] ?? me.role}</span>
-          </span>
           <button
             type="button"
-            className="icon-btn"
-            aria-label={`Theme: ${THEME_LABEL[theme]}. Change theme`}
-            title={`Theme: ${THEME_LABEL[theme]}`}
-            onClick={() => onTheme(NEXT_THEME[theme])}
+            ref={settingsBtn}
+            className="user-btn"
+            aria-label={`${me.display_name}: settings`}
+            title="Settings"
+            aria-haspopup="dialog"
+            onClick={() => setSettingsOpen(true)}
           >
-            {theme === "light" ? <IconSun /> : theme === "dark" ? <IconMoon /> : <IconMonitor />}
+            <span className="avatar" aria-hidden="true">
+              {initials(me.display_name)}
+            </span>
+            <span className="user-text">
+              <span className="who">{me.display_name}</span>
+              <span className="role small">{ROLE_LABEL[me.role] ?? me.role}</span>
+            </span>
           </button>
           <button type="button" className="icon-btn" aria-label="Sign out" title="Sign out" onClick={onSignOut}>
             <IconLogout />
           </button>
         </div>
       </div>
+      {settingsOpen &&
+        createPortal(
+          <SettingsDialog
+            me={me}
+            roleLabel={ROLE_LABEL[me.role] ?? me.role}
+            theme={theme}
+            onTheme={onTheme}
+            onSignOut={onSignOut}
+            onClose={() => {
+              setSettingsOpen(false);
+              settingsBtn.current?.focus();
+            }}
+          />,
+          document.body,
+        )}
     </>
   );
 }

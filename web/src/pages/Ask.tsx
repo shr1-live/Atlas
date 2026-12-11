@@ -9,6 +9,8 @@ import {
   IconCheckSmall,
   IconClip,
   IconCopy,
+  IconPencil,
+  IconRefresh,
   IconDoc,
   IconInfo,
   IconSpinner,
@@ -16,8 +18,10 @@ import {
   IconThumbDown,
   IconThumbUp,
 } from "../components/Icons";
+import { DictateButton, ReadAloudButton } from "../components/Voice";
 import { useApp } from "../context";
 import { canAsk } from "../lib/askable";
+import { cleanForSpeech } from "../lib/speech";
 import { ACCEPT, uploadErrorMessage, validateUpload } from "../lib/upload";
 
 const MIN_Q = 2;
@@ -60,7 +64,45 @@ const PHASE_TEXT: Record<Phase, string> = {
 
 
 /** One Atlas reply: the answer with sources, or a calm refusal. Each has its own Helpful buttons. */
-function AnswerMessage({ resp }: { resp: AskResponse }) {
+/** Your question: a soft bubble on the right; Copy and Edit show under it on hover or focus, as in ChatGPT. */
+function UserMessage({ text, onEdit }: { text: string; onEdit: () => void }) {
+  const [copied, setCopied] = useState(false);
+  const t = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(t.current), []);
+  return (
+    <div className="msg msg-user">
+      <p className="bubble">
+        <span className="sr-only">You asked: </span>
+        {text}
+      </p>
+      <div className="msg-user-actions" role="group" aria-label="Question actions">
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label={copied ? "Question copied" : "Copy question"}
+          title="Copy"
+          onClick={() => {
+            void navigator.clipboard?.writeText(text).then(
+              () => {
+                setCopied(true);
+                window.clearTimeout(t.current);
+                t.current = window.setTimeout(() => setCopied(false), 2000);
+              },
+              () => {},
+            );
+          }}
+        >
+          {copied ? <IconCheckSmall /> : <IconCopy />}
+        </button>
+        <button type="button" className="icon-btn" aria-label="Edit question" title="Edit" onClick={onEdit}>
+          <IconPencil />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function AnswerMessage({ resp, onRegenerate }: { resp: AskResponse; onRegenerate?: () => void }) {
   const { api } = useApp();
   const [openN, setOpenN] = useState<number | null>(null);
   const [vote, setVote] = useState<"none" | "sending" | "sent" | "failed">("none");
@@ -159,6 +201,12 @@ function AnswerMessage({ resp }: { resp: AskResponse }) {
             onClick={() => void copy()}
           >
             {copied ? <IconCheckSmall /> : <IconCopy />}
+          </button>
+        )}
+        {!refusal && <ReadAloudButton text={cleanForSpeech(resp.answer.replace(BUSY_SENTENCE, ""))} />}
+        {onRegenerate && (
+          <button type="button" className="icon-btn" aria-label="Regenerate" title="Regenerate" onClick={onRegenerate}>
+            <IconRefresh />
           </button>
         )}
         <span role="status" className={copyState === "failed" ? "msg-actions-note" : "sr-only"}>
@@ -319,7 +367,8 @@ export function Ask() {
     if (el.scrollHeight > 0) el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
   }, [q]);
 
-  async function run(question: string) {
+  /** Ask a question. With `again`, the last answer (id) is replaced instead of adding the question once more. */
+  async function run(question: string, again?: { answerId: string }) {
     abortPending();
     const store = live.current.chats;
     let chatId = store.currentId;
@@ -330,7 +379,8 @@ export function Ask() {
       if (doc) store.setDocument(chatId, doc);
       setDraftDoc(null);
     } else if (store.current && !store.current.titled) store.setTitle(chatId, question);
-    store.add(chatId, { kind: "user", id: newId(), text: question });
+    if (again) store.replace(chatId, again.answerId, []);
+    else store.add(chatId, { kind: "user", id: newId(), text: question });
 
     const c = new AbortController();
     ctrl.current = c;
@@ -451,19 +501,37 @@ export function Ask() {
     }
   }
 
+  /** Edit: put the question back in the composer to change it and ask again. */
+  function editQuestion(text: string) {
+    setQ(text.slice(0, MAX_Q));
+    setQError(null);
+    window.requestAnimationFrame(() => {
+      const el = inputRef.current;
+      if (el) {
+        el.focus();
+        el.setSelectionRange(el.value.length, el.value.length);
+      }
+    });
+  }
+
   function renderItem(it: ThreadItem) {
     switch (it.kind) {
       case "user":
+        return <UserMessage key={it.id} text={it.text} onEdit={() => editQuestion(it.text)} />;
+      case "answer": {
+        // Regenerate only on the latest answer, as in ChatGPT; it asks the question before it again.
+        const last = items[items.length - 1]?.id === it.id;
+        const at = items.indexOf(it);
+        const prev = items.slice(0, at).reverse().find((x) => x.kind === "user");
+        const question = prev && prev.kind === "user" ? prev.text : null;
         return (
-          <div key={it.id} className="msg msg-user">
-            <p className="bubble">
-              <span className="sr-only">You asked: </span>
-              {it.text}
-            </p>
-          </div>
+          <AnswerMessage
+            key={it.id}
+            resp={it.resp}
+            onRegenerate={last && question && !runningHere ? () => void run(question, { answerId: it.id }) : undefined}
+          />
         );
-      case "answer":
-        return <AnswerMessage key={it.id} resp={it.resp} />;
+      }
       case "stopped":
         return (
           <p key={it.id} className="msg-system">
@@ -621,6 +689,7 @@ export function Ask() {
                 </select>
               </div>
               <div className="composer-right">
+                <DictateButton value={q} onChange={setQ} onError={setQError} max={MAX_Q} />
                 {len >= COUNTER_FROM && (
                   <span className={over ? "counter counter-over" : "counter"} aria-hidden="true">
                     {len} / {MAX_Q}

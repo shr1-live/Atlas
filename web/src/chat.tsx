@@ -87,6 +87,8 @@ export interface ChatStore {
   setTitle: (chatId: string, title: string) => void;
   /** Delete a chat; when it was open, an empty chat shows. */
   removeChat: (chatId: string) => void;
+  /** Delete every chat in this tab. */
+  clearAll: () => void;
   /** Set or clear the document a chat asks about. */
   setDocument: (chatId: string, doc: ChatDocument | null) => void;
 }
@@ -149,6 +151,11 @@ export function ChatProvider({ userId, children }: { userId: string; children: R
     setCurrentId((cur) => (cur === chatId ? null : cur));
   }, []);
 
+  const clearAll = useCallback(() => {
+    setChats([]);
+    setCurrentId(null);
+  }, []);
+
   const setDocument = useCallback(
     (chatId: string, doc: ChatDocument | null) =>
       setChats((list) => touch(list, chatId, (c) => ({ ...c, doc: doc ? { id: doc.id, title: doc.title.slice(0, 120) } : null }))),
@@ -167,9 +174,10 @@ export function ChatProvider({ userId, children }: { userId: string; children: R
       replace,
       setTitle,
       removeChat,
+      clearAll,
       setDocument,
     }),
-    [chats, currentId, newChat, openChat, startChat, add, replace, setTitle, removeChat, setDocument],
+    [chats, currentId, newChat, openChat, startChat, add, replace, setTitle, removeChat, clearAll, setDocument],
   );
   return <ChatContext.Provider value={value}>{children}</ChatContext.Provider>;
 }

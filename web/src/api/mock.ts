@@ -326,7 +326,8 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
       if (picked.length === 0) return refuse("no_evidence");
       return {
         ...base,
-        answer: picked.map((t, i) => `${mockLead(t)} [${i + 1}]`).join(" "),
+        // Same shape as the service: one line saying what this is, then the main points as bullets.
+        answer: `Main points of ${d.title}:\n\n` + picked.map((t, i) => `- ${mockLead(t)} [${i + 1}]`).join("\n"),
         refused: false,
         reason: null,
         cited: picked.length,
@@ -346,9 +347,19 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
         if (!best || score > best.score) best = { d, text, score };
       }
     if (!best || best.score < 0.5) return refuse(nothing);
+    // Same shape as the service: the best-matching sentence first, then up to 3 more from the passage as bullets.
+    const sentences = best.text.split(/(?<=[.!?])\s+(?=["'(\[]?[A-Z0-9])/).filter((x) => x.trim().length > 1);
+    const ranked = sentences
+      .map((x, i) => ({ x, i, hit: [...terms].filter((t) => mockTerms(x).has(t)).length }))
+      .filter((r) => r.hit > 0)
+      .sort((a, b) => b.hit - a.hit || a.i - b.i)
+      .slice(0, 4);
+    const answer = ranked.length
+      ? [`${ranked[0].x} [1]`, ...(ranked.length > 1 ? ["", ...ranked.slice(1).map((r) => `- ${r.x} [1]`)] : [])].join("\n")
+      : `${best.text} [1]`;
     return {
       ...base,
-      answer: `${best.text} [1]`,
+      answer,
       refused: false,
       reason: null,
       cited: 1,

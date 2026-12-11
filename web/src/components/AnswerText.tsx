@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import type { Source } from "../api";
+import { motionOn, notifyAnswerReady } from "../lib/prefs";
 
 /**
  * Answer text formatted like ChatGPT: paragraphs, bullet and numbered lists, short headings, **bold** and `code`,
@@ -129,6 +130,7 @@ export function AnswerText({ text, ...cite }: { text: string } & CiteProps) {
 const fresh = new Set<string>();
 export function markFresh(id: string) {
   fresh.add(id);
+  notifyAnswerReady();
 }
 
 const prefersReducedMotion = () =>
@@ -139,7 +141,7 @@ const prefersReducedMotion = () =>
  * whether it is complete. Unfinished markup at the cut (half a **bold** or a [1 marker) is hidden until it is whole.
  */
 export function useReveal(id: string, text: string): { shown: string; done: boolean } {
-  const [animate] = useState(() => fresh.has(id) && !prefersReducedMotion());
+  const [animate] = useState(() => fresh.has(id) && motionOn() && !prefersReducedMotion());
   const words = text.split(/(\s+)/); // keeps the spaces and line breaks
   const total = words.length;
   const [count, setCount] = useState(animate ? 0 : total);

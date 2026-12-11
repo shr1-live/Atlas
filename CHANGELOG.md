@@ -17,6 +17,9 @@ Each version is a git tag on `main`: https://github.com/shr1-live/Atlas/tags
 - Attach in one step: the paperclip opens the file picker (or drop a file on the question box) and the file uploads at once to your department. The old attach form is gone.
 - Sidebar like ChatGPT: no duplicate "Ask" link (New chat does that), Search chats, and Rename and Delete on every chat.
 - Answers are formatted (paragraphs, lists, bold, code) and appear word by word; no "Atlas" name above each answer.
+- Answers without the AI model are now structured: the sentence that best answers the question first, then up to 3 key points as cited bullets (all quoted word for word). Summaries are a bullet list.
+- Regenerate the latest answer; Copy and Edit your own question; Read aloud on answers; speak a question with the microphone (where the browser supports it).
+- Settings (click your name): theme, word-by-word answers, "answer ready" notifications, delete all chats, your account, usage and limits. The theme icon moved into Settings.
 - Forms: fields no longer touch (a spacing rule was being overridden); Users puts Email with Role and Manager with Expiry.
 - Content pages are a narrower 960 px column with more room between form fields; on Documents, Title and Department sit side by side.
 

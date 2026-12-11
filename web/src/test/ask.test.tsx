@@ -162,3 +162,23 @@ describe("Ask", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(words);
   });
 });
+
+describe("Message actions like ChatGPT", () => {
+  it("regenerates the latest answer in place and lets you edit a question", async () => {
+    const ask = vi.fn();
+    renderApp({ api: (b) => ({ ...b, ai: { ...b.ai, ask: async (q, o) => (ask(q), b.ai.ask(q, o)) } }) });
+    await userEvent.type(await screen.findByLabelText("Ask about your documents"), "Leave days in 2026?");
+    await userEvent.click(screen.getByRole("button", { name: "Ask" }));
+    await screen.findByRole("article", { name: "Atlas answer" });
+
+    await userEvent.click(screen.getByRole("button", { name: "Regenerate" }));
+    await waitFor(() => expect(ask).toHaveBeenCalledTimes(2));
+    expect(ask).toHaveBeenLastCalledWith("Leave days in 2026?");
+    await screen.findByRole("article", { name: "Atlas answer" });
+    expect(screen.getAllByRole("article", { name: "Atlas answer" })).toHaveLength(1);
+    expect(screen.getAllByText("Leave days in 2026?", { selector: ".bubble *, .bubble" }).length).toBe(1);
+
+    await userEvent.click(screen.getByRole("button", { name: "Edit question" }));
+    await waitFor(() => expect(screen.getByLabelText("Ask about your documents")).toHaveValue("Leave days in 2026?"));
+  });
+});
