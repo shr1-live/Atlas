@@ -191,8 +191,9 @@ describe("Admin users page", () => {
       }),
     });
     expect(await screen.findByText("Starting up.")).toBeInTheDocument();
+    expect(screen.getByText("Atlas is waking up")).toBeInTheDocument();
     fail = false;
-    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await userEvent.click(screen.getByRole("button", { name: "Try again now" }));
     expect(await screen.findByRole("heading", { name: "Sam Lee" })).toBeInTheDocument();
   });
 });
