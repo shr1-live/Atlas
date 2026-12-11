@@ -73,6 +73,59 @@ def _lead(text: str, limit: int = 240) -> str:
     return out
 
 
+_SENT_SPLIT = re.compile(r"(?<=[.!?])\s+(?=[\"'(\[]?[A-Z0-9])")
+_WORD = re.compile(r"[a-z0-9]+")
+_STOP = frozenset("a an and are as at be been by can do does for from get got has have how i if in is it its "
+                  "me my of on or our so than that the their them then there these they this to was we were "
+                  "what when where which who why will with you your".split())
+STRUCTURED_POINTS = 3          # extra cited sentences listed under the direct answer
+
+
+def _terms(text: str) -> set[str]:
+    return {w for w in _WORD.findall(text.lower()) if w not in _STOP and (len(w) > 2 or w.isdigit())}
+
+
+def _sentences(text: str) -> list[str]:
+    t = _HEADING.sub("", " ".join(text.split()))
+    return [x.strip() for x in _SENT_SPLIT.split(t) if len(x.strip()) > 1]
+
+
+def _structured(question: str, numbered: list[tuple[int, str]], top: int) -> tuple[str, set[int]] | None:
+    """A ChatGPT-like answer built only from the documents' own sentences: the sentence that best
+    matches the question first, then up to STRUCTURED_POINTS more as cited bullet points. Every
+    sentence is quoted word for word and cited. None when no sentence shares a word with the
+    question (the caller then quotes the whole best passage, as before)."""
+    q = _terms(question)
+    if not q:
+        return None
+    scored: list[tuple[float, int, int, str]] = []   # (score, passage order, sentence order, text)
+    for order, (n, text) in enumerate(numbered):
+        for i, sent in enumerate(_sentences(text)):
+            hit = len(q & _terms(sent))
+            if hit:
+                # Overlap first; the best-ranked passage wins ties, then earlier sentences.
+                scored.append((hit + (0.5 if n == top else 0.0), order, i, sent))
+    if not scored:
+        return None
+    scored.sort(key=lambda x: (-x[0], x[1], x[2]))
+    seen: set[str] = set()
+    picked: list[tuple[int, str]] = []
+    for _, order, _, sent in scored:
+        key = sent.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        picked.append((numbered[order][0], sent))
+        if len(picked) > STRUCTURED_POINTS:
+            break
+    lead_n, lead = picked[0]
+    lines = [f"{lead} [{lead_n}]"]
+    if len(picked) > 1:
+        lines.append("")
+        lines.extend(f"- {s} [{n}]" for n, s in picked[1:])
+    return "\n".join(lines), {n for n, _ in picked}
+
+
 @dataclass
 class AskOutcome:
     answer: str | None
@@ -209,6 +262,13 @@ class AskPipeline:
                                           generator=None, fallback_reason=fallback), tin, tout)
         pick = int(ex.meta["passage_id"])
         n, h, t = next(x for x in numbered if x[0] == pick)
+        # Key points come only from the best passage: one source, as the contract says for extractive answers.
+        shaped = _structured(question, [(n, t)], top=n)
+        if shaped is not None:
+            answer, cited = shaped
+            srcs = [self._source(k, hh, tt) for k, hh, tt in numbered if k in cited]
+            return self._with_tokens(done(answer=answer, refused=False, reason=None, generator="extractive",
+                                          fallback_reason=fallback, sources=srcs), tin, tout)
         return self._with_tokens(done(answer=f"{t} [{n}]", refused=False, reason=None,
                                       generator="extractive", fallback_reason=fallback,
                                       sources=[self._source(n, h, t)]), tin, tout)
@@ -299,7 +359,8 @@ class AskPipeline:
         # Extractive summary (no model, or it refused, failed or could not be verified): the first
         # sentence of the first passages, each cited. Quoting the document needs no trust in a model.
         picked = numbered[:SUMMARY_EXTRACT]
-        answer = " ".join(f"{_lead(t)} [{n}]" for n, t in picked)
+        # Structured like ChatGPT: one line saying what this is, then the main points as bullets.
+        answer = f"Main points of {doc.title}:\n\n" + "\n".join(f"- {_lead(t)} [{n}]" for n, t in picked)
         fallback = m.fallback or ("model_refused" if m.refused else None)
         return self._with_tokens(done(answer=answer, refused=False, reason=None, generator="extractive",
                                       fallback_reason=fallback, sources=[src(n, t) for n, t in picked]),
