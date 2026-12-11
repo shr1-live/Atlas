@@ -84,6 +84,19 @@ describe("Ask", () => {
     expect(await screen.findByText("Thanks for the feedback.")).toBeInTheDocument();
   });
 
+  it("copies the answer with its sources, and says so when the clipboard is blocked", async () => {
+    const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("blocked"));
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    renderApp({ api: (b) => ({ ...b, ai: { ...b.ai, ask: async () => ANSWER } }) });
+    await userEvent.type(await screen.findByLabelText("Ask about your documents"), "How many days?");
+    await userEvent.click(screen.getByRole("button", { name: "Ask" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Copy answer" }));
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining("Sources:\n[1] Leave policy 2026"));
+    expect(await screen.findByText("Copied to the clipboard.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Copied" }));
+    expect(await screen.findByText("Could not copy. Select the text instead.")).toBeInTheDocument();
+  });
+
   it("keeps chats in Recent: New chat clears the view and a Recent item reopens it", async () => {
     sessionStorage.clear();
     renderApp({ api: (b) => ({ ...b, ai: { ...b.ai, ask: async () => ANSWER } }) });

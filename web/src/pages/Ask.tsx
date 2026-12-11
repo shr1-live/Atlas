@@ -111,18 +111,24 @@ function AnswerMessage({ resp }: { resp: AskResponse }) {
   const [openN, setOpenN] = useState<number | null>(null);
   const [vote, setVote] = useState<"none" | "sending" | "sent" | "failed">("none");
   const toggle = (n: number) => setOpenN((cur) => (cur === n ? null : n));
-  const [copied, setCopied] = useState(false);
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
+  const copyTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(copyTimer.current), []);
+  const copied = copyState === "copied";
 
   async function copy() {
+    window.clearTimeout(copyTimer.current);
     try {
-      // Plain text only: the answer without the inline citation markers' buttons, plus the source titles.
+      // Plain text only: the answer as shown on screen, plus the source titles.
+      const text = resp.answer.replace(BUSY_SENTENCE, "");
       const src = resp.sources.map((s) => `[${s.n}] ${s.title}`).join("\n");
-      await navigator.clipboard.writeText(src ? `${resp.answer.replace(BUSY_SENTENCE, "")}\n\nSources:\n${src}` : resp.answer);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
+      await navigator.clipboard.writeText(src ? `${text}\n\nSources:\n${src}` : text);
+      setCopyState("copied");
     } catch {
-      /* clipboard can be blocked; nothing to undo */
+      // The clipboard can be blocked or missing (no permission, not https): say so instead of failing silently.
+      setCopyState("failed");
     }
+    copyTimer.current = window.setTimeout(() => setCopyState("idle"), 2000);
   }
 
   async function sendVote(helpful: boolean) {
@@ -189,11 +195,11 @@ function AnswerMessage({ resp }: { resp: AskResponse }) {
               ))}
         </>
       )}
-      <div className="msg-actions" role="group" aria-label="Was this helpful?">
+      <div className="msg-actions" role="group" aria-label="Answer actions">
         {!refusal && (
           <button
             type="button"
-            className="icon-btn icon-btn-sm"
+            className="icon-btn"
             aria-label={copied ? "Copied" : "Copy answer"}
             title={copied ? "Copied" : "Copy"}
             onClick={() => void copy()}
@@ -201,6 +207,9 @@ function AnswerMessage({ resp }: { resp: AskResponse }) {
             {copied ? <IconCheckSmall /> : <IconCopy />}
           </button>
         )}
+        <span role="status" className={copyState === "failed" ? "msg-actions-note" : "sr-only"}>
+          {copyState === "copied" ? "Copied to the clipboard." : copyState === "failed" ? "Could not copy. Select the text instead." : ""}
+        </span>
         {vote === "sent" ? (
           <span role="status" className="msg-actions-note">
             Thanks for the feedback.
@@ -209,7 +218,7 @@ function AnswerMessage({ resp }: { resp: AskResponse }) {
           <>
             <button
               type="button"
-              className="icon-btn icon-btn-sm"
+              className="icon-btn"
               disabled={vote === "sending"}
               onClick={() => void sendVote(true)}
               aria-label="Yes, helpful"
@@ -219,7 +228,7 @@ function AnswerMessage({ resp }: { resp: AskResponse }) {
             </button>
             <button
               type="button"
-              className="icon-btn icon-btn-sm"
+              className="icon-btn"
               disabled={vote === "sending"}
               onClick={() => void sendVote(false)}
               aria-label="No, not helpful"

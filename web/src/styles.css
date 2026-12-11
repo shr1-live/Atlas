@@ -204,10 +204,6 @@ main.center { max-width: 480px; text-align: center; padding-top: var(--s-12); }
 .user-text { display: flex; flex-direction: column; min-width: 0; }
 .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-label); font-weight: var(--fw-control); line-height: var(--lh-label); }
 .role { color: var(--text-3); line-height: var(--lh-caption); }
-.sb-tools { display: flex; gap: var(--s-2); align-items: center; min-width: 0; }
-.sb-tools .theme { flex: 1 1 auto; min-width: 0; }
-.sb-tools select { font-size: var(--fs-label); }
-.sb-tools .btn { flex: none; }
 .icon-btn {
   display: inline-grid; place-items: center; flex: none; width: var(--target); height: var(--target); padding: 0;
   border: 0; border-radius: var(--r-full); background: transparent; color: var(--text); cursor: pointer;
@@ -350,7 +346,6 @@ input[type="checkbox"] { width: 20px; height: 20px; flex: none; }
 .msg-who .brand-mark { width: 24px; height: 24px; font-size: var(--fs-caption); }
 .answer-text { white-space: pre-wrap; }
 .msg-system { display: flex; align-items: flex-start; gap: var(--s-2); margin: 0; color: var(--text-2); font-size: var(--fs-label); line-height: var(--lh-label); }
-.msg-note { display: flex; gap: var(--s-2); align-items: flex-start; margin: 0 0 var(--s-3); padding: var(--s-2) var(--s-4); border-radius: var(--r-md); background: var(--surface-2); color: var(--text-2); font-size: var(--fs-label); line-height: var(--lh-label); }
 .msg-refusal .chip { margin-bottom: var(--s-1); }
 /* A quiet line under an answer (e.g. "quoted word for word"), not a box above it */
 .msg-quiet { display: flex; align-items: center; gap: var(--s-1); margin: var(--s-2) 0 0; color: var(--text-2); font-size: var(--fs-caption); line-height: var(--lh-caption); }
@@ -378,8 +373,6 @@ input[type="checkbox"] { width: 20px; height: 20px; flex: none; }
 .source-chip .n { color: var(--text-2); }
 .passage { margin: var(--s-3) 0 0; padding: var(--s-3) var(--s-4); border: 1px solid var(--border); border-left: 3px solid var(--accent); background: var(--surface); border-radius: var(--r-md); font-size: var(--fs-body); line-height: var(--lh-body); }
 .passage p:last-child { margin: 0; }
-.feedback { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin-top: var(--s-3); font-size: var(--fs-label); color: var(--text-2); }
-.feedback .btn { color: var(--text); }
 .typing { display: inline-flex; gap: 4px; align-items: center; }
 .typing span { width: 6px; height: 6px; border-radius: var(--r-full); background: var(--text-3); animation: blink 1.2s infinite ease-in-out; }
 .typing span:nth-child(2) { animation-delay: .15s; }
@@ -394,7 +387,7 @@ input[type="checkbox"] { width: 20px; height: 20px; flex: none; }
   background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--r-composer); box-shadow: var(--shadow-float);
 }
 /* Focus stays visible (WCAG 2.4.7) but quiet: a darker 1px border plus a hairline ring, no blue halo */
-.composer:focus-within { border-color: var(--text-2); box-shadow: var(--shadow-float), 0 0 0 1px var(--text-2); }
+.composer:focus-within { border-color: var(--focus-color); box-shadow: var(--shadow-float), 0 0 0 1px var(--focus-color); }
 .composer textarea {
   min-height: 28px; max-height: 200px; padding: var(--s-1) 0; border: 0; border-radius: 0; background: transparent; resize: none;
   font-size: var(--fs-body); line-height: var(--lh-body); overflow-y: auto;
@@ -411,22 +404,23 @@ input[type="checkbox"] { width: 20px; height: 20px; flex: none; }
 /* "Search in" lives inside the composer as a quiet pill, next to the paperclip */
 .scope-pill {
   display: inline-flex; align-items: center; gap: var(--s-1); margin-right: auto; min-width: 0; max-width: min(60%, 280px);
-  min-height: 36px; padding: 0 var(--s-1) 0 var(--s-3); color: var(--text-2);
+  min-height: var(--target); padding: 0 var(--s-1) 0 var(--s-3); color: var(--text-2);
   border: 1px solid var(--border); border-radius: var(--r-full); background: var(--surface);
 }
 .scope-pill:hover { background: var(--surface-2); }
 .scope-pill:focus-within { outline: var(--focus); outline-offset: 1px; }
 .scope-pill svg { flex: none; }
 .scope-pill select {
-  width: auto; min-width: 0; max-width: 100%; min-height: 34px; padding: 0 var(--s-2) 0 0; border: 0; border-radius: var(--r-full);
+  width: auto; min-width: 0; max-width: 100%; min-height: calc(var(--target) - 2px); padding: 0 var(--s-2) 0 0; border: 0; border-radius: var(--r-full);
   background: transparent; color: var(--text); font-size: var(--fs-label); font-weight: var(--fw-control); text-overflow: ellipsis; cursor: pointer;
 }
 .scope-pill select:focus-visible { outline: none; }
+/* 16px on touch screens so iOS Safari does not zoom in when the pill is tapped */
+@media (pointer: coarse) { .scope-pill select { font-size: 16px; } }
+@media (max-width: 760px) { .msg-actions { margin-left: calc(-1 * var(--s-2)); } }
 .composer-foot { text-align: center; margin: var(--s-2) 0 0; font-size: var(--fs-caption); color: var(--text-3); }
 .composer-wrap .field-error { padding: 0 var(--s-5); }
 /* "Search in": all documents, or the one document a chat asks about */
-.ask-scope { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2); margin: var(--s-2) var(--s-5) 0; font-size: var(--fs-caption); color: var(--text-2); }
-.ask-scope select { width: auto; flex: 1 1 12rem; min-width: 0; max-width: 100%; }
 
 /* Attach panel */
 .attach-panel { margin-top: var(--s-2); padding: var(--s-5); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); box-shadow: var(--shadow-float); display: grid; gap: var(--s-3); max-height: 60vh; overflow-y: auto; }
