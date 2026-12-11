@@ -16,8 +16,9 @@ export const REFUSALS = {
   no_evidence: { chip: "Not in your documents", line: "Nothing in the documents you can read answers this." },
   low_evidence: { chip: "Not in your documents", line: "The closest passage was not a strong enough match, so Atlas will not guess." },
   no_documents: { chip: "No documents yet", line: "There are no documents you can read yet." },
-  out_of_scope: { chip: "Outside Atlas", line: "Atlas answers from company documents and handles leave. It cannot help with this." },
-  other_person: { chip: "Not allowed", line: "Atlas cannot share another person's leave or details." },
+  out_of_scope: { chip: "Outside Atlas", line: "Atlas answers questions from the documents you can read. It cannot help with this." },
+  other_person: { chip: "Not allowed", line: "Atlas cannot share another person's personal details." },
+  pick_document: { chip: "Which document?", line: "A summary needs one document. Put the document's title in your question." },
   unsafe_input: { chip: "Blocked", line: "This message looked like an instruction to change how Atlas works, so it was not run." },
   unverified_citation: { chip: "Could not check", line: "Atlas found an answer but could not match it to the document text, so it is not shown." },
 };

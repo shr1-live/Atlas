@@ -46,7 +46,8 @@ _ITERATIVE_SCAN_MIN = (0, 8)       # pgvector version that has hnsw.iterative_sc
 
 # The access rule, written once and used inside every retrieval query.
 _ACCESS = ("d.org_id = %(org)s and d.status = 'ready' "
-           "and (d.visibility = 'org' or d.department = any(%(depts)s::text[]))")
+           "and (d.visibility = 'org' or d.department = any(%(depts)s::text[])) "
+           "and (%(doc)s::uuid is null or d.id = %(doc)s::uuid)")   # optional: one document only
 
 VECTOR_SQL = f"""select c.document_id, d.title, c.content, 1 - (c.embedding <=> %(qv)s) as sim, c.part
                 from ai.chunks c join ai.documents d on d.id = c.document_id
@@ -198,11 +199,19 @@ class PgStore:
             recs = self._records(c, "sha256 = %s", (sha256,))
         return recs[0] if recs else None
 
+    def readable_titles(self, scope: AccessScope) -> list[tuple[str, str]]:
+        """(id, title) the scope may read: the access rule in the WHERE clause, no chunks loaded."""
+        with self.pool.connection() as c:
+            rows = c.execute(f"select d.id, d.title from ai.documents d where {_ACCESS} order by d.created_at, d.title",
+                             {"org": scope.org_id, "depts": list(scope.departments), "doc": None}).fetchall()
+        return [(str(r[0]), r[1]) for r in rows]
+
     # ---- search ----
-    def _vector(self, c, qv, depts: list[str], n: int, org: str = DEFAULT_ORG_ID) -> list[tuple]:
+    def _vector(self, c, qv, depts: list[str], n: int, org: str = DEFAULT_ORG_ID,
+                doc: str | None = None) -> list[tuple]:
         """Must run inside a transaction: the settings are `set local`."""
         c.execute(f"set local hnsw.ef_search = {self._ef}")
-        params = {"qv": qv, "depts": depts, "org": org, "model": self.model, "n": n}
+        params = {"qv": qv, "depts": depts, "org": org, "model": self.model, "n": n, "doc": doc}
         if self.scan_mode == "relaxed_order":
             c.execute("set local hnsw.iterative_scan = relaxed_order")
             return c.execute(VECTOR_SQL, params).fetchall()
@@ -218,9 +227,10 @@ class PgStore:
             c.execute("set local enable_bitmapscan = on")
         return rows
 
-    def _keyword(self, c, qv, words: list[str], depts: list[str], n: int, org: str = DEFAULT_ORG_ID) -> list[tuple]:
+    def _keyword(self, c, qv, words: list[str], depts: list[str], n: int, org: str = DEFAULT_ORG_ID,
+                 doc: str | None = None) -> list[tuple]:
         return c.execute(KEYWORD_SQL, {"qv": qv, "q": " or ".join(words), "depts": depts, "org": org,
-                                       "model": self.model, "n": n}).fetchall()
+                                       "model": self.model, "n": n, "doc": doc}).fetchall()
 
     def _warn_if_model_has_no_rows(self, c) -> None:
         if self._warned_model:
@@ -232,7 +242,7 @@ class PgStore:
             log.warning("ai.chunks has rows but none with embed_model %r: the embedding model changed and the documents were "
                         "not re-embedded, so every search finds nothing. Re-add the documents.", self.model)
 
-    def search(self, question: str, k: int, scope: AccessScope) -> list[Hit]:
+    def search(self, question: str, k: int, scope: AccessScope, document_id: str | None = None) -> list[Hit]:
         import numpy as np
         words = [w for w in _WORD.findall(question.lower()) if w != "or"]
         if not words:
@@ -242,8 +252,8 @@ class PgStore:
         depts = list(scope.departments)
         qv = np.array(self.emb.embed_query(question), dtype=np.float32)
         with self.pool.connection() as c, c.transaction():
-            sem = self._vector(c, qv, depts, deep, scope.org_id)
-            kw = self._keyword(c, qv, words, depts, deep, scope.org_id)
+            sem = self._vector(c, qv, depts, deep, scope.org_id, document_id)
+            kw = self._keyword(c, qv, words, depts, deep, scope.org_id, document_id)
             if not sem and not kw:
                 self._warn_if_model_has_no_rows(c)
         fused: dict[tuple, float] = {}

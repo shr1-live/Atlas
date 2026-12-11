@@ -6,7 +6,16 @@ Each version is a git tag on `main`: https://github.com/shr1-live/Atlas/tags
 ## Unreleased
 - Showcase folder `docs/showcase/`: a 17-slide deck, a Gamma outline, 5 architecture and flow diagrams, 25 live screenshots, a plan-vs-done count (about 78% of the planned scope) and a project summary. The narrated demo video and the Figma design are linked from its README.
 
-## v0.5.1 (next, in the open pull request from `wave/security-fix`)
+## v0.6.0 (10 Dec 2026, `6921de9`)
+- Ask about any document, not only leave. "What is this document about?" and "Summarise ..." now give a short summary with sources instead of "Not in your documents".
+- After you upload a document in a chat, the next questions in that chat use that document. A new "Search in" box under the question picks all documents or one.
+- Documents page: "Ask about this" on every ready document.
+- Suggested questions come from your own documents (no more fixed leave questions). Wording no longer says Atlas is about leave.
+- A summary with no document named now asks "Which document do you mean?". Refusals say what to try next.
+- Local demo mode (`VITE_MOCK=1`) answers from document text on any topic; before, it only answered questions with the word "leave", "holiday" or "days".
+- API: `POST /v1/ask` takes an optional `document_id` (404 if you cannot read it) and can return reason `pick_document`.
+
+## v0.5.1 (10 Dec 2026, `d0d6398`)
 - Security: `Microsoft.Bcl.Cryptography` raised from 10.0.2 to 10.0.16 in the Core API (high severity, GHSA-jhxf-6qff-p2jg). `dotnet list package --vulnerable` now reports none.
 
 ## v0.5.0 (10 Dec 2026, `f2bcd66`)

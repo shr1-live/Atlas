@@ -131,7 +131,7 @@ describe("Ask", () => {
     await userEvent.upload(within(panel).getByLabelText("File"), new File(["Team rules."], "team.txt", { type: "text/plain" }));
     await userEvent.type(within(panel).getByLabelText("Title (optional)"), "Team rules");
     await userEvent.click(within(panel).getByRole("button", { name: "Upload" }));
-    expect(await screen.findByText("Team rules is ready. Ask anything about it.")).toBeInTheDocument();
+    expect(await screen.findByText(/Team rules is ready\. Questions in this chat now use it\./)).toBeInTheDocument();
     expect(upload.mock.calls[0][0]).toMatchObject({ department: "engineering", title: "Team rules", visibility: "department" });
     expect(screen.getByLabelText("Ask about your documents")).toHaveFocus();
   });
