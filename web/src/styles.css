@@ -171,9 +171,13 @@ main.center { max-width: 480px; text-align: center; padding-top: var(--s-12); }
 .app-main > main { width: 100%; }
 .sidebar {
   flex: none; width: var(--sidebar); position: sticky; top: 0; height: 100vh; height: 100dvh;
-  display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-3);
-  background: var(--sidebar-bg); border-right: 1px solid var(--border); overflow-y: auto; overscroll-behavior: contain;
+  display: flex; flex-direction: column; gap: var(--s-1); padding: var(--s-3);
+  background: var(--sidebar-bg); border-right: 1px solid var(--border); overflow: hidden; overscroll-behavior: contain;
 }
+.sidebar > * { flex: none; }
+/* The middle of the sidebar (pages, then chats) scrolls on its own, like ChatGPT; top and account row stay put. */
+.sidebar > .sb-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; margin: 0 calc(-1 * var(--s-3)); padding: 0 var(--s-3) var(--s-3); }
+.sb-new { margin-bottom: var(--s-1); }
 .sidebar[hidden] { display: none; }
 .sb-top { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); padding: 0 0 0 var(--s-2); min-height: var(--target); }
 .brand { display: inline-flex; align-items: center; gap: var(--s-2); font-weight: var(--fw-title); font-size: var(--fs-h-s); letter-spacing: -0.01em; color: var(--text); }
@@ -189,11 +193,13 @@ main.center { max-width: 480px; text-align: center; padding-top: var(--s-12); }
 .sb-label { margin: var(--s-4) 0 var(--s-1); padding: 0 var(--s-3); font-size: var(--fs-caption); line-height: var(--lh-caption); font-weight: var(--fw-control); color: var(--text-3); }
 .sb-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; min-width: 0; }
 .sb-list > li { min-width: 0; }
-.sb-recent { max-height: 34vh; overflow-y: auto; }
 .sb-recent button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .sb-empty { margin: 0; padding: 0 var(--s-3); font-size: var(--fs-caption); color: var(--text-3); }
-.sb-bottom { margin-top: auto; padding-top: var(--s-3); border-top: 1px solid var(--border); display: grid; gap: var(--s-2); }
-.user { display: flex; align-items: center; gap: var(--s-3); min-width: 0; padding: var(--s-1) var(--s-2); }
+.sb-bottom { padding-top: var(--s-2); border-top: 1px solid var(--border); }
+.user { display: flex; align-items: center; gap: var(--s-2); min-width: 0; padding: var(--s-1) 0 0 var(--s-1); }
+.user .user-text { flex: 1 1 auto; }
+.user .icon-btn { color: var(--text-2); }
+.user .icon-btn:hover { color: var(--text); }
 .avatar { display: inline-grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: var(--r-full); background: var(--accent-bg); color: var(--accent-on); font-size: var(--fs-caption); font-weight: var(--fw-title); }
 .user-text { display: flex; flex-direction: column; min-width: 0; }
 .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-label); font-weight: var(--fw-control); line-height: var(--lh-label); }
@@ -346,6 +352,14 @@ input[type="checkbox"] { width: 20px; height: 20px; flex: none; }
 .msg-system { display: flex; align-items: flex-start; gap: var(--s-2); margin: 0; color: var(--text-2); font-size: var(--fs-label); line-height: var(--lh-label); }
 .msg-note { display: flex; gap: var(--s-2); align-items: flex-start; margin: 0 0 var(--s-3); padding: var(--s-2) var(--s-4); border-radius: var(--r-md); background: var(--surface-2); color: var(--text-2); font-size: var(--fs-label); line-height: var(--lh-label); }
 .msg-refusal .chip { margin-bottom: var(--s-1); }
+/* A quiet line under an answer (e.g. "quoted word for word"), not a box above it */
+.msg-quiet { display: flex; align-items: center; gap: var(--s-1); margin: var(--s-2) 0 0; color: var(--text-2); font-size: var(--fs-caption); line-height: var(--lh-caption); }
+.msg-quiet svg { flex: none; }
+/* Answer actions: icon buttons in one row (copy, helpful, not helpful), like ChatGPT */
+.msg-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin: var(--s-2) 0 0 calc(-1 * var(--s-3)); }
+.msg-actions .icon-btn { color: var(--text-2); }
+.msg-actions .icon-btn:hover:not(:disabled) { color: var(--text); background: var(--surface-2); }
+.msg-actions-note { margin-left: var(--s-2); font-size: var(--fs-caption); color: var(--text-2); }
 .cite {
   display: inline-grid; place-items: center; min-width: 24px; height: 24px; margin: 0 2px; padding: 0 6px; vertical-align: 2px;
   font: inherit; font-size: var(--fs-caption); line-height: 1; font-weight: var(--fw-control); color: var(--text); background: var(--surface-2);
@@ -379,7 +393,8 @@ input[type="checkbox"] { width: 20px; height: 20px; flex: none; }
   display: flex; flex-direction: column; gap: var(--s-1); padding: var(--s-3) var(--s-3) var(--s-2) var(--s-5);
   background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--r-composer); box-shadow: var(--shadow-float);
 }
-.composer:focus-within { outline: var(--focus); outline-offset: 2px; }
+/* Focus stays visible (WCAG 2.4.7) but quiet: a darker 1px border plus a hairline ring, no blue halo */
+.composer:focus-within { border-color: var(--text-2); box-shadow: var(--shadow-float), 0 0 0 1px var(--text-2); }
 .composer textarea {
   min-height: 28px; max-height: 200px; padding: var(--s-1) 0; border: 0; border-radius: 0; background: transparent; resize: none;
   font-size: var(--fs-body); line-height: var(--lh-body); overflow-y: auto;
@@ -393,6 +408,20 @@ input[type="checkbox"] { width: 20px; height: 20px; flex: none; }
 }
 .send-btn:hover:not(:disabled) { background: var(--accent-bg-hover); }
 .composer .icon-btn:hover:not(:disabled), .composer .icon-btn[aria-expanded="true"] { background: var(--surface-2); }
+/* "Search in" lives inside the composer as a quiet pill, next to the paperclip */
+.scope-pill {
+  display: inline-flex; align-items: center; gap: var(--s-1); margin-right: auto; min-width: 0; max-width: min(60%, 280px);
+  min-height: 36px; padding: 0 var(--s-1) 0 var(--s-3); color: var(--text-2);
+  border: 1px solid var(--border); border-radius: var(--r-full); background: var(--surface);
+}
+.scope-pill:hover { background: var(--surface-2); }
+.scope-pill:focus-within { outline: var(--focus); outline-offset: 1px; }
+.scope-pill svg { flex: none; }
+.scope-pill select {
+  width: auto; min-width: 0; max-width: 100%; min-height: 34px; padding: 0 var(--s-2) 0 0; border: 0; border-radius: var(--r-full);
+  background: transparent; color: var(--text); font-size: var(--fs-label); font-weight: var(--fw-control); text-overflow: ellipsis; cursor: pointer;
+}
+.scope-pill select:focus-visible { outline: none; }
 .composer-foot { text-align: center; margin: var(--s-2) 0 0; font-size: var(--fs-caption); color: var(--text-3); }
 .composer-wrap .field-error { padding: 0 var(--s-5); }
 /* "Search in": all documents, or the one document a chat asks about */

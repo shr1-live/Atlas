@@ -4,7 +4,18 @@ import { ApiError, isAbort, type AskResponse, type DocumentRecord, type Document
 import { newId, useChats, type ChatDocument, type ThreadItem } from "../chat";
 import { AttachPanel } from "../components/AttachPanel";
 import { ErrorNotice } from "../components/ErrorNotice";
-import { IconArrowUp, IconClip, IconInfo, IconSpinner, IconStop } from "../components/Icons";
+import {
+  IconArrowUp,
+  IconCheckSmall,
+  IconClip,
+  IconCopy,
+  IconDoc,
+  IconInfo,
+  IconSpinner,
+  IconStop,
+  IconThumbDown,
+  IconThumbUp,
+} from "../components/Icons";
 import { useApp } from "../context";
 import { canAsk } from "../lib/askable";
 import { uploadErrorMessage } from "../lib/upload";
@@ -100,6 +111,19 @@ function AnswerMessage({ resp }: { resp: AskResponse }) {
   const [openN, setOpenN] = useState<number | null>(null);
   const [vote, setVote] = useState<"none" | "sending" | "sent" | "failed">("none");
   const toggle = (n: number) => setOpenN((cur) => (cur === n ? null : n));
+  const [copied, setCopied] = useState(false);
+
+  async function copy() {
+    try {
+      // Plain text only: the answer without the inline citation markers' buttons, plus the source titles.
+      const src = resp.sources.map((s) => `[${s.n}] ${s.title}`).join("\n");
+      await navigator.clipboard.writeText(src ? `${resp.answer.replace(BUSY_SENTENCE, "")}\n\nSources:\n${src}` : resp.answer);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      /* clipboard can be blocked; nothing to undo */
+    }
+  }
 
   async function sendVote(helpful: boolean) {
     setVote("sending");
@@ -131,13 +155,13 @@ function AnswerMessage({ resp }: { resp: AskResponse }) {
         </>
       ) : (
         <>
+          <AnswerText text={resp.answer.replace(BUSY_SENTENCE, "")} sources={resp.sources} onOpen={toggle} openN={openN} />
           {quoted && (
-            <p className="msg-note">
-              <IconInfo />
-              <span>Showing the matching passage word for word because the writing model is not available right now.</span>
+            <p className="msg-quiet">
+              <IconInfo size={14} />
+              <span>Quoted word for word from the source: the writing model is not available right now.</span>
             </p>
           )}
-          <AnswerText text={resp.answer.replace(BUSY_SENTENCE, "")} sources={resp.sources} onOpen={toggle} openN={openN} />
           {resp.sources.length > 0 && (
             <div className="sources-row">
               <p className="sources-head" id={`src-${resp.request_id}`}>
@@ -165,21 +189,51 @@ function AnswerMessage({ resp }: { resp: AskResponse }) {
               ))}
         </>
       )}
-      <div className="feedback" role="group" aria-label="Was this helpful?">
-        <span>Helpful?</span>
+      <div className="msg-actions" role="group" aria-label="Was this helpful?">
+        {!refusal && (
+          <button
+            type="button"
+            className="icon-btn icon-btn-sm"
+            aria-label={copied ? "Copied" : "Copy answer"}
+            title={copied ? "Copied" : "Copy"}
+            onClick={() => void copy()}
+          >
+            {copied ? <IconCheckSmall /> : <IconCopy />}
+          </button>
+        )}
         {vote === "sent" ? (
-          <span role="status">Thanks for the feedback.</span>
+          <span role="status" className="msg-actions-note">
+            Thanks for the feedback.
+          </span>
         ) : (
           <>
-            <button type="button" className="btn btn-small" disabled={vote === "sending"} onClick={() => void sendVote(true)} aria-label="Yes, helpful">
-              Yes
+            <button
+              type="button"
+              className="icon-btn icon-btn-sm"
+              disabled={vote === "sending"}
+              onClick={() => void sendVote(true)}
+              aria-label="Yes, helpful"
+              title="Helpful"
+            >
+              <IconThumbUp />
             </button>
-            <button type="button" className="btn btn-small" disabled={vote === "sending"} onClick={() => void sendVote(false)} aria-label="No, not helpful">
-              No
+            <button
+              type="button"
+              className="icon-btn icon-btn-sm"
+              disabled={vote === "sending"}
+              onClick={() => void sendVote(false)}
+              aria-label="No, not helpful"
+              title="Not helpful"
+            >
+              <IconThumbDown />
             </button>
           </>
         )}
-        {vote === "failed" && <span role="alert">Could not send. Try again.</span>}
+        {vote === "failed" && (
+          <span role="alert" className="msg-actions-note">
+            Could not send. Try again.
+          </span>
+        )}
       </div>
     </article>
   );
@@ -561,6 +615,20 @@ export function Ask() {
               >
                 <IconClip />
               </button>
+              <div className="scope-pill" title={activeDoc ? `Search in: ${activeDoc.title}` : "Search in: all documents"}>
+                <IconDoc size={16} />
+                <label htmlFor="ask-doc" className="sr-only">
+                  Search in
+                </label>
+                <select id="ask-doc" value={activeDoc?.id ?? ""} onChange={(e) => chooseDoc(e.target.value)}>
+                  <option value="">All documents</option>
+                  {[...missing, ...docOptions].map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.title}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <div className="composer-right">
                 {len >= COUNTER_FROM && (
                   <span className={over ? "counter counter-over" : "counter"} aria-hidden="true">
@@ -579,17 +647,6 @@ export function Ask() {
               </div>
             </div>
           </form>
-          <div className="ask-scope">
-            <label htmlFor="ask-doc">Search in</label>
-            <select id="ask-doc" value={activeDoc?.id ?? ""} onChange={(e) => chooseDoc(e.target.value)}>
-              <option value="">All documents you can read</option>
-              {[...missing, ...docOptions].map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.title}
-                </option>
-              ))}
-            </select>
-          </div>
           <p id="ask-err" className="field-error" role={qError ? "alert" : undefined}>
             {qError}
           </p>

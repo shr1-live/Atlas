@@ -14,7 +14,11 @@ import {
   IconDoc,
   IconList,
   IconLog,
+  IconLogout,
   IconMenu,
+  IconMonitor,
+  IconMoon,
+  IconSun,
   IconSettings,
   IconSidebar,
   IconUsers,
@@ -38,6 +42,8 @@ export interface AppProps {
 }
 
 type ThemeChoice = "system" | "light" | "dark";
+const THEME_LABEL: Record<ThemeChoice, string> = { system: "System", light: "Light", dark: "Dark" };
+const NEXT_THEME: Record<ThemeChoice, ThemeChoice> = { system: "light", light: "dark", dark: "system" };
 
 
 /** Sign out and forget the conversations kept for this tab (they can hold personal details). */
@@ -206,10 +212,37 @@ function Sidebar({ me, narrow, theme, onTheme, onSignOut, onHide, onNewChat, clo
           {narrow ? <IconClose /> : <IconSidebar />}
         </button>
       </div>
-      <button type="button" className="sb-item" onClick={onNewChat}>
+      <button type="button" className="sb-item sb-new" onClick={onNewChat}>
         <IconCompose />
         <span>New chat</span>
       </button>
+
+      {/* ChatGPT-style: the middle scrolls (pages, then chats); the account row stays at the bottom. */}
+      <div className="sb-scroll">
+      <nav aria-label="Main" className="sb-nav">
+        <p className="sb-label" id="nav-main-label">
+          Workspace
+        </p>
+        <ul className="sb-list" aria-labelledby="nav-main-label">
+          {group("main")}
+        </ul>
+        <p className="sb-label" id="nav-leave-label">
+          Leave
+        </p>
+        <ul className="sb-list" aria-labelledby="nav-leave-label">
+          {group("leave")}
+        </ul>
+        {admin.length > 0 && (
+          <>
+            <p className="sb-label" id="nav-admin-label">
+              Admin
+            </p>
+            <ul className="sb-list" aria-labelledby="nav-admin-label">
+              {admin}
+            </ul>
+          </>
+        )}
+      </nav>
 
       <p className="sb-label" id="recent-label">
         Recent
@@ -236,31 +269,7 @@ function Sidebar({ me, narrow, theme, onTheme, onSignOut, onHide, onNewChat, clo
           ))}
         </ul>
       )}
-
-      <nav aria-label="Main" className="sb-nav">
-        <p className="sb-label" id="nav-main-label">
-          Workspace
-        </p>
-        <ul className="sb-list" aria-labelledby="nav-main-label">
-          {group("main")}
-        </ul>
-        <p className="sb-label" id="nav-leave-label">
-          Leave
-        </p>
-        <ul className="sb-list" aria-labelledby="nav-leave-label">
-          {group("leave")}
-        </ul>
-        {admin.length > 0 && (
-          <>
-            <p className="sb-label" id="nav-admin-label">
-              Admin
-            </p>
-            <ul className="sb-list" aria-labelledby="nav-admin-label">
-              {admin}
-            </ul>
-          </>
-        )}
-      </nav>
+      </div>
 
       <div className="sb-bottom">
         <div className="user">
@@ -271,18 +280,17 @@ function Sidebar({ me, narrow, theme, onTheme, onSignOut, onHide, onNewChat, clo
             <span className="who">{me.display_name}</span>
             <span className="role small">{ROLE_LABEL[me.role] ?? me.role}</span>
           </span>
-        </div>
-        <div className="sb-tools">
-          <label className="theme">
-            <span className="sr-only">Theme</span>
-            <select value={theme} onChange={(e) => onTheme(e.target.value as ThemeChoice)}>
-              <option value="system">System</option>
-              <option value="light">Light</option>
-              <option value="dark">Dark</option>
-            </select>
-          </label>
-          <button type="button" className="btn btn-small" onClick={onSignOut}>
-            Sign out
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label={`Theme: ${THEME_LABEL[theme]}. Change theme`}
+            title={`Theme: ${THEME_LABEL[theme]}`}
+            onClick={() => onTheme(NEXT_THEME[theme])}
+          >
+            {theme === "light" ? <IconSun /> : theme === "dark" ? <IconMoon /> : <IconMonitor />}
+          </button>
+          <button type="button" className="icon-btn" aria-label="Sign out" title="Sign out" onClick={onSignOut}>
+            <IconLogout />
           </button>
         </div>
       </div>

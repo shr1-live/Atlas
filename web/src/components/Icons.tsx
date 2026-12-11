@@ -105,3 +105,49 @@ export const IconSpinner = ({ size = 18 }: P) => (
     <path d="M21 12a9 9 0 1 1-6.2-8.6" />
   </svg>
 );
+export const IconCopy = ({ size = 18 }: P) => (
+  <svg {...base(size)}>
+    <rect x="9" y="9" width="11" height="11" rx="2" />
+    <path d="M5 15V6a2 2 0 0 1 2-2h9" />
+  </svg>
+);
+export const IconThumbUp = ({ size = 18 }: P) => (
+  <svg {...base(size)}>
+    <path d="M7 11v9H4v-9h3Z" />
+    <path d="M7 11l4-7a2 2 0 0 1 3 2l-1 4h5a2 2 0 0 1 2 2.3l-1.2 6A2 2 0 0 1 16.8 20H7" />
+  </svg>
+);
+export const IconThumbDown = ({ size = 18 }: P) => (
+  <svg {...base(size)}>
+    <path d="M7 13V4H4v9h3Z" />
+    <path d="M7 13l4 7a2 2 0 0 0 3-2l-1-4h5a2 2 0 0 0 2-2.3l-1.2-6A2 2 0 0 0 16.8 4H7" />
+  </svg>
+);
+export const IconSun = ({ size = 18 }: P) => (
+  <svg {...base(size)}>
+    <circle cx="12" cy="12" r="4" />
+    <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+  </svg>
+);
+export const IconMoon = ({ size = 18 }: P) => (
+  <svg {...base(size)}>
+    <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" />
+  </svg>
+);
+export const IconMonitor = ({ size = 18 }: P) => (
+  <svg {...base(size)}>
+    <rect x="3" y="4" width="18" height="12" rx="2" />
+    <path d="M8 20h8M12 16v4" />
+  </svg>
+);
+export const IconLogout = ({ size = 18 }: P) => (
+  <svg {...base(size)}>
+    <path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3" />
+    <path d="M10 17l-5-5 5-5M5 12h11" />
+  </svg>
+);
+export const IconCheckSmall = ({ size = 18 }: P) => (
+  <svg {...base(size)}>
+    <path d="M5 12l5 5 9-10" />
+  </svg>
+);
