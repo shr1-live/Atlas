@@ -14,6 +14,10 @@ Each version is a git tag on `main`: https://github.com/shr1-live/Atlas/tags
 - Error tracking with Sentry in the web app, the AI service and the Core API. Off until a DSN is set (`VITE_SENTRY_DSN`, `SENTRY_DSN`). Errors only: no tracing, no session replay, no breadcrumbs. Headers, cookies, bodies, query strings, URL fragments, the user and exception message text are removed before anything is sent. The web app shows a plain "Something went wrong" message instead of a blank page if a screen crashes.
 - Chat looks more like ChatGPT (per `web/DESIGN.md`): the sidebar's middle scrolls on its own so Recent chats are never cut off; one account row with Theme and Sign out icons; "Search in" is a small pill inside the question box; under each answer, Copy, thumbs up and thumbs down icons; the "quoted word for word" note is one quiet line under the answer.
 - "Atlas is waking up": when the free server is asleep (502, 503, 504 or no answer), pages that can retry say so and try again by themselves after 10 seconds (at most 6 times in 5 minutes).
+- Attach in one step: the paperclip opens the file picker (or drop a file on the question box) and the file uploads at once to your department. The old attach form is gone.
+- Sidebar like ChatGPT: no duplicate "Ask" link (New chat does that), Search chats, and Rename and Delete on every chat.
+- Answers are formatted (paragraphs, lists, bold, code) and appear word by word; no "Atlas" name above each answer.
+- Forms: fields no longer touch (a spacing rule was being overridden); Users puts Email with Role and Manager with Expiry.
 - Content pages are a narrower 960 px column with more room between form fields; on Documents, Title and Department sit side by side.
 
 ## v0.5.1 (next, in the open pull request from `wave/security-fix`)

@@ -142,7 +142,7 @@ body {
   -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
 }
 :focus-visible { outline: var(--focus); outline-offset: var(--focus-offset); }
-h1 { font-size: var(--fs-h-l); line-height: var(--lh-h-l); font-weight: var(--fw-title); letter-spacing: -0.01em; margin: 0 0 var(--s-6); }
+h1 { font-size: var(--fs-h-l); line-height: var(--lh-h-l); font-weight: var(--fw-title); letter-spacing: -0.01em; margin: 0 0 var(--s-4); }
 h2 { font-size: var(--fs-h-s); line-height: var(--lh-h-s); font-weight: var(--fw-control); margin: 0 0 var(--s-3); }
 h3 { font-size: var(--fs-body); line-height: var(--lh-base); font-weight: var(--fw-title); margin: 0 0 var(--s-2); }
 p { margin: 0 0 var(--s-2); overflow-wrap: anywhere; }
@@ -157,7 +157,8 @@ a:hover { text-decoration-thickness: 2px; }
 /* ===== Page frame ===== */
 main { max-width: var(--content); margin: 0 auto; padding: var(--s-8) var(--s-8) var(--s-12); min-width: 0; }
 main.center { max-width: 480px; text-align: center; padding-top: var(--s-12); }
-.stack > * + * { margin-top: var(--s-5); }
+/* Doubled class: must beat ".field { margin: 0 }" further down, or fields in a form touch */
+.stack.stack > * + * { margin-top: var(--s-5); }
 .row { display: flex; flex-wrap: wrap; gap: var(--s-3); align-items: flex-start; }
 .row > .field { flex: 1 1 140px; min-width: 0; }
 .row-wide > .field { flex-basis: 240px; }
@@ -288,7 +289,7 @@ input[type="checkbox"] { width: 20px; height: 20px; flex: none; }
 .link-btn { background: none; border: 0; padding: var(--s-1) 0; min-height: var(--target); color: var(--accent); font: inherit; text-align: left; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 
 /* Segmented control (quiet) */
-.seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 4px; margin-bottom: var(--s-4); background: var(--surface-2); border-radius: var(--r-full); max-width: 100%; }
+.seg { display: inline-flex; width: fit-content; flex-wrap: wrap; gap: 2px; padding: 4px; margin-bottom: var(--s-4); background: var(--surface-2); border-radius: var(--r-full); max-width: 100%; }
 .seg button { min-height: 40px; padding: 0 var(--s-4); font: inherit; font-size: var(--fs-label); font-weight: var(--fw-control); background: transparent; color: var(--text-2); border: 0; border-radius: var(--r-full); cursor: pointer; }
 .seg button[aria-pressed="true"] { background: var(--surface); color: var(--text); box-shadow: var(--shadow-float), 0 0 0 1px var(--border); font-weight: var(--fw-title); }
 
@@ -358,9 +359,18 @@ input[type="checkbox"] { width: 20px; height: 20px; flex: none; }
 .bubble { max-width: min(85%, 560px); margin: 0; background: var(--surface-2); color: var(--text); border-radius: var(--r-lg); padding: var(--s-3) var(--s-5); font-size: var(--fs-body); line-height: var(--lh-body); overflow-wrap: anywhere; white-space: pre-wrap; }
 .msg-atlas { font-size: var(--fs-body-lg); line-height: var(--lh-body-lg); }
 .msg-atlas > p { margin: 0 0 var(--s-3); }
-.msg-who { display: flex; align-items: center; gap: var(--s-2); font-size: var(--fs-label); font-weight: var(--fw-title); color: var(--text); margin: 0 0 var(--s-2); }
-.msg-who .brand-mark { width: 24px; height: 24px; font-size: var(--fs-caption); }
-.answer-text { white-space: pre-wrap; }
+.answer-text > * { margin: 0; }
+.answer-text > * + * { margin-top: var(--s-3); }
+.answer-text p { white-space: pre-wrap; }
+.answer-text ul, .answer-text ol { padding-left: 1.5em; }
+.answer-text li + li { margin-top: var(--s-1); }
+.answer-text li::marker { color: var(--text-2); }
+.answer-text .answer-h { font-weight: var(--fw-title); }
+.answer-text strong { font-weight: var(--fw-title); }
+.answer-text code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .9em; padding: 1px 5px; border-radius: 6px; background: var(--surface-2); }
+/* While an answer is being revealed: a small dot at the end, like ChatGPT */
+.msg[aria-busy="true"] .answer-text > :last-child::after { content: ""; display: inline-block; width: .6em; height: .6em; margin-left: 4px; border-radius: 50%; background: var(--text); vertical-align: baseline; animation: pulse 1s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .3; } }
 .msg-system { display: flex; align-items: flex-start; gap: var(--s-2); margin: 0; color: var(--text-2); font-size: var(--fs-label); line-height: var(--lh-label); }
 .msg-refusal .chip { margin-bottom: var(--s-1); }
 /* A quiet line under an answer (e.g. "quoted word for word"), not a box above it */

@@ -1,7 +1,8 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { ApiError, isAbort, type AskResponse, type DocumentRecord, type DocumentUploadInput, type Source } from "../api";
+import { ApiError, isAbort, type AskResponse, type DocumentRecord, type DocumentUploadInput } from "../api";
 import { newId, useChats, type ChatDocument, type ThreadItem } from "../chat";
+import { AnswerText, markFresh, useReveal } from "../components/AnswerText";
 import { ErrorNotice } from "../components/ErrorNotice";
 import {
   IconArrowUp,
@@ -57,52 +58,6 @@ const PHASE_TEXT: Record<Phase, string> = {
   slow: "Still working. The free AI model is slow right now.",
 };
 
-/** Plain text with [n] markers turned into buttons. No HTML is ever injected. */
-function AnswerText({
-  text,
-  sources,
-  onOpen,
-  openN,
-}: {
-  text: string;
-  sources: Source[];
-  onOpen: (n: number) => void;
-  openN: number | null;
-}) {
-  const parts = text.split(/(\[\d+\])/g);
-  return (
-    <p className="answer-text">
-      {parts.map((p, i) => {
-        const m = /^\[(\d+)\]$/.exec(p);
-        const src = m ? sources.find((s) => s.n === Number(m[1])) : undefined;
-        if (!m || !src) return <Fragment key={i}>{p}</Fragment>;
-        return (
-          <button
-            key={i}
-            type="button"
-            className="cite"
-            aria-label={`Source ${src.n}: ${src.title}`}
-            aria-expanded={openN === src.n}
-            onClick={() => onOpen(src.n)}
-          >
-            {src.n}
-          </button>
-        );
-      })}
-    </p>
-  );
-}
-
-function Who() {
-  return (
-    <p className="msg-who">
-      <span className="brand-mark" aria-hidden="true">
-        A
-      </span>
-      Atlas
-    </p>
-  );
-}
 
 /** One Atlas reply: the answer with sources, or a calm refusal. Each has its own Helpful buttons. */
 function AnswerMessage({ resp }: { resp: AskResponse }) {
@@ -141,10 +96,10 @@ function AnswerMessage({ resp }: { resp: AskResponse }) {
   }
 
   const refusal = resp.refused ? (REFUSALS[resp.reason ?? ""] ?? REFUSALS.no_evidence) : null;
+  const { shown, done } = useReveal(resp.request_id, resp.answer.replace(BUSY_SENTENCE, ""));
   const quoted = !resp.refused && (resp.generator === "extractive" || BUSY_SENTENCE.test(resp.answer));
   return (
-    <article className={`msg msg-atlas${refusal ? " msg-refusal" : ""}`} aria-label="Atlas answer">
-      <Who />
+    <article className={`msg msg-atlas${refusal ? " msg-refusal" : ""}`} aria-label="Atlas answer" aria-busy={!refusal && !done ? true : undefined}>
       {refusal ? (
         <>
           <p>
@@ -160,14 +115,14 @@ function AnswerMessage({ resp }: { resp: AskResponse }) {
         </>
       ) : (
         <>
-          <AnswerText text={resp.answer.replace(BUSY_SENTENCE, "")} sources={resp.sources} onOpen={toggle} openN={openN} />
-          {quoted && (
+          <AnswerText text={shown} sources={resp.sources} onOpen={toggle} openN={openN} />
+          {done && quoted && (
             <p className="msg-quiet">
               <IconInfo size={14} />
               <span>Quoted word for word from the source: the writing model is not available right now.</span>
             </p>
           )}
-          {resp.sources.length > 0 && (
+          {done && resp.sources.length > 0 && (
             <div className="sources-row">
               <p className="sources-head" id={`src-${resp.request_id}`}>
                 Sources
@@ -194,7 +149,7 @@ function AnswerMessage({ resp }: { resp: AskResponse }) {
               ))}
         </>
       )}
-      <div className="msg-actions" role="group" aria-label="Answer actions">
+      <div className="msg-actions" role="group" aria-label="Answer actions" hidden={!refusal && !done}>
         {!refusal && (
           <button
             type="button"
@@ -390,6 +345,7 @@ export function Ask() {
     try {
       const resp = await api.ai.ask(question, { signal: c.signal, documentId: doc?.id });
       if (c.signal.aborted) return;
+      markFresh(resp.request_id); // revealed word by word, like a streamed answer
       live.current.chats.add(chatId, { kind: "answer", id: newId(), resp });
     } catch (err) {
       if (isAbort(err) || c.signal.aborted) return; // Stop already wrote the line
@@ -531,7 +487,6 @@ export function Ask() {
         if (it.tone === "ready")
           return (
             <article key={it.id} className="msg msg-atlas" aria-label="Atlas">
-              <Who />
               <p>{it.text}</p>
             </article>
           );
@@ -572,7 +527,6 @@ export function Ask() {
             {items.map(renderItem)}
             {runningHere && (
               <div className="msg msg-atlas" role="status">
-                <Who />
                 <p className="msg-system">
                   <span className="typing" aria-hidden="true">
                     <span />
