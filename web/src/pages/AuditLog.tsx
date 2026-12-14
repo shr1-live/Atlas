@@ -49,6 +49,9 @@ export function AuditLog() {
   const [moreError, setMoreError] = useState<unknown>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const gen = useRef(0);
+  const [exporting, setExporting] = useState(false);
+  const [exportMsg, setExportMsg] = useState<string | null>(null);
+  const [exportError, setExportError] = useState<unknown>(null);
 
   const load = useCallback(async () => {
     const my = ++gen.current;
@@ -110,6 +113,37 @@ export function AuditLog() {
     }
   }
 
+  async function exportCsv() {
+    setExporting(true);
+    setExportError(null);
+    setExportMsg("Preparing the CSV file.");
+    try {
+      const file = await api.core.exportAuditCsv({ entity_type: entity || undefined });
+      // A temporary object URL (no token in it) that is revoked right after the click.
+      const url = URL.createObjectURL(file.blob);
+      try {
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = file.filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+      setExportMsg(
+        file.truncated
+          ? "The CSV file was downloaded. It holds only the newest 10,000 entries; narrow the filter to get the rest."
+          : "The CSV file was downloaded.",
+      );
+    } catch (e) {
+      setExportMsg(null);
+      setExportError(e);
+    } finally {
+      setExporting(false);
+    }
+  }
+
   const who = (r: AuditRow) =>
     r.actor_id ? (names[r.actor_id] ?? `User ${r.actor_id.slice(0, 8)}`) : r.actor_kind === "user" ? "Unknown" : r.actor_kind;
 
@@ -127,7 +161,16 @@ export function AuditLog() {
           <option value="user">People</option>
         </select>
       </label>
+      <button type="button" className="btn" disabled={exporting} onClick={() => void exportCsv()}>
+        {exporting ? "Exporting" : "Export CSV"}
+      </button>
       </div>
+      {exportMsg ? (
+        <p className="notice notice-info" role="status">
+          {exportMsg}
+        </p>
+      ) : null}
+      {exportError ? <ErrorNotice error={exportError} onRetry={() => void exportCsv()} /> : null}
       {error ? <ErrorNotice error={error} onRetry={() => void load()} /> : null}
       {!rows && !error && (
         <div className="skeleton" role="status" aria-label="Loading the audit log" />

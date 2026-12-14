@@ -42,7 +42,7 @@ builder.Services.AddAtlasProxy(builder.Configuration);
 var origins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? [];
 builder.Services.AddCors(o => o.AddDefaultPolicy(p =>
 {
-    if (origins.Length > 0) p.WithOrigins(origins).WithHeaders("Authorization", "Content-Type", "Idempotency-Key", "X-Request-Id").WithMethods("GET", "POST", "PUT", "PATCH", "DELETE");
+    if (origins.Length > 0) p.WithOrigins(origins).WithHeaders("Authorization", "Content-Type", "Idempotency-Key", "X-Request-Id").WithMethods("GET", "POST", "PUT", "PATCH", "DELETE").WithExposedHeaders("Content-Disposition", "X-Row-Limit-Reached");
 }));
 
 var app = builder.Build();

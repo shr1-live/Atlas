@@ -390,6 +390,8 @@ export interface CoreApi {
   listAdminUsers(o?: CallOptions): Promise<Page<AdminUser>>;
   /** Admin only. Newest first, keyset paged. */
   listAudit(q?: AuditQuery, o?: CallOptions): Promise<Page<AuditRow>>;
+  /** Admin only. The same filter as the list; at most 10,000 rows, newest first. The token goes in a header. */
+  exportAuditCsv(q?: Pick<AuditQuery, "entity_type">, o?: CallOptions): Promise<{ blob: Blob; filename: string; truncated: boolean }>;
   setUserStatus(id: string, status: UserStatus, o?: CallOptions): Promise<AdminUser>;
   listInvites(o?: CallOptions): Promise<Page<Invite>>;
   createInvite(body: CreateInviteBody, o?: CallOptions): Promise<InviteCreated>;

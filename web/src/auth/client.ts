@@ -70,7 +70,8 @@ export function createSupabaseAuth(url: string | undefined, anonKey: string | un
       const path = redirectPath && /^\/[A-Za-z0-9\-_/]*$/.test(redirectPath) ? redirectPath : "/ask";
       const { error } = await sb.auth.signInWithOtp({
         email,
-        options: { emailRedirectTo: window.location.origin + path },
+        // An uninvited address must never get an account from the sign-in page (A-093). Do not remove.
+        options: { shouldCreateUser: false, emailRedirectTo: window.location.origin + path },
       });
       if (error) throw toFailure(error);
     },
