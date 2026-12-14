@@ -120,6 +120,7 @@ export function createRealApi(
       return ai<DocumentUploadResult>("POST", "/v1/documents", { form, signal: o?.signal });
     },
     deleteDocument: (id, o) => ai("DELETE", `/v1/documents/${encodeURIComponent(id)}`, o),
+    adminStats: (days, o) => ai("GET", `/v1/admin/stats?days=${encodeURIComponent(String(days))}`, o),
   };
 
   const ping = async (base: string, path: string) => {

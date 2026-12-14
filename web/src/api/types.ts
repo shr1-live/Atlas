@@ -410,6 +410,29 @@ export interface CoreApi {
   setup: SetupApi;
 }
 
+/** GET /v1/admin/stats (admin only). Counts and timings; never question or answer text. */
+export interface AiLatency {
+  count: number;
+  p50: number;
+  p95: number;
+  max: number;
+}
+export interface AiStats {
+  days: number;
+  since: string;
+  retention_days: number;
+  /** "memory" resets when the service restarts; "postgres" is kept. */
+  source: "memory" | "postgres";
+  totals: Record<"ask" | "upload" | "leave_draft" | "feedback", number>;
+  answered: number;
+  refused: number;
+  errors: number;
+  refusals_by_reason: { reason: string; count: number }[];
+  latency_ms: Record<"ask" | "upload" | "leave_draft" | "feedback", AiLatency>;
+  model_use: { calls_today: number; daily_cap_per_user: number; model_enabled: boolean };
+  documents: { total: number; flagged: number };
+}
+
 export interface AiApi {
   ask(question: string, o?: AskOptions): Promise<AskResponse>;
   /** key: only to answer a needs_input question; it continues the same round. */
@@ -418,6 +441,8 @@ export interface AiApi {
   listDocuments(o?: CallOptions): Promise<DocumentRecord[]>;
   uploadDocument(input: DocumentUploadInput, o?: CallOptions): Promise<DocumentUploadResult>;
   deleteDocument(id: string, o?: CallOptions): Promise<void>;
+  /** Admin only. days: 1 to 30. */
+  adminStats(days: number, o?: CallOptions): Promise<AiStats>;
 }
 
 export interface Api {

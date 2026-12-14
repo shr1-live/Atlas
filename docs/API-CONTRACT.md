@@ -77,6 +77,7 @@ Errors on every authenticated route: 401 `unauthorized`, 403 `account_disabled` 
 | PATCH | `/v1/documents/{id}` | admin | Body `{action}` = `flag` or `clear`. Returns the document | 403 `forbidden`, 404 `not_found` |
 | DELETE | `/v1/documents/{id}` | admin | Delete a document and its passages. 204 | 403 `forbidden`, 404 `not_found` |
 | POST | `/v1/feedback` | any | Body `{request_id, helpful}` for an answer the caller got. 204. No free text | 404 `not_found` (unknown request id, or not the caller's) |
+| GET | `/v1/admin/stats?days=7` | admin | `days` 1 to 30 (default 7). Counts and timings from `ai.request_log`, never question, answer, file name or user id: `totals` per kind (`ask`, `upload`, `leave_draft`, `feedback`), `answered`, `refused`, `errors`, `refusals_by_reason[{reason,count}]`, `latency_ms` per kind `{count,p50,p95,max}`, `model_use{calls_today,daily_cap_per_user,model_enabled}`, `documents{total,flagged}`, `since`, `days`, `retention_days` (30) and `source` (`memory` resets on restart, `postgres` is kept) | 403 `forbidden`, 422 `validation_error` (days out of range) |
 
 Notes:
 

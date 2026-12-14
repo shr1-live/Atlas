@@ -2,6 +2,7 @@
 import { ApiError } from "./errors";
 import { DOCUMENT_EXTENSIONS, MAX_DOCUMENT_BYTES } from "./types";
 import type {
+  AiStats,
   AccessRequestItem,
   AdminUser,
   AuditRow,
@@ -125,6 +126,36 @@ const mockLead = (t: string) => {
   const out = m ? m[1] : t;
   return out.length > 240 ? out.slice(0, 240).replace(/\s+\S*$/, "") + "..." : out;
 };
+
+/** Synthetic AI numbers that grow with the window (no real data). */
+function mockStats(days: number, docs: number, flagged: number): AiStats {
+  const ask = 12 * days;
+  const refused = Math.round(ask * 0.2);
+  const errors = Math.round(days / 3);
+  const lat = (count: number, p50: number, p95: number, max: number) => ({ count, p50, p95, max });
+  return {
+    days,
+    since: new Date(Date.UTC(2026, 11, 14) - days * 86_400_000).toISOString(),
+    retention_days: 30,
+    source: "memory",
+    totals: { ask, upload: 2 * days, leave_draft: 3 * days, feedback: 4 * days },
+    answered: ask - refused,
+    refused,
+    errors,
+    refusals_by_reason: [
+      { reason: "no_evidence", count: Math.max(0, refused - Math.round(refused / 4)) },
+      { reason: "pick_document", count: Math.round(refused / 4) },
+    ].filter((r) => r.count > 0),
+    latency_ms: {
+      ask: lat(ask, 420, 1900, 3400),
+      upload: lat(2 * days, 650, 1800, 2600),
+      leave_draft: lat(3 * days, 900, 2800, 4100),
+      feedback: lat(4 * days, 12, 40, 95),
+    },
+    model_use: { calls_today: 7, daily_cap_per_user: 3, model_enabled: true },
+    documents: { total: docs, flagged },
+  };
+}
 
 export function createMockApi(getEmail: () => string | null, delayMs = 350): Api {
   const me = () => mockUserFor(getEmail() ?? "sam@example.com");
@@ -964,6 +995,13 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
       },
       uploadDocument,
       deleteDocument,
+      adminStats: async (days, o) => {
+        await wait(delayMs / 2, o?.signal);
+        if (me().role !== "admin") {
+          throw new ApiError({ status: 403, code: "forbidden", message: "Your role cannot do this." });
+        }
+        return mockStats(days, documents.length, documents.filter((d) => d.status === "flagged").length);
+      },
     },
   };
 }

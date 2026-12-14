@@ -40,7 +40,7 @@ end $$;
 do $$
 declare t text;
 begin
-  foreach t in array array['documents', 'chunks', 'daily_counters'] loop
+  foreach t in array array['documents', 'chunks', 'daily_counters', 'request_log'] loop
     execute format('drop policy if exists atlas_ai_all on ai.%I', t);
     execute format('create policy atlas_ai_all on ai.%I for all to atlas_ai using (true) with check (true)', t);
   end loop;

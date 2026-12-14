@@ -44,8 +44,25 @@ create table if not exists ai.daily_counters (
   primary key (day, key)
 );
 
+-- Request statistics (D-021, D-034): counts, outcome, reason code, timing and model use. NEVER a user id, question,
+-- answer, file name or document text. The service deletes rows older than 30 days (at most once an hour).
+create table if not exists ai.request_log (
+  id          bigint generated always as identity primary key,
+  at          timestamptz not null default now(),
+  kind        text not null check (kind in ('ask', 'upload', 'leave_draft', 'feedback')),
+  outcome     text not null,
+  reason      text,
+  latency_ms  int not null default 0,
+  used_model  boolean not null default false,
+  model_calls int not null default 0,
+  http_status int not null default 0,
+  request_id  text not null default ''
+);
+create index if not exists request_log_at_idx on ai.request_log (at);
+
 -- Locked down: no policy here, so the browser roles cannot read or write. The limited service role gets its policies in
 -- 002_ai_service_role.sql.
 alter table ai.documents enable row level security;
 alter table ai.chunks enable row level security;
 alter table ai.daily_counters enable row level security;
+alter table ai.request_log enable row level security;
