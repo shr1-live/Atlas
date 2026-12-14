@@ -12,6 +12,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from . import __version__
+from . import gitops
 from .config import Config
 from .engines import claude_available
 from .jobs import JobManager
@@ -195,6 +196,21 @@ class Handler(BaseHTTPRequestHandler):
                                                       "message": "Ollama was started a moment ago. Wait 20 seconds."}},
                                       {"Retry-After": "20"})
                 return self._send(200, res)
+            if method == "GET" and path == "/v1/github/status":
+                return self._github_status()
+            if method == "POST" and path == "/v1/github/switch":
+                body = self._body()
+                if body is None:
+                    return
+                login = body.get("login")
+                if not isinstance(login, str):
+                    return self._err(400, "bad_request", "login must be a string")
+                self.server.cfg.workdir.mkdir(parents=True, exist_ok=True)
+                try:
+                    gitops.gh_switch(login, self.server.cfg.workdir, self.server.cfg.home)
+                except gitops.GitError as e:
+                    return self._err(400, e.code, e.message)
+                return self._send(200, {"active": gitops.gh_active_login(self.server.cfg.workdir, self.server.cfg.home)})
             m = _JOB_RE.match(path)
             if not m:
                 return self._err(404, "not_found", "not found")
@@ -210,9 +226,10 @@ class Handler(BaseHTTPRequestHandler):
                 body = self._body()
                 if body is None:
                     return
-                if not all(isinstance(body.get(k, False), bool) for k in ("open_pr", "update_task", "confirm_risky")):
-                    return self._err(400, "bad_request", "open_pr, update_task and confirm_risky must be booleans")
-                mgr.approve(job, body.get("open_pr", False), body.get("update_task", False), body.get("confirm_risky", False))
+                if not all(isinstance(body.get(k, False), bool) for k in ("open_pr", "update_task", "confirm_risky", "allow_fork")):
+                    return self._err(400, "bad_request", "open_pr, update_task, confirm_risky and allow_fork must be booleans")
+                mgr.approve(job, body.get("open_pr", False), body.get("update_task", False), body.get("confirm_risky", False),
+                            body.get("allow_fork", False))
                 return self._send(202, {"id": job.id, "status": job.status})
             if method == "POST" and sub == "/cancel":
                 mgr.cancel(job)
@@ -221,6 +238,24 @@ class Handler(BaseHTTPRequestHandler):
         except ValidationError as e:
             code = 409 if e.code in ("bad_state", "risky_files", "diff_too_large", "no_remote") else 429 if e.code == "queue_full" else 400
             return self._err(code, e.code, e.message)
+
+    def _github_status(self):
+        """Which GitHub account gh uses on this laptop, which others are signed in, and what the active one may do on a repo."""
+        cfg = self.server.cfg
+        cfg.workdir.mkdir(parents=True, exist_ok=True)
+        repo = (parse_qs(urlparse(self.path).query).get("repo") or [""])[0]
+        slug = gitops.parse_github_remote(repo) if repo else None
+        out = {"active": gitops.gh_active_login(cfg.workdir, cfg.home), "accounts": gitops.gh_accounts(cfg.workdir, cfg.home),
+               "repo": slug, "owner": slug.split("/")[0] if slug else None, "permission": None, "can_push": None}
+        if slug:
+            try:
+                perm = gitops.gh(["repo", "view", slug, "--json", "viewerPermission", "-q", ".viewerPermission"],
+                                 cfg.workdir, cfg.home, timeout=30).strip()
+                out["permission"] = perm
+                out["can_push"] = perm in ("ADMIN", "MAINTAIN", "WRITE")
+            except gitops.GitError:
+                pass
+        self._send(200, out)
 
     def _pair(self):
         """One-click connect: send the browser back to an ALLOWED web origin with the token in the #fragment.

@@ -456,3 +456,36 @@ describe("Activity feed and diff summary", () => {
     expect(Array.isArray(j.activity)).toBe(true);
   });
 });
+
+describe("GitHub account choice when the push is refused", () => {
+  it("shows the signed-in account and offers the other account or the user's fork", async () => {
+    configure();
+    const approve = vi.fn(async () => undefined);
+    const switched: string[] = [];
+    renderApp({
+      api: (b) => ({
+        ...b,
+        local: {
+          ...b.local!,
+          githubStatus: async () => ({ active: "srai54", accounts: ["shr1-live", "srai54"], repo: "shr1-live/Atlas", owner: "shr1-live", permission: "READ", can_push: false }),
+          githubSwitch: async (l: string) => void switched.push(l),
+          approve: async (id, body, o) => (approve(), b.local!.approve(id, body, o)),
+        },
+      }),
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Code" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Start code job" })).toBeEnabled());
+    await userEvent.type(screen.getByLabelText("Repository"), REPO);
+    await userEvent.type(screen.getByLabelText("Describe the code task"), "nowrite now");
+    await userEvent.click(screen.getByLabelText(/I trust this repository/));
+    await userEvent.click(screen.getByRole("button", { name: "Start code job" }));
+    const card = await screen.findByRole("article", { name: "Code job" });
+    await userEvent.click(await within(card).findByRole("button", { name: "Open pull request" }));
+    const group = await within(card).findByRole("group", { name: "Choose the GitHub account" });
+    expect(await within(group).findByText("srai54")).toBeInTheDocument();
+    expect(within(group).getByRole("button", { name: "Use shr1-live" })).toBeInTheDocument();
+    expect(within(group).getByRole("button", { name: /Open it from my fork \(srai54\)/ })).toBeInTheDocument();
+    await userEvent.click(within(group).getByRole("button", { name: "Use shr1-live" }));
+    await waitFor(() => expect(switched).toEqual(["shr1-live"]));
+  });
+});

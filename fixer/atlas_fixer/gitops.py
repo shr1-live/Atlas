@@ -152,3 +152,30 @@ def tasks_md_update(root: Path, task: str, ref: str, pr_url: str | None) -> bool
     with open(f, "w", encoding="utf-8", newline="") as fh:
         fh.write(text + sep + f"- [x] {line}{suffix}{eol}")
     return True
+
+
+_LOGIN_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
+
+
+def gh_accounts(cwd: Path, home: Path) -> list[str]:
+    """GitHub accounts signed in to the gh CLI on this laptop (logins only; no tokens are read or returned)."""
+    try:
+        out = gh(["auth", "status"], cwd, home, timeout=20)
+    except GitError as e:      # gh exits non-zero when any account has a problem; its text still lists the accounts
+        out = e.message
+    return sorted({m for m in re.findall(r"account (\S+)", out) if _LOGIN_RE.match(m)})
+
+
+def gh_active_login(cwd: Path, home: Path) -> str | None:
+    try:
+        login = gh(["api", "user", "-q", ".login"], cwd, home, timeout=20).strip()
+    except GitError:
+        return None
+    return login if _LOGIN_RE.match(login) else None
+
+
+def gh_switch(login: str, cwd: Path, home: Path) -> None:
+    """Make an already signed-in account the active one. Never signs in or out."""
+    if not _LOGIN_RE.match(login) or login not in gh_accounts(cwd, home):
+        raise GitError("unknown_account", "that GitHub account is not signed in on this laptop")
+    gh(["auth", "switch", "--hostname", "github.com", "--user", login], cwd, home, timeout=20)

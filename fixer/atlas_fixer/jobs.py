@@ -66,9 +66,11 @@ def _scrub(v):
 
 
 PATCH_CAP = 400_000
+# A task that says it must not change files only wants an answer (a report): that answer is the result, not a failure.
+_READ_ONLY_TASK = re.compile(r"(?i)\b(do not|don't|dont|without)\s+(change|changing|modify|modifying|edit|editing|touch|write|writing)\b|\bread[- ]only\b|\bno changes\b")
 MAX_FILES = 200
 TAIL_TOKENS = 200
-_CAPS = {"text": 2000, "patch": PATCH_CAP, "output_tail": 4000, "message": 1000, "summary": 2000, "command": 300, "path": 300}
+_CAPS = {"text": 2000, "patch": PATCH_CAP, "output_tail": 4000, "message": 1000, "summary": 20000, "command": 300, "path": 300}
 
 
 class Job:
@@ -252,7 +254,8 @@ class JobManager:
             return [self.ollama]
         if choice == "claude":
             return [self.claude]
-        return [self.ollama, self.claude]
+        # Auto: Claude first (fast and reliable on code), the laptop model only if Claude is unavailable or did not pass.
+        return [self.claude, self.ollama]
 
     def _sanitize(self, job: Job) -> None:
         """The engine or the tests may have planted hooks or edited .git/config: undo that before any later git command."""
@@ -286,6 +289,7 @@ class JobManager:
         engines = self._pick_engines(job.spec["engine"])
         feedback, fails, ok = None, 0, False
         budget_hit = ""
+        report_only = False
         job.step("edit", "running")
         queue_engines = list(engines)
         while queue_engines and not ok and time.monotonic() < deadline:
@@ -314,6 +318,9 @@ class JobManager:
                 self._sanitize(job)
                 engine_ok = True
                 job.files = self._changed_files(job)
+                if not job.files and job.summary.strip() and _READ_ONLY_TASK.search(job.spec["task"]):
+                    report_only = True      # the task asked for no changes: the engine's answer IS the result
+                    break
                 if not job.files:
                     feedback = "No files were changed yet. Make the change with write_file."
                     fails += 1
@@ -327,7 +334,7 @@ class JobManager:
                     break
                 feedback = res["output_tail"]
                 fails += 1
-            if ok:
+            if ok or report_only:
                 break
             queue_engines.pop(0)
             if queue_engines:
@@ -335,6 +342,14 @@ class JobManager:
             elif engine_ok:
                 break
         job.step("edit", "done")
+        if report_only:
+            for st in ("test", "review"):
+                job.step(st, "done")
+            job.result = {"branch": "", "pr_url": None, "task_updated": False, "summary": job.summary, "report_only": True}
+            job.cleanup()
+            job.emit("done", {**job.result})
+            job.status = "done"
+            return
         # review
         job.step("review", "running")
         job.files = self._changed_files(job)
@@ -404,7 +419,7 @@ class JobManager:
         return gitops.git(["diff", "--cached", "--no-color"], job.repo_dir, job.home, keep=2_000_000)
 
     # ---- approve
-    def approve(self, job: Job, open_pr: bool, update_task: bool, confirm_risky: bool = False) -> None:
+    def approve(self, job: Job, open_pr: bool, update_task: bool, confirm_risky: bool = False, allow_fork: bool = False) -> None:
         with job.lock:   # two parallel approves push once
             if job.status != "awaiting_approval":
                 raise ValidationError("bad_state", "job is not awaiting approval")
@@ -419,9 +434,9 @@ class JobManager:
                 raise ValidationError("no_remote", "the repository has no GitHub origin to push to")
             job.slug = slug
             job.status = "approving"
-        threading.Thread(target=self._approve_run, args=(job, open_pr, update_task), daemon=True).start()
+        threading.Thread(target=self._approve_run, args=(job, open_pr, update_task, allow_fork), daemon=True).start()
 
-    def _approve_run(self, job: Job, open_pr: bool, update_task: bool) -> None:
+    def _approve_run(self, job: Job, open_pr: bool, update_task: bool, allow_fork: bool = False) -> None:
         keep = False
         try:
             assert_pushable(job.branch)
@@ -441,7 +456,13 @@ class JobManager:
             head = job.branch
             perm = gitops.gh(["repo", "view", slug, "--json", "viewerPermission", "-q", ".viewerPermission"], repo, home).strip()
             if perm not in ("ADMIN", "MAINTAIN", "WRITE"):
-                gitops.gh(["repo", "fork", slug, "--clone=false", "--remote=false"], repo, home)
+                if not allow_fork:
+                    active = gitops.gh_active_login(repo, home) or "an account"
+                    raise gitops.GitError("no_write_access",
+                                          f"GitHub is signed in as {active}, which cannot push to {slug}. Switch to an account with "
+                                          f"write access (the owner is {slug.split('/')[0]}), or open the pull request from your own fork.")
+                # gh refuses --remote together with a repository argument, so only --clone=false is passed
+                gitops.gh(["repo", "fork", slug, "--clone=false"], repo, home)
                 login = gitops.gh(["api", "user", "-q", ".login"], repo, home).strip()
                 head = f"{login}:{job.branch}"
             gitops.git_push(slug, job.branch, repo, home, login)
@@ -470,7 +491,7 @@ class JobManager:
         except gitops.GitError as e:
             # a transient failure must not lose the work: keep the workspace and branch, let the user retry
             keep = True
-            job.emit("approve_failed", {"message": e.message})
+            job.emit("approve_failed", {"message": e.message, "code": e.code})
             job.status = "awaiting_approval"
         except ValidationError as e:
             job.cleanup()

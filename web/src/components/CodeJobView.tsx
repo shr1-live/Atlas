@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useApp } from "../context";
 import { approveCodeJob, retryCodeJob, STEP_ORDER, stopCodeJob, useCodeJob, type CodeJob } from "../lib/codeJobs";
 import { isHttps } from "../lib/localAgent";
-import type { LocalStepName } from "../api";
+import type { GithubStatus, LocalStepName } from "../api";
 import { IconCheckSmall, IconClose, IconInfo, IconSpinner, IconStop } from "./Icons";
 import { LiveSpeed } from "./Speed";
 
@@ -51,6 +51,62 @@ function actionWord(action: string, now: boolean): string {
   return now ? "Working on" : "Worked on";
 }
 
+/** Shown when GitHub refuses the push: which account is signed in, a way to switch, or to use your own fork. */
+function AccountChoice({ jobId, repo, onRetry }: { jobId: string; repo: string; onRetry: (allowFork: boolean) => void }) {
+  const { api } = useApp();
+  const [st, setSt] = useState<GithubStatus | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let live = true;
+    api.local?.githubStatus(repo).then((s) => live && setSt(s), () => live && setErr("Could not read the GitHub accounts on this laptop."));
+    return () => {
+      live = false;
+    };
+  }, [api, repo]);
+  async function useAccount(login: string) {
+    setBusy(true);
+    setErr(null);
+    try {
+      await api.local?.githubSwitch(login);
+      onRetry(false);
+    } catch {
+      setErr("Could not switch to that account.");
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="job-warn" role="group" aria-label="Choose the GitHub account" data-job={jobId}>
+      <p>
+        {st?.active ? (
+          <>
+            This laptop is signed in to GitHub as <strong>{st.active}</strong>, which cannot push to <code>{st.repo ?? repo}</code>
+            {st.owner ? <> (owned by <strong>{st.owner}</strong>)</> : null}.
+          </>
+        ) : (
+          "Choose which GitHub account opens the pull request."
+        )}
+      </p>
+      <div className="job-actions">
+        {(st?.accounts ?? []).filter((a) => a !== st?.active).map((a) => (
+          <button key={a} type="button" className="btn btn-primary" disabled={busy} onClick={() => void useAccount(a)}>
+            Use {a}
+          </button>
+        ))}
+        <button type="button" className="btn" disabled={busy} onClick={() => onRetry(true)}>
+          Open it from my fork{st?.active ? ` (${st.active})` : ""}
+        </button>
+      </div>
+      {st && st.accounts.length < 2 && (
+        <p className="muted small">
+          Only one account is signed in here. To add the owner, run <code>gh auth login</code> in a terminal as {st.owner ?? "the owner"}, then come back.
+        </p>
+      )}
+      {err && <p className="field-error" role="alert">{err}</p>}
+    </div>
+  );
+}
+
 const lineClass = (l: string) =>
   l.startsWith("+++") || l.startsWith("---") ? "diff-meta" : l.startsWith("+") ? "diff-add" : l.startsWith("-") ? "diff-del" : l.startsWith("@@") ? "diff-hunk" : "";
 
@@ -75,6 +131,14 @@ export function CodeJobView({ jobId }: { jobId: string }) {
         {announce(j)}
       </p>
 
+      <details className="job-steps-wrap">
+        <summary className="job-status-line">
+          {busy ? <IconSpinner size={14} /> : null}
+          <span>{busy ? (j.current ? PHASE[j.current] : "Starting") : announce(j)}</span>
+          <span className="job-status-count muted small">
+            step {Math.max(1, STEP_ORDER.filter((x) => j.steps[x] === "done").length + (busy ? 1 : 0))} of {STEP_ORDER.length}
+          </span>
+        </summary>
       <ol className="job-steps" aria-label="Steps">
         {STEP_ORDER.map((s) => {
           const st = j.steps[s];
@@ -89,6 +153,7 @@ export function CodeJobView({ jobId }: { jobId: string }) {
           );
         })}
       </ol>
+      </details>
 
       {busy && j.activity.length > 0 && (
         <ul className="job-activity" aria-label="What Atlas Fixer did">
@@ -187,6 +252,9 @@ export function CodeJobView({ jobId }: { jobId: string }) {
               </label>
             </div>
           )}
+          {j.error?.code === "no_write_access" && (
+            <AccountChoice jobId={j.id} repo={j.repo} onRetry={(fork) => void approveCodeJob(api, j.id, true, j.approval!.riskyFiles.length > 0 && reviewed, fork)} />
+          )}
           <div className="job-actions">
             <button
               type="button"
@@ -211,8 +279,8 @@ export function CodeJobView({ jobId }: { jobId: string }) {
 
       {j.status === "done" && j.result && (
         <div className="job-done">
-          <p>{j.result.summary}</p>
-          {isHttps(j.result.pr_url) ? (
+          {j.result.branch ? <p>{j.result.summary}</p> : <div className="job-report" aria-label="Report">{j.result.summary}</div>}
+          {!j.result.branch ? null : isHttps(j.result.pr_url) ? (
             <p>
               <a href={j.result.pr_url} target="_blank" rel="noopener noreferrer">
                 Open the pull request
