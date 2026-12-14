@@ -4,7 +4,7 @@ import type { Me } from "../api";
 import { useChats } from "../chat";
 import type { LocalHealth } from "../api";
 import { TOKEN_REFUSED } from "../lib/useLocalAgent";
-import { clearLocalConfig, LOCAL_DEFAULT_URL, normalizeLocalUrl, savedLocalToken, savedLocalUrl, saveLocalConfig } from "../lib/localAgent";
+import { clearLocalConfig, LOCAL_DEFAULT_URL, normalizeLocalUrl, pairUrl, savedLocalToken, savedLocalUrl, saveLocalConfig } from "../lib/localAgent";
 import { motionOn, notifyOn, notifySupported, setMotion, setNotify, setSync, syncOn } from "../lib/prefs";
 
 export type ThemeChoice = "system" | "light" | "dark";
@@ -83,7 +83,7 @@ export function SettingsDialog({
     e?.preventDefault();
     const url = normalizeLocalUrl(lUrl);
     if (!url) return setLMsg({ kind: "error", text: LOCAL_BAD });
-    if (!lToken.trim()) return setLMsg({ kind: "error", text: "Paste the token that Atlas Fixer printed when it started." });
+    if (!lToken.trim()) return setLMsg({ kind: "error", text: "Paste the token from Atlas Fixer (or use Connect this laptop)." });
     saveLocalConfig(url, lToken.trim());
     setLUrl(url);
     setLMsg({ kind: "ok", text: "Saved. The token stays in this browser tab and is never sent to Atlas." });
@@ -91,7 +91,7 @@ export function SettingsDialog({
   async function testLocal() {
     const url = normalizeLocalUrl(lUrl);
     if (!url) return setLMsg({ kind: "error", text: LOCAL_BAD });
-    if (!lToken.trim()) return setLMsg({ kind: "error", text: "Paste the token that Atlas Fixer printed when it started, then test again." });
+    if (!lToken.trim()) return setLMsg({ kind: "error", text: "Paste the token from Atlas Fixer (or use Connect this laptop), then test again." });
     setLMsg(null);
     setLTest({ state: "testing" });
     try {
@@ -384,6 +384,15 @@ export function SettingsDialog({
                   Atlas Fixer is a small program on your own laptop that changes code for you in Code mode. It is not part of
                   Atlas and it is not your Atlas login. Its address must be on this computer. The token stays in this browser
                   tab and is never sent to Atlas.
+                </p>
+                <div className="job-actions">
+                  <a className="btn btn-primary" href={pairUrl()}>
+                    Connect this laptop
+                  </a>
+                </div>
+                <p className="set-hint">
+                  Click it while Atlas Fixer is running. It brings you straight back here, connected, with nothing to copy. Or
+                  fill in the address and token yourself below.
                 </p>
                 <div className="row row-wide">
                   <div className="field">

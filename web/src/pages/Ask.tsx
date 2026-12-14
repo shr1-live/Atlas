@@ -303,6 +303,9 @@ export function Ask() {
   const [issueNo, setIssueNo] = useState("");
   const [llm, setLlm] = useState<LlmStatus | null>(null);
   const [trust, setTrust] = useState(false);
+  // After the first send the repository, engine and trust box fold into one line; trust is remembered for that repository only.
+  const [setupOpen, setSetupOpen] = useState(true);
+  const [trustedRepo, setTrustedRepo] = useState("");
   const [provider, setProviderState] = useState<Choice>(() => readProvider() as Choice);
   const setProvider = (p: Choice) => {
     setProviderState(p);
@@ -603,11 +606,13 @@ export function Ask() {
     const clean = normalizeRepo(repo);
     if (!clean) return setQError("Enter the repository as https://github.com/owner/name.");
     if (agent.state !== "ok") return setQError("Atlas Fixer is not ready. See the message above the box.");
-    if (!trust) return setQError("Tick the box to say you trust this repository. Atlas Fixer runs its tests on this laptop.");
+    if (!trust && trustedRepo !== clean) return setQError("Tick the box to say you trust this repository. Atlas Fixer runs its tests on this laptop.");
     if (taskKind === "github_issue" && !/^\d{1,9}$/.test(issueNo.trim())) return setQError("Enter the issue number, for example 42.");
     setQError(null);
     setQ("");
     setTrust(false);
+    setTrustedRepo(clean);
+    setSetupOpen(false);
     const store = live.current.chats;
     const chatId = store.currentId ?? store.startChat("Code job", false);
     const itemId = newId();
@@ -910,6 +915,16 @@ export function Ask() {
                     Checking Atlas Fixer…
                   </p>
                 )}
+                {!setupOpen ? (
+                  <p className="code-note" role="status">
+                    {normalizeRepo(repo) ?? repo} · {engine === "ollama" ? "Laptop (Ollama)" : engine === "claude" ? "Claude" : "Automatic"}
+                    {trustedRepo === normalizeRepo(repo) ? " · trusted" : ""}{" "}
+                    <button type="button" className="link-btn" onClick={() => setSetupOpen(true)}>
+                      Change
+                    </button>
+                  </p>
+                ) : (
+                  <>
                 <div className="code-fields">
                   <div className="field">
                     <label htmlFor="code-repo">Repository</label>
@@ -968,6 +983,8 @@ export function Ask() {
                     Running a project's tests runs its code, so only tick this for a repository you know is safe.
                   </p>
                 </div>
+                  </>
+                )}
               </>
             )}
             <label htmlFor="ask-input" className="sr-only">

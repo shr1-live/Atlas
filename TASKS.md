@@ -149,3 +149,4 @@ Open:
 - [ ] U-209 [claude] Saved default repository in Settings; read a GitHub issue by number into the task | check: `@atlas` pre-fills the Atlas repo
 - [ ] U-210 [claude] Teams and Slack bot that calls the Fixer's `POST /v1/jobs` | needs: U-203, U-208 | check: a message in Teams starts a job
 - [ ] U-211 [claude] Local sign-in mode so document Q&A works fully offline on the laptop | check: ask a question with the network off
+- [x] U-212 [claude] One-click connect to Atlas Fixer: /pair redirect with token in the fragment, Connect this laptop button, start-with-Windows installer | check: fixer test_server pair test, web pairing.test.ts; owner: run scripts/install-local.ps1 once, click Connect this laptop

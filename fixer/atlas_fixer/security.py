@@ -117,7 +117,9 @@ def is_risky_path(rel: str) -> bool:
 
 def is_artifact_path(rel: str) -> bool:
     parts = rel.replace("\\", "/").split("/")
-    return any(p in _ARTIFACT_DIRS for p in parts) or parts[-1].lower().endswith(".pyc")
+    # A folder literally named like %SystemDrive% appears when a Windows program expands a variable that was missing
+    # from the reduced environment: never part of the user's change.
+    return any(p in _ARTIFACT_DIRS or re.fullmatch(r"%[A-Za-z_()0-9]+%", p) for p in parts) or parts[-1].lower().endswith(".pyc")
 
 
 def trusted_owners(value: str | None) -> set[str]:
@@ -177,7 +179,9 @@ def cap(text: str, limit: int) -> str:
 
 def clean_env(extra: dict[str, str] | None = None, home: str | None = None) -> dict[str, str]:
     """Minimal environment for repo tests and git: no tokens, no user secrets."""
-    keep = ["PATH", "SYSTEMROOT", "SystemRoot", "COMSPEC", "PATHEXT", "WINDIR", "TEMP", "TMP", "TMPDIR", "LANG", "LC_ALL"]
+    keep = ["PATH", "SYSTEMROOT", "SystemRoot", "COMSPEC", "PATHEXT", "WINDIR", "TEMP", "TMP", "TMPDIR", "LANG", "LC_ALL",
+            "SystemDrive", "ProgramData", "ALLUSERSPROFILE", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432",
+            "PUBLIC", "OS", "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS"]
     env = {k: os.environ[k] for k in keep if k in os.environ}
     if home:
         env.update(HOME=home, USERPROFILE=home)
