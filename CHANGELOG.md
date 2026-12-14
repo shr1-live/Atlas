@@ -3,6 +3,14 @@
 Versions follow `vMAJOR.MINOR.PATCH`. Below `v1.0.0` means working but not finished.
 Each version is a git tag on `main`: https://github.com/shr1-live/Atlas/tags
 
+## Unreleased (pull request from `wave/week5-capstone` into `develop01`)
+- Long documents: PDFs are read page by page; each source can show "page N"; chunks overlap by about 60 characters; PDF limit 10 MB; a document may have up to 600 passages (about 80 pages) and larger ones get a clear message. At most 2 documents are indexed at once.
+- Admin: new "AI quality" page (answers, refusals by reason, answer speed, model use, flagged documents) from `GET /v1/admin/stats`. The new table `ai.request_log` holds no question, answer, file name or user id.
+- Admin: "Export CSV" on the Audit log (`GET /api/v1/audit/export`); formula-looking cells are neutralised; the export is itself audited.
+- Sign-in: a magic link no longer creates an account for an address that was not invited; real mail faults are shown.
+- Docs: capstone brief, handover guide, third-party notices, Week 5 hardening evidence.
+- **Deploy order:** run `001_ai_schema.sql` then `002_ai_service_role.sql` on Supabase first. The AI service now refuses to start without the new column and table.
+
 ## Unreleased (pull request from `wave/ask-any-document` into `develop01`)
 - Ask about any document, not only leave. "What is this document about?" and "Summarise ..." now give a short summary with sources instead of "Not in your documents".
 - After you upload a document in a chat, the next questions in that chat use that document. A new "Search in" box under the question picks all documents or one.

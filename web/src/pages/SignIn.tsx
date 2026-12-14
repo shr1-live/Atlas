@@ -54,12 +54,8 @@ export function SignIn({
         setSent(true);
       }
     } catch (err) {
-      // A magic link must not tell whether an address is invited (A-093): a refusal for an unknown address looks like success.
-      // Rate limit, network and set-up problems say nothing about the address, so they still show.
-      if (mode === "magic" && err instanceof AuthFailure && (err.kind === "invalid" || err.kind === "other")) {
-        setSent(true);
-        return;
-      }
+      // The auth client already turns the "address is not invited" refusal into success (A-093), so anything that
+      // reaches here is a real problem and is shown.
       setError(err instanceof AuthFailure ? err.message : "Sign-in failed. Try again.");
     } finally {
       setBusy(false);

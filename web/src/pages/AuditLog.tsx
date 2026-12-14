@@ -129,7 +129,8 @@ export function AuditLog() {
         a.click();
         a.remove();
       } finally {
-        URL.revokeObjectURL(url);
+        // Not at once: some browsers cancel the download if the address is revoked in the same tick.
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
       }
       setExportMsg(
         file.truncated

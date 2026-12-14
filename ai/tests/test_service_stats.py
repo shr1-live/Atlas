@@ -243,3 +243,28 @@ def test_model_timeout_falls_back_to_the_extractive_answer():
     b = e.ask(LEAVE_Q).json()
     assert b["refused"] is False and b["generator"] == "extractive" and b["fallback_reason"] == "timeout"
     assert stats(e).json()["model_use"]["calls_today"] == 1
+
+
+# ---------- W5C-7 review fixes ----------
+def test_anonymous_oversize_and_throttled_calls_are_not_logged(env):
+    """A client with no valid token must not be able to grow the log (413 and 400 happen before sign-in)."""
+    for _ in range(5):
+        env.client.post("/v1/ask", content=b"x", headers={"content-length": "99999999"})
+        env.client.post("/v1/ask", json={"question": "hi"}, headers={"authorization": "Bearer not-a-token"})
+    b = stats(env).json()
+    assert b["totals"]["ask"] == 0 and b["errors"] == 0
+
+
+@pytest.mark.parametrize("days", [1, 30])
+def test_stats_days_edges_are_accepted(env, days):
+    assert stats(env, days).status_code == 200
+
+
+@pytest.mark.parametrize("days", ["abc", ""])
+def test_stats_days_junk_is_422(env, days):
+    assert env.client.get(f"/v1/admin/stats?days={days}", headers=env.h("u-admin")).status_code == 422
+
+
+def test_document_counts_come_from_count_docs_not_a_full_listing(env, monkeypatch):
+    monkeypatch.setattr(env.store, "list_all", lambda: (_ for _ in ()).throw(AssertionError("list_all must not be used")))
+    assert stats(env).json()["documents"]["total"] >= 0

@@ -34,7 +34,7 @@ describe("Audit log CSV export (A-097)", () => {
     expect(create).toHaveBeenCalledTimes(1);
     const blob = create.mock.calls[0][0] as Blob;
     expect(await readBlob(blob)).toMatch(/^time_utc,actor,action,object_type,object_id,request_id\r\n/);
-    expect(revoke).toHaveBeenCalledWith("blob:atlas-test-1");
+    await waitFor(() => expect(revoke).toHaveBeenCalledWith("blob:atlas-test-1"), { timeout: 3000 });
     expect(screen.getByRole("button", { name: "Export CSV" })).toBeEnabled();
   });
 

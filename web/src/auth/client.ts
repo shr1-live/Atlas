@@ -73,7 +73,15 @@ export function createSupabaseAuth(url: string | undefined, anonKey: string | un
         // An uninvited address must never get an account from the sign-in page (A-093). Do not remove.
         options: { shouldCreateUser: false, emailRedirectTo: window.location.origin + path },
       });
-      if (error) throw toFailure(error);
+      if (error) {
+        // Only Supabase's "signups not allowed" refusal (an address that is not invited) looks like success, so the page
+        // never tells who is invited (A-093). Any other fault (mail sending, redirect, rate limit) is still shown.
+        const e = error as { status?: number; code?: string; message?: string };
+        const unknownAddress = e.code === "otp_disabled" || e.code === "signup_disabled" ||
+          (e.status === 422 && /signups? not allowed/i.test(e.message ?? ""));
+        if (unknownAddress) return;
+        throw toFailure(error);
+      }
     },
     signOut: async () => {
       await sb.auth.signOut();

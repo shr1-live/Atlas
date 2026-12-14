@@ -30,7 +30,7 @@ To run the tests also install `ai/requirements-test.txt` (pytest and `pgserver`,
 | `ATLAS_DAILY_MODEL_ANSWERS` | `3` | Daily cap for model answers. |
 | `ATLAS_MAX_PDF_BYTES` | `10000000` | Largest PDF upload (other files stay at 2 MB). The body cap follows it. |
 | `ATLAS_MAX_CHARS` | `2000000` | Most clean text per document. |
-| `ATLAS_MAX_CHUNKS` | `3000` | Most passages per document; more is a 413 `too_many_chunks`. |
+| `ATLAS_MAX_CHUNKS` | `600` | Most passages per document; more is a 413 `too_many_chunks`. |
 | `ATLAS_CHUNK_OVERLAP` | `60` | Characters repeated at the start of the next passage. |
 | `ATLAS_EMBED_BATCH` | `32` | Passages embedded and inserted per batch (Postgres store). |
 | `ATLAS_AGENT_MAX_STEPS` | `6` | Agent step limit. Whole number from 1 to 20. Read by `agent_config_from_env()` in `ai/atlas_ai/agent/agent.py` (not by `config.py`). A bad value uses 6 and logs one warning. |

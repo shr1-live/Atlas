@@ -155,8 +155,8 @@ class _Middleware:
         """One ai.request_log row for the four counted routes. Never raises, never holds text."""
         try:
             kind = kind_of(scope["method"], scope["path"])
-            if kind is None or status == 401:   # 401: not signed in, so not a real use (and cheap to flood)
-                return
+            if kind is None or not state.get("log", {}).get("user_id"):
+                return   # only a signed-in caller is a real use; anonymous 400/401/413/429 would be cheap to flood
             extra = state.get("log", {})
             outcome = "error" if status >= 400 or status == 0 else (extra.get("outcome") or "ok")
             reason = extra.get("error_code") if outcome == "error" else extra.get("reason")
@@ -265,6 +265,9 @@ def create_app(svc: Services) -> FastAPI:
             if last:
                 return last[:64]
         return request.client.host if request.client else "unknown"
+
+    # At most a few documents are indexed at once: embedding is slow on a free CPU and each one holds a worker thread.
+    ingest_gate = threading.BoundedSemaphore(s.max_parallel_ingests)
 
     def caller_of(request: Request) -> Caller:
         ip = client_ip(request)
@@ -473,6 +476,15 @@ def create_app(svc: Services) -> FastAPI:
                 raise ApiError(409, "duplicate_document", "This file is already uploaded.")
 
         def work():  # blocking: worker subprocess, regex scan, store write
+            if not ingest_gate.acquire(blocking=False):
+                raise ApiError(429, "busy", "Atlas is indexing other documents. Try again in a minute.",
+                               headers={"Retry-After": "30"})
+            try:
+                return _index()
+            finally:
+                ingest_gate.release()
+
+        def _index():
             pages = extract_pages(filename, data, s)
             reasons = scan(title + "\n" + join_pages(pages))   # the whole text, before chunking: a phrase over a page break is seen
             status = "flagged" if reasons else "ready"
@@ -548,8 +560,8 @@ def create_app(svc: Services) -> FastAPI:
             raise ApiError(422, "validation_error", "days must be from 1 to 30.")
         limited(c, "admin_stats", s.documents_per_minute)
         out = svc.stats_log.summary(days)
-        docs = svc.store.list_all()
-        out["documents"] = {"total": len(docs), "flagged": sum(1 for d in docs if d.status == "flagged")}
+        total, flagged = svc.store.count_docs()   # two numbers from SQL, not every document and chunk
+        out["documents"] = {"total": total, "flagged": flagged}
         out["model_use"] = {"calls_today": out.pop("model_calls_today"),
                             "daily_cap_per_user": s.daily_model_answers,
                             "model_enabled": svc.model is not None}

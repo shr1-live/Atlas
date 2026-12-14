@@ -9,8 +9,8 @@ using Microsoft.EntityFrameworkCore;
 namespace Atlas.Api.Endpoints;
 
 /// <summary>
-/// Audit CSV export (A-097). Admin only, org scoped like the list. Columns are fixed and hold no secret and no free text
-/// (no before/after, no IP hash, no leave reasons). Cells that a spreadsheet could run as a formula are neutralised.
+/// Audit CSV export (A-097). Admin only, org scoped like the list. Columns are fixed and hold no secret (no before/after,
+/// no IP hash, no leave reasons). The actor column is a person's display name, which a user can choose, so it is treated as untrusted. Cells that a spreadsheet could run as a formula are neutralised.
 /// </summary>
 public static class AuditExport
 {
@@ -26,11 +26,15 @@ public static class AuditExport
         if (string.IsNullOrEmpty(raw)) return "";
         var s = raw.Replace("\0", "");
         if (s.Length == 0) return "";
-        var risky = s[0] is '=' or '+' or '-' or '@' or '\t' or '\r';
+        var first = s.TrimStart(' ');   // a leading space does not make a formula safe in every spreadsheet
+        var risky = first.Length > 0 && first[0] is '=' or '+' or '-' or '@' or '\t' or '\r';
         s = s.Replace("\r\n", "\n").Replace('\r', '\n');
         if (risky) s = "'" + s;
         return s.AsSpan().IndexOfAny(",\"\n") >= 0 || risky ? "\"" + s.Replace("\"", "\"\"") + "\"" : s;
     }
+
+    /// <summary>A filter value kept in the audit details: at most 128 characters, so one call cannot bloat the log.</summary>
+    private static string? Clip(string? v) => v is { Length: > 128 } ? v[..128] : v;
 
     public static string Line(params string?[] cells) => string.Join(",", cells.Select(Cell)) + "\r\n";
 
@@ -61,7 +65,7 @@ public static class AuditExport
         // The export is itself audited: the count and the filter, never the data. Written after the read, so it is not in its own file.
         var now = clock.GetUtcNow();
         AdminEndpoints.Audit(db, ctx, clock, u.OrgId, u.Id, "audit.export", "audit_log", "export", null,
-            new { rows = rows.Count, truncated, filter = new { entity_type, entity_id } });
+            new { rows = rows.Count, truncated, filter = new { entity_type = Clip(entity_type), entity_id = Clip(entity_id) } });
         await db.SaveChangesAsync(ct);
 
         ctx.Response.Headers.CacheControl = "no-store";

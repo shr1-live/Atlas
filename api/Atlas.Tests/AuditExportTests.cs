@@ -106,6 +106,7 @@ public class AuditExportTests(AtlasFactory f) : IClassFixture<AtlasFactory>
     }
 
     [Theory]
+    [InlineData(" =1", "\"' =1\"")]
     [InlineData("=1", "\"'=1\"")]
     [InlineData("+a", "\"'+a\"")]
     [InlineData("-a", "\"'-a\"")]

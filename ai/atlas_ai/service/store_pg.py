@@ -73,7 +73,10 @@ def schema_ready(url: str) -> bool:
     import psycopg
     with psycopg.connect(url, autocommit=True) as c:
         row = c.execute("select to_regclass('ai.documents') is not null and to_regclass('ai.chunks') is not null "
-                        "and to_regclass('ai.daily_counters') is not null").fetchone()
+                        "and to_regclass('ai.daily_counters') is not null "
+                        "and to_regclass('ai.request_log') is not null "
+                        "and exists (select 1 from information_schema.columns "
+                        "where table_schema = 'ai' and table_name = 'chunks' and column_name = 'page')").fetchone()
         return bool(row and row[0])
 
 
@@ -87,7 +90,7 @@ def make_pool(url: str, apply: bool | None = None):
     if apply:
         apply_schema(url)
     elif not schema_ready(url):
-        raise RuntimeError("The ai schema is missing. The database owner must run ai/atlas_ai/service/sql/001_ai_schema.sql once "
+        raise RuntimeError("The ai schema is missing. The database owner must run ai/atlas_ai/service/sql/001_ai_schema.sql and 002_ai_service_role.sql once "
                            "(ai/README.md, Database set-up), or set ATLAS_APPLY_SCHEMA=1 on a local scratch database.")
     # check: a connection that the pooler or the server closed is replaced before it is handed out.
     # prepare_threshold=None: no server-side prepared statements (Supabase's transaction pooler does not support them).
@@ -195,6 +198,11 @@ class PgStore:
         with self.pool.connection() as c:
             recs = self._records(c, "id = %s", (doc_id,))
         return recs[0] if recs else None
+
+    def count_docs(self) -> tuple[int, int]:
+        with self.pool.connection() as c:
+            row = c.execute("select count(*), count(*) filter (where status = 'flagged') from ai.documents").fetchone()
+        return int(row[0]), int(row[1])
 
     def list_all(self) -> list[DocRecord]:
         with self.pool.connection() as c:

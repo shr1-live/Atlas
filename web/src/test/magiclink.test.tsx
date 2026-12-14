@@ -47,12 +47,27 @@ describe("magic link (A-093)", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it.each(["other", "invalid"] as const)("shows the same neutral message when Supabase refuses an unknown address (%s)", async (kind) => {
-    await send({ ...createMockAuth(), sendMagicLink: vi.fn().mockRejectedValue(new AuthFailure(kind, "Signups not allowed for otp")) });
-    const s = await screen.findByRole("status");
-    expect(s).toHaveTextContent("Check your email. If someone@example.com is invited to Atlas, a sign-in link is on its way.");
-    expect(screen.queryByRole("alert")).toBeNull();
-    expect(document.body).not.toHaveTextContent(/not allowed|not invited|no account|not found/i);
+  it.each([
+    [{ status: 422, code: "otp_disabled", message: "Signups not allowed for otp" }],
+    [{ status: 422, message: "Signups not allowed for otp" }],
+    [{ code: "signup_disabled", message: "Signups not allowed for this instance" }],
+  ])("treats Supabase's refusal for an unknown address as success (%j)", async (err) => {
+    signInWithOtp.mockResolvedValue({ error: err });
+    await expect(createSupabaseAuth("https://sb.example.com", "anon-synthetic").sendMagicLink("x@example.com")).resolves.toBeUndefined();
+  });
+
+  it.each([
+    [{ status: 500, message: "Error sending magic link email" }],
+    [{ status: 422, message: "Unable to validate email address: invalid format" }],
+    [{ status: 429, message: "email rate limit exceeded" }],
+  ])("still throws for a real fault, so SMTP or redirect problems are not hidden (%j)", async (err) => {
+    signInWithOtp.mockResolvedValue({ error: err });
+    await expect(createSupabaseAuth("https://sb.example.com", "anon-synthetic").sendMagicLink("x@example.com")).rejects.toBeInstanceOf(AuthFailure);
+  });
+
+  it("shows a real failure on the page", async () => {
+    await send({ ...createMockAuth(), sendMagicLink: vi.fn().mockRejectedValue(new AuthFailure("other", "Sign-in failed. Try again.")) });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Sign-in failed");
   });
 
   it("still shows a real problem such as a network failure", async () => {

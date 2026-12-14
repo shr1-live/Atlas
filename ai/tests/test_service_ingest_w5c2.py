@@ -201,7 +201,7 @@ def test_body_cap_always_covers_the_file_cap_from_env(monkeypatch):
     s = RealSettings.from_env()
     assert s.max_pdf_bytes == 20_000_000 and s.max_body_bytes > s.max_pdf_bytes
     d = RealSettings()
-    assert d.max_pdf_bytes == 10_000_000 and d.max_body_bytes > d.max_pdf_bytes and d.max_chunks == 3000
+    assert d.max_pdf_bytes == 10_000_000 and d.max_body_bytes > d.max_pdf_bytes and d.max_chunks == 600
     monkeypatch.setenv("ATLAS_MAX_CHUNKS", "0")
     with pytest.raises(RuntimeError):
         RealSettings.from_env()
@@ -266,3 +266,71 @@ def test_pg_store_add_embeds_in_batches_and_keeps_pages(monkeypatch):
     assert [len(x[2]) for x in inserts] == [32, 32, 6] and "page" in inserts[0][1]
     rows = [r for x in inserts for r in x[2]]
     assert [r[1] for r in rows] == list(range(1, 71)) and rows[0][5] == 1 and rows[69][5] == 7
+
+
+# ---------- W5C-7 review fixes ----------
+def test_chunk_cap_exact_boundary():
+    """Exactly max_chunks passages is accepted; one more is a 413."""
+    base = replace(S, max_chunk_chars=100, chunk_overlap=0)
+    n = len(chunk_pages([(None, prose(8))], 100, 0))
+    ok = make_env(seed=False, settings=replace(base, max_chunks=n)).upload("a.txt", prose(8).encode())
+    assert ok.status_code == 201, ok.text
+    over = make_env(seed=False, settings=replace(base, max_chunks=n - 1)).upload("a.txt", prose(8).encode())
+    assert over.status_code == 413 and over.json()["error"]["code"] == "too_many_chunks"
+
+
+def test_pdf_with_no_text_is_refused_and_leaves_no_document():
+    e = make_env(seed=False, settings=S)
+    r = e.upload("blank.pdf", make_pdf_pages(["", ""]))
+    assert r.status_code in (422, 415) and r.json()["error"]["code"] in ("document_empty", "document_unreadable")
+    assert e.store.list_all() == []
+
+
+def test_default_limits_are_pinned():
+    d = RealSettings()
+    assert (d.max_pdf_bytes, d.max_file_bytes, d.max_body_bytes, d.max_chars, d.max_chunks) == (
+        10_000_000, 2_000_000, 11_000_000, 2_000_000, 600)
+
+
+def test_real_size_pdf_limit_at_the_default_settings():
+    """9.9 MB of PDF is accepted; 10,000,001 bytes is not (real multipart, default limits, not scaled down)."""
+    e = make_env(seed=False, settings=replace(S, max_pdf_bytes=RealSettings().max_pdf_bytes,
+                                              max_body_bytes=RealSettings().max_body_bytes))
+    base = make_pdf_pages(["One short page of synthetic text."])
+    ok = e.upload("ok.pdf", base + b"\n%" + b"p" * (9_900_000 - len(base) - 2))
+    assert ok.status_code == 201, ok.text
+    big = e.upload("big.pdf", base + b"\n%" + b"p" * (10_000_001 - len(base) - 2))
+    assert big.status_code == 413 and big.json()["error"]["code"] == "file_too_large"
+
+
+def test_overlap_repeats_the_end_of_the_previous_chunk():
+    numbered = " ".join(f"w{i:04d}" for i in range(600)) + "."
+    chunks = [t for t, _ in chunk_pages([(None, numbered)], 200, 40)]
+    assert len(chunks) > 3
+    for prev, nxt in zip(chunks, chunks[1:]):
+        first_word = nxt.split()[0]
+        assert first_word in prev.split()[-8:], (prev[-60:], nxt[:60])      # distinct words: a coincidence is impossible
+
+
+def test_two_uploads_at_the_same_time_over_the_limit_get_429_busy(monkeypatch):
+    """The ingest gate lets only max_parallel_ingests documents be indexed at once."""
+    import threading
+    e = make_env(seed=False, settings=replace(S, max_parallel_ingests=1))
+    started, release = threading.Event(), threading.Event()
+    real_add = e.store.add
+
+    def slow_add(rec):
+        started.set()
+        release.wait(5)
+        return real_add(rec)
+
+    monkeypatch.setattr(e.store, "add", slow_add)
+    first = {}
+    t = threading.Thread(target=lambda: first.setdefault("r", e.upload("a.txt", prose(5).encode())))
+    t.start()
+    assert started.wait(5)
+    second = e.upload("b.txt", prose(6, "b").encode())
+    release.set()
+    t.join(10)
+    assert second.status_code == 429 and second.json()["error"]["code"] == "busy"
+    assert first["r"].status_code == 201
