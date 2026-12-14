@@ -6,8 +6,15 @@ const LONG: Record<string, string> = { ollama: "Laptop (Ollama)", claude: "Claud
 const whole = (n: number) => Math.round(n);
 
 /** "42 tokens/s · qwen2.5 · Laptop". Nothing at all when the speed is not known. For the eyes only (aria-hidden). */
-export function LiveSpeed({ tokensPerS, model, engine }: { tokensPerS: number | null | undefined; model?: string | null; engine?: string | null }) {
-  if (tokensPerS == null || !Number.isFinite(tokensPerS)) return null;
+export function LiveSpeed({ tokensPerS, model, engine, waiting }: { tokensPerS: number | null | undefined; model?: string | null; engine?: string | null; waiting?: boolean }) {
+  if (tokensPerS == null || !Number.isFinite(tokensPerS)) {
+    if (!waiting) return null;
+    return (
+      <p className="speed-live" role="status">
+        Waiting for the model to start writing. A laptop model can take a minute or two before the first words.
+      </p>
+    );
+  }
   const parts = [`${whole(tokensPerS)} tokens/s`, model, engine ? (ENGINE[engine] ?? engine) : null].filter(Boolean);
   return (
     <p className="speed-live" aria-hidden="true">

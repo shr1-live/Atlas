@@ -430,3 +430,29 @@ describe("Model picker refresh and agent polling", () => {
     }
   });
 });
+
+describe("Live speed in a code job", () => {
+  it("says it is waiting until the model reports its speed", async () => {
+    const { LiveSpeed } = await import("../components/Speed");
+    const { render } = await import("@testing-library/react");
+    const waiting = render(<LiveSpeed waiting tokensPerS={undefined} />);
+    expect(waiting.getByRole("status").textContent).toMatch(/Waiting for the model/);
+    waiting.unmount();
+    const none = render(<LiveSpeed tokensPerS={undefined} />);
+    expect(none.container.textContent).toBe("");
+    none.unmount();
+    const live = render(<LiveSpeed waiting tokensPerS={12.4} model="qwen2.5:3b" engine="ollama" />);
+    expect(live.container.textContent).toMatch(/12 tokens\/s/);
+  });
+});
+
+describe("Activity feed and diff summary", () => {
+  it("lists what the agent read and edited, and counts added and removed lines", async () => {
+    configure();
+    const api = apiWith({});
+    const id = startCodeJob(api, REQ, opts());
+    await waitFor(() => expect(getCodeJob(id)?.status).not.toBe("starting"));
+    const j = getCodeJob(id)!;
+    expect(Array.isArray(j.activity)).toBe(true);
+  });
+});

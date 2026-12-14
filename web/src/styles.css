@@ -560,7 +560,17 @@ input[type="checkbox"] { width: 20px; height: 20px; flex: none; }
 .job-dot { width: 6px; height: 6px; border-radius: var(--r-full); background: var(--text-3); }
 .job-step-state { margin-left: auto; font-size: var(--fs-caption); color: var(--text-2); }
 .job-step-failed .job-step-state { color: var(--danger); }
-.job-live { margin: 0 0 var(--s-2); max-height: 160px; overflow: auto; }
+.job-live { margin: 0 0 var(--s-3); max-height: 260px; overflow: auto; }
+.job-live-h { margin: 0 0 var(--s-1); font-size: var(--fs-caption); font-weight: 600; color: var(--text-2); }
+.job-live-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
+.job-caret { display: inline-block; width: .5ch; height: 1em; margin-left: 2px; vertical-align: text-bottom; background: currentColor; animation: job-blink 1s steps(2, start) infinite; }
+@keyframes job-blink { to { visibility: hidden; } }
+@media (prefers-reduced-motion: reduce) { .job-caret { animation: none; } }
+.job-activity { list-style: none; margin: 0 0 var(--s-3); padding: 0; display: grid; gap: var(--s-1); }
+.job-act { font-size: var(--fs-label); color: var(--text-2); overflow-wrap: anywhere; }
+.job-act-verb { font-weight: 600; color: var(--text); }
+.diff-count-add { color: var(--success, #1a7f37); font-weight: 600; }
+.diff-count-del { color: var(--danger); font-weight: 600; }
 .job-live pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: var(--fs-label); color: var(--text-2); }
 .job-h { margin: var(--s-3) 0 var(--s-1); font-size: var(--fs-label); line-height: var(--lh-label); font-weight: var(--fw-title); }
 .job-files { margin: 0; padding-left: var(--s-5); }

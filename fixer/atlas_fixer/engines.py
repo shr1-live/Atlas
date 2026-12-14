@@ -161,6 +161,7 @@ class OllamaEngine:
                 q.put(("exc", e))
 
         threading.Thread(target=reader, daemon=True).start()
+        pieces, t_first, t_last = 0, 0.0, 0.0   # live speed while the model writes (the exact figure replaces it at the end)
         try:
             while True:
                 if ctx.is_cancelled():
@@ -184,6 +185,14 @@ class OllamaEngine:
                 if msg.get("content"):
                     content += msg["content"]
                     ctx.emit("token", {"text": msg["content"]})
+                    now = time.monotonic()
+                    pieces += 1
+                    if not t_first:
+                        t_first = t_last = now
+                    elif now - t_last >= 1.0 and now > t_first:
+                        t_last = now
+                        ctx.emit("stats", {"tokens": pieces, "tokens_per_s": round(pieces / (now - t_first), 1),
+                                           "engine": "ollama", "model": model})
                 for tc in msg.get("tool_calls") or []:
                     fn = tc.get("function") or {}
                     args = fn.get("arguments") or {}
