@@ -1,7 +1,7 @@
 import { ApiError, isAbort } from "./errors";
 import { readSse } from "./http";
 import { readLocalConfig, normalizeLocalUrl } from "../lib/localAgent";
-import type { LocalAgentApi, LocalCallOptions, LocalHealth, LocalJobEvent, LocalJobInfo } from "./types";
+import type { LocalAgentApi, LocalCallOptions, LocalGenEvent, LocalHealth, LocalJobEvent, LocalJobInfo, OllamaStartResult } from "./types";
 
 const EVENTS = new Set(["step", "token", "stats", "file", "test", "diff", "awaiting_approval", "approve_failed", "done", "error"]);
 
@@ -48,7 +48,17 @@ export function createLocalAgent(fetchImpl?: typeof fetch): LocalAgentApi {
     }
     return res;
   }
+  const GEN = new Set(["token", "stats", "done", "error"]);
   return {
+    generate: async (body, onEvent, o) => {
+      const res = await call("POST", "/v1/generate", o, body, "text/event-stream");
+      if (!res.body) return;
+      await readSse(res.body, ({ event, data }) => {
+        if (!GEN.has(event) || typeof data !== "object" || data === null) return;
+        onEvent({ ...(data as object), type: event } as LocalGenEvent);
+      });
+    },
+    ollamaStart: async (o) => (await (await call("POST", "/v1/ollama/start", o, {})).json()) as OllamaStartResult,
     health: async (o) => (await (await call("GET", "/health", o)).json()) as LocalHealth,
     startJob: async (body, o) => (await (await call("POST", "/v1/jobs", o, body)).json()) as { id: string },
     streamEvents: async (id, onEvent, o) => {

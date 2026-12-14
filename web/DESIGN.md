@@ -112,3 +112,7 @@ Inter, bundled with the app through `@fontsource/inter` (400, 500, 600). No remo
 - Code job card: steps with a word for each state (never only an icon), live model text in graphite, diff lines tinted with `--success-soft` / `--danger-soft` and always keeping the `+` / `-` characters. The approve panel says in one sentence what each button does.
 - Speed: the live line ("42 tokens/s · qwen2.5 · Laptop") is `aria-hidden` and uses `--text-3`; the finished caption uses `--text-2`. No new colours; spinners stop under `prefers-reduced-motion`.
 - Atlas Fixer: address limited to `http://127.0.0.1:PORT` / `http://localhost:PORT`; the token lives in `sessionStorage` only.
+
+## Model menu: laptop model
+
+The "Laptop model (Ollama)" entry comes from the local agent's health, not the hosted status. A disabled entry names what is missing in plain words (local agent, Ollama not installed, not running, no model). When Ollama is installed but not running, a "Start Ollama" link button sits beside the menu and shows "Starting Ollama…" in a polite status line. Streamed laptop text stays grey until it passes the server's checks in the browser; if it fails, the quoted answer is shown with a quiet note.

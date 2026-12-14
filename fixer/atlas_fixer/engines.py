@@ -122,11 +122,17 @@ class OllamaEngine:
         self.model = model
         self.num_ctx = max(1024, int(num_ctx))
 
-    def probe(self) -> dict:
+    def tags(self) -> list[str] | None:
+        """Installed model names, or None when Ollama does not answer."""
         try:
             with _OPENER.open(self.url + "/api/tags", timeout=1.5) as r:
-                models = [m.get("name", "") for m in json.loads(r.read(1_000_000)).get("models", []) if m.get("name")]
+                return [m.get("name", "") for m in json.loads(r.read(1_000_000)).get("models", []) if m.get("name")]
         except Exception:
+            return None
+
+    def probe(self) -> dict:
+        models = self.tags()
+        if models is None:
             return {"id": "ollama", "available": False, "models": [], "model": None}
         chosen = self.model if self.model in models else (models[0] if models else None)
         return {"id": "ollama", "available": bool(models), "models": models, "model": chosen}

@@ -37,7 +37,7 @@ Requirements: `git`; `gh` logged in (`gh auth login`) for approve; `ollama` for 
 
 ## API
 
-`GET /health` -> `{"ok":true,"version":"0.1.0","offline":bool,"engines":[{"id":"ollama","available":bool,"models":[...],"model":str|null},{"id":"claude","available":bool}]}`.
+`GET /health` -> `{"ok":true,"version":"0.1.0","offline":bool,"engines":[{"id":"ollama","available":bool,"installed":bool,"models":[...],"model":str|null},{"id":"claude","available":bool}]}`.
 `offline` is true when a 1.5 s connection to github.com:443 fails. With a valid `X-Atlas-Local-Token` header the answer also has `"token_ok":true` (without it, or with a wrong one, the key is absent).
 
 `POST /v1/jobs` `{"task":str(<=4000),"repo":str,"engine":"ollama"|"claude"|"auto","base_branch":str|null,"task_ref":{"kind":"tasks_md"|"github_issue"|"none","ref":str}|null,"trust_repo":bool}` -> `202 {"id"}`.
@@ -60,6 +60,24 @@ so read it with `fetch` and a stream reader. Events:
 `409 diff_too_large` (diff cut at the cap: review in GitHub, you can only discard), `409 no_remote` (a local folder with no GitHub origin), `409 bad_state`.
 If a push or PR step fails (network, permissions) the job keeps its workspace and branch, emits `approve_failed {message}` and goes back to `awaiting_approval`, so approve can be retried.
 `POST /v1/jobs/{id}/cancel`.
+
+## Laptop answers (the web app's "local model" menu)
+The hosted AI service cannot reach Ollama (it runs on your laptop). So: the hosted service finds the passages with the usual
+access checks (`POST /v1/ask/context`, no model, no daily unit), the browser sends the prompt to this agent, the agent writes
+the answer with Ollama, and the browser checks the citations and numbers against the passages before showing it.
+- `POST /v1/generate` body `{"system":str (max 8000),"prompt":str (max 60000),"max_tokens":int|null (1-4096)}` -> SSE:
+  `token` `{text}`, `stats` `{tokens,tokens_per_s,model}`, `done` `{text,tokens_out,tokens_per_s,model,seconds}`,
+  `error` `{code,message}` (`ollama_unavailable`, `ollama_error`, `timeout`). Errors before the stream: 400 `bad_request`, 413,
+  429 `busy` (more than 2 generations at once). Closing the connection cancels the generation. No tools, no files, the prompt is
+  never logged. Same token, Origin and Host rules as every route; the model and `FIXER_NUM_CTX` are the same as for jobs.
+- `POST /v1/ollama/start` (no body needed) -> `{"available":bool,"models":[str],"started":bool,"hint":str|null}`.
+  Already answering: `started:false`. Otherwise it finds `ollama` on PATH (on Windows also `%LOCALAPPDATA%\Programs\Ollama\ollama.exe`)
+  and starts `ollama serve` detached, then waits up to 20 s for `/api/tags`. Hints: `Ollama is not installed`,
+  `No models installed: run: ollama pull qwen2.5:7b-instruct`, or "did not answer in time". One start attempt per 20 s (429 `rate_limited`).
+- Limits of autostart: the argument list is fixed (`serve`, nothing from the request), there is no shell, and the process gets a
+  minimal environment (PATH, HOME, USERPROFILE, APPDATA, LOCALAPPDATA, SYSTEMROOT; `OLLAMA_HOST` only if `OLLAMA_URL` uses a
+  port other than 11434). It never stops or restarts Ollama. It cannot install Ollama or download models, and it cannot start
+  an Ollama that lives elsewhere (a container, another machine): `OLLAMA_URL` must stay loopback.
 
 ## Engines
 

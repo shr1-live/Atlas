@@ -193,6 +193,16 @@ class AskBody(BaseModel):
     provider: str | None = Field(default=None, max_length=32)
 
 
+class ContextBody(BaseModel):
+    """POST /v1/ask/context: the same question fields as /v1/ask, without a provider (the laptop is the engine)."""
+    question: str = Field(min_length=2, max_length=500)
+    document_id: str | None = Field(default=None, max_length=64)
+
+
+CONTEXT_MAX_CHARS = 4000        # longest laptop answer the browser accepts (about 512 tokens plus margin)
+CONTEXT_GENERATOR = "ollama-local"
+
+
 class LeaveDraftBody(BaseModel):
     # Unknown fields (a role, a user id, a status) are ignored, never used.
     text: str = Field(min_length=2, max_length=500)
@@ -418,6 +428,26 @@ def create_app(svc: Services) -> FastAPI:
         out = pipeline.run(question, c, document, model=model, provider=pid)
         log_answer(request, question, out)
         return out.body(request.state.request_id)
+
+    @app.post("/v1/ask/context")
+    def ask_context(body: ContextBody, request: Request, c: Caller = Depends(caller_of)):
+        """Laptop answers: the same retrieval and refusal rules as /v1/ask, but no model runs here and
+        no daily unit is taken. The reply is the prompt the user's own agent gives its local model; the
+        browser then checks the answer against `passages`."""
+        question, document, _ = ask_prelude(AskBody(question=body.question, document_id=body.document_id), c)
+        ctx = pipeline.context(question, c, document)
+        rid = request.state.request_id
+        out = ctx.get("outcome")
+        if ctx["refused"]:
+            log_answer(request, question, out)
+            request.state.log["generator"] = CONTEXT_GENERATOR
+            return {"request_id": rid, "refused": True, "reason": out.reason, "answer": None,
+                    "sources": [], "generator": None, "cited": 0, "fallback_reason": None}
+        request.state.log.update(
+            outcome="answered", generator=CONTEXT_GENERATOR, hits=ctx["hits"], best_similarity=ctx["best"],
+            question_chars=len(question), cited_document_ids=sorted({x["document_id"] for x in ctx["sources"]}))
+        return {"request_id": rid, "refused": False, "system": ctx["system"], "prompt": ctx["prompt"],
+                "sources": ctx["sources"], "passages": ctx["passages"], "max_chars": CONTEXT_MAX_CHARS}
 
     @app.post("/v1/ask/stream")
     async def ask_stream(body: AskBody, request: Request, c: Caller = Depends(caller_of)):
@@ -708,8 +738,8 @@ def create_app(svc: Services) -> FastAPI:
     @app.post("/v1/feedback", status_code=204)
     def feedback(body: FeedbackBody, c: Caller = Depends(caller_of)):
         limited(c, "feedback", s.feedback_per_minute)
-        if (svc.request_log.find(body.request_id, c.user_id, "/v1/ask") is None
-                and svc.request_log.find(body.request_id, c.user_id, "/v1/ask/stream") is None):
+        if all(svc.request_log.find(body.request_id, c.user_id, r) is None
+               for r in ("/v1/ask", "/v1/ask/stream", "/v1/ask/context")):
             raise ApiError(404, "not_found", "Request not found.")
         svc.feedback.put(c.user_id, body.request_id, body.helpful)
         return Response(status_code=204)

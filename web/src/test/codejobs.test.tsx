@@ -367,7 +367,9 @@ describe("Model picker refresh and agent polling", () => {
     const select = await screen.findByLabelText("Model");
     await waitFor(() => expect(within(select).getAllByRole("option").length).toBe(5));
     expect(within(select).getByRole("option", { name: /Claude - unavailable: not set up on this server/ })).toBeInTheDocument();
-    expect(within(select).getByRole("option", { name: /model not installed/ })).toBeInTheDocument();
+    // The hosted ollama entry is not listed; the laptop entry speaks for the local agent instead.
+    expect(within(select).queryByRole("option", { name: /model not installed/ })).toBeNull();
+    expect(within(select).getByRole("option", { name: /Laptop model \(Ollama\) - unavailable: needs the local agent/ })).toBeDisabled();
     expect(within(select).getByRole("option", { name: /paused, retrying soon/ })).toBeInTheDocument();
     expect(calls).toBe(1);
     act(() => select.focus());

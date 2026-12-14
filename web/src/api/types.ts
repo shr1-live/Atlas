@@ -473,7 +473,21 @@ export interface ChatsApi {
   removeAll(o?: CallOptions): Promise<void>;
 }
 
+/** POST /v1/ask/context: retrieval only. The question is answered on the person's own laptop from these passages. */
+export interface AskContextReady {
+  request_id: string;
+  refused: false;
+  system: string;
+  prompt: string;
+  sources: Source[];
+  passages: { n: number; text: string }[];
+  max_chars: number;
+}
+export type AskContext = AskContextReady | (Omit<AskResponse, "answer" | "generator"> & { refused: true; answer: string | null; generator: "llm" | "extractive" | null });
+
 export interface AiApi {
+  /** Retrieval for the laptop model: a refusal shaped like AskResponse, or the prompt and passages to verify against. */
+  askContext(question: string, o?: { documentId?: string; signal?: AbortSignal }): Promise<AskContext>;
   ask(question: string, o?: AskOptions): Promise<AskResponse>;
   /** Streams the answer as it is written; resolves with the same final AskResponse as ask(). */
   askStream(question: string, o: AskStreamOptions): Promise<AskResponse>;
@@ -496,7 +510,7 @@ export interface LocalHealth {
   offline: boolean;
   /** Only present when a token header was sent: true when the agent accepted it. */
   token_ok?: boolean;
-  engines: { id: "ollama" | "claude"; available: boolean; models?: string[]; model?: string | null }[];
+  engines: { id: "ollama" | "claude"; available: boolean; installed?: boolean; models?: string[]; model?: string | null }[];
 }
 export interface LocalTaskRef {
   kind: "tasks_md" | "github_issue" | "none";
@@ -537,8 +551,25 @@ export interface LocalCallOptions extends CallOptions {
   url?: string;
   token?: string;
 }
+/** Events of POST /v1/generate on the local agent. */
+export type LocalGenEvent =
+  | { type: "token"; text: string }
+  | { type: "stats"; tokens: number; tokens_per_s: number | null; model: string | null }
+  | { type: "done"; text: string; tokens_out: number; tokens_per_s: number | null; model: string | null; seconds: number }
+  | { type: "error"; code: string; message: string };
+/** POST /v1/ollama/start */
+export interface OllamaStartResult {
+  available: boolean;
+  models: string[];
+  started: boolean;
+  hint: string | null;
+}
 export interface LocalAgentApi {
   health(o?: LocalCallOptions): Promise<LocalHealth>;
+  /** Writes an answer with the laptop model. Resolves when the stream ends (a 429 "busy" or a refused call throws). */
+  generate(body: { system: string; prompt: string; max_tokens: number | null }, onEvent: (e: LocalGenEvent) => void, o?: LocalCallOptions): Promise<void>;
+  /** Starts Ollama on this laptop if it is installed (waits up to about 25 s). */
+  ollamaStart(o?: LocalCallOptions): Promise<OllamaStartResult>;
   startJob(body: LocalJobRequest, o?: LocalCallOptions): Promise<{ id: string }>;
   /** Resolves when the stream ends. Unknown events are ignored. */
   streamEvents(id: string, onEvent: (e: LocalJobEvent) => void, o?: LocalCallOptions): Promise<void>;

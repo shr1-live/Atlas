@@ -15,9 +15,11 @@ from . import __version__
 from .config import Config
 from .engines import claude_available
 from .jobs import JobManager
+from .laptop import BadRequest, OllamaStarter, Slots, find_ollama, generate, parse_generate
 from .security import ValidationError
 
 MAX_BODY = 64 * 1024
+MAX_GENERATE_BODY = 512 * 1024      # 60000 + 8000 characters, up to 4 bytes each, plus JSON escapes
 _JOB_RE = __import__("re").compile(r"^/v1/jobs/([0-9a-f]{12})(/events|/approve|/cancel)?$")
 
 
@@ -64,6 +66,7 @@ class FixerServer(ThreadingHTTPServer):
         self._slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
         try:
             self.manager = JobManager(cfg, token)
+            self.slots, self.starter = Slots(), OllamaStarter()
         except Exception:
             self.server_close()
             raise
@@ -133,12 +136,12 @@ class Handler(BaseHTTPRequestHandler):
         got = self.headers.get("X-Atlas-Local-Token", "")
         return bool(got) and hmac.compare_digest(got.encode(), self.server.token.encode())
 
-    def _body(self) -> dict | None:
+    def _body(self, limit: int = MAX_BODY) -> dict | None:
         try:
             n = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             n = -1
-        if n < 0 or n > MAX_BODY:
+        if n < 0 or n > limit:
             self._err(413, "too_large", "body too large")
             return None
         try:
@@ -181,6 +184,15 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 job = mgr.submit(body)
                 return self._send(202, {"id": job.id})
+            if method == "POST" and path == "/v1/generate":
+                return self._generate()
+            if method == "POST" and path == "/v1/ollama/start":
+                res = self.server.starter.start(mgr.ollama)
+                if res is None:
+                    return self._send(429, {"error": {"code": "rate_limited",
+                                                      "message": "Ollama was started a moment ago. Wait 20 seconds."}},
+                                      {"Retry-After": "20"})
+                return self._send(200, res)
             m = _JOB_RE.match(path)
             if not m:
                 return self._err(404, "not_found", "not found")
@@ -210,11 +222,51 @@ class Handler(BaseHTTPRequestHandler):
 
     def _health(self):
         s = self.server
-        engines = [s.manager.ollama.probe(), {"id": "claude", "available": claude_available()}]
+        ollama = s.manager.ollama.probe()
+        ollama["installed"] = find_ollama() is not None
+        engines = [ollama, {"id": "claude", "available": claude_available()}]
         body = {"ok": True, "version": __version__, "offline": is_offline(*s.cfg.offline_probe), "engines": engines}
         if self._auth():
             body["token_ok"] = True
         self._send(200, body)
+
+    def _generate(self):
+        """Laptop answers: one local-model generation as SSE. No tools, no files; closing the connection cancels."""
+        body = self._body(MAX_GENERATE_BODY)
+        if body is None:
+            return
+        try:
+            system, prompt, max_tokens = parse_generate(body)
+        except BadRequest as e:
+            return self._err(400, "bad_request", e.message)
+        slots = self.server.slots
+        if not slots.try_enter():
+            return self._err(429, "busy", "The local model is busy. Try again in a moment.")
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Connection", "close")
+            for k, v in self._cors().items():
+                self.send_header(k, v)
+            self.end_headers()
+            self.close_connection = True
+
+            def write(raw: bytes) -> bool:
+                try:
+                    self.wfile.write(raw)
+                    self.wfile.flush()
+                    return True
+                except (BrokenPipeError, ConnectionResetError, OSError):
+                    return False
+
+            def emit(kind: str, data: dict) -> bool:
+                return write(f"event: {kind}\ndata: {json.dumps(data)}\n\n".encode())
+
+            generate(self.server.manager.ollama, system, prompt, max_tokens, emit,
+                     lambda: write(b": keepalive\n\n"))
+        finally:
+            slots.leave()
 
     def _events(self, job):
         self.send_response(200)

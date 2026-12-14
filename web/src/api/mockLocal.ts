@@ -51,14 +51,36 @@ export function createMockLocalAgent(delayMs = 350): LocalAgentApi {
   const jobs = new Map<string, MockJob>();
   let seq = 0;
   const pause = (signal?: AbortSignal) => sleep(delayMs > 0 ? 40 : 0, signal);
+  let ollamaStarted = false;
   return {
+    generate: async (body, onEvent, o) => {
+      const s = o?.signal;
+      if (body.prompt.toLowerCase().includes("slow")) await sleep(60_000, s); // lets Stop be tried
+      const t0 = Date.now();
+      const words = ["The", "documents", "say", "so", "[1]."];
+      let text = "";
+      for (const w of words) {
+        await pause(s);
+        const piece = (text ? " " : "") + w;
+        text += piece;
+        onEvent({ type: "token", text: piece });
+      }
+      onEvent({ type: "stats", tokens: words.length, tokens_per_s: 41.6, model: "qwen2.5:7b-instruct" });
+      onEvent({ type: "done", text, tokens_out: words.length, tokens_per_s: 41.6, model: "qwen2.5:7b-instruct", seconds: Math.max(0.1, (Date.now() - t0) / 1000) });
+    },
+    // The first call "starts" Ollama; later calls find it running. Mock only: nothing real is started.
+    ollamaStart: async () => {
+      const started = !ollamaStarted;
+      ollamaStarted = true;
+      return { available: true, models: ["qwen2.5:7b-instruct"], started, hint: null };
+    },
     health: async (o) => ({
       ok: true,
       version: "mock-0.1",
       offline: false,
       token_ok: !!o?.token || !!readLocalConfig()?.token,
       engines: [
-        { id: "ollama", available: true, models: ["qwen2.5-coder:7b"], model: "qwen2.5-coder:7b" },
+        { id: "ollama", available: true, installed: true, models: ["qwen2.5-coder:7b"], model: "qwen2.5-coder:7b" },
         { id: "claude", available: false },
       ],
     }),
