@@ -93,3 +93,12 @@ export const isHttps = (u: string | null | undefined): u is string => {
     return false;
   }
 };
+
+/** The answer writer chosen in the Model menu, kept for this tab only ("" is Auto). */
+const PROVIDER_KEY = "atlas.provider";
+const PROVIDERS = ["extractive", "gemini", "claude", "ollama", "laptop"];
+export const readProvider = (): string => {
+  const v = get(() => sessionStorage, PROVIDER_KEY) ?? "";
+  return PROVIDERS.includes(v) ? v : "";
+};
+export const saveProvider = (p: string) => put(() => sessionStorage, PROVIDER_KEY, p);

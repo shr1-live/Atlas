@@ -24,7 +24,8 @@ import { DictateButton, ReadAloudButton } from "../components/Voice";
 import { useApp } from "../context";
 import { canAsk } from "../lib/askable";
 import { jobSummary, startCodeJob } from "../lib/codeJobs";
-import { normalizeRepo, openLocalSettings, readMode, saveMode, type Mode } from "../lib/localAgent";
+import { normalizeRepo, openLocalSettings, readMode, readProvider, saveMode, saveProvider, type Mode } from "../lib/localAgent";
+import { askWithLaptop, laptopState } from "../lib/laptop";
 import { useLocalAgent, useOnline } from "../lib/useLocalAgent";
 import { cleanForSpeech } from "../lib/speech";
 import { ACCEPT, uploadErrorMessage, validateUpload } from "../lib/upload";
@@ -76,7 +77,16 @@ interface Pending {
   phase: Phase;
   text: string;
   stats?: { tokens: number; tokens_per_s: number | null };
+  /** Who is writing, when the stream says so (the laptop model). */
+  via?: { engine: string; model: string | null };
 }
+type Choice = LlmProviderId | "laptop" | "";
+const START_MAX_MS = 25_000;
+/** Start Ollama on its own only once per page load, the first time the laptop model is picked while it is not running. */
+let autoStartTried = false;
+export const resetAutoStart = () => {
+  autoStartTried = false;
+};
 const MODEL_LABEL: Record<LlmProviderId, string> = {
   extractive: "Extractive (no AI)",
   gemini: "Gemini",
@@ -293,10 +303,18 @@ export function Ask() {
   const [issueNo, setIssueNo] = useState("");
   const [llm, setLlm] = useState<LlmStatus | null>(null);
   const [trust, setTrust] = useState(false);
-  const [provider, setProvider] = useState<LlmProviderId | "">("");
+  const [provider, setProviderState] = useState<Choice>(() => readProvider() as Choice);
+  const setProvider = (p: Choice) => {
+    setProviderState(p);
+    saveProvider(p);
+  };
+  const [startedOllama, setStartedOllama] = useState<{ models: string[] } | null>(null);
+  const [startState, setStartState] = useState<{ busy: boolean; note: string }>({ busy: false, note: "" });
   const code = mode === "code";
   const agent = useLocalAgent(api);
   const online = useOnline();
+  const laptop = laptopState(agent, online, startedOllama);
+  useEffect(() => setStartedOllama(null), [agent.health]); // a fresh health answer is the truth again
   const offline = !online || (agent.state === "ok" && agent.health?.offline === true);
   const setMode = (m: Mode) => {
     setModeState(m);
@@ -406,6 +424,12 @@ export function Ask() {
     };
   }, [loadLlm]);
 
+  // A remembered hosted choice that this server no longer offers goes back to Auto.
+  useEffect(() => {
+    if (!llm || provider === "" || provider === "laptop") return;
+    if (!llm.providers.some((p) => p.id === provider && p.available)) setProvider("");
+  }, [llm, provider]);
+
   // /ask?doc=<id> (from "Ask about this" on the Documents page): a new chat about that document.
   const wanted = params.get("doc");
   useEffect(() => {
@@ -442,8 +466,44 @@ export function Ask() {
     if (el.scrollHeight > 0) el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
   }, [q]);
 
+  /** Ask the local agent to start Ollama (up to 25 s), then choose the laptop model. Failure shows the agent's hint. */
+  async function startOllama() {
+    if (startState.busy || !api.local) return;
+    setStartState({ busy: true, note: "Starting Ollama…" });
+    const c = new AbortController();
+    const t = window.setTimeout(() => c.abort(), START_MAX_MS + 5000);
+    try {
+      const r = await api.local.ollamaStart({ signal: c.signal });
+      if (r.available) {
+        setStartedOllama({ models: r.models });
+        setProvider("laptop");
+        setStartState({ busy: false, note: "Ollama is running." });
+        agent.recheck();
+      } else setStartState({ busy: false, note: r.hint || "Ollama did not start. Start it yourself, then try again." });
+    } catch {
+      setStartState({ busy: false, note: "Could not start Ollama from here. Start it yourself, then try again." });
+    } finally {
+      window.clearTimeout(t);
+    }
+  }
+
+  function chooseProvider(v: Choice) {
+    setProvider(v);
+    setStartState((s) => (s.busy ? s : { busy: false, note: "" }));
+    if (v === "laptop" && laptop.canStart && !autoStartTried && agent.state === "ok") {
+      autoStartTried = true;
+      void startOllama();
+    }
+  }
+
   /** Ask a question. With `again`, the last answer (id) is replaced instead of adding the question once more. */
   async function run(question: string, again?: { answerId: string }) {
+    if (provider === "laptop" && !laptop.ok) {
+      // Never send a question to a model that cannot answer it: say why, and keep the text.
+      setQError(`The laptop model is not ready: ${laptop.reason}.`);
+      if (!again) setQ(question);
+      return;
+    }
     abortPending();
     const store = live.current.chats;
     let chatId = store.currentId;
@@ -473,21 +533,43 @@ export function Ask() {
       let streamed = false;
       const mine = (f: (s: Pending) => Pending) =>
         setPending((s) => (s && s.chatId === chatId && ctrl.current === c ? f(s) : s));
-      const resp = await api.ai.askStream(question, {
-        signal: c.signal,
-        documentId: doc?.id,
-        provider: provider || undefined, // only when the person picked one
-        onEvent: (e) => {
-          if (e.type === "status") mine((s) => ({ ...s, phase: e.phase }));
-          else if (e.type === "delta") {
+      let resp: AskResponse;
+      let note: string | null = null;
+      if (provider === "laptop") {
+        // Retrieval on the hosted service, writing on this laptop, checking here with the server's own rules.
+        const r = await askWithLaptop(api, question, {
+          signal: c.signal,
+          documentId: doc?.id,
+          onStatus: (phase) => mine((s) => ({ ...s, phase })),
+          onDelta: (text) => {
             streamed = true;
-            mine((s) => ({ ...s, phase: "writing", text: s.text + e.text }));
-          } else if (e.type === "stats") mine((s) => ({ ...s, stats: { tokens: e.tokens, tokens_per_s: e.tokens_per_s } }));
-          else mine((s) => ({ ...s, text: "" })); // reset: the checked answer follows
-        },
-      });
+            mine((s) => ({ ...s, phase: "writing", text: s.text + text }));
+          },
+          onStats: (st) => mine((s) => ({ ...s, stats: { tokens: st.tokens, tokens_per_s: st.tokens_per_s }, via: { engine: "ollama", model: st.model } })),
+          onReset: () => {
+            streamed = false;
+            mine((s) => ({ ...s, text: "" }));
+          },
+        });
+        resp = r.resp;
+        note = r.note;
+      } else
+        resp = await api.ai.askStream(question, {
+          signal: c.signal,
+          documentId: doc?.id,
+          provider: provider || undefined, // only when the person picked one
+          onEvent: (e) => {
+            if (e.type === "status") mine((s) => ({ ...s, phase: e.phase }));
+            else if (e.type === "delta") {
+              streamed = true;
+              mine((s) => ({ ...s, phase: "writing", text: s.text + e.text }));
+            } else if (e.type === "stats") mine((s) => ({ ...s, stats: { tokens: e.tokens, tokens_per_s: e.tokens_per_s } }));
+            else mine((s) => ({ ...s, text: "" })); // reset: the checked answer follows
+          },
+        });
       if (c.signal.aborted) return;
       if (!streamed) markFresh(resp.request_id); // no stream from this server: reveal it word by word here
+      if (note) live.current.chats.add(chatId, { kind: "note", id: newId(), tone: "info", text: note });
       live.current.chats.add(chatId, { kind: "answer", id: newId(), resp });
     } catch (err) {
       if (isAbort(err) || c.signal.aborted) return; // Stop already wrote the line
@@ -713,7 +795,7 @@ export function Ask() {
   const max = code ? MAX_TASK : MAX_Q;
   const len = q.trim().length;
   const over = len > max;
-  const liveModel = llm?.providers.find((p) => p.id === (provider || llm.default));
+  const liveModel = llm?.providers.find((p) => p.id === (provider === "laptop" ? "ollama" : provider || llm.default));
   const agentEngines = agent.health?.engines ?? [];
   const engineOk = (id: "ollama" | "claude") => agentEngines.some((e) => e.id === id && e.available);
   const docOptions = library ?? [];
@@ -761,7 +843,7 @@ export function Ask() {
                 <div aria-hidden="true">
                   <AnswerText text={pending.text.replace(/\s?\[\d+(?:[,-]\s?\d+)*\]/g, "")} sources={[]} onOpen={() => {}} openN={null} />
                 </div>
-                <LiveSpeed tokensPerS={pending.stats?.tokens_per_s} model={liveModel?.model} engine={liveModel?.id} />
+                <LiveSpeed tokensPerS={pending.stats?.tokens_per_s} model={pending.via ? pending.via.model : liveModel?.model} engine={pending.via ? pending.via.engine : liveModel?.id} />
                 <p className="sr-only" role="status">
                   {PHASE_TEXT.writing}
                 </p>
@@ -974,16 +1056,25 @@ export function Ask() {
                         <label htmlFor="ask-model" className="sr-only">
                           Model
                         </label>
-                        <select id="ask-model" value={provider} onFocus={() => loadLlm()} onMouseDown={() => loadLlm()} onChange={(e) => setProvider(e.target.value as LlmProviderId | "")}>
+                        <select id="ask-model" value={provider} onFocus={() => loadLlm()} onMouseDown={() => loadLlm()} onChange={(e) => chooseProvider(e.target.value as Choice)}>
                           <option value="">Auto (default)</option>
-                          {llm.providers.map((p) => (
+                          {llm.providers.filter((p) => p.id !== "ollama").map((p) => (
                             <option key={p.id} value={p.id} disabled={!p.available}>
                               {MODEL_LABEL[p.id] ?? p.id}
                               {p.available ? (p.model ? ` (${p.model})` : "") : ` - unavailable${p.reason ? `: ${reasonWords(p.reason)}` : ""}`}
                             </option>
                           ))}
+                          <option value="laptop" disabled={!laptop.ok && !laptop.canStart}>
+                            {MODEL_LABEL.ollama}
+                            {laptop.ok ? (laptop.model ? ` (${laptop.model})` : "") : ` - unavailable: ${laptop.reason}`}
+                          </option>
                         </select>
                       </div>
+                    )}
+                    {llm && agent.state === "ok" && laptop.canStart && (
+                      <button type="button" className="link-btn" disabled={startState.busy} onClick={() => void startOllama()}>
+                        {startState.busy ? "Starting Ollama…" : "Start Ollama"}
+                      </button>
                     )}
                   </>
                 )}
@@ -1013,6 +1104,11 @@ export function Ask() {
               </div>
             </div>
           </form>
+          {startState.note && (
+            <p className="set-hint small" role="status">
+              {startState.note}
+            </p>
+          )}
           <p id="ask-err" className="field-error" role={qError ? "alert" : undefined}>
             {qError}
           </p>
