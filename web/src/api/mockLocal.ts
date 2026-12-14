@@ -138,6 +138,12 @@ export function createMockLocalAgent(delayMs = 350): LocalAgentApi {
             new Promise<null>((r) => s?.addEventListener("abort", () => r(null), { once: true })),
           ]);
           if (!d) return; // discarded or stopped
+          if (task.includes("nowrite") && !failed) {
+            failed = true;
+            job.decision = new Promise<Decision | null>((r) => (job.decide = r));
+            onEvent({ type: "approve_failed", code: "no_write_access", message: "GitHub is signed in as you, which cannot push to this repository." });
+            continue;
+          }
           if (task.includes("pushrefused") && !failed) {
             failed = true;
             job.decision = new Promise<Decision | null>((r) => (job.decide = r));
@@ -159,6 +165,8 @@ export function createMockLocalAgent(delayMs = 350): LocalAgentApi {
         throw e;
       }
     },
+    githubStatus: async (repo) => ({ active: "you", accounts: ["you"], repo, owner: "you", permission: "ADMIN", can_push: true }),
+    githubSwitch: async () => undefined,
     approve: async (id, body) => {
       const j = jobs.get(id);
       if (!j) throw new ApiError({ status: 404, code: "not_found", message: "Job not found." });

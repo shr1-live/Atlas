@@ -150,3 +150,5 @@ Open:
 - [ ] U-210 [claude] Teams and Slack bot that calls the Fixer's `POST /v1/jobs` | needs: U-203, U-208 | check: a message in Teams starts a job
 - [ ] U-211 [claude] Local sign-in mode so document Q&A works fully offline on the laptop | check: ask a question with the network off
 - [x] U-212 [claude] One-click connect to Atlas Fixer: /pair redirect with token in the fragment, Connect this laptop button, start-with-Windows installer | check: fixer test_server pair test, web pairing.test.ts; owner: run scripts/install-local.ps1 once, click Connect this laptop
+- [x] U-213 [claude] GitHub account choice when a push is refused (status, switch, use my fork), fork flag fix, read-only jobs finish as done with the report, live activity and diff, setup-local.ps1 | check: fixer test_server github test, web codejobs.test.tsx
+- [ ] U-214 [claude] Lite prompt and tools for small local models (1.5B to 3B) so repo tasks finish in minutes and do not invent answers | check: count endpoints with qwen2.5:3b matches Claude's 76

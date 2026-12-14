@@ -561,6 +561,13 @@ input[type="checkbox"] { width: 20px; height: 20px; flex: none; }
 .job-step-state { margin-left: auto; font-size: var(--fs-caption); color: var(--text-2); }
 .job-step-failed .job-step-state { color: var(--danger); }
 .job-live { margin: 0 0 var(--s-3); max-height: 260px; overflow: auto; }
+.job-report { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
+.job-steps-wrap { margin: 0 0 var(--s-3); }
+.job-status-line { display: flex; align-items: center; gap: var(--s-2); cursor: pointer; font-weight: 600; list-style: none; }
+.job-status-line::-webkit-details-marker { display: none; }
+.job-status-line::after { content: "▾"; margin-left: auto; color: var(--text-2); }
+.job-steps-wrap[open] .job-status-line::after { content: "▴"; }
+.job-steps-wrap .job-steps { margin-top: var(--s-2); }
 .job-live-h { margin: 0 0 var(--s-1); font-size: var(--fs-caption); font-weight: 600; color: var(--text-2); }
 .job-live-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
 .job-caret { display: inline-block; width: .5ch; height: 1em; margin-left: 2px; vertical-align: text-bottom; background: currentColor; animation: job-blink 1s steps(2, start) infinite; }

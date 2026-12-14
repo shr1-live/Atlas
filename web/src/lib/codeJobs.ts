@@ -132,7 +132,7 @@ function apply(id: string, e: LocalJobEvent) {
         return {
           ...j,
           status: "awaiting",
-          error: { code: "approve_failed", message: typeof e.message === "string" && e.message ? e.message : "The pull request could not be opened. You can try again." },
+          error: { code: typeof e.code === "string" && e.code ? e.code : "approve_failed", message: typeof e.message === "string" && e.message ? e.message : "The pull request could not be opened. You can try again." },
         };
       case "done":
         return { ...j, status: "done", steps: endSteps(j.steps, "done"), reconnecting: false, error: null, result: { branch: e.branch, pr_url: e.pr_url, task_updated: e.task_updated, summary: e.summary } };
@@ -364,13 +364,13 @@ export async function stopCodeJob(api: Api, key: string, status: "stopped" | "di
   finish(key);
 }
 
-export async function approveCodeJob(api: Api, key: string, openPr: boolean, confirmRisky = false) {
+export async function approveCodeJob(api: Api, key: string, openPr: boolean, confirmRisky = false, allowFork = false) {
   const j = jobs.get(key);
   const remote = jobRemote.get(key);
   if (!j || !remote || j.status !== "awaiting") return;
   patch(key, (x) => ({ ...x, status: "approving", error: null }));
   try {
-    await api.local?.approve(remote, { open_pr: openPr, update_task: j.updateTask, ...(confirmRisky ? { confirm_risky: true } : {}) });
+    await api.local?.approve(remote, { open_pr: openPr, update_task: j.updateTask, ...(confirmRisky ? { confirm_risky: true } : {}), ...(allowFork ? { allow_fork: true } : {}) });
   } catch (err) {
     const p = problem(err);
     patch(key, (x) => ({ ...x, status: "awaiting", error: p }));

@@ -540,3 +540,11 @@ def test_live_diff_shows_changed_and_new_files_without_staging(tmp_path):
     mgr._emit_live_diff(job)            # throttled: no second event within 2 seconds
     assert len(events) == 1
     assert subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=repo).returncode == 0   # nothing was staged
+
+
+def test_read_only_task_regex():
+    from atlas_fixer.jobs import _READ_ONLY_TASK
+    for t in ("Count the endpoints. Do not change any files.", "Explain this, don't modify anything", "read-only report", "Without editing files, list the routes"):
+        assert _READ_ONLY_TASK.search(t), t
+    for t in ("Fix the login redirect", "Change the title and do not break tests", "Add a button"):
+        assert not _READ_ONLY_TASK.search(t), t

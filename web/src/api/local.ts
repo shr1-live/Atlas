@@ -1,7 +1,7 @@
 import { ApiError, isAbort } from "./errors";
 import { readSse } from "./http";
 import { readLocalConfig, normalizeLocalUrl } from "../lib/localAgent";
-import type { LocalAgentApi, LocalCallOptions, LocalGenEvent, LocalHealth, LocalJobEvent, LocalJobInfo, OllamaStartResult } from "./types";
+import type { GithubStatus, LocalAgentApi, LocalCallOptions, LocalGenEvent, LocalHealth, LocalJobEvent, LocalJobInfo, OllamaStartResult } from "./types";
 
 const EVENTS = new Set(["step", "token", "stats", "file", "test", "diff", "awaiting_approval", "approve_failed", "done", "error"]);
 
@@ -71,6 +71,8 @@ export function createLocalAgent(fetchImpl?: typeof fetch): LocalAgentApi {
     },
     getJob: async (id, o) => (await (await call("GET", `/v1/jobs/${encodeURIComponent(id)}`, o)).json()) as LocalJobInfo,
     approve: async (id, body, o) => void (await call("POST", `/v1/jobs/${encodeURIComponent(id)}/approve`, o, body)),
+    githubStatus: async (repo, o) => (await (await call("GET", `/v1/github/status?repo=${encodeURIComponent(repo)}`, o)).json()) as GithubStatus,
+    githubSwitch: async (login, o) => void (await call("POST", "/v1/github/switch", o, { login })),
     cancel: async (id, o) => void (await call("POST", `/v1/jobs/${encodeURIComponent(id)}/cancel`, o, {})),
   };
 }

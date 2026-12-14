@@ -128,3 +128,31 @@ def test_pair_redirects_only_to_an_allowed_origin_with_token_in_fragment(make_ap
     assert raw("/pair?return=https://evil.example/")[0] == 403
     assert raw("/pair")[0] == 403
     assert raw("/pair?return=" + ORIGIN, host="evil.example")[0] == 403
+
+
+def test_github_status_and_switch_use_only_signed_in_accounts(make_api, monkeypatch):
+    from atlas_fixer import gitops
+    calls = []
+
+    def fake_gh(args, cwd, home, timeout=90, stdin_text=None):
+        calls.append(args)
+        if args[:2] == ["auth", "status"]:
+            return "github.com\n  - Logged in to github.com account srai54 (keyring)\n  - Logged in to github.com account shr1-live (keyring)\n"
+        if args[:2] == ["api", "user"]:
+            return "srai54\n"
+        if args[:2] == ["repo", "view"]:
+            return "READ\n"
+        return ""
+
+    monkeypatch.setattr(gitops, "gh", fake_gh)
+    api = make_api()
+    st, body, _ = api.call("GET", "/v1/github/status?repo=https://github.com/shr1-live/Atlas")
+    assert st == 200
+    assert body["active"] == "srai54" and body["accounts"] == ["shr1-live", "srai54"]
+    assert body["owner"] == "shr1-live" and body["permission"] == "READ" and body["can_push"] is False
+    assert api.call("GET", "/v1/github/status", token=None)[0] == 401
+    assert api.call("POST", "/v1/github/switch", {"login": "someone-else"})[0] == 400      # not signed in on this laptop
+    assert api.call("POST", "/v1/github/switch", {"login": "x; rm -rf /"})[0] == 400
+    assert not any(a[:2] == ["auth", "switch"] for a in calls)
+    assert api.call("POST", "/v1/github/switch", {"login": "shr1-live"})[0] == 200
+    assert ["auth", "switch", "--hostname", "github.com", "--user", "shr1-live"] in calls
