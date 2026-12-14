@@ -167,6 +167,7 @@ export function createMockLocalAgent(delayMs = 350): LocalAgentApi {
     },
     githubStatus: async (repo) => ({ active: "you", accounts: ["you"], repo, owner: "you", permission: "ADMIN", can_push: true }),
     githubSwitch: async () => undefined,
+    githubLogin: async () => undefined,
     approve: async (id, body) => {
       const j = jobs.get(id);
       if (!j) throw new ApiError({ status: 404, code: "not_found", message: "Job not found." });

@@ -174,6 +174,21 @@ def gh_active_login(cwd: Path, home: Path) -> str | None:
     return login if _LOGIN_RE.match(login) else None
 
 
+def gh_login_window(cwd: Path) -> None:
+    """Open a visible terminal running `gh auth login --web` so the person signs in to another account in the browser.
+    Fixed argv; nothing from the request reaches it. The Fixer never sees the code or the token."""
+    import os
+    import subprocess
+    gh_path = shutil.which("gh")
+    if not gh_path:
+        raise GitError("gh_missing", "the gh CLI is not installed. Install it from https://cli.github.com and try again.")
+    argv = [gh_path, "auth", "login", "--web", "--hostname", "github.com", "--git-protocol", "https"]
+    if os.name == "nt":
+        subprocess.Popen(argv, cwd=str(cwd), creationflags=subprocess.CREATE_NEW_CONSOLE)  # noqa: S603
+    else:
+        raise GitError("unsupported", "run `gh auth login` in a terminal on this computer, then press Refresh")
+
+
 def gh_switch(login: str, cwd: Path, home: Path) -> None:
     """Make an already signed-in account the active one. Never signs in or out."""
     if not _LOGIN_RE.match(login) or login not in gh_accounts(cwd, home):

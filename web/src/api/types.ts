@@ -586,6 +586,8 @@ export interface LocalAgentApi {
   githubStatus(repo: string, o?: LocalCallOptions): Promise<GithubStatus>;
   /** Make another signed-in GitHub account the active one (never signs in or out). */
   githubSwitch(login: string, o?: LocalCallOptions): Promise<void>;
+  /** Opens a GitHub sign-in window on the laptop (gh auth login --web). */
+  githubLogin(o?: LocalCallOptions): Promise<void>;
   getJob(id: string, o?: LocalCallOptions): Promise<LocalJobInfo>;
   cancel(id: string, o?: LocalCallOptions): Promise<void>;
 }

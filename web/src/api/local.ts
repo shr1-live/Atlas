@@ -73,6 +73,7 @@ export function createLocalAgent(fetchImpl?: typeof fetch): LocalAgentApi {
     approve: async (id, body, o) => void (await call("POST", `/v1/jobs/${encodeURIComponent(id)}/approve`, o, body)),
     githubStatus: async (repo, o) => (await (await call("GET", `/v1/github/status?repo=${encodeURIComponent(repo)}`, o)).json()) as GithubStatus,
     githubSwitch: async (login, o) => void (await call("POST", "/v1/github/switch", o, { login })),
+    githubLogin: async (o) => void (await call("POST", "/v1/github/login", o, {})),
     cancel: async (id, o) => void (await call("POST", `/v1/jobs/${encodeURIComponent(id)}/cancel`, o, {})),
   };
 }

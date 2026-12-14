@@ -57,13 +57,24 @@ function AccountChoice({ jobId, repo, onRetry }: { jobId: string; repo: string; 
   const [st, setSt] = useState<GithubStatus | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [tick, setTick] = useState(0);
+  const [loginOpened, setLoginOpened] = useState(false);
   useEffect(() => {
     let live = true;
     api.local?.githubStatus(repo).then((s) => live && setSt(s), () => live && setErr("Could not read the GitHub accounts on this laptop."));
     return () => {
       live = false;
     };
-  }, [api, repo]);
+  }, [api, repo, tick]);
+  async function signIn() {
+    setErr(null);
+    try {
+      await api.local?.githubLogin();
+      setLoginOpened(true);
+    } catch {
+      setErr("Could not open the GitHub sign-in window. Run gh auth login in a terminal, then press Refresh.");
+    }
+  }
   async function useAccount(login: string) {
     setBusy(true);
     setErr(null);
@@ -93,13 +104,21 @@ function AccountChoice({ jobId, repo, onRetry }: { jobId: string; repo: string; 
             Use {a}
           </button>
         ))}
-        <button type="button" className="btn" disabled={busy} onClick={() => onRetry(true)}>
-          Open it from my fork{st?.active ? ` (${st.active})` : ""}
+        <button type="button" className="btn" disabled={busy} onClick={() => void signIn()}>
+          Sign in another GitHub account
         </button>
+        {st?.active && (
+          <button type="button" className="btn" disabled={busy} onClick={() => onRetry(true)}>
+            Open it from my fork ({st.active})
+          </button>
+        )}
       </div>
-      {st && st.accounts.length < 2 && (
-        <p className="muted small">
-          Only one account is signed in here. To add the owner, run <code>gh auth login</code> in a terminal as {st.owner ?? "the owner"}, then come back.
+      {loginOpened && (
+        <p className="muted small" role="status">
+          A sign-in window opened on this laptop. Press Enter there, sign in as {st?.owner ?? "the account you want"} in the browser, then{" "}
+          <button type="button" className="btn btn-link" onClick={() => setTick((t) => t + 1)}>
+            Refresh accounts
+          </button>
         </p>
       )}
       {err && <p className="field-error" role="alert">{err}</p>}

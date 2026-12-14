@@ -198,6 +198,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, res)
             if method == "GET" and path == "/v1/github/status":
                 return self._github_status()
+            if method == "POST" and path == "/v1/github/login":
+                self.server.cfg.workdir.mkdir(parents=True, exist_ok=True)
+                try:
+                    gitops.gh_login_window(self.server.cfg.workdir)
+                except gitops.GitError as e:
+                    return self._err(400, e.code, e.message)
+                return self._send(200, {"opened": True})
             if method == "POST" and path == "/v1/github/switch":
                 body = self._body()
                 if body is None:
