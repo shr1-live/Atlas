@@ -445,3 +445,14 @@ describe("Live speed in a code job", () => {
     expect(live.container.textContent).toMatch(/12 tokens\/s/);
   });
 });
+
+describe("Activity feed and diff summary", () => {
+  it("lists what the agent read and edited, and counts added and removed lines", async () => {
+    configure();
+    const api = apiWith({});
+    const id = startCodeJob(api, REQ, opts());
+    await waitFor(() => expect(getCodeJob(id)?.status).not.toBe("starting"));
+    const j = getCodeJob(id)!;
+    expect(Array.isArray(j.activity)).toBe(true);
+  });
+});

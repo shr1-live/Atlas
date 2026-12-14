@@ -21,6 +21,8 @@ export interface CodeJob {
   text: string;
   stats: { tokens: number; tokens_per_s: number | null; engine?: string; model?: string | null } | null;
   files: string[];
+  /** What the agent did, in order (Read / Edit / Write on a path), newest last. */
+  activity: { path: string; action: string }[];
   test: { command: string; passed: boolean; output_tail: string } | null;
   diff: string;
   approval: { branch: string; files: string[]; riskyFiles: string[]; diffTruncated: boolean } | null;
@@ -104,8 +106,11 @@ function apply(id: string, e: LocalJobEvent) {
         return { ...j, text: (j.text + e.text).slice(-TEXT_MAX) };
       case "stats":
         return { ...j, stats: { tokens: e.tokens, tokens_per_s: e.tokens_per_s, engine: e.engine, model: e.model } };
-      case "file":
-        return j.files.includes(e.path) ? j : { ...j, files: [...j.files, e.path] };
+      case "file": {
+        const last = j.activity[j.activity.length - 1];
+        const activity = last && last.path === e.path && last.action === e.action ? j.activity : [...j.activity, { path: e.path, action: e.action }].slice(-60);
+        return { ...j, activity, files: j.files.includes(e.path) ? j.files : [...j.files, e.path] };
+      }
       case "test":
         return { ...j, test: { command: e.command, passed: e.passed, output_tail: e.output_tail } };
       case "diff":
@@ -293,6 +298,7 @@ export function startCodeJob(
     text: "",
     stats: null,
     files: [],
+    activity: [],
     test: null,
     diff: "",
     approval: null,
@@ -391,6 +397,7 @@ export function retryCodeJob(api: Api, key: string) {
     current: null,
     text: "",
     files: [],
+    activity: [],
     test: null,
     diff: "",
     approval: null,

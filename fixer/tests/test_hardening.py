@@ -511,3 +511,32 @@ def test_server_refuses_beyond_connection_cap(make_api):
     finally:
         for s in socks:
             s.close()
+
+
+def test_live_diff_shows_changed_and_new_files_without_staging(tmp_path):
+    import subprocess
+    from types import SimpleNamespace
+    from atlas_fixer.jobs import JobManager
+
+    repo = tmp_path / "r"
+    repo.mkdir()
+    env = {**__import__("os").environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+    for args in (["init", "-q"], ["config", "user.email", "t@t"], ["config", "user.name", "t"]):
+        subprocess.run(["git", *args], cwd=repo, check=True, env=env)
+    (repo / "a.txt").write_text("one\n")
+    subprocess.run(["git", "add", "a.txt"], cwd=repo, check=True, env=env)
+    subprocess.run(["git", "commit", "-q", "-m", "x"], cwd=repo, check=True, env=env)
+    (repo / "a.txt").write_text("one\ntwo\n")
+    (repo / "b.txt").write_text("new\n")
+
+    events = []
+    mgr = JobManager.__new__(JobManager)
+    job = SimpleNamespace(repo_dir=repo, home=tmp_path / "home", files_overflow=False, is_cancelled=lambda: False,
+                          emit=lambda k, d: events.append((k, d)))
+    (tmp_path / "home").mkdir()
+    mgr._emit_live_diff(job)
+    patch = events[-1][1]["patch"]
+    assert "+two" in patch and "+++ b/b.txt" in patch and "+new" in patch
+    mgr._emit_live_diff(job)            # throttled: no second event within 2 seconds
+    assert len(events) == 1
+    assert subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=repo).returncode == 0   # nothing was staged
