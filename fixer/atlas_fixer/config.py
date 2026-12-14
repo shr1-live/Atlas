@@ -14,7 +14,7 @@ class Config:
     port: int = 8787
     home: Path = field(default_factory=lambda: Path.home() / ".atlas-fixer")
     workdir: Path = field(default_factory=lambda: Path(tempfile.gettempdir()) / "atlas-fixer-ws")
-    allowed_origins: list[str] = field(default_factory=lambda: ["http://localhost:5173", "http://127.0.0.1:5173"])
+    allowed_origins: list[str] = field(default_factory=lambda: ["http://localhost:5173", "http://127.0.0.1:5173", "https://atlas-wheat-eta.vercel.app"])
     local_roots: list[Path] = field(default_factory=list)
     ollama_url: str = "http://127.0.0.1:11434"
     ollama_model: str | None = None

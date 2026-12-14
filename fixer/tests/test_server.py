@@ -104,3 +104,27 @@ def test_event_text_capped_and_secrets_redacted(tmp_path):
     texts = [d for _, _, d in job.events]
     assert len(texts[0]["text"]) < 2200 and "ghp_" not in json.dumps(texts)
     assert len(texts[2]["output_tail"]) < 4200
+
+
+def test_pair_redirects_only_to_an_allowed_origin_with_token_in_fragment(make_api):
+    import http.client
+
+    api = make_api(allowed_origins=[ORIGIN])
+    port = api.srv.server_address[1]
+
+    def raw(path, host=None):
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        c.request("GET", path, headers={"Host": host} if host else {})
+        r = c.getresponse()
+        r.read()
+        out = (r.status, dict(r.getheaders()))
+        c.close()
+        return out
+
+    st, h = raw("/pair?return=" + ORIGIN + "/settings")
+    assert st == 302
+    assert h["Location"] == f"{ORIGIN}/#atlas-pair={api.token}"
+    assert h["Referrer-Policy"] == "no-referrer"
+    assert raw("/pair?return=https://evil.example/")[0] == 403
+    assert raw("/pair")[0] == 403
+    assert raw("/pair?return=" + ORIGIN, host="evil.example")[0] == 403

@@ -102,3 +102,26 @@ export const readProvider = (): string => {
   return PROVIDERS.includes(v) ? v : "";
 };
 export const saveProvider = (p: string) => put(() => sessionStorage, PROVIDER_KEY, p);
+
+/** The link that makes Atlas Fixer send this browser back here with its token (one click, no copy and paste). */
+export const pairUrl = (base = LOCAL_DEFAULT_URL, here = window.location.origin) =>
+  `${base}/pair?return=${encodeURIComponent(here)}`;
+
+/**
+ * Called once at start. If the address ends in #atlas-pair=<token> (Atlas Fixer put it there), save it as the
+ * connection to the default local address and remove it from the address bar. Anything else is left alone,
+ * because the sign-in link also uses the #fragment. Returns true when a token was picked up.
+ */
+export function pickUpPairing(): boolean {
+  let value: string | null = null;
+  try {
+    value = new URLSearchParams(window.location.hash.replace(/^#/, "")).get("atlas-pair");
+  } catch {
+    return false;
+  }
+  if (value === null) return false;
+  window.history.replaceState(null, "", window.location.pathname + window.location.search);
+  if (!/^[A-Za-z0-9_-]{20,128}$/.test(value)) return false;
+  saveLocalConfig(LOCAL_DEFAULT_URL, value);
+  return true;
+}

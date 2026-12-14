@@ -9,7 +9,7 @@ import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 from . import __version__
 from .config import Config
@@ -172,6 +172,8 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         if method == "GET" and path == "/health":
             return self._health()
+        if method == "GET" and path == "/pair":
+            return self._pair()
         if not self._origin_ok():
             return self._err(403, "origin_not_allowed", "origin not allowed")
         if not self._auth():
@@ -219,6 +221,21 @@ class Handler(BaseHTTPRequestHandler):
         except ValidationError as e:
             code = 409 if e.code in ("bad_state", "risky_files", "diff_too_large", "no_remote") else 429 if e.code == "queue_full" else 400
             return self._err(code, e.code, e.message)
+
+    def _pair(self):
+        """One-click connect: send the browser back to an ALLOWED web origin with the token in the #fragment.
+        The fragment is never sent over the network or logged; the redirect can only go to an allow-listed origin."""
+        ret = (parse_qs(urlparse(self.path).query).get("return") or [""])[0]
+        u = urlparse(ret)
+        origin = f"{u.scheme}://{u.netloc}"
+        if not u.scheme or not u.netloc or origin not in self.server.cfg.allowed_origins:
+            return self._err(403, "origin_not_allowed", "origin not allowed")
+        self.send_response(302)
+        self.send_header("Location", f"{origin}/#atlas-pair={self.server.token}")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
 
     def _health(self):
         s = self.server
