@@ -101,14 +101,14 @@ def test_oversize_file_413(env):
 
 
 def test_oversize_body_413_before_reading(env):
-    r = env.client.post("/v1/documents", headers={**env.h("u-admin"), "content-length": "3000001"},
+    r = env.client.post("/v1/documents", headers={**env.h("u-admin"), "content-length": str(Settings().max_body_bytes + 1)},
                         content=b"x")
     assert r.status_code == 413
 
 
 def test_oversize_streamed_body_413(env):
     def gen():
-        for _ in range(4):
+        for _ in range(Settings().max_body_bytes // 1_000_000 + 2):   # more than the body cap
             yield b"a" * 1_000_000
     r = env.client.post("/v1/documents", headers={**env.h("u-admin"), "content-type": "multipart/form-data; boundary=x"},
                         content=gen())

@@ -28,6 +28,11 @@ To run the tests also install `ai/requirements-test.txt` (pytest and `pgserver`,
 | `ATLAS_TRUSTED_PROXY` | `0` | `1` trusts `X-Forwarded-For`; `0` does not. |
 | `ATLAS_MIN_SCORE` | `0.60` | Retrieval score gate for an answer. |
 | `ATLAS_DAILY_MODEL_ANSWERS` | `3` | Daily cap for model answers. |
+| `ATLAS_MAX_PDF_BYTES` | `10000000` | Largest PDF upload (other files stay at 2 MB). The body cap follows it. |
+| `ATLAS_MAX_CHARS` | `2000000` | Most clean text per document. |
+| `ATLAS_MAX_CHUNKS` | `3000` | Most passages per document; more is a 413 `too_many_chunks`. |
+| `ATLAS_CHUNK_OVERLAP` | `60` | Characters repeated at the start of the next passage. |
+| `ATLAS_EMBED_BATCH` | `32` | Passages embedded and inserted per batch (Postgres store). |
 | `ATLAS_AGENT_MAX_STEPS` | `6` | Agent step limit. Whole number from 1 to 20. Read by `agent_config_from_env()` in `ai/atlas_ai/agent/agent.py` (not by `config.py`). A bad value uses 6 and logs one warning. |
 | `ATLAS_AGENT_TIME_LIMIT_S` | `30` | Agent wall-clock limit in seconds. Whole number from 1 to 300. Same function. A bad value uses 30 and logs one warning. |
 | `ATLAS_STORE` | `memory` | `memory` (fake, default) or `pg` (Postgres and pgvector). |
@@ -42,7 +47,7 @@ Other variables used by the entry points, not by `config.py`: `ATLAS_DEV_USERS` 
 
 The service runs no DDL. Before the first start with `ATLAS_STORE=pg`, the database owner does this once in a SQL console (the owner URL is never put into the service settings):
 
-1. Run `ai/atlas_ai/service/sql/001_ai_schema.sql` (needs `create extension vector`; idempotent).
+1. Run `ai/atlas_ai/service/sql/001_ai_schema.sql` (needs `create extension vector`; idempotent). An existing database needs this run once more for the new nullable `ai.chunks.page` column (W5C-2); old chunks keep page null.
 2. Run `ai/atlas_ai/service/sql/002_ai_service_role.sql`. It creates the LOGIN role `atlas_ai_svc` (member of `atlas_ai`, no superuser, no BYPASSRLS), gives it rights on schema `ai` only, takes every right on schema `core` away, and adds the row level security policies.
 3. Type the password outside the repository: `alter role atlas_ai_svc password '...';`.
 4. Put the connection string of `atlas_ai_svc` into `ATLAS_DB_URL` in the host settings. It must NOT be the owner role: the owner can read `core.invites` and the token hashes.

@@ -30,10 +30,10 @@ from ..leave.rule_model import RuleFormModel
 from ..llm import Model
 from .ask import AskPipeline
 from .auth import Authenticator, Caller
-from .chunking import chunk_text
+from .chunking import chunk_pages
 from .config import Settings
 from .errors import ApiError, error_body
-from .extract import ALLOWED, extract_text, file_kind
+from .extract import ALLOWED, extract_pages, file_kind, join_pages
 from .injection import scan
 from .limits import (DailyCounter, FailureLimiter, InMemoryDailyCounter, InMemoryRateLimiter,
                      RateLimiter)
@@ -430,11 +430,13 @@ def create_app(svc: Services) -> FastAPI:
             raise ApiError(422, "validation_error", "A file is required.")
         filename = (up.filename or "").replace("\\", "/").rsplit("/", 1)[-1][:120]
         kind = file_kind(filename)  # 415 before anything is read
-        if up.size is not None and up.size > s.max_file_bytes:
-            raise ApiError(413, "file_too_large", "The file is larger than 2 MB.")
-        data = await up.read(s.max_file_bytes + 1)
-        if len(data) > s.max_file_bytes:
-            raise ApiError(413, "file_too_large", "The file is larger than 2 MB.")
+        cap = s.max_pdf_bytes if kind == "pdf" else s.max_file_bytes   # a pdf may be larger (W5C-2)
+        too_big = f"The file is larger than {cap // 1_000_000} MB."
+        if up.size is not None and up.size > cap:
+            raise ApiError(413, "file_too_large", too_big)
+        data = await up.read(cap + 1)
+        if len(data) > cap:
+            raise ApiError(413, "file_too_large", too_big)
         department = str(form.get("department") or "")
         visibility = str(form.get("visibility") or "department")
         title = str(form.get("title") or filename.rsplit(".", 1)[0])[:120].strip()
@@ -471,12 +473,18 @@ def create_app(svc: Services) -> FastAPI:
                 raise ApiError(409, "duplicate_document", "This file is already uploaded.")
 
         def work():  # blocking: worker subprocess, regex scan, store write
-            text = extract_text(filename, data, s)
-            reasons = scan(title + "\n" + text)
+            pages = extract_pages(filename, data, s)
+            reasons = scan(title + "\n" + join_pages(pages))   # the whole text, before chunking: a phrase over a page break is seen
             status = "flagged" if reasons else "ready"
-            rec = new_record(title, department, visibility, chunk_text(text, s.max_chunk_chars),
+            chunks = chunk_pages(pages, s.max_chunk_chars, s.chunk_overlap)
+            if len(chunks) > s.max_chunks:
+                raise ApiError(413, "too_many_chunks",
+                               f"This document is too long to index (more than {s.max_chunks} passages). "
+                               "Split it into smaller files and upload them one by one.")
+            rec = new_record(title, department, visibility, [t for t, _ in chunks],
                              sha256=sha, filename=filename, mime=ALLOWED[kind],
-                             uploaded_by=c.user_id, status=status, reasons=reasons, org_id=s.org_id)
+                             uploaded_by=c.user_id, status=status, reasons=reasons, org_id=s.org_id,
+                             pages=[p for _, p in chunks])
             svc.store.add(rec)  # clean text only; the raw file is dropped here
             return rec, reasons, status
 

@@ -1,6 +1,6 @@
 // Built-in mock mode (VITE_MOCK=1): fake data from the seed names, example.com addresses only.
 import { ApiError } from "./errors";
-import { DOCUMENT_EXTENSIONS, MAX_DOCUMENT_BYTES } from "./types";
+import { DOCUMENT_EXTENSIONS, MAX_DOCUMENT_BYTES, MAX_PDF_BYTES } from "./types";
 import type {
   AiStats,
   AccessRequestItem,
@@ -433,8 +433,9 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
     const ext = input.file.name.split(".").pop()?.toLowerCase() ?? "";
     if (!(DOCUMENT_EXTENSIONS as readonly string[]).includes(ext))
       throw new ApiError({ status: 415, code: "unsupported_file_type", message: "Choose txt, md, pdf or docx." });
-    if (input.file.size > MAX_DOCUMENT_BYTES)
-      throw new ApiError({ status: 413, code: "file_too_large", message: "The file is larger than 2 MB." });
+    const cap = ext === "pdf" ? MAX_PDF_BYTES : MAX_DOCUMENT_BYTES;
+    if (input.file.size > cap)
+      throw new ApiError({ status: 413, code: "file_too_large", message: `The file is larger than ${cap / (1024 * 1024)} MB.` });
     const department = input.department;
     const visibility = input.visibility ?? "department";
     if (!/^[a-z0-9_-]{1,40}$/.test(department) || !["department", "org"].includes(visibility))

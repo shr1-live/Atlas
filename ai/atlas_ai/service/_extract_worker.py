@@ -1,7 +1,7 @@
 """Extraction worker. Runs in a separate process (python -I) with a timeout set by the parent.
 
 Reads the file bytes from stdin, writes one JSON line to stdout:
-  {"ok": true, "text": "..."}  or  {"ok": false, "code": "...", "message": "..."}
+  {"ok": true, "text": "..."} (docx), {"ok": true, "pages": ["page 1 text", ...]} (pdf)  or  {"ok": false, "code": "...", "message": "..."}
 Only the standard library and pypdf are used. Untrusted input never reaches the service process.
 Usage: _extract_worker.py <pdf|docx> <max_pages> <max_entries> <max_unpacked> <max_chars>
 """
@@ -107,7 +107,7 @@ def pdf_text(data, max_pages):
         n = len(reader.pages)
         if n > max_pages:
             fail("too_many_pages", "The PDF has too many pages.")
-        return "\n".join((reader.pages[i].extract_text() or "") for i in range(n))
+        return [(reader.pages[i].extract_text() or "") for i in range(n)]
     except SystemExit:
         raise
     except Exception:
@@ -118,10 +118,16 @@ def main():
     kind = sys.argv[1]
     max_pages, max_entries, max_unpacked, max_chars = (int(x) for x in sys.argv[2:6])
     data = sys.stdin.buffer.read()
-    text = docx_text(data, max_entries, max_unpacked) if kind == "docx" else pdf_text(data, max_pages)
-    if len(text) > max_chars:
+    if kind == "docx":
+        text = docx_text(data, max_entries, max_unpacked)
+        if len(text) > max_chars:
+            fail("too_much_text", "The document has too much text.")
+        emit({"ok": True, "text": text})
+        return
+    pages = pdf_text(data, max_pages)
+    if sum(len(p) for p in pages) + len(pages) > max_chars:
         fail("too_much_text", "The document has too much text.")
-    emit({"ok": True, "text": text})
+    emit({"ok": True, "pages": pages})
 
 
 if __name__ == "__main__":
