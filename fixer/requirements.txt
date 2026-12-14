@@ -1,0 +1,3 @@
+# Atlas Fixer runs on the Python 3.12 standard library only. No runtime dependencies.
+# Tests: pytest (already pinned in ai/requirements-test.txt). Run from the repo root:
+#   PYTHONNOUSERSITE=1 python -I -m pytest fixer/tests -q -p no:cacheprovider

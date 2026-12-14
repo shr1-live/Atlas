@@ -1,5 +1,6 @@
 import { makeHttp, makeStream, type TokenGetter } from "./http";
 import { ApiError } from "./errors";
+import { createLocalAgent } from "./local";
 import type { Api, AiApi, AskResponse, CoreApi, DocumentUploadResult, LeaveRequest, Page } from "./types";
 
 /**
@@ -111,14 +112,17 @@ export function createRealApi(
     },
   };
 
+  const askBody = (question: string, o?: { documentId?: string; provider?: string }) => ({
+    question,
+    ...(o?.documentId ? { document_id: o.documentId } : {}),
+    ...(o?.provider ? { provider: o.provider } : {}), // only when the person picked one
+  });
   const aiApi: AiApi = {
     ask: (question, o) =>
-      ai("POST", "/v1/ask", {
-        body: o?.documentId ? { question, document_id: o.documentId } : { question },
-        signal: o?.signal,
-      }),
+      ai("POST", "/v1/ask", { body: askBody(question, o), signal: o?.signal }),
+    llmStatus: (o) => ai("GET", "/v1/llm/status", o),
     askStream: async (question, o) => {
-      const body = o.documentId ? { question, document_id: o.documentId } : { question };
+      const body = askBody(question, o);
       let final: AskResponse | null = null;
       let failure: ApiError | null = null;
       const ok = await aiStream(
@@ -129,6 +133,8 @@ export function createRealApi(
           if (event === "status" && (d.phase === "searching" || d.phase === "writing")) o.onEvent({ type: "status", phase: d.phase });
           else if (event === "delta" && typeof d.text === "string") o.onEvent({ type: "delta", text: d.text });
           else if (event === "reset") o.onEvent({ type: "reset" });
+          else if (event === "stats" && typeof d.tokens === "number")
+            o.onEvent({ type: "stats", tokens: d.tokens, tokens_per_s: typeof d.tokens_per_s === "number" ? d.tokens_per_s : null });
           else if (event === "done") final = data as AskResponse;
           else if (event === "error")
             failure = new ApiError({
@@ -171,6 +177,7 @@ export function createRealApi(
   return {
     core: coreApi,
     ai: aiApi,
+    local: createLocalAgent(fetchImpl),
     wake: async () => {
       await Promise.all([ping(coreUrl, "/health/ready"), ping(aiUrl, "/health/live")]);
     },

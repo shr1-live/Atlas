@@ -26,6 +26,8 @@ Each version is a git tag on `main`: https://github.com/shr1-live/Atlas/tags
 - Chat history follows you: chats are saved to your account (Settings > Data and privacy > "Save chats to your account", on by default) and appear in Recent on any device; delete one or all (ADR-0077).
 - Settings > Account: set a password, so you can sign in without waiting for an email link.
 - Security: the web CSP allows only the Sentry ingest host (no longer every `sentry.io` host); the microphone is allowed for this site only, so voice questions work.
+- Laptop model (Ollama) as an answer engine, next to Gemini, Claude and "no AI" (quoted answers). Pick it per question in the new Model menu; `GET /v1/llm/status` shows which engines are available. Live tokens per second while an answer is written, and a caption on the finished answer (engine, model, speed, seconds).
+- Code mode in the chat box ("Documents | Code", or start a message with `@atlas `): give a public GitHub repo and a task; the local agent "Atlas Fixer" (`fixer/`, runs only on your laptop) clones it, edits with Ollama or your own `claude` seat, runs the tests, shows the diff and, after you approve, opens a pull request and updates your task list. Settings > Local agent holds its address and token. Online/Offline badge in the app. See `docs/LOCAL-AGENT.md`.
 - Forms: fields no longer touch (a spacing rule was being overridden); Users puts Email with Role and Manager with Expiry.
 - Content pages are a narrower 960 px column with more room between form fields; on Documents, Title and Department sit side by side.
 

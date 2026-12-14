@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { SettingsDialog } from "./components/Settings";
+import { NetBadge } from "./components/NetBadge";
 import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import type { Api, Me } from "./api";
 import type { AuthClient, Session } from "./auth/client";
 import { ErrorNotice } from "./components/ErrorNotice";
 import { AppContext } from "./context";
 import { ChatProvider, clearChatStorage, useChats } from "./chat";
+import { resetCodeJobs } from "./lib/codeJobs";
 import {
   IconCalendar,
   IconChat,
@@ -48,6 +50,7 @@ type ThemeChoice = "system" | "light" | "dark";
 
 /** Sign out and forget the conversations kept for this tab (they can hold personal details). */
 async function signOutAndClear(auth: { signOut: () => Promise<unknown> | void }) {
+  resetCodeJobs();
   clearChatStorage();
   try {
     return await auth.signOut();
@@ -195,6 +198,16 @@ function Sidebar({ me, narrow, theme, onTheme, onSignOut, onHide, onNewChat, clo
   const admin = group("admin");
   const [query, setQuery] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<string | undefined>(undefined);
+  // Other parts of the app (the Code composer) can ask for Settings on a given tab.
+  useEffect(() => {
+    const open = (e: Event) => {
+      setSettingsTab(typeof (e as CustomEvent).detail === "string" ? (e as CustomEvent<string>).detail : undefined);
+      setSettingsOpen(true);
+    };
+    window.addEventListener("atlas:open-settings", open);
+    return () => window.removeEventListener("atlas:open-settings", open);
+  }, []);
   const settingsBtn = useRef<HTMLButtonElement>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
@@ -350,6 +363,7 @@ function Sidebar({ me, narrow, theme, onTheme, onSignOut, onHide, onNewChat, clo
       </div>
 
       <div className="sb-bottom">
+        <NetBadge />
         <div className="user">
           <button
             type="button"
@@ -378,6 +392,7 @@ function Sidebar({ me, narrow, theme, onTheme, onSignOut, onHide, onNewChat, clo
           <SettingsDialog
             me={me}
             roleLabel={ROLE_LABEL[me.role] ?? me.role}
+            initialTab={settingsTab}
             theme={theme}
             onTheme={onTheme}
             onSignOut={onSignOut}

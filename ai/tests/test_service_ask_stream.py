@@ -46,7 +46,10 @@ def final_text(evs) -> str:
 
 
 def comparable(body: dict) -> dict:
-    return {k: v for k, v in body.items() if k not in ("request_id", "timing_ms")}
+    out = {k: v for k, v in body.items() if k not in ("request_id", "timing_ms")}
+    if out.get("generation"):   # wall-clock seconds differ between two runs
+        out["generation"] = {k: v for k, v in out["generation"].items() if k != "seconds"}
+    return out
 
 
 # ---------- the contract ----------

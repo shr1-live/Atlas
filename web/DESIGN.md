@@ -105,3 +105,10 @@ Inter, bundled with the app through `@fontsource/inter` (400, 500, 600). No remo
 - Status is never colour alone: chips and notices always say the word.
 - No sideways scrolling at 360, 390, 768, 1280 and 1366 px (checked in a browser for sign-in, chat, attach, Documents, My requests and Setup).
 - Motion is reduced when the system asks for it.
+
+## Code mode, model picker and speed line
+
+- Mode switch: a `.seg` pair "Documents | Code" in the composer row (after the text box, so the box stays the first tab stop). The choice is kept per tab (`sessionStorage`).
+- Code job card: steps with a word for each state (never only an icon), live model text in graphite, diff lines tinted with `--success-soft` / `--danger-soft` and always keeping the `+` / `-` characters. The approve panel says in one sentence what each button does.
+- Speed: the live line ("42 tokens/s · qwen2.5 · Laptop") is `aria-hidden` and uses `--text-3`; the finished caption uses `--text-2`. No new colours; spinners stop under `prefers-reduced-motion`.
+- Atlas Fixer: address limited to `http://127.0.0.1:PORT` / `http://localhost:PORT`; the token lives in `sessionStorage` only.
