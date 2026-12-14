@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useApp } from "../context";
 import type { Me } from "../api";
 import { useChats } from "../chat";
-import { motionOn, notifyOn, notifySupported, setMotion, setNotify } from "../lib/prefs";
+import { motionOn, notifyOn, notifySupported, setMotion, setNotify, setSync, syncOn } from "../lib/prefs";
 
 export type ThemeChoice = "system" | "light" | "dark";
 
@@ -41,9 +42,29 @@ export function SettingsDialog({
 }) {
   const [tab, setTab] = useState<Tab>("general");
   const [motion, setMotionState] = useState(motionOn);
+  const [sync, setSyncState] = useState(syncOn);
   const [notify, setNotifyState] = useState(notifyOn);
   const [notifyNote, setNotifyNote] = useState<string | null>(null);
   const chats = useChats();
+  const { auth } = useApp();
+  const [pw, setPw] = useState("");
+  const [pw2, setPw2] = useState("");
+  const [pwState, setPwState] = useState<{ kind: "idle" | "saving" | "ok" | "error"; text?: string }>({ kind: "idle" });
+
+  async function savePassword(e: FormEvent) {
+    e.preventDefault();
+    if (pw.length < 8) return setPwState({ kind: "error", text: "Use at least 8 characters." });
+    if (pw !== pw2) return setPwState({ kind: "error", text: "The two passwords are not the same." });
+    setPwState({ kind: "saving" });
+    try {
+      await auth.setPassword(pw);
+      setPw("");
+      setPw2("");
+      setPwState({ kind: "ok", text: "Password saved. Next time, sign in with your email and this password." });
+    } catch (err) {
+      setPwState({ kind: "error", text: err instanceof Error ? err.message : "Could not save the password. Try again." });
+    }
+  }
   const box = useRef<HTMLDivElement>(null);
 
   const focusTab = () => box.current?.querySelector<HTMLElement>("[role=tab][aria-selected=true]")?.focus();
@@ -187,17 +208,34 @@ export function SettingsDialog({
 
             {tab === "data" && (
               <>
+                <label className="set-row check">
+                  <span>
+                    Save chats to your account
+                    <span className="set-hint">
+                      Your chats follow you to other devices. Only you can see them, not even admins. Turn off to keep new
+                      chats in this browser tab only (takes effect the next time you sign in).
+                    </span>
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={sync}
+                    onChange={(e) => {
+                      setSync(e.target.checked);
+                      setSyncState(e.target.checked);
+                    }}
+                  />
+                </label>
                 <div className="set-row">
                   <span>
-                    Chats
-                    <span className="set-hint">Kept only in this browser tab. They go when you close the tab or sign out.</span>
+                    Delete all chats
+                    <span className="set-hint">Deletes them here and from your account. This cannot be undone.</span>
                   </span>
                   <button
                     type="button"
                     className="btn btn-danger"
                     disabled={chats.chats.length === 0}
                     onClick={() => {
-                      if (window.confirm("Delete all chats in this tab? This cannot be undone.")) {
+                      if (window.confirm("Delete all chats, here and in your account? This cannot be undone.")) {
                         chats.clearAll();
                         focusTab(); // the button is now disabled; keep focus inside the dialog
                       }
@@ -260,6 +298,31 @@ export function SettingsDialog({
                   </div>
                 </dl>
                 <p className="set-hint">Your admin changes your role, departments and manager.</p>
+                <form className="set-password" onSubmit={(e) => void savePassword(e)} noValidate aria-labelledby="set-pw-h">
+                  <p className="set-sub" id="set-pw-h">
+                    Password
+                  </p>
+                  <p className="set-hint">
+                    Set a password to sign in without waiting for an email link. It also signs you in to the Atlas browser
+                    extension.
+                  </p>
+                  <div className="row row-wide">
+                    <div className="field">
+                      <label htmlFor="set-pw">New password</label>
+                      <input id="set-pw" type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="set-pw2">Type it again</label>
+                      <input id="set-pw2" type="password" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} />
+                    </div>
+                  </div>
+                  <p className={pwState.kind === "error" ? "field-error" : "set-hint"} role={pwState.kind === "error" ? "alert" : "status"}>
+                    {pwState.text ?? ""}
+                  </p>
+                  <button type="submit" className="btn btn-primary" disabled={pwState.kind === "saving"}>
+                    {pwState.kind === "saving" ? "Saving…" : "Save password"}
+                  </button>
+                </form>
                 <div className="set-row">
                   <span>Sign out of Atlas on this device</span>
                   <button type="button" className="btn" onClick={onSignOut}>

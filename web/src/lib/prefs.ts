@@ -55,3 +55,8 @@ export function notifyAnswerReady() {
     /* some browsers only allow notifications from a service worker */
   }
 }
+
+const SYNC_KEY = "atlas.syncChats";
+/** Save chats to your account so they follow you to other devices. On unless turned off here. */
+export const syncOn = () => read(SYNC_KEY) !== "off";
+export const setSync = (on: boolean) => write(SYNC_KEY, on ? null : "off");

@@ -4,7 +4,7 @@ DRAFT, NOT DEPLOYED, NOT RUN ON A HOST.
 
 Owner: shr1-live. Update when: a setting is added to `api/Atlas.Api` or `ai/atlas_ai/service/config.py`.
 
-Every value below is a placeholder. Real secrets are typed by the owner into the host settings only. Never paste one in chat, in a file or in git. The names were read from `api/Atlas.Api/Program.cs`, `Auth/Auth.cs`, `Endpoints/Endpoints.cs`, `ai/atlas_ai/service/config.py`, `main.py` and `llm/gemini.py`.
+Every value below is a placeholder. Real secrets are typed by the owner into the host settings only. Never paste one in chat, in a file or in git. The names were read from `api/Atlas.Api/Program.cs`, `Auth/Auth.cs`, `Endpoints/Endpoints.cs`, `ai/atlas_ai/service/config.py`, `main.py`, `llm/gemini.py` and `llm/claude.py`.
 
 ## API service (Render service `atlas-api`)
 
@@ -49,7 +49,16 @@ Every value below is a placeholder. Real secrets are typed by the owner into the
 | `ATLAS_MIN_SCORE` | `0.60` | no | Render, optional. The evidence gate (D-053). |
 | `ATLAS_SEED` | `1` | no | Optional, first start only: loads the synthetic documents when the store is empty. Remove after. |
 | `FASTEMBED_CACHE_PATH` | `/opt/models` | no | Set in the Dockerfile (model is baked into the image). |
-| `GEMINI_API_KEY` | `<key>` | **yes** (for model answers) | Render (`sync: false` in `deploy/render.yaml`). `service/main.py` builds the model with `GeminiModel.from_env()`: without the key it returns None and the service answers extractively (no model call). Never logged. |
+| `ATLAS_LLM` | `claude` | no | Render, optional. Which answer model: `claude`, `gemini` or `none` (extractive only, no model call). Unset: Claude when `ANTHROPIC_API_KEY` is set, else Gemini when `GEMINI_API_KEY` is set, else none (`build_model` in `service/main.py`). Naming a provider whose key is missing stops start-up. |
+| `ANTHROPIC_API_KEY` | `<key>` | **yes** (for Claude answers) | Render (`sync: false`), optional. Turns on `ClaudeModel` (`llm/claude.py`, official `anthropic` SDK). Passed to the SDK only; never logged, never in an error message or repr. |
+| `ANTHROPIC_MODEL` | `claude-haiku-5-5` | no | Render, optional. Default `claude-haiku-5-5` (cheap, fast). Only letters, digits, `.`, `-`, `_` are accepted. |
+| `ANTHROPIC_MAX_OUTPUT_TOKENS` | `1024` | no | Optional. Cap on the answer length (default 1024). |
+| `ANTHROPIC_EFFORT` | `low` | no | Optional. `low` (default), `medium`, `high`, `xhigh`, `max`, or empty to send no effort setting. |
+| `ANTHROPIC_TIMEOUT_S` | `15` | no | Optional. Seconds per model call (the ask route also has its own 8 s answer budget). |
+| `ANTHROPIC_RETRIES` | `2` | no | Optional. Retries after a 429, a 5xx or a connection error (before any text was streamed). The SDK's own retries are off. |
+| `ANTHROPIC_BREAKER_FAILURES` | `5` | no | Optional. Consecutive failures that open the circuit breaker. |
+| `ANTHROPIC_BREAKER_COOLDOWN_S` | `30` | no | Optional. Seconds the breaker stays open before one trial call. A non-numeric value stops start-up with a clear error (the value is not echoed). |
+| `GEMINI_API_KEY` | `<key>` | **yes** (for model answers) | Render (`sync: false` in `deploy/render.yaml`). Used when `ATLAS_LLM` is `gemini`, or unset with no `ANTHROPIC_API_KEY`: `service/main.py` then builds `GeminiModel.from_env()`. Without any key the service answers extractively (no model call). Never logged. |
 | `GEMINI_MODEL` | `<model-id>` | no | Render. The model id; the code has a default (`DEFAULT_MODEL` in `llm/gemini.py`). Only letters, digits, `.`, `-`, `_` are accepted. |
 | `GEMINI_MAX_OUTPUT_TOKENS` | `512` | no | Cap on the answer length. |
 | `GEMINI_TIMEOUT_S` | `15` | no | Seconds per model call. |
@@ -63,7 +72,7 @@ Every value below is a placeholder. Real secrets are typed by the owner into the
 
 ## Web (Vercel, for reference)
 
-`web/vercel.json` holds a Content-Security-Policy whose `connect-src` allows `https://*.supabase.co`, `https://*.onrender.com` and the Sentry ingest hosts (`https://*.ingest.sentry.io`, `https://*.ingest.us.sentry.io`, `https://*.ingest.de.sentry.io`), so no host name has to be typed into it. To lock it to your exact hosts later, replace the wildcards.
+`web/vercel.json` holds a Content-Security-Policy whose `connect-src` allows this site, the exact Supabase project, Core and AI service hosts, and the Sentry ingest hosts (`https://*.ingest.sentry.io`, `https://*.ingest.us.sentry.io`, `https://*.ingest.de.sentry.io`), If you move a service to a new host name, change it there too, or the browser blocks the calls.
 
 | Name | Placeholder example | Secret | Where to set |
 |---|---|---|---|

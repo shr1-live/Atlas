@@ -3,6 +3,8 @@ import { ApiError } from "./errors";
 import { DOCUMENT_EXTENSIONS, MAX_DOCUMENT_BYTES } from "./types";
 import type {
   AccessRequestItem,
+  AskStreamOptions,
+  StoredChat,
   AdminUser,
   AuditRow,
   Api,
@@ -366,6 +368,50 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
       generator: "extractive",
       sources: [{ n: 1, document_id: best.d.id, title: best.d.title, excerpt: best.text, similarity: Math.round(best.score * 100) / 100 }],
     };
+  };
+
+  /** Demo streaming: the same answer as ask(), sent a few words at a time like the real /v1/ask/stream. */
+  const askStream = async (question: string, o: AskStreamOptions): Promise<AskResponse> => {
+    o.onEvent({ type: "status", phase: "searching" });
+    const resp = await ask(question, o);
+    if (resp.refused) return resp;
+    o.onEvent({ type: "status", phase: "writing" });
+    const parts = resp.answer.split(/(\s+)/);
+    for (let i = 0; i < parts.length; i += 6) {
+      await wait(delayMs > 0 ? 30 : 0, o.signal);
+      o.onEvent({ type: "delta", text: parts.slice(i, i + 6).join("") });
+    }
+    return resp;
+  };
+
+  /** Demo chat history: kept in memory per signed-in email, like the server keeps it per user. */
+  const chatStore = new Map<string, Map<string, StoredChat>>();
+  const myChats = () => {
+    const key = getEmail() ?? "";
+    if (!chatStore.has(key)) chatStore.set(key, new Map());
+    return chatStore.get(key)!;
+  };
+  const chats = {
+    list: async () =>
+      [...myChats().values()]
+        .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+        .map(({ id, title, updated_at }) => ({ id, title, updated_at })),
+    get: async (id: string) => {
+      const c = myChats().get(id);
+      if (!c) throw new ApiError({ status: 404, code: "not_found", message: "Chat not found." });
+      return structuredClone(c);
+    },
+    save: async (id: string, body: { title: string; doc: StoredChat["doc"]; items: unknown[] }) => {
+      const updated_at = new Date().toISOString();
+      myChats().set(id, { id, title: body.title, doc: body.doc, items: structuredClone(body.items), updated_at });
+      return { id, updated_at };
+    },
+    remove: async (id: string) => {
+      if (!myChats().delete(id)) throw new ApiError({ status: 404, code: "not_found", message: "Chat not found." });
+    },
+    removeAll: async () => {
+      myChats().clear();
+    },
   };
 
   const auditRows: AuditRow[] = [
@@ -918,9 +964,11 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
         r.decided_at = new Date().toISOString();
       },
       setup,
+      chats,
     },
     ai: {
       ask,
+      askStream,
       leaveDraft: async (text, key, o) => {
         await wait(delayMs * 2, o?.signal);
         const k = key ?? "mock-draft-" + ++seq;

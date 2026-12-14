@@ -1,5 +1,6 @@
-import { makeHttp, type TokenGetter } from "./http";
-import type { Api, AiApi, CoreApi, DocumentUploadResult, LeaveRequest, Page } from "./types";
+import { makeHttp, makeStream, type TokenGetter } from "./http";
+import { ApiError } from "./errors";
+import type { Api, AiApi, AskResponse, CoreApi, DocumentUploadResult, LeaveRequest, Page } from "./types";
 
 /**
  * Core's LeaveRequestDto (contracts/atlas-api.openapi.json) names the person user_id and user_name, has updated_at and no
@@ -25,6 +26,7 @@ export function createRealApi(
 ): Api {
   const core = makeHttp(coreUrl, getToken, fetchImpl);
   const ai = makeHttp(aiUrl, getToken, fetchImpl);
+  const aiStream = makeStream(aiUrl, getToken, fetchImpl);
   const year = new Date().getFullYear();
 
   const coreApi: CoreApi = {
@@ -100,6 +102,13 @@ export function createRealApi(
       setUserBalance: (userId, body, o) =>
         core("PUT", `/api/v1/admin/users/${encodeURIComponent(userId)}/balances`, { body, ...o }),
     },
+    chats: {
+      list: (o) => core("GET", "/api/v1/chats", o),
+      get: (id, o) => core("GET", `/api/v1/chats/${encodeURIComponent(id)}`, o),
+      save: (id, body, o) => core("PUT", `/api/v1/chats/${encodeURIComponent(id)}`, { body, ...o }),
+      remove: (id, o) => core("DELETE", `/api/v1/chats/${encodeURIComponent(id)}`, o),
+      removeAll: (o) => core("DELETE", "/api/v1/chats", o),
+    },
   };
 
   const aiApi: AiApi = {
@@ -108,6 +117,35 @@ export function createRealApi(
         body: o?.documentId ? { question, document_id: o.documentId } : { question },
         signal: o?.signal,
       }),
+    askStream: async (question, o) => {
+      const body = o.documentId ? { question, document_id: o.documentId } : { question };
+      let final: AskResponse | null = null;
+      let failure: ApiError | null = null;
+      const ok = await aiStream(
+        "/v1/ask/stream",
+        body,
+        ({ event, data }) => {
+          const d = (data ?? {}) as Record<string, unknown>;
+          if (event === "status" && (d.phase === "searching" || d.phase === "writing")) o.onEvent({ type: "status", phase: d.phase });
+          else if (event === "delta" && typeof d.text === "string") o.onEvent({ type: "delta", text: d.text });
+          else if (event === "reset") o.onEvent({ type: "reset" });
+          else if (event === "done") final = data as AskResponse;
+          else if (event === "error")
+            failure = new ApiError({
+              status: typeof d.status === "number" ? d.status : 500,
+              code: typeof d.code === "string" ? d.code : "stream_error",
+              message: typeof d.message === "string" ? d.message : "",
+              requestId: typeof d.request_id === "string" ? d.request_id : null,
+            });
+        },
+        o.signal,
+      );
+      // No stream route on this server: the plain call gives the same answer, all at once.
+      if (ok === null) return ai("POST", "/v1/ask", { body, signal: o.signal });
+      if (failure) throw failure;
+      if (!final) throw new ApiError({ status: 0, code: "network", message: "The answer stopped before it finished." });
+      return final;
+    },
     leaveDraft: (text, key, o) => ai("POST", "/v1/leave/draft", { body: key ? { text, key } : { text }, ...o }),
     feedback: (request_id, helpful, o) => ai("POST", "/v1/feedback", { body: { request_id, helpful }, ...o }),
     listDocuments: (o) => ai("GET", "/v1/documents", o),

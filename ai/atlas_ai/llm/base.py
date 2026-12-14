@@ -9,7 +9,7 @@ import time
 from contextvars import ContextVar
 from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import asdict, dataclass, field
-from typing import Callable, Protocol, TypeVar
+from typing import Callable, Iterator, Protocol, TypeVar
 
 log = logging.getLogger("atlas_ai.llm")
 
@@ -97,6 +97,36 @@ class Model(Protocol):
                  deadline: float | None = None) -> ModelResult:
         """deadline is an absolute time.monotonic() value; never run past it."""
         ...
+
+    def stream(self, prompt: str, *, prompt_version: str,
+               passages: tuple[Passage, ...] = (),
+               deadline: float | None = None) -> Iterator[str | ModelResult]:
+        """Yield text pieces as the model writes them, then ONE ModelResult (the whole text and
+        the token counts) as the last item. Raises ModelError like generate(). The consumer may
+        stop early with close(); an implementation must then release its connection.
+
+        Default (models that cannot stream): the whole generate() answer in one piece."""
+        return default_stream(self, prompt, prompt_version=prompt_version, passages=passages,
+                              deadline=deadline)
+
+
+def default_stream(model, prompt: str, *, prompt_version: str, passages: tuple[Passage, ...] = (),
+                   deadline: float | None = None) -> Iterator[str | ModelResult]:
+    res = model.generate(prompt, prompt_version=prompt_version, passages=passages, deadline=deadline)
+    if res.text:
+        yield res.text
+    yield res
+
+
+def stream_of(model, prompt: str, *, prompt_version: str, passages: tuple[Passage, ...] = (),
+              deadline: float | None = None) -> Iterator[str | ModelResult]:
+    """model.stream(...) when the model has one, else the one-piece default. Lets any object with a
+    generate() method (test doubles, older models) be used by the streaming path."""
+    fn = getattr(model, "stream", None)
+    if fn is None:
+        return default_stream(model, prompt, prompt_version=prompt_version, passages=passages,
+                              deadline=deadline)
+    return fn(prompt, prompt_version=prompt_version, passages=passages, deadline=deadline)
 
 
 def log_call(result: ModelResult) -> None:

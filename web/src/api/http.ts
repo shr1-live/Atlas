@@ -40,3 +40,81 @@ export function makeHttp(baseUrl: string, getToken: TokenGetter, fetchImpl?: typ
     return (await res.json()) as T;
   };
 }
+
+/** One server-sent event: its name and parsed JSON data. */
+export interface SseEvent {
+  event: string;
+  data: unknown;
+}
+
+/**
+ * POST and read a text/event-stream reply (fetch + ReadableStream; EventSource cannot POST or send a token).
+ * Errors before the stream starts come back as the normal JSON error (thrown as ApiError, like request()).
+ * Returns null when the server has no such route (404/405), so the caller can fall back to the plain call.
+ */
+export function makeStream(baseUrl: string, getToken: TokenGetter, fetchImpl?: typeof fetch) {
+  const base = baseUrl.replace(/\/+$/, "");
+  return async function stream(
+    path: string,
+    body: unknown,
+    onEvent: (e: SseEvent) => void,
+    signal?: AbortSignal,
+  ): Promise<boolean | null> {
+    const token = await getToken();
+    const headers: Record<string, string> = { Accept: "text/event-stream", "Content-Type": "application/json" };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    let res: Response;
+    try {
+      res = await (fetchImpl ?? fetch)(base + path, { method: "POST", headers, body: JSON.stringify(body), signal });
+    } catch (e) {
+      if (isAbort(e)) throw e;
+      const err = new ApiError({ status: 0, code: "network", message: "Network error" });
+      reportError(err, { route: routeLabel("POST", path) });
+      throw err;
+    }
+    if (res.status === 404 || res.status === 405) {
+      // An older server without this route says only "Not found." (or 405); a missing document says which thing.
+      const err = await errorFromResponse(res);
+      if (res.status === 404 && err.message && err.message !== "Not found.") throw err;
+      return null;
+    }
+    if (!res.ok) {
+      const err = await errorFromResponse(res);
+      reportError(err, { route: routeLabel("POST", path) });
+      throw err;
+    }
+    if (!res.body) return null;
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = "";
+    const flush = (chunk: string) => {
+      let event = "message";
+      const data: string[] = [];
+      for (const line of chunk.split(/\r?\n/)) {
+        if (line.startsWith("event:")) event = line.slice(6).trim();
+        else if (line.startsWith("data:")) data.push(line.slice(5).replace(/^ /, ""));
+      }
+      if (!data.length) return;
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(data.join("\n"));
+      } catch {
+        return; // a broken event is skipped; the final "done" decides the answer
+      }
+      onEvent({ event, data: parsed });
+    };
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i: number;
+      while ((i = buf.search(/\r?\n\r?\n/)) >= 0) {
+        const m = /\r?\n\r?\n/.exec(buf.slice(i))!;
+        flush(buf.slice(0, i));
+        buf = buf.slice(i + m[0].length);
+      }
+    }
+    if (buf.trim()) flush(buf);
+    return true;
+  };
+}

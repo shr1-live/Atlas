@@ -15,7 +15,7 @@ flowchart LR
   subgraph Atlas
     web["Web app<br/>React + Vite (web/)<br/>mock mode or real mode"]
     core["Core API<br/>ASP.NET Core, .NET 10 (api/)<br/>leave, calendar, users, invites, audit"]
-    ai["AI service<br/>FastAPI, Python (ai/atlas_ai/service)<br/>ask, documents, leave draft, feedback"]
+    ai["AI service<br/>FastAPI, Python (ai/atlas_ai/service)<br/>ask (also streamed), documents, leave draft, feedback"]
     mcp["MCP server<br/>ai/atlas_ai/mcp_server.py<br/>3 read-only tools, stdio only"]
   end
   web -- "HTTPS + Supabase JWT<br/>/api/v1/..." --> core
@@ -31,7 +31,7 @@ flowchart LR
 
 What the diagram means, and what is not true yet:
 
-- The web calls Core for leave, calendar, users and invites, and the AI service for ask, documents, the leave draft and feedback (`web/src/api/real.ts`). It never calls the database.
+- The web calls Core for leave, calendar, users, invites and saved chats, and the AI service for ask, documents, the leave draft and feedback (`web/src/api/real.ts`). It never calls the database.
 - Each service checks the Supabase JWT itself (issuer, audience, signature from the JWKS address). Core reads the person from its own `users` table. The AI service asks Core `GET /api/v1/me` with the caller's own token (`ATLAS_ACCESS_SOURCE=core`, the default when `ATLAS_CORE_URL` is set). The plan's read-only view `core.v_user_access` is the older design; the code uses `/me`. A dev users file (`ATLAS_ACCESS_SOURCE=dev`) exists for local runs.
 - The AI service has no write route for leave. Its Core client has three GET methods (balance, working days, team calendar). Approve, reject and create exist only in Core, and only for the roles in `docs/API-CONTRACT.md`.
 - Postgres is one database. Core uses schema `core`. The AI service uses schema `ai` with pgvector only when started with `ATLAS_STORE=pg`; otherwise it keeps documents in memory with the seeded fake corpus. The MCP document search reads the older `vector_lab` database, not the service store.
@@ -120,17 +120,14 @@ Status: STUDIED ONLY. Not built in Atlas.
 
 Atlas does not need it for v1. It answers from uploaded policy text. Scanned image files and audio are out of scope in `docs/plan/01-product-and-scoring.md`. Adding them would need new extraction, new privacy checks and new citation rules. It would not improve the main task.
 
-## 4. Streaming (studied only)
+## 4. Streaming (built)
 
 Streaming sends answer words as the model writes them. The browser can show text before the full answer is ready.
 
-Status: STUDIED ONLY. Not built in Atlas.
+Status: BUILT (ADR-0076, which supersedes ADR-0039).
 
-Decision D-049 in `docs/plan/00-master-plan.md` and ADR-0039 in `docs/decisions/ADR-0039-streaming.md` say no streaming in v1. The design shows phases and Stop (abort) instead. Citations are shown only after the check. Text shown before the check would be unverified.
-
-Streaming would need:
-
-- Server-sent events from the AI service to the web, with the request id on each event.
-- Partial citation checks. Early text must be marked as unchecked, or sources must wait for the full check.
-- Abort handling. Stop must close the model call, the HTTP stream and any timers. It must not write a source or a leave action.
-- Tests for the stream, the Stop path and the citation rule. A new ADR would replace ADR-0039.
+- `POST /v1/ask/stream` sends server-sent events: `status`, `delta`, `reset`, `done` (the same body as `/v1/ask`) and `error`. Auth, validation, the rate limit and the document check run before the stream starts and fail as normal JSON.
+- `/v1/ask` and the stream share one pipeline (`AskPipeline.events`); `/v1/ask` keeps only `done`.
+- The web app shows streamed text grey under "Checking the sources…", with no citations or actions. Only `done` is shown as the answer. If the citation or number check fails, or the model fails mid-answer, `reset` drops the text and the extractive answer follows.
+- Stop or a closed tab cancels the pipeline between steps and closes the model stream; the request log says `cancelled`.
+- Tests: `ai/tests/test_service_ask_stream.py`, `ai/tests/test_llm_streaming.py`, `web/src/test/stream-sync.test.tsx`.

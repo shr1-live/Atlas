@@ -199,6 +199,7 @@ describe("CSP", () => {
       (h: { key: string }) => h.key === "Content-Security-Policy",
     ).value;
     const connect = csp.split(";").map((d) => d.trim()).find((d) => d.startsWith("connect-src"))!;
+    // each region has its own host pattern: *.ingest.sentry.io does not cover *.ingest.us.sentry.io
     for (const host of ["https://*.ingest.sentry.io", "https://*.ingest.us.sentry.io", "https://*.ingest.de.sentry.io"]) {
       expect(connect.split(" ")).toContain(host);
     }

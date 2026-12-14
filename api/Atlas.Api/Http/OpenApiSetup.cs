@@ -66,6 +66,15 @@ public static class OpenApiSetup
                         if (create) op.Responses["422"] = new OpenApiResponse { Description = "The body is valid but the request is refused (codes too_many_days, insufficient_balance, validation_error)." };
                     }
                 }
+                // Chat history: private to its owner (admins included), so another person's chat is 404.
+                if (path.StartsWith("api/v1/chats/{", StringComparison.Ordinal))
+                {
+                    op.Responses["422"] = new OpenApiResponse { Description = "The chat id or a body field is not valid (code validation_error, see details), or there are over 400 items (code too_many_items)." };
+                    if (ctx.Description.HttpMethod != "PUT")
+                        op.Responses["404"] = new OpenApiResponse { Description = "No chat with this id belongs to the caller (code not_found)." };
+                    else
+                        op.Responses["413"] = new OpenApiResponse { Description = "items is over 200 KB, or the body is over the request cap (code too_large)." };
+                }
                 return Task.CompletedTask;
             });
         });

@@ -1,10 +1,10 @@
 Owner: shr1-live (repo owner)
-Last updated: 2026-12-04
+Last updated: 2026-12-11
 Update when: a route, a role rule, an error code or a rate limit changes.
 
 # Atlas API contract
 
-This page lists the routes that exist in the code today, for the two services. It was written from the code on 2026-12-04, not from the plan. Sources: `api/Atlas.Api/Endpoints/*.cs`, `api/Atlas.Api/Auth/Auth.cs`, `api/Atlas.Api/Http/Errors.cs` (Core API) and `ai/atlas_ai/service/app.py`, `auth.py`, `errors.py`, `config.py` (AI service). The machine-readable file for Core is `contracts/atlas-api.openapi.json` (25 operations; a test compares it with the code). The AI service has no OpenAPI file; this page is its only contract. A shorter route list for workers is `docs/context/api-contract.md`.
+This page lists the routes that exist in the code today, for the two services. It was written from the code on 2026-12-04, not from the plan. Sources: `api/Atlas.Api/Endpoints/*.cs`, `api/Atlas.Api/Auth/Auth.cs`, `api/Atlas.Api/Http/Errors.cs` (Core API) and `ai/atlas_ai/service/app.py`, `auth.py`, `errors.py`, `config.py` (AI service). The machine-readable file for Core is `contracts/atlas-api.openapi.json` (the operations listed below; a test compares it with the code). The AI service has no OpenAPI file; this page is its only contract. A shorter route list for workers is `docs/context/api-contract.md`.
 
 Nothing here is deployed. There is no live URL. Both services ran only on a local machine with test signing keys (`docs/evidence/w5-wiring.md`).
 
@@ -50,11 +50,17 @@ Base path `/api/v1`. All routes need a token and an active Atlas account, except
 | POST | `/api/v1/access-requests/{id}/reject` | admin | Marks the request rejected. 204. Audited as `admin.access_request_reject`. The person may ask again later | 404 `not_found`, 409 `request_not_pending` |
 | GET | `/api/v1/admin/users?cursor=&limit=` | admin | List people (limit 1 to 200, default 100) | 400 `bad_request` (cursor) |
 | PATCH | `/api/v1/admin/users/{id}` | admin | Body `{status}` with `active` or `disabled`. Nothing else can be changed | 400 `bad_request` (other field, bad status), 404 `not_found`, 409 `cannot_disable_self`, 409 `last_admin`, 409 `not_accepted` |
+| GET | `/api/v1/chats` | any (own chats only) | The caller's saved chats, newest `updated_at` first, at most 100: `[{id, title, updated_at}]` | none |
+| GET | `/api/v1/chats/{id}` | any (owner only) | One chat: `{id, title, doc, items, updated_at}`. `doc` is `{id, title}` or null; `items` is the JSON array the web client saved, returned unchanged | 404 `not_found` (missing, or another person's, also for admins), 422 `validation_error` (bad id) |
+| PUT | `/api/v1/chats/{id}` | any (owner only) | Create or replace the caller's chat. Body `{title, doc, items}`: `title` 1 to 120 characters after trimming; `doc` null or `{id (1 to 64), title (up to 120)}` (other doc fields are dropped); `items` a JSON array of at most 400 entries and 200 KB. 200 `{id, updated_at}`. The key is (caller, id): an id another person also uses creates the caller's own chat and never touches theirs. Saving a 101st chat removes the caller's oldest chats (by `updated_at`) so 100 stay | 400 `bad_request` (not valid JSON), 413 `too_large` (items over 200 KB), 415 `unsupported_type` (not JSON), 422 `validation_error` (bad id, title, doc or items; details name the field), 422 `too_many_items` |
+| DELETE | `/api/v1/chats/{id}` | any (owner only) | Delete one of the caller's chats. 204 | 404 `not_found`, 422 `validation_error` (bad id) |
+| DELETE | `/api/v1/chats` | any | Delete all of the caller's chats. 204, also when there were none | none |
 
 Notes:
 
 - The AI service may call only `GET /api/v1/me`, `leave/balance`, `leave/working-days` and `team/calendar` (its Core client has three GET methods, the access check adds `/me`). Create, cancel, approve and reject are never called by it.
 - Approve, reject and refused attempts write an audit row. Pending days are reserved on create, released on cancel or reject, and moved to used on approve. A leave type that needs no approval is approved at once.
+- Chats are private: every chat query is filtered by the caller's id from the token. No role, admin included, can list, read, change or delete another person's chat; the answer is 404. Chat ids are 1 to 64 characters of letters, digits and dashes (422 `validation_error` otherwise). Titles and items hold questions and answers: they are never logged and not written to the audit log. Chats are stored in `core.chats` (items and doc as `jsonb`; RLS on, the AI service role has no access) and are removed with their owner's user row. Disabling a person keeps their chats.
 - Creating a request accepts `source: agent`. The web sets it when the form was pre-filled by the draft.
 
 ## AI service (Python, `ai/atlas_ai/service`)
@@ -70,6 +76,7 @@ Errors on every authenticated route: 401 `unauthorized`, 403 `account_disabled` 
 | GET | `/health/live` | none | `{status: ok}` | none |
 | GET | `/health/ready` | none | `{status: ok, db: ok, fake or down}` | 503 `{status: down}` |
 | POST | `/v1/ask` | any | Body `{question, document_id?}` (question 2 to 500 characters). `document_id` answers from that one document only. A summary request ("what is this document about", "summarise ...") reads the document's first passages instead of searching; its sources have `similarity: null`. Returns `{request_id, answer, refused, reason, cited, generator, sources, ...}`. Refusal is a 200 with `refused: true` and `reason` (`no_evidence`, `unsafe_content`, or `pick_document`: a summary with no document named) | 422 `validation_error` (question too short); 404 `not_found` (`document_id` unknown, flagged, or not readable by the caller) |
+| POST | `/v1/ask/stream` | any | The same question and the same answer as `/v1/ask`, sent as server-sent events while it is written (`text/event-stream`, `Cache-Control: no-cache, no-store`, `X-Accel-Buffering: no`). Same body, sign-in, ask rate limit (shared with `/v1/ask`), daily model share, document check, passage cleaning and request log (route `/v1/ask/stream`; feedback accepts its `request_id`). The events are listed below | Before the stream starts, as JSON with the status code (same as `/v1/ask`): 401, 422 `validation_error`, 429 `rate_limited`, 404 `not_found`. After it started: an `error` event |
 | POST | `/v1/leave/draft` | any | Body `{text (2 to 500), key?}` (`key` 8 to 64 letters, digits or `-`, to answer a question). Returns `{status, key, proposal, question, refusal, injection_suspected}`. `status` is `done`, `needs_input`, `refused` or `error`. The proposal always has `saved: false`. Nothing is stored, approved or rejected | 503 `core_not_configured` (no Core URL), 503 `core_unavailable` or `deadline` (Core kept failing), 502 `core_refused` or `bad_core_reply` (error body has `details.key`) |
 | GET | `/v1/documents` | any | Documents the caller may read (own departments or organisation-wide, ready only). Admin sees all, with `flag_reasons` | none |
 | POST | `/v1/documents` | admin | Upload one file (`multipart/form-data`: `file`, `department`, `visibility` = `department` or `org`, `title?`). Types txt, md, pdf, docx; up to 2 MB. 201 with `{id, title, chunks, status, flag_reasons, warning}`. A file with instruction-like text is stored as `flagged` and excluded from answers | 403 `forbidden`, 409 `duplicate_document`, 413 `file_too_large`, 413 `document_too_complex`, 415 `unsupported_type`, 422 `validation_error`, `document_unreadable`, `document_empty`, `extract_timeout` |
@@ -82,7 +89,16 @@ Notes:
 
 - The role name for the admin is `admin` (the old value `hr_admin` is mapped to it).
 - There is no approve, reject or create-leave route in the AI service. The local end-to-end script checks that guesses such as `/v1/leave/approve` answer 404 or 405.
-- No real Gemini call is part of any route in a recorded run. `GeminiModel` exists, and `create_app_from_env()` builds one only when `GEMINI_API_KEY` is set (tested with a fake transport, never called for real); without a key `generator` is the extractive passage.
+- Events of `POST /v1/ask/stream`, in this order. Each is `event: <name>` and one `data: <JSON>` line, then a blank line.
+  - `status`, data `{"phase":"searching"}` first. Then `{"phase":"writing"}` once passages were found and the answer is being written. A refusal found while searching (no evidence, unsafe passages, pick a document) has no `writing`.
+  - `delta`, data `{"text":"..."}`: text to append. With a model that streams (Claude, Gemini) these are the model's words as they come; they are not yet checked. Without a model (extractive) the final answer is sent in groups of about 4 words, 15 ms apart. All deltas after the last `reset` joined together equal `done.answer` (for a model answer, up to white space at the ends).
+  - `reset`, data `{}`: drop all text streamed so far. Sent when the model's text fails the check (every citation must name a passage, every number must be in a cited passage), when the model fails or runs out of time mid-answer, or before a refusal that follows streamed text. The fallback answer (extractive) then follows as new `delta` events.
+  - `done`, data: the full answer body, the same fields and values as the `/v1/ask` response (`request_id`, `answer`, `refused`, `reason`, `cited`, `generator`, `fallback_reason`, `sources`, `timing_ms`). This is the answer to show. Exactly one per stream; nothing follows it.
+  - `error`, data `{"status","code","message","request_id"}` (for example `500`, `internal_error`): the answer failed after the stream had started. Sent instead of `done`; no message text from the exception is included.
+  - A refusal sends no `delta`: the model's reply is held back while it could still be the word `REFUSE`.
+  - Model text is plain text, never HTML. The client shows it as text.
+  - When the client disconnects, the service stops: the model stream is closed and no `done` is sent; the request log row has outcome `cancelled`.
+- No real model call (Gemini or Claude) is part of any route in a recorded run. `create_app_from_env()` chooses the model from env (`ATLAS_LLM=claude|gemini|none`; unset means Claude when `ANTHROPIC_API_KEY` is set, else Gemini when `GEMINI_API_KEY` is set, else none). `ClaudeModel` (default `claude-haiku-5-5`) is tested with a mock HTTP transport and `GeminiModel` with a fake transport, never called for real; without a key `generator` is the extractive passage.
 - The MCP server (`ai/atlas_ai/mcp_server.py`, stdio only, not HTTP) is described in `docs/mcp.md`: tools `search_documents`, `check_leave_balance`, `list_team_calendar`, all read-only.
 
 ## Open gaps

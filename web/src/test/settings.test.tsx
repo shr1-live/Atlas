@@ -45,4 +45,19 @@ describe("Settings", () => {
     expect(within(dialog).getByText("admin@example.com")).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Sign out" })).toBeInTheDocument();
   });
+
+  it("sets a password from Account, and checks the two fields match", async () => {
+    renderApp();
+    await userEvent.click(await screen.findByRole("button", { name: /: settings$/ }));
+    const dialog = screen.getByRole("dialog", { name: "Settings" });
+    await userEvent.click(within(dialog).getByRole("tab", { name: "Account" }));
+    await userEvent.type(within(dialog).getByLabelText("New password"), "long-enough-1");
+    await userEvent.type(within(dialog).getByLabelText("Type it again"), "different-22");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save password" }));
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("The two passwords are not the same.");
+    await userEvent.clear(within(dialog).getByLabelText("Type it again"));
+    await userEvent.type(within(dialog).getByLabelText("Type it again"), "long-enough-1");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save password" }));
+    expect(await within(dialog).findByText(/Password saved/)).toBeInTheDocument();
+  });
 });

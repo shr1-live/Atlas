@@ -161,7 +161,7 @@ function AnswerMessage({ resp, onRegenerate }: { resp: AskResponse; onRegenerate
           {done && quoted && (
             <p className="msg-quiet">
               <IconInfo size={14} />
-              <span>Quoted word for word from the source: the writing model is not available right now.</span>
+              <span>Quoted word for word from your documents. AI-written answers are off.</span>
             </p>
           )}
           {done && resp.sources.length > 0 && (
@@ -255,7 +255,7 @@ export function Ask() {
   const chats = useChats();
   const [q, setQ] = useState("");
   const [qError, setQError] = useState<string | null>(null);
-  const [pending, setPending] = useState<{ chatId: string; phase: Phase } | null>(null);
+  const [pending, setPending] = useState<{ chatId: string; phase: Phase; text: string } | null>(null);
   const [uploading, setUploading] = useState(0);
   // Documents this person can ask about (ready, and company-wide or in one of their departments).
   const [library, setLibrary] = useState<DocumentRecord[] | null>(null);
@@ -357,7 +357,7 @@ export function Ask() {
   useEffect(() => {
     const el = endRef.current;
     if (el && typeof el.scrollIntoView === "function" && !empty) el.scrollIntoView({ block: "end" });
-  }, [items.length, runningHere, empty]);
+  }, [items.length, runningHere, empty, pending?.text.length]);
 
   // The box grows with the text, up to a limit.
   useLayoutEffect(() => {
@@ -384,7 +384,7 @@ export function Ask() {
 
     const c = new AbortController();
     ctrl.current = c;
-    const p = { chatId, phase: "searching" as Phase };
+    const p = { chatId, phase: "searching" as Phase, text: "" };
     live.current.pending = p;
     setPending(p);
     const setPhase = (phase: Phase) => setPending((s) => (s && s.chatId === chatId && ctrl.current === c ? { ...s, phase } : s));
@@ -393,9 +393,24 @@ export function Ask() {
       window.setTimeout(() => setPhase("slow"), 8000),
     );
     try {
-      const resp = await api.ai.ask(question, { signal: c.signal, documentId: doc?.id });
+      // Streamed like ChatGPT: words appear as the server sends them; the final answer (checked against the
+      // sources) replaces the live text when it is complete.
+      let streamed = false;
+      const mine = (f: (s: { chatId: string; phase: Phase; text: string }) => { chatId: string; phase: Phase; text: string }) =>
+        setPending((s) => (s && s.chatId === chatId && ctrl.current === c ? f(s) : s));
+      const resp = await api.ai.askStream(question, {
+        signal: c.signal,
+        documentId: doc?.id,
+        onEvent: (e) => {
+          if (e.type === "status") mine((s) => ({ ...s, phase: e.phase }));
+          else if (e.type === "delta") {
+            streamed = true;
+            mine((s) => ({ ...s, phase: "writing", text: s.text + e.text }));
+          } else mine((s) => ({ ...s, text: "" })); // reset: the checked answer follows
+        },
+      });
       if (c.signal.aborted) return;
-      markFresh(resp.request_id); // revealed word by word, like a streamed answer
+      if (!streamed) markFresh(resp.request_id); // no stream from this server: reveal it word by word here
       live.current.chats.add(chatId, { kind: "answer", id: newId(), resp });
     } catch (err) {
       if (isAbort(err) || c.signal.aborted) return; // Stop already wrote the line
@@ -593,7 +608,23 @@ export function Ask() {
         ) : (
           <section className="thread" role="log" aria-label="Conversation">
             {items.map(renderItem)}
-            {runningHere && (
+            {runningHere && pending.text && (
+              // The live text is for the eyes; screen readers get the finished answer once, from the log.
+              // Greyed until the server has checked it against the sources (ADR-0039: never present unchecked text as final).
+              <div className="msg msg-atlas msg-live" aria-busy="true">
+                <p className="msg-quiet" aria-hidden="true">
+                  <IconSpinner size={14} />
+                  <span>Checking the sources…</span>
+                </p>
+                <div aria-hidden="true">
+                  <AnswerText text={pending.text.replace(/\s?\[\d+(?:[,-]\s?\d+)*\]/g, "")} sources={[]} onOpen={() => {}} openN={null} />
+                </div>
+                <p className="sr-only" role="status">
+                  {PHASE_TEXT.writing}
+                </p>
+              </div>
+            )}
+            {runningHere && !pending.text && (
               <div className="msg msg-atlas" role="status">
                 <p className="msg-system">
                   <span className="typing" aria-hidden="true">
