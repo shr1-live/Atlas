@@ -3,6 +3,7 @@ import { ApiError } from "./errors";
 import { createMockLocalAgent } from "./mockLocal";
 import { DOCUMENT_EXTENSIONS, MAX_DOCUMENT_BYTES } from "./types";
 import type {
+  AskContext,
   AccessRequestItem,
   AskStreamOptions,
   StoredChat,
@@ -391,6 +392,22 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
   const ask = async (question: string, o?: AskOptions): Promise<AskResponse> => {
     const r = await askCore(question, o);
     return r.refused ? r : { ...r, generation: generationFor(o) };
+  };
+
+  /** Retrieval for the laptop model: the best passages from the mock store, and a prompt that quotes them. */
+  const askContext = async (question: string, o?: { documentId?: string; signal?: AbortSignal }): Promise<AskContext> => {
+    const r = await askCore(question, o);
+    if (r.refused) return { ...r, refused: true };
+    const passages = r.sources.map((s) => ({ n: s.n, text: s.excerpt }));
+    return {
+      request_id: r.request_id,
+      refused: false,
+      system: "Answer only from the numbered passages. Cite them like [1].",
+      prompt: `Question: ${question}\nDATA START\n${passages.map((p) => `[${p.n}] ${p.text}`).join("\n")}\nDATA END`,
+      sources: r.sources,
+      passages,
+      max_chars: 1200,
+    };
   };
 
   /** Demo streaming: the same answer as ask(), sent a few words at a time like the real /v1/ask/stream. */
@@ -995,6 +1012,7 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
     ai: {
       ask,
       askStream,
+      askContext,
       llmStatus: async (o) => {
         await wait(delayMs / 2, o?.signal);
         return structuredClone(LLM);

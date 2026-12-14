@@ -120,6 +120,8 @@ export function createRealApi(
   const aiApi: AiApi = {
     ask: (question, o) =>
       ai("POST", "/v1/ask", { body: askBody(question, o), signal: o?.signal }),
+    askContext: (question, o) =>
+      ai("POST", "/v1/ask/context", { body: { question, document_id: o?.documentId ?? null }, signal: o?.signal }),
     llmStatus: (o) => ai("GET", "/v1/llm/status", o),
     askStream: async (question, o) => {
       const body = askBody(question, o);

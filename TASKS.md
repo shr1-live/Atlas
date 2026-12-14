@@ -1,6 +1,6 @@
 # Atlas tasks
 
-Last updated: 2026-12-04 (branch ticket/q-x4: W5-X4 ticked, Core API rate limit, HSTS, CSP, body cap; earlier: ticket/p-docs docs refresh)
+Last updated: 2026-12-14 (UI revamp, streaming, chat history, Code mode, laptop model: section "UI revamp and AI engines")
 Task count: see `python scripts/pipeline/queue.py status` (counted from the checkboxes; recount after every change)
 
 Format: `- [ ] ID [worker] title | needs: IDs | check: command`. Workers: `claude`, `opencode`, `owner`, `any`. Detail for every ticket: `docs/plan/05-delivery-and-qa.md` and `docs/plan/00-master-plan.md` section 6. Tick a ticket only with proof written below it.
@@ -121,3 +121,31 @@ Proof on the merged branch (run 2026-11-30): `pytest ai/tests scripts/tests` 344
 ## Ask any document (branch wave/ask-any-document, 2026-12-10)
 - [x] ASK-ANY-1 [claude] Ask works for any document, not only leave: one-document asks (`document_id`), summary path, `pick_document` refusal, upload sets the chat's document, "Search in" box, "Ask about this" on Documents, suggestions from document titles, neutral wording, refusal hints, mock answers from document text | check: `python -m pytest ai/tests -q`, `npm test` and `npm run build` in web, `npm test` in extension, reviewers
   - Proof (2026-12-10): `PYTHONNOUSERSITE=1 python -m pytest ai/tests -q` = 796 passed, 221 skipped; Postgres variants in a scratch venv (`ATLAS_TEST_PG=1`, test_service_ask_any_document + test_store_pg + test_service_ask) = 164 passed; web `npx vitest run` = 245 passed (20 files); `npm run build` OK; extension `npm test` = 13 passed. Reviewers: code-reviewer, security-reviewer, qa-engineer; findings fixed (docs/AI-DEVELOPMENT.md). NOT run: browser check with Playwright and axe (not installed), a live Gemini answer, the deployed app.
+
+## UI revamp and AI engines (branches wave/ui-revamp-errors, merged in PR #33 to #35, and wave/laptop-model, 2026-12-11 to 2026-12-14)
+Done in the repo:
+- [x] U-101 [claude] ChatGPT-style app shell: sidebar with New chat, search, rename, delete; Settings dialog; formatted answers; one-step attach | check: `cd web && npx vitest run`
+  - Proof: merged to `develop01` and `main` (PR #35). Web tests at the last run: 347 passed, typecheck and build OK.
+- [x] U-102 [claude] Error tracking with Sentry in web, AI service and Core API (off until a DSN is set; errors only) | check: `src/test/monitoring.test.tsx`
+- [x] U-103 [claude] Streaming answers: `POST /v1/ask/stream` (SSE), grey unchecked text, `reset` on a failed check; ADR-0076 replaces ADR-0039 | check: `cd ai && python -m pytest tests/test_service_ask_stream.py`
+- [x] U-104 [claude] Chat history on the account: `/api/v1/chats`, migration `Chats`, safe client sync, ADR-0077 | check: `cd api && dotnet test` (347 passed, 23 skipped need Postgres)
+  - Proof: owner-only access, 100 chats, 400 items, 200 KB. NOT run: the 2 Postgres tests and the migration on the live database (owner step U-201).
+- [x] U-105 [claude] Claude and Ollama as answer engines; `GET /v1/llm/status`; per-question `provider`; live tokens per second | check: `cd ai && python -m pytest tests -q`
+  - Proof: AI tests 907 passed, 256 skipped (Postgres variants). NOT run: a real Claude or Ollama call.
+- [x] U-106 [claude] Code mode and the local agent "Atlas Fixer" (`fixer/`): clone, edit with Ollama or the claude CLI, run tests, diff, approve, PR; security and code reviews fixed | check: `PYTHONNOUSERSITE=1 python -I -m pytest fixer/tests -q`
+  - Proof: 148 passed, 3 skipped (symlink and POSIX tests). NOT run: real Ollama, real GitHub push, the real `claude` stream output.
+- [x] U-107 [claude] Password set in Settings; CSP pinned to exact hosts; microphone allowed for dictation | check: `src/test/settings.test.tsx`, `src/test/monitoring.test.tsx`
+- [x] U-108 [claude] Laptop model in Documents mode through the local agent (`POST /v1/ask/context`, `/v1/generate`, `/v1/ollama/start`), browser-side verification with fallback | check: `src/test/laptop.test.tsx`, `fixer/tests/test_laptop.py`
+  - Proof: on branch `wave/laptop-model` (143e032), security review: no blockers. NOT yet merged or deployed.
+Open:
+- [ ] U-201 [owner] Run the `Chats` migration on the live database with your own connection string (`dotnet run --project Atlas.Api -- migrate`) | check: prints `migrations applied`
+- [ ] U-202 [owner] Merge `wave/laptop-model` into `develop01`, then `develop01` into `main`; then tag and release notes | needs: U-108 | check: live bundle contains `ask/context`
+- [ ] U-203 [owner] Decide: ADR-0075, 0076, 0077 (Proposed); turn on Supabase "secure password change"; ask IT whether the claude CLI may run unattended on your seat, and for Teams app access | check: owner replies in chat
+- [ ] U-204 [claude] Make the request log, document audit and feedback durable in Postgres; fix the one-query-per-item `list_all`; keep-awake job and backups | check: restart keeps the data
+- [ ] U-205 [claude] Sign-in without email limits: password reset page and a proper set-password flow | check: sign in twice in an hour without a magic link
+- [ ] U-206 [claude] OCR for scanned PDFs and images | check: a scanned PDF becomes answerable
+- [ ] U-207 [claude] Laptop-model follow-ups: do not run `ollama.exe` found in the current folder, cap laptop answer length, ASCII-only digit parity in the browser check, count a fallback as one question in the rate limit | needs: U-108 | check: tests for each
+- [ ] U-208 [owner] First real run of the Fixer with your Ollama, your GitHub login and the real claude tool; report speed and quality | needs: U-202 | check: one PR opened by the Fixer
+- [ ] U-209 [claude] Saved default repository in Settings; read a GitHub issue by number into the task | check: `@atlas` pre-fills the Atlas repo
+- [ ] U-210 [claude] Teams and Slack bot that calls the Fixer's `POST /v1/jobs` | needs: U-203, U-208 | check: a message in Teams starts a job
+- [ ] U-211 [claude] Local sign-in mode so document Q&A works fully offline on the laptop | check: ask a question with the network off
