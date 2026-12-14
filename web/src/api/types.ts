@@ -543,7 +543,7 @@ export type LocalJobEvent =
   | { type: "test"; command: string; passed: boolean; output_tail: string }
   | { type: "diff"; patch: string }
   | { type: "awaiting_approval"; branch: string; files: string[]; risky_files?: string[]; diff_truncated?: boolean }
-  | { type: "approve_failed"; message: string }
+  | { type: "approve_failed"; message: string; code?: string }
   | { type: "done"; branch: string; pr_url: string | null; task_updated: boolean; summary: string }
   | { type: "error"; code: string; message: string };
 /** Address and token are given for "Test connection" before they are saved; otherwise the saved ones are used. */
@@ -564,6 +564,14 @@ export interface OllamaStartResult {
   started: boolean;
   hint: string | null;
 }
+export interface GithubStatus {
+  active: string | null;
+  accounts: string[];
+  repo: string | null;
+  owner: string | null;
+  permission: string | null;
+  can_push: boolean | null;
+}
 export interface LocalAgentApi {
   health(o?: LocalCallOptions): Promise<LocalHealth>;
   /** Writes an answer with the laptop model. Resolves when the stream ends (a 429 "busy" or a refused call throws). */
@@ -573,7 +581,11 @@ export interface LocalAgentApi {
   startJob(body: LocalJobRequest, o?: LocalCallOptions): Promise<{ id: string }>;
   /** Resolves when the stream ends. Unknown events are ignored. */
   streamEvents(id: string, onEvent: (e: LocalJobEvent) => void, o?: LocalCallOptions): Promise<void>;
-  approve(id: string, body: { open_pr: boolean; update_task: boolean; confirm_risky?: boolean }, o?: LocalCallOptions): Promise<void>;
+  approve(id: string, body: { open_pr: boolean; update_task: boolean; confirm_risky?: boolean; allow_fork?: boolean }, o?: LocalCallOptions): Promise<void>;
+  /** Which GitHub account the laptop uses, which others are signed in, and what the active one may do on `repo`. */
+  githubStatus(repo: string, o?: LocalCallOptions): Promise<GithubStatus>;
+  /** Make another signed-in GitHub account the active one (never signs in or out). */
+  githubSwitch(login: string, o?: LocalCallOptions): Promise<void>;
   getJob(id: string, o?: LocalCallOptions): Promise<LocalJobInfo>;
   cancel(id: string, o?: LocalCallOptions): Promise<void>;
 }
