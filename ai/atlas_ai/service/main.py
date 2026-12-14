@@ -1,25 +1,33 @@
 """Local entry point: uvicorn --factory atlas_ai.service.main:create_app_from_env
 
-Uses the extractive answer path unless GEMINI_API_KEY is set (then GeminiModel from env: GEMINI_MODEL,
-GEMINI_MAX_OUTPUT_TOKENS, GEMINI_TIMEOUT_S, GEMINI_RETRIES, GEMINI_BREAKER_FAILURES; never logged).
+The model (build_models): ATLAS_LLM=claude|gemini|ollama|none chooses (Ollama, a local model, only with
+ATLAS_LLM=ollama or OLLAMA_MODEL set; OLLAMA_URL default http://127.0.0.1:11434, loopback only unless
+OLLAMA_ALLOW_REMOTE=1; OLLAMA_TIMEOUT_S, OLLAMA_MAX_OUTPUT_TOKENS, OLLAMA_RETRIES); when it is unset, Claude if
+ANTHROPIC_API_KEY is set (ClaudeModel: ANTHROPIC_MODEL, default claude-haiku-5-5, ANTHROPIC_MAX_OUTPUT_TOKENS,
+ANTHROPIC_TIMEOUT_S, ANTHROPIC_RETRIES, ANTHROPIC_BREAKER_FAILURES, ANTHROPIC_EFFORT), else Gemini if
+GEMINI_API_KEY is set (GEMINI_MODEL, GEMINI_MAX_OUTPUT_TOKENS, GEMINI_TIMEOUT_S, GEMINI_RETRIES,
+GEMINI_BREAKER_FAILURES), else no model: the extractive answer path. Keys are never logged.
 Uses the in-memory store (or Postgres + pgvector with ATLAS_STORE=pg and ATLAS_DB_URL) seeded with the synthetic corpus and the extractive answer path.
 The JWKS comes from SUPABASE_JWKS_URL. Role and departments come from Core (GET /me with the
 caller's token) when ATLAS_ACCESS_SOURCE=core, which is the default when ATLAS_CORE_URL is set.
 Otherwise (ATLAS_ACCESS_SOURCE=dev) a dev stand-in is read from the JSON file named in
 ATLAS_DEV_USERS (synthetic users only).
+Error tracking (Sentry) starts only when SENTRY_DSN is set; see service/monitoring.py for what is scrubbed.
 """
 from __future__ import annotations
 
 import contextlib
 import json
+import logging
 import os
 
+from . import monitoring
 from .app import Services, create_app
 from .auth import AccessRecord, Authenticator, FakeUserAccess, JwksKeyFetcher, UserAccess
 from .config import Settings
 from .core_access import CoreUserAccess
 from .seed import load_seed
-from ..llm import GeminiModel
+from ..llm import ClaudeModel, GeminiModel, Model, ModelError, OllamaModel
 from .limits import DailyCounter, InMemoryDailyCounter
 from .store import InMemoryStore, KnowledgeStore
 
@@ -39,6 +47,48 @@ def build_access(s: Settings, dev_users_path: str | None) -> UserAccess:
     return access
 
 
+def build_models(env=None) -> tuple[dict[str, Model], str | None]:
+    """Every configured provider (id -> model) and the default id (None = extractive).
+    ATLAS_LLM (claude, gemini, ollama or none) picks the default; unset means Claude when ANTHROPIC_API_KEY
+    is set, else Gemini when GEMINI_API_KEY is set, else none. Ollama is never picked silently: only with
+    ATLAS_LLM=ollama or OLLAMA_MODEL set (then it is available per request). ATLAS_LLM=none turns every
+    model off. A provider named in ATLAS_LLM that is not configured stops start-up (fail closed)."""
+    env = os.environ if env is None else env
+    choice = env.get("ATLAS_LLM", "").strip().lower()
+    if choice not in ("", "claude", "gemini", "ollama", "none"):
+        raise RuntimeError("ATLAS_LLM must be claude, gemini, ollama or none.")
+    if choice == "none":
+        return {}, None
+    # A malformed variable only stops start-up when it belongs to the chosen provider (ATLAS_LLM), or when
+    # nothing is chosen (every provider is then a candidate for the default). Others are skipped, with a warning.
+    found: dict[str, Model | None] = {}
+    for pid, make in (("claude", ClaudeModel.from_env), ("gemini", GeminiModel.from_env), ("ollama", OllamaModel.from_env)):
+        try:
+            found[pid] = make(env)
+        except Exception as e:   # noqa: BLE001 ModelError, ValueError, RuntimeError from from_env
+            if choice and choice != pid:
+                logging.getLogger("atlas_ai.service").warning("provider %s ignored: its settings are not valid", pid)
+                found[pid] = None
+            elif pid == "ollama":
+                raise RuntimeError(f"Ollama setting rejected: {e}") from None
+            else:
+                raise
+    models: dict[str, Model] = {k: v for k, v in found.items() if v is not None}
+    if choice:
+        if choice not in models:
+            need = {"claude": "ANTHROPIC_API_KEY", "gemini": "GEMINI_API_KEY", "ollama": "OLLAMA_MODEL"}[choice]
+            raise RuntimeError(f"ATLAS_LLM={choice} needs {need}.")
+        return models, choice
+    default = "claude" if "claude" in models else "gemini" if "gemini" in models else None
+    return models, default
+
+
+def build_model(env=None) -> Model | None:
+    """The default answer model from env (see build_models)."""
+    models, default = build_models(env)
+    return models.get(default) if default else None
+
+
 def build_store(s: Settings) -> tuple[KnowledgeStore, DailyCounter]:
     """In-memory fake (default) or Postgres + pgvector (ATLAS_STORE=pg, URL from ATLAS_DB_URL)."""
     if s.store_backend == "pg":
@@ -49,6 +99,7 @@ def build_store(s: Settings) -> tuple[KnowledgeStore, DailyCounter]:
 
 
 def create_app_from_env():
+    monitoring.init_from_env()   # error tracking only when SENTRY_DSN is set; nothing happens without it
     s = Settings.from_env()
     if not s.jwks_url:
         raise RuntimeError("Set SUPABASE_JWKS_URL (public JWKS address).")
@@ -57,9 +108,11 @@ def create_app_from_env():
     # The fake store is always seeded. A real database is seeded (once, when empty) only with ATLAS_SEED=1.
     if s.store_backend == "memory" or (os.environ.get("ATLAS_SEED") == "1" and not store.list_all()):
         load_seed(store, org_id=s.org_id)
+    models, default_provider = build_models()
     svc = Services(settings=s, auth=Authenticator(JwksKeyFetcher(s.jwks_url), access,
                                                   s.jwt_issuer, s.jwt_audience), store=store, daily=daily,
-                   model=GeminiModel.from_env(),  # None without GEMINI_API_KEY: behaves as before
+                   model=models.get(default_provider) if default_provider else None,  # None: extractive
+                   providers=models, default_provider=default_provider,
                    ready_check=(lambda: {"db": "ok" if store.ping() else "down"})
                    if s.store_backend == "pg" else (lambda: {"db": "fake"}))
     app = create_app(svc)

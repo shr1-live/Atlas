@@ -185,6 +185,55 @@ namespace Atlas.Api.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Atlas.Api.Domain.Chat", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<string>("Id")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Doc")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("doc");
+
+                    b.Property<string>("Items")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("items");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("title");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("UserId", "Id")
+                        .HasName("pk_chats");
+
+                    b.HasIndex("UserId", "UpdatedAt")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("ix_chats_user_id_updated_at");
+
+                    b.ToTable("chats", "core", t =>
+                        {
+                            t.HasCheckConstraint("ck_chats_id_len", "length(id) between 1 and 64");
+
+                            t.HasCheckConstraint("ck_chats_title_len", "length(title) between 1 and 120");
+                        });
+                });
+
             modelBuilder.Entity("Atlas.Api.Domain.Department", b =>
                 {
                     b.Property<Guid>("Id")
@@ -827,6 +876,16 @@ namespace Atlas.Api.Data.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_access_requests_org_id");
+                });
+
+            modelBuilder.Entity("Atlas.Api.Domain.Chat", b =>
+                {
+                    b.HasOne("Atlas.Api.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_chats_user_id");
                 });
 
             modelBuilder.Entity("Atlas.Api.Domain.Department", b =>

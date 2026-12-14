@@ -9,15 +9,19 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from typing import Callable
+from typing import Callable, Iterator
 
 from .base import (CallTimeout, ModelError, ModelResult, Passage, call_with_timeout,
                    estimate_tokens, log_call, log_failure, now_ms)
 
 # transport(url, headers, body_bytes, timeout_s) -> (status, parsed_json_dict)
 Transport = Callable[[str, dict, bytes, float], tuple[int, dict]]
+# stream_transport(url, headers, body_bytes, timeout_s) -> (status, iterator of parsed SSE data dicts).
+# The iterator must release the connection when it is closed or ends.
+StreamTransport = Callable[[str, dict, bytes, float], tuple[int, Iterator[dict]]]
 
 BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+STREAM_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent?alt=sse"
 PRICE_IN_PER_1K = 0.0001   # estimates only; the free tier costs nothing
 PRICE_OUT_PER_1K = 0.0004
 DEFAULT_MODEL = "gemini-2.5-flash"
@@ -37,6 +41,26 @@ def urllib_transport(url: str, headers: dict, body: bytes, timeout: float) -> tu
             return e.code, {}
         finally:
             e.close()  # release the connection
+
+
+def urllib_stream_transport(url: str, headers: dict, body: bytes, timeout: float) -> tuple[int, Iterator[dict]]:
+    """Server-sent events: one JSON object per `data:` line. `timeout` bounds each socket read."""
+    req = urllib.request.Request(url, data=body, headers=headers, method="POST")
+    try:
+        r = urllib.request.urlopen(req, timeout=timeout)  # noqa: S310 fixed https URL
+    except urllib.error.HTTPError as e:
+        e.close()  # release the connection
+        return e.code, iter(())
+
+    def events() -> Iterator[dict]:
+        try:
+            for raw in r:
+                line = raw.decode("utf-8").strip()
+                if line.startswith("data:"):
+                    yield json.loads(line[5:].strip())
+        finally:
+            r.close()
+    return r.status, events()
 
 
 def _env_num(env, name: str, default, cast):
@@ -87,7 +111,8 @@ class GeminiModel:
         with self._br_lock:
             return self._br_fails >= self._br_n and self._clock() < self._br_open_until
 
-    def __init__(self, *, transport: Transport = urllib_transport, timeout_s: float = 15.0,
+    def __init__(self, *, transport: Transport = urllib_transport,
+                 stream_transport: StreamTransport = urllib_stream_transport, timeout_s: float = 15.0,
                  retries: int = 2, backoff_s: float = 1.0,
                  sleep: Callable[[float], None] = time.sleep,
                  clock: Callable[[], float] = time.monotonic,
@@ -103,6 +128,7 @@ class GeminiModel:
         self._br_fails, self._br_open_until = 0, 0.0
         self._br_lock = threading.Lock()
         self._transport, self._timeout, self._retries = transport, timeout_s, retries
+        self._stream_transport = stream_transport
         self._backoff, self._sleep, self._clock = backoff_s, sleep, clock
 
     def generate(self, prompt: str, *, prompt_version: str,
@@ -120,6 +146,120 @@ class GeminiModel:
             raise
         self._breaker_record(True)
         return res
+
+    def _health_failure(self, e: ModelError) -> None:
+        # Our own deadline running out and a 4xx (our request) are not provider health.
+        if (getattr(e, "reason", "") != "deadline"
+                and not (e.status and 400 <= e.status < 500 and e.status != 429)):
+            self._breaker_record(False)
+
+    def stream(self, prompt: str, *, prompt_version: str,
+               passages: tuple[Passage, ...] = (),
+               deadline: float | None = None) -> Iterator[str | ModelResult]:
+        """Live text pieces from streamGenerateContent (SSE), then the ModelResult. Same key, model
+        id, deadline, retry (only before the first piece) and circuit breaker rules as generate().
+        Plain text output (no JSON mime type): the pieces are shown to the reader as they come."""
+        if self._key and self.name:
+            self._breaker_check()
+        inner = self._stream(prompt, prompt_version, deadline)
+        try:
+            for item in inner:
+                yield item
+        except ModelError as e:
+            self._health_failure(e)
+            raise
+        finally:
+            inner.close()   # an early close by the consumer reaches the HTTP stream at once
+        self._breaker_record(True)
+
+    def _stream(self, prompt: str, prompt_version: str, deadline: float | None) -> Iterator[str | ModelResult]:
+        if not self._key or not self.name:
+            raise ModelError("GEMINI_API_KEY or GEMINI_MODEL not set")
+        if not _MODEL_ID.match(self.name):
+            raise ModelError("GEMINI_MODEL has characters that are not allowed")
+        url = STREAM_URL.format(model=self.name)
+        headers = {"Content-Type": "application/json", "x-goog-api-key": self._key}
+        body = json.dumps({
+            "contents": [{"parts": [{"text": prompt}]}],
+            "generationConfig": {"temperature": self._temp, "maxOutputTokens": self._max_out},
+        }).encode("utf-8")
+        t0 = now_ms()
+
+        def remaining() -> float:
+            return float("inf") if deadline is None else deadline - self._clock()
+
+        def fail(reason: str, msg: str, status: int | None = None) -> ModelError:
+            log_failure(self.name, prompt_version, now_ms() - t0, reason)
+            err = ModelError(msg, status=status)
+            err.reason = reason  # type: ignore[attr-defined]
+            return err
+
+        attempt = 0
+        while True:  # open the stream; retried like generate() while nothing has been read
+            rem = remaining()
+            if rem <= 0:
+                raise fail("deadline", "deadline reached before the call")
+            timeout = min(self._timeout, rem)
+            status, events, retry_reason = 0, iter(()), ""
+            try:
+                status, events = call_with_timeout(
+                    lambda: self._stream_transport(url, headers, body, timeout), timeout)
+            except CallTimeout:
+                raise fail("deadline", "deadline reached during the call") from None
+            except ModelError:
+                raise fail("transport", "transport failed") from None
+            except _RETRYABLE_TRANSPORT as e:
+                retry_reason = f"transport_{type(e).__name__}"
+            if not retry_reason:
+                if status == 200:
+                    break
+                getattr(events, "close", lambda: None)()
+                if not (status == 429 or 500 <= status < 600):
+                    raise fail(f"http_{status}", f"gemini http {status}", status)
+                retry_reason = f"http_{status}"
+            if attempt >= self._retries:
+                raise fail(retry_reason, f"gemini failed: {retry_reason}", status or None)
+            delay = self._backoff * (2 ** attempt)
+            if delay >= remaining():
+                raise fail("deadline", "no time left for another attempt")
+            self._sleep(delay)
+            attempt += 1
+        parts: list[str] = []
+        usage: dict = {}
+        try:
+            for data in events:
+                if remaining() <= 0:
+                    raise fail("deadline", "deadline reached during the stream")
+                try:
+                    cand = (data.get("candidates") or [{}])[0]
+                    pieces = [p.get("text") for p in (cand.get("content") or {}).get("parts") or []]
+                except (AttributeError, TypeError):
+                    raise fail("bad_reply", "gemini stream chunk had no text") from None
+                if isinstance(data.get("usageMetadata"), dict):
+                    usage = data["usageMetadata"]
+                for piece in pieces:
+                    if isinstance(piece, str) and piece:
+                        parts.append(piece)
+                        yield piece
+        except ModelError:
+            raise
+        except _RETRYABLE_TRANSPORT as e:
+            raise fail(f"transport_{type(e).__name__}", "gemini stream broke") from None
+        finally:
+            getattr(events, "close", lambda: None)()
+        text = "".join(parts)
+        if not text:
+            raise fail("bad_reply", "gemini reply had no text")
+        try:
+            tin = int(usage.get("promptTokenCount", estimate_tokens(prompt)))
+            tout = int(usage.get("candidatesTokenCount", estimate_tokens(text)))
+        except (TypeError, ValueError, AttributeError):
+            tin, tout = estimate_tokens(prompt), estimate_tokens(text)
+        cost = tin / 1000 * PRICE_IN_PER_1K + tout / 1000 * PRICE_OUT_PER_1K
+        res = ModelResult(text, self.name, prompt_version, tin, tout, now_ms() - t0, cost,
+                          "retried_ok" if attempt else "ok", meta={"retries": attempt, "streamed": True})
+        log_call(res)
+        yield res
 
     def _generate(self, prompt: str, prompt_version: str, deadline: float | None) -> ModelResult:
         if not self._key or not self.name:

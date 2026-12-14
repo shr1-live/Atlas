@@ -1,8 +1,11 @@
 // Built-in mock mode (VITE_MOCK=1): fake data from the seed names, example.com addresses only.
 import { ApiError } from "./errors";
+import { createMockLocalAgent } from "./mockLocal";
 import { DOCUMENT_EXTENSIONS, MAX_DOCUMENT_BYTES } from "./types";
 import type {
   AccessRequestItem,
+  AskStreamOptions,
+  StoredChat,
   AdminUser,
   AuditRow,
   Api,
@@ -19,6 +22,8 @@ import type {
   LeaveType,
   Me,
   Role,
+  LlmStatus,
+  Generation,
   SetupApi,
   SetupDepartment,
   SetupHoliday,
@@ -293,7 +298,7 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
     ],
   ]);
 
-  const ask = async (question: string, o?: AskOptions): Promise<AskResponse> => {
+  const askCore = async (question: string, o?: AskOptions): Promise<AskResponse> => {
     await wait(delayMs * 3, o?.signal);
     const readable = documents.filter((d) => d.status === "ready" && canRead(d));
     let doc: DocumentRecord | undefined;
@@ -326,7 +331,8 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
       if (picked.length === 0) return refuse("no_evidence");
       return {
         ...base,
-        answer: picked.map((t, i) => `${mockLead(t)} [${i + 1}]`).join(" "),
+        // Same shape as the service: one line saying what this is, then the main points as bullets.
+        answer: `Main points of ${d.title}:\n\n` + picked.map((t, i) => `- ${mockLead(t)} [${i + 1}]`).join("\n"),
         refused: false,
         reason: null,
         cited: picked.length,
@@ -346,15 +352,91 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
         if (!best || score > best.score) best = { d, text, score };
       }
     if (!best || best.score < 0.5) return refuse(nothing);
+    // Same shape as the service: the best-matching sentence first, then up to 3 more from the passage as bullets.
+    const sentences = best.text.split(/(?<=[.!?])\s+(?=["'(\[]?[A-Z0-9])/).filter((x) => x.trim().length > 1);
+    const ranked = sentences
+      .map((x, i) => ({ x, i, hit: [...terms].filter((t) => mockTerms(x).has(t)).length }))
+      .filter((r) => r.hit > 0)
+      .sort((a, b) => b.hit - a.hit || a.i - b.i)
+      .slice(0, 4);
+    const answer = ranked.length
+      ? [`${ranked[0].x} [1]`, ...(ranked.length > 1 ? ["", ...ranked.slice(1).map((r) => `- ${r.x} [1]`)] : [])].join("\n")
+      : `${best.text} [1]`;
     return {
       ...base,
-      answer: `${best.text} [1]`,
+      answer,
       refused: false,
       reason: null,
       cited: 1,
       generator: "extractive",
       sources: [{ n: 1, document_id: best.d.id, title: best.d.title, excerpt: best.text, similarity: Math.round(best.score * 100) / 100 }],
     };
+  };
+
+  const LLM: LlmStatus = {
+    providers: [
+      { id: "extractive", available: true, model: null, reason: null },
+      { id: "gemini", available: true, model: "gemini-2.0-flash", reason: null },
+      { id: "claude", available: false, model: null, reason: "No Claude key is set on this server." },
+      { id: "ollama", available: false, model: null, reason: "No laptop model is connected to this server." },
+    ],
+    default: "extractive",
+  };
+  const generationFor = (o?: AskOptions): Generation => {
+    const id = o?.provider ?? LLM.default;
+    const p = LLM.providers.find((x) => x.id === id && x.available);
+    if (!p || p.id === "extractive") return { provider: "extractive", model: null, tokens_out: 0, tokens_per_s: null, seconds: 0.1 };
+    return { provider: p.id, model: p.model, tokens_out: 64, tokens_per_s: 38, seconds: 1.7 };
+  };
+  const ask = async (question: string, o?: AskOptions): Promise<AskResponse> => {
+    const r = await askCore(question, o);
+    return r.refused ? r : { ...r, generation: generationFor(o) };
+  };
+
+  /** Demo streaming: the same answer as ask(), sent a few words at a time like the real /v1/ask/stream. */
+  const askStream = async (question: string, o: AskStreamOptions): Promise<AskResponse> => {
+    o.onEvent({ type: "status", phase: "searching" });
+    const resp = await ask(question, o);
+    if (resp.refused) return resp;
+    o.onEvent({ type: "status", phase: "writing" });
+    const parts = resp.answer.split(/(\s+)/);
+    for (let i = 0; i < parts.length; i += 6) {
+      await wait(delayMs > 0 ? 30 : 0, o.signal);
+      o.onEvent({ type: "delta", text: parts.slice(i, i + 6).join("") });
+      if (resp.generation && resp.generation.provider !== "extractive")
+        o.onEvent({ type: "stats", tokens: Math.min(i * 2 + 6, resp.generation.tokens_out), tokens_per_s: resp.generation.tokens_per_s });
+    }
+    return resp;
+  };
+
+  /** Demo chat history: kept in memory per signed-in email, like the server keeps it per user. */
+  const chatStore = new Map<string, Map<string, StoredChat>>();
+  const myChats = () => {
+    const key = getEmail() ?? "";
+    if (!chatStore.has(key)) chatStore.set(key, new Map());
+    return chatStore.get(key)!;
+  };
+  const chats = {
+    list: async () =>
+      [...myChats().values()]
+        .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+        .map(({ id, title, updated_at }) => ({ id, title, updated_at })),
+    get: async (id: string) => {
+      const c = myChats().get(id);
+      if (!c) throw new ApiError({ status: 404, code: "not_found", message: "Chat not found." });
+      return structuredClone(c);
+    },
+    save: async (id: string, body: { title: string; doc: StoredChat["doc"]; items: unknown[] }) => {
+      const updated_at = new Date().toISOString();
+      myChats().set(id, { id, title: body.title, doc: body.doc, items: structuredClone(body.items), updated_at });
+      return { id, updated_at };
+    },
+    remove: async (id: string) => {
+      if (!myChats().delete(id)) throw new ApiError({ status: 404, code: "not_found", message: "Chat not found." });
+    },
+    removeAll: async () => {
+      myChats().clear();
+    },
   };
 
   const auditRows: AuditRow[] = [
@@ -658,6 +740,7 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
 
   return {
     wake: async () => {},
+    local: createMockLocalAgent(delayMs),
     core: {
       me: async (o) => {
         await wait(delayMs / 2, o?.signal);
@@ -907,9 +990,15 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
         r.decided_at = new Date().toISOString();
       },
       setup,
+      chats,
     },
     ai: {
       ask,
+      askStream,
+      llmStatus: async (o) => {
+        await wait(delayMs / 2, o?.signal);
+        return structuredClone(LLM);
+      },
       leaveDraft: async (text, key, o) => {
         await wait(delayMs * 2, o?.signal);
         const k = key ?? "mock-draft-" + ++seq;

@@ -218,3 +218,19 @@ public class AccessRequest
     public Guid? DecidedBy { get; set; }
     public Guid? InviteId { get; set; }
 }
+
+/// <summary>
+/// One saved chat of one person (chat history across devices). Private: only the owner can read or change it,
+/// admins included. Doc and Items are opaque JSON written by the web client (jsonb on Postgres); they hold
+/// questions and answers, so they are never logged or audited.
+/// </summary>
+public class Chat
+{
+    public Guid UserId { get; set; }
+    public string Id { get; set; } = "";
+    public string Title { get; set; } = "";
+    public string? Doc { get; set; }
+    public string Items { get; set; } = "[]";
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+}

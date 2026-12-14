@@ -4,7 +4,7 @@ DRAFT, NOT DEPLOYED, NOT RUN ON A HOST.
 
 Owner: shr1-live. Update when: a setting is added to `api/Atlas.Api` or `ai/atlas_ai/service/config.py`.
 
-Every value below is a placeholder. Real secrets are typed by the owner into the host settings only. Never paste one in chat, in a file or in git. The names were read from `api/Atlas.Api/Program.cs`, `Auth/Auth.cs`, `Endpoints/Endpoints.cs`, `ai/atlas_ai/service/config.py`, `main.py` and `llm/gemini.py`.
+Every value below is a placeholder. Real secrets are typed by the owner into the host settings only. Never paste one in chat, in a file or in git. The names were read from `api/Atlas.Api/Program.cs`, `Auth/Auth.cs`, `Endpoints/Endpoints.cs`, `ai/atlas_ai/service/config.py`, `main.py`, `llm/gemini.py` and `llm/claude.py`.
 
 ## API service (Render service `atlas-api`)
 
@@ -27,6 +27,9 @@ Every value below is a placeholder. Real secrets are typed by the owner into the
 | `PORT` | `10000` | no | Render sets it. The Dockerfile starts Kestrel on `${PORT:-8080}`. |
 | `ATLAS_SEED_AUTH_IDS` | path to a JSON file of real Supabase user ids | no | Only for the one-time `seed` run on your laptop. Not a service setting. |
 | `ATLAS_SEED_DIR` | `data/synthetic` | no | Only for the one-time `seed` run on your laptop. |
+| `SENTRY_DSN` (or `Sentry__Dsn`) | `https://<key>@<org>.ingest.<region>.sentry.io/<project>` | no (the DSN only lets a caller send events) | Render, atlas-api, optional. Empty or unset: error tracking is off and Sentry is never started. Use the DSN of the Sentry project made for the API. |
+| `SENTRY_ENVIRONMENT` | `production` | no | Render, optional. Default `production` on Render (`RENDER=true`), else `development`. |
+| `SENTRY_RELEASE` | `<git-sha>` | no | Optional. Default is `RENDER_GIT_COMMIT`, which Render sets itself. |
 
 ## AI service (Render service `atlas-ai`)
 
@@ -46,7 +49,19 @@ Every value below is a placeholder. Real secrets are typed by the owner into the
 | `ATLAS_MIN_SCORE` | `0.60` | no | Render, optional. The evidence gate (D-053). |
 | `ATLAS_SEED` | `1` | no | Optional, first start only: loads the synthetic documents when the store is empty. Remove after. |
 | `FASTEMBED_CACHE_PATH` | `/opt/models` | no | Set in the Dockerfile (model is baked into the image). |
-| `GEMINI_API_KEY` | `<key>` | **yes** (for model answers) | Render (`sync: false` in `deploy/render.yaml`). `service/main.py` builds the model with `GeminiModel.from_env()`: without the key it returns None and the service answers extractively (no model call). Never logged. |
+| `ATLAS_LLM` | `claude` | no | Render, optional. Which answer model: `claude`, `gemini` or `none` (extractive only, no model call). Unset: Claude when `ANTHROPIC_API_KEY` is set, else Gemini when `GEMINI_API_KEY` is set, else none (`build_model` in `service/main.py`). Naming a provider whose key is missing stops start-up. |
+| `ANTHROPIC_API_KEY` | `<key>` | **yes** (for Claude answers) | Render (`sync: false`), optional. Turns on `ClaudeModel` (`llm/claude.py`, official `anthropic` SDK). Passed to the SDK only; never logged, never in an error message or repr. |
+| `ANTHROPIC_MODEL` | `claude-haiku-5-5` | no | Render, optional. Default `claude-haiku-5-5` (cheap, fast). Only letters, digits, `.`, `-`, `_` are accepted. |
+| `OLLAMA_MODEL` | `qwen2.5:7b-instruct` | no | AI service, optional. Turns on the laptop model (Ollama) as an option per question; with `ATLAS_LLM=ollama` it is also the default. Letters, digits, `.`, `-`, `_`, `:`, `/` only. |
+| `OLLAMA_URL` | `http://127.0.0.1:11434` | no | AI service, optional. Must be this machine (loopback) unless `OLLAMA_ALLOW_REMOTE=1`. Never taken from a request. Other knobs: `OLLAMA_TIMEOUT_S` (60), `OLLAMA_MAX_OUTPUT_TOKENS` (512), `OLLAMA_RETRIES` (1). |
+| `ATLAS_MODEL_TIMEOUT_S` | `8` | no | AI service, optional. Whole-answer deadline for any model, 1 to 600 s. Set 60 to 120 for a laptop model, which cannot finish in 8 s. |
+| `ANTHROPIC_MAX_OUTPUT_TOKENS` | `1024` | no | Optional. Cap on the answer length (default 1024). |
+| `ANTHROPIC_EFFORT` | `low` | no | Optional. `low` (default), `medium`, `high`, `xhigh`, `max`, or empty to send no effort setting. |
+| `ANTHROPIC_TIMEOUT_S` | `15` | no | Optional. Seconds per model call (the ask route also has its own 8 s answer budget). |
+| `ANTHROPIC_RETRIES` | `2` | no | Optional. Retries after a 429, a 5xx or a connection error (before any text was streamed). The SDK's own retries are off. |
+| `ANTHROPIC_BREAKER_FAILURES` | `5` | no | Optional. Consecutive failures that open the circuit breaker. |
+| `ANTHROPIC_BREAKER_COOLDOWN_S` | `30` | no | Optional. Seconds the breaker stays open before one trial call. A non-numeric value stops start-up with a clear error (the value is not echoed). |
+| `GEMINI_API_KEY` | `<key>` | **yes** (for model answers) | Render (`sync: false` in `deploy/render.yaml`). Used when `ATLAS_LLM` is `gemini`, or unset with no `ANTHROPIC_API_KEY`: `service/main.py` then builds `GeminiModel.from_env()`. Without any key the service answers extractively (no model call). Never logged. |
 | `GEMINI_MODEL` | `<model-id>` | no | Render. The model id; the code has a default (`DEFAULT_MODEL` in `llm/gemini.py`). Only letters, digits, `.`, `-`, `_` are accepted. |
 | `GEMINI_MAX_OUTPUT_TOKENS` | `512` | no | Cap on the answer length. |
 | `GEMINI_TIMEOUT_S` | `15` | no | Seconds per model call. |
@@ -54,10 +69,19 @@ Every value below is a placeholder. Real secrets are typed by the owner into the
 | `GEMINI_BREAKER_FAILURES` | `5` | no | Consecutive failures that open the circuit breaker. |
 | `GEMINI_BREAKER_COOLDOWN_S` | `30` | no | Seconds the breaker stays open before one trial call. A non-numeric value makes the call fail with a clear error (the value is not echoed). |
 | `PORT` | `10000` | no | Render sets it. The Dockerfile starts uvicorn on `${PORT:-8000}`. |
+| `SENTRY_DSN` | `https://<key>@<org>.ingest.<region>.sentry.io/<project>` | no (the DSN only lets a caller send events) | Render, atlas-ai, optional. Empty or unset: error tracking is off, `sentry_sdk` is not even imported. Use the DSN of the Sentry project made for the AI service. The extraction worker never gets it (it runs with `PATH` and `SYSTEMROOT` only). |
+| `SENTRY_ENVIRONMENT` | `production` | no | Render, optional. Default `production` on Render, else `development`. |
+| `SENTRY_RELEASE` | `<git-sha>` | no | Optional. Default is `RENDER_GIT_COMMIT`, which Render sets itself. |
 
 ## Web (Vercel, for reference)
 
-`web/vercel.json` holds a Content-Security-Policy whose `connect-src` allows `https://*.supabase.co` and `https://*.onrender.com`, so no host name has to be typed into it. To lock it to your exact hosts later, replace the two wildcards.
+`web/vercel.json` holds a Content-Security-Policy whose `connect-src` allows this site, the exact Supabase project, Core and AI service hosts, and the Sentry ingest hosts (`https://*.ingest.sentry.io`, `https://*.ingest.us.sentry.io`, `https://*.ingest.de.sentry.io`), If you move a service to a new host name, change it there too, or the browser blocks the calls.
+
+| Name | Placeholder example | Secret | Where to set |
+|---|---|---|---|
+| `VITE_SENTRY_DSN` | `https://<key>@<org>.ingest.<region>.sentry.io/<project>` | no (public: it is in the browser bundle) | Vercel, optional. Empty or unset: error tracking is off and the Sentry code is never downloaded. Use the DSN of the Sentry project made for the web app. Read at build time: redeploy after changing it. |
+| `VITE_SENTRY_ENVIRONMENT` | `production` | no | Vercel, optional. Default is Vercel's own `VITE_VERCEL_ENV` (`production` or `preview`), else `development`. |
+| `VITE_SENTRY_RELEASE` | `<git-sha>` | no | Optional. Default is `VITE_VERCEL_GIT_COMMIT_SHA`, which Vercel sets when "Automatically expose System Environment Variables" is on (the default). |
 
 ## Rules
 

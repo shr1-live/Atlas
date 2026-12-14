@@ -89,4 +89,7 @@ class Settings:
             min_score=_number("ATLAS_MIN_SCORE", e.get("ATLAS_MIN_SCORE", d.min_score), float, 0.0, 1.0),
             daily_model_answers=_number("ATLAS_DAILY_MODEL_ANSWERS",
                                         e.get("ATLAS_DAILY_MODEL_ANSWERS", d.daily_model_answers), int, 0, 100_000),
+            # A local model (Ollama) on a laptop needs more than the 8 s cloud default: ATLAS_MODEL_TIMEOUT_S.
+            model_timeout_s=_number("ATLAS_MODEL_TIMEOUT_S",
+                                    e.get("ATLAS_MODEL_TIMEOUT_S", d.model_timeout_s), float, 1.0, 600.0),
         )

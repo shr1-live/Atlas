@@ -217,33 +217,35 @@ export function AdminUsers() {
               </ul>
             </div>
           )}
-          <div className="field">
-            <label htmlFor="inv-email">Email</label>
-            <input
-              id="inv-email"
-              type="email"
-              autoComplete="off"
-              value={email}
-              maxLength={254}
-              onChange={(e) => setEmail(e.target.value)}
-              aria-invalid={errs.email ? true : undefined}
-              aria-describedby={errs.email ? "inv-email-err" : undefined}
-            />
-            {errs.email && (
-              <span id="inv-email-err" className="field-error">
-                {errs.email}
-              </span>
-            )}
-          </div>
-          <div className="field">
-            <label htmlFor="inv-role">Role</label>
-            <select id="inv-role" value={role} onChange={(e) => setRole(e.target.value as Role)}>
-              {ROLES.map((r) => (
-                <option key={r} value={r}>
-                  {cap(r)}
-                </option>
-              ))}
-            </select>
+          <div className="row row-wide">
+            <div className="field">
+              <label htmlFor="inv-email">Email</label>
+              <input
+                id="inv-email"
+                type="email"
+                autoComplete="off"
+                value={email}
+                maxLength={254}
+                onChange={(e) => setEmail(e.target.value)}
+                aria-invalid={errs.email ? true : undefined}
+                aria-describedby={errs.email ? "inv-email-err" : undefined}
+              />
+              {errs.email && (
+                <span id="inv-email-err" className="field-error">
+                  {errs.email}
+                </span>
+              )}
+            </div>
+            <div className="field">
+              <label htmlFor="inv-role">Role</label>
+              <select id="inv-role" value={role} onChange={(e) => setRole(e.target.value as Role)}>
+                {ROLES.map((r) => (
+                  <option key={r} value={r}>
+                    {cap(r)}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
           <fieldset className="field" aria-describedby={errs.departments ? "inv-dept-err" : undefined}>
             <legend>Departments</legend>
@@ -261,36 +263,38 @@ export function AdminUsers() {
               </span>
             )}
           </fieldset>
-          <div className="field">
-            <label htmlFor="inv-manager">Manager (optional)</label>
-            <select id="inv-manager" value={managerId} onChange={(e) => setManagerId(e.target.value)}>
-              <option value="">No manager</option>
-              {managers.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.display_name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="field">
-            <label htmlFor="inv-expires">Expires in days (optional)</label>
-            <input
-              id="inv-expires"
-              inputMode="numeric"
-              value={expires}
-              placeholder="7"
-              onChange={(e) => setExpires(e.target.value)}
-              aria-invalid={errs.expires ? true : undefined}
-              aria-describedby={errs.expires ? "inv-expires-err" : "inv-expires-hint"}
-            />
-            <span id="inv-expires-hint" className="muted small">
-              1 to {MAX_EXPIRY_DAYS} days. Empty means 7.
-            </span>
-            {errs.expires && (
-              <span id="inv-expires-err" className="field-error">
-                {errs.expires}
+          <div className="row row-wide">
+            <div className="field">
+              <label htmlFor="inv-manager">Manager (optional)</label>
+              <select id="inv-manager" value={managerId} onChange={(e) => setManagerId(e.target.value)}>
+                <option value="">No manager</option>
+                {managers.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.display_name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="inv-expires">Expires in days (optional)</label>
+              <input
+                id="inv-expires"
+                inputMode="numeric"
+                value={expires}
+                placeholder="7"
+                onChange={(e) => setExpires(e.target.value)}
+                aria-invalid={errs.expires ? true : undefined}
+                aria-describedby={errs.expires ? "inv-expires-err" : "inv-expires-hint"}
+              />
+              <span id="inv-expires-hint" className="muted small">
+                1 to {MAX_EXPIRY_DAYS} days. Empty means 7.
               </span>
-            )}
+              {errs.expires && (
+                <span id="inv-expires-err" className="field-error">
+                  {errs.expires}
+                </span>
+              )}
+            </div>
           </div>
           {createError !== null && <ErrorNotice error={createError} />}
           <button type="submit" className="btn btn-primary" disabled={creating}>
