@@ -43,6 +43,14 @@ function announce(j: CodeJob): string {
   }
 }
 
+/** "Reading" while it happens, "Read" after; write-like actions read as Edited. */
+function actionWord(action: string, now: boolean): string {
+  const a = action.toLowerCase();
+  if (a === "read") return now ? "Reading" : "Read";
+  if (a === "write" || a === "edit" || a === "modified" || a === "created") return now ? "Editing" : "Edited";
+  return now ? "Working on" : "Worked on";
+}
+
 const lineClass = (l: string) =>
   l.startsWith("+++") || l.startsWith("---") ? "diff-meta" : l.startsWith("+") ? "diff-add" : l.startsWith("-") ? "diff-del" : l.startsWith("@@") ? "diff-hunk" : "";
 
@@ -82,12 +90,25 @@ export function CodeJobView({ jobId }: { jobId: string }) {
         })}
       </ol>
 
+      {busy && j.activity.length > 0 && (
+        <ul className="job-activity" aria-label="What Atlas Fixer did">
+          {j.activity.slice(-12).map((a, i, arr) => (
+            <li key={`${i}-${a.path}`} className="job-act">
+              <span className="job-act-verb">{actionWord(a.action, busy && i === arr.length - 1)}</span> <code>{a.path}</code>
+            </li>
+          ))}
+        </ul>
+      )}
       {busy && j.text && (
         <div className="job-live" aria-hidden="true">
-          <pre>{j.text}</pre>
+          <p className="job-live-h">Atlas Fixer</p>
+          <p className="job-live-text">
+            {j.text.trim()}
+            <span className="job-caret" />
+          </p>
         </div>
       )}
-      {busy && <LiveSpeed tokensPerS={j.stats?.tokens_per_s} model={j.stats?.model} engine={j.stats?.engine} />}
+      {busy && <LiveSpeed waiting tokensPerS={j.stats?.tokens_per_s} model={j.stats?.model} engine={j.stats?.engine} />}
 
       {j.files.length > 0 && (
         <section aria-labelledby={`files-${j.id}`}>
@@ -126,6 +147,10 @@ export function CodeJobView({ jobId }: { jobId: string }) {
           <h3 className="job-h" id={`diff-${j.id}`}>
             Changes
           </h3>
+          <p className="muted small">
+            {j.files.length || 1} file{(j.files.length || 1) === 1 ? "" : "s"} · <span className="diff-count-add">+{lines.filter((l) => l.startsWith("+") && !l.startsWith("+++")).length}</span>{" "}
+            <span className="diff-count-del">−{lines.filter((l) => l.startsWith("-") && !l.startsWith("---")).length}</span>
+          </p>
           <pre className="job-pre job-diff" tabIndex={0} aria-label="Diff of the changes">
             <code>
               {lines.map((l, i) => (

@@ -15,7 +15,7 @@ from . import gitops
 from .config import Config
 from .engines import (Budget, BudgetExceeded, ClaudeEngine, EngineCtx, EngineUnavailable, OllamaEngine, claude_available)
 from .procs import Cancelled, run_repo_tests
-from .security import (ValidationError, add_live_secret, assert_pushable, cap, is_risky_path, make_branch, redact,
+from .security import (ValidationError, add_live_secret, assert_pushable, cap, is_risky_path, make_branch, redact, safe_path,
                        validate_branch_name, validate_repo)
 from .tools import Toolbox
 
@@ -96,6 +96,7 @@ class Job:
         self.base_branch: str | None = spec.get("base_branch")
         self.result: dict | None = None
         self.files_overflow = False
+        self.live_diff = None      # set by the manager: called after a file is written, to show the change while the job runs
         self.risky_files: list[str] = []
         self.diff_truncated = False
         self.slug: str | None = None
@@ -125,6 +126,11 @@ class Job:
                 self.events.append((len(self.events), k, d))
             self.events.append((len(self.events), kind, data))
             self.cond.notify_all()
+        if kind == "file" and data.get("action") != "read" and self.live_diff is not None:
+            try:
+                self.live_diff()
+            except Exception:
+                pass   # a live preview must never break the job
 
     def step(self, name: str, status: str) -> None:
         self.emit("step", {"name": name, "status": status})
@@ -192,6 +198,7 @@ class JobManager:
             if self.q.qsize() >= self.cfg.max_queue:
                 raise ValidationError("queue_full", "too many queued jobs")
             job = Job(spec, source, self.cfg)
+            job.live_diff = lambda j=job: self._emit_live_diff(j)
             self.jobs[job.id] = job
             self.q.put(job)
         return job
@@ -362,6 +369,35 @@ class JobManager:
         files = gitops.parse_porcelain_z(out)
         job.files_overflow = len(files) > MAX_FILES
         return files[:MAX_FILES]
+
+    LIVE_DIFF_EVERY_S = 2.0
+    LIVE_DIFF_CAP = 60_000
+
+    def _emit_live_diff(self, job: Job) -> None:
+        """A read-only preview of the change so far (git status + git diff; no staging), at most every 2 seconds.
+        New files are shown as all-added. The final diff after the review step replaces it."""
+        now = time.monotonic()
+        if now - getattr(job, "_live_t", 0.0) < self.LIVE_DIFF_EVERY_S or job.is_cancelled():
+            return
+        job._live_t = now
+        parts: list[str] = []
+        size = 0
+        for f in self._changed_files(job)[:30]:
+            d = gitops.git(["diff", "--no-color", "HEAD", "--", f], job.repo_dir, job.home, keep=self.LIVE_DIFF_CAP)
+            if not d.strip():
+                try:
+                    text = safe_path(job.repo_dir, f).read_text(encoding="utf-8", errors="replace")
+                except Exception:
+                    continue
+                lines = text.splitlines()[:300]
+                d = (f"diff --git a/{f} b/{f}\nnew file mode 100644\n--- /dev/null\n+++ b/{f}\n@@ -0,0 +1,{len(lines)} @@\n"
+                     + "\n".join("+" + ln for ln in lines) + "\n")
+            size += len(d)
+            if size > self.LIVE_DIFF_CAP:
+                break
+            parts.append(d)
+        if parts:
+            job.emit("diff", {"patch": "".join(parts)})
 
     def _stage_and_diff(self, job: Job) -> str:
         gitops.git(["add", "--", *job.files], job.repo_dir, job.home)
