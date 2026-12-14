@@ -1,13 +1,28 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { ApiError, isAbort, type AskResponse, type DocumentRecord, type DocumentUploadInput, type Source } from "../api";
+import { ApiError, isAbort, type AskResponse, type DocumentRecord, type DocumentUploadInput } from "../api";
 import { newId, useChats, type ChatDocument, type ThreadItem } from "../chat";
-import { AttachPanel } from "../components/AttachPanel";
+import { AnswerText, markFresh, useReveal } from "../components/AnswerText";
 import { ErrorNotice } from "../components/ErrorNotice";
-import { IconArrowUp, IconClip, IconInfo, IconSpinner, IconStop } from "../components/Icons";
+import {
+  IconArrowUp,
+  IconCheckSmall,
+  IconClip,
+  IconCopy,
+  IconPencil,
+  IconRefresh,
+  IconDoc,
+  IconInfo,
+  IconSpinner,
+  IconStop,
+  IconThumbDown,
+  IconThumbUp,
+} from "../components/Icons";
+import { DictateButton, ReadAloudButton } from "../components/Voice";
 import { useApp } from "../context";
 import { canAsk } from "../lib/askable";
-import { uploadErrorMessage } from "../lib/upload";
+import { cleanForSpeech } from "../lib/speech";
+import { ACCEPT, uploadErrorMessage, validateUpload } from "../lib/upload";
 
 const MIN_Q = 2;
 const MAX_Q = 500;
@@ -47,59 +62,70 @@ const PHASE_TEXT: Record<Phase, string> = {
   slow: "Still working. The free AI model is slow right now.",
 };
 
-/** Plain text with [n] markers turned into buttons. No HTML is ever injected. */
-function AnswerText({
-  text,
-  sources,
-  onOpen,
-  openN,
-}: {
-  text: string;
-  sources: Source[];
-  onOpen: (n: number) => void;
-  openN: number | null;
-}) {
-  const parts = text.split(/(\[\d+\])/g);
-  return (
-    <p className="answer-text">
-      {parts.map((p, i) => {
-        const m = /^\[(\d+)\]$/.exec(p);
-        const src = m ? sources.find((s) => s.n === Number(m[1])) : undefined;
-        if (!m || !src) return <Fragment key={i}>{p}</Fragment>;
-        return (
-          <button
-            key={i}
-            type="button"
-            className="cite"
-            aria-label={`Source ${src.n}: ${src.title}`}
-            aria-expanded={openN === src.n}
-            onClick={() => onOpen(src.n)}
-          >
-            {src.n}
-          </button>
-        );
-      })}
-    </p>
-  );
-}
-
-function Who() {
-  return (
-    <p className="msg-who">
-      <span className="brand-mark" aria-hidden="true">
-        A
-      </span>
-      Atlas
-    </p>
-  );
-}
 
 /** One Atlas reply: the answer with sources, or a calm refusal. Each has its own Helpful buttons. */
-function AnswerMessage({ resp }: { resp: AskResponse }) {
+/** Your question: a soft bubble on the right; Copy and Edit show under it on hover or focus, as in ChatGPT. */
+function UserMessage({ text, onEdit }: { text: string; onEdit: () => void }) {
+  const [copied, setCopied] = useState(false);
+  const t = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(t.current), []);
+  return (
+    <div className="msg msg-user">
+      <p className="bubble">
+        <span className="sr-only">You asked: </span>
+        {text}
+      </p>
+      <div className="msg-user-actions" role="group" aria-label="Question actions">
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label={copied ? "Question copied" : "Copy question"}
+          title="Copy"
+          onClick={() => {
+            void navigator.clipboard?.writeText(text).then(
+              () => {
+                setCopied(true);
+                window.clearTimeout(t.current);
+                t.current = window.setTimeout(() => setCopied(false), 2000);
+              },
+              () => {},
+            );
+          }}
+        >
+          {copied ? <IconCheckSmall /> : <IconCopy />}
+        </button>
+        <button type="button" className="icon-btn" aria-label="Edit question" title="Edit" onClick={onEdit}>
+          <IconPencil />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function AnswerMessage({ resp, onRegenerate }: { resp: AskResponse; onRegenerate?: () => void }) {
   const { api } = useApp();
   const [openN, setOpenN] = useState<number | null>(null);
   const [vote, setVote] = useState<"none" | "sending" | "sent" | "failed">("none");
   const toggle = (n: number) => setOpenN((cur) => (cur === n ? null : n));
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
+  const copyTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(copyTimer.current), []);
+  const copied = copyState === "copied";
+
+  async function copy() {
+    window.clearTimeout(copyTimer.current);
+    try {
+      // Plain text only: the answer as shown on screen, plus the source titles.
+      const text = resp.answer.replace(BUSY_SENTENCE, "");
+      const src = resp.sources.map((s) => `[${s.n}] ${s.title}`).join("\n");
+      await navigator.clipboard.writeText(src ? `${text}\n\nSources:\n${src}` : text);
+      setCopyState("copied");
+    } catch {
+      // The clipboard can be blocked or missing (no permission, not https): say so instead of failing silently.
+      setCopyState("failed");
+    }
+    copyTimer.current = window.setTimeout(() => setCopyState("idle"), 2000);
+  }
 
   async function sendVote(helpful: boolean) {
     setVote("sending");
@@ -112,10 +138,10 @@ function AnswerMessage({ resp }: { resp: AskResponse }) {
   }
 
   const refusal = resp.refused ? (REFUSALS[resp.reason ?? ""] ?? REFUSALS.no_evidence) : null;
+  const { shown, done } = useReveal(resp.request_id, resp.answer.replace(BUSY_SENTENCE, ""));
   const quoted = !resp.refused && (resp.generator === "extractive" || BUSY_SENTENCE.test(resp.answer));
   return (
-    <article className={`msg msg-atlas${refusal ? " msg-refusal" : ""}`} aria-label="Atlas answer">
-      <Who />
+    <article className={`msg msg-atlas${refusal ? " msg-refusal" : ""}`} aria-label="Atlas answer" aria-busy={!refusal && !done ? true : undefined}>
       {refusal ? (
         <>
           <p>
@@ -131,14 +157,14 @@ function AnswerMessage({ resp }: { resp: AskResponse }) {
         </>
       ) : (
         <>
-          {quoted && (
-            <p className="msg-note">
-              <IconInfo />
-              <span>Showing the matching passage word for word because the writing model is not available right now.</span>
+          <AnswerText text={shown} sources={resp.sources} onOpen={toggle} openN={openN} />
+          {done && quoted && (
+            <p className="msg-quiet">
+              <IconInfo size={14} />
+              <span>Quoted word for word from your documents. AI-written answers are off.</span>
             </p>
           )}
-          <AnswerText text={resp.answer.replace(BUSY_SENTENCE, "")} sources={resp.sources} onOpen={toggle} openN={openN} />
-          {resp.sources.length > 0 && (
+          {done && resp.sources.length > 0 && (
             <div className="sources-row">
               <p className="sources-head" id={`src-${resp.request_id}`}>
                 Sources
@@ -165,21 +191,60 @@ function AnswerMessage({ resp }: { resp: AskResponse }) {
               ))}
         </>
       )}
-      <div className="feedback" role="group" aria-label="Was this helpful?">
-        <span>Helpful?</span>
+      <div className="msg-actions" role="group" aria-label="Answer actions" hidden={!refusal && !done}>
+        {!refusal && (
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label={copied ? "Copied" : "Copy answer"}
+            title={copied ? "Copied" : "Copy"}
+            onClick={() => void copy()}
+          >
+            {copied ? <IconCheckSmall /> : <IconCopy />}
+          </button>
+        )}
+        {!refusal && <ReadAloudButton text={cleanForSpeech(resp.answer.replace(BUSY_SENTENCE, ""))} />}
+        {onRegenerate && (
+          <button type="button" className="icon-btn" aria-label="Regenerate" title="Regenerate" onClick={onRegenerate}>
+            <IconRefresh />
+          </button>
+        )}
+        <span role="status" className={copyState === "failed" ? "msg-actions-note" : "sr-only"}>
+          {copyState === "copied" ? "Copied to the clipboard." : copyState === "failed" ? "Could not copy. Select the text instead." : ""}
+        </span>
         {vote === "sent" ? (
-          <span role="status">Thanks for the feedback.</span>
+          <span role="status" className="msg-actions-note">
+            Thanks for the feedback.
+          </span>
         ) : (
           <>
-            <button type="button" className="btn btn-small" disabled={vote === "sending"} onClick={() => void sendVote(true)} aria-label="Yes, helpful">
-              Yes
+            <button
+              type="button"
+              className="icon-btn"
+              disabled={vote === "sending"}
+              onClick={() => void sendVote(true)}
+              aria-label="Yes, helpful"
+              title="Helpful"
+            >
+              <IconThumbUp />
             </button>
-            <button type="button" className="btn btn-small" disabled={vote === "sending"} onClick={() => void sendVote(false)} aria-label="No, not helpful">
-              No
+            <button
+              type="button"
+              className="icon-btn"
+              disabled={vote === "sending"}
+              onClick={() => void sendVote(false)}
+              aria-label="No, not helpful"
+              title="Not helpful"
+            >
+              <IconThumbDown />
             </button>
           </>
         )}
-        {vote === "failed" && <span role="alert">Could not send. Try again.</span>}
+        {vote === "failed" && (
+          <span role="alert" className="msg-actions-note">
+            Could not send. Try again.
+          </span>
+        )}
       </div>
     </article>
   );
@@ -190,10 +255,8 @@ export function Ask() {
   const chats = useChats();
   const [q, setQ] = useState("");
   const [qError, setQError] = useState<string | null>(null);
-  const [pending, setPending] = useState<{ chatId: string; phase: Phase } | null>(null);
-  const [attachOpen, setAttachOpen] = useState(false);
+  const [pending, setPending] = useState<{ chatId: string; phase: Phase; text: string } | null>(null);
   const [uploading, setUploading] = useState(0);
-  const [docs, setDocs] = useState<DocumentRecord[] | null>(null);
   // Documents this person can ask about (ready, and company-wide or in one of their departments).
   const [library, setLibrary] = useState<DocumentRecord[] | null>(null);
   // The document for the next question while no chat exists yet (a chat keeps its own).
@@ -204,6 +267,8 @@ export function Ask() {
   const timers = useRef<number[]>([]);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const attachBtn = useRef<HTMLButtonElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [dragging, setDragging] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
   // Latest values for callbacks that outlive a render (timers, unmount).
   const live = useRef({ chats, pending });
@@ -292,7 +357,7 @@ export function Ask() {
   useEffect(() => {
     const el = endRef.current;
     if (el && typeof el.scrollIntoView === "function" && !empty) el.scrollIntoView({ block: "end" });
-  }, [items.length, runningHere, empty]);
+  }, [items.length, runningHere, empty, pending?.text.length]);
 
   // The box grows with the text, up to a limit.
   useLayoutEffect(() => {
@@ -302,7 +367,8 @@ export function Ask() {
     if (el.scrollHeight > 0) el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
   }, [q]);
 
-  async function run(question: string) {
+  /** Ask a question. With `again`, the last answer (id) is replaced instead of adding the question once more. */
+  async function run(question: string, again?: { answerId: string }) {
     abortPending();
     const store = live.current.chats;
     let chatId = store.currentId;
@@ -313,11 +379,12 @@ export function Ask() {
       if (doc) store.setDocument(chatId, doc);
       setDraftDoc(null);
     } else if (store.current && !store.current.titled) store.setTitle(chatId, question);
-    store.add(chatId, { kind: "user", id: newId(), text: question });
+    if (again) store.replace(chatId, again.answerId, []);
+    else store.add(chatId, { kind: "user", id: newId(), text: question });
 
     const c = new AbortController();
     ctrl.current = c;
-    const p = { chatId, phase: "searching" as Phase };
+    const p = { chatId, phase: "searching" as Phase, text: "" };
     live.current.pending = p;
     setPending(p);
     const setPhase = (phase: Phase) => setPending((s) => (s && s.chatId === chatId && ctrl.current === c ? { ...s, phase } : s));
@@ -326,8 +393,24 @@ export function Ask() {
       window.setTimeout(() => setPhase("slow"), 8000),
     );
     try {
-      const resp = await api.ai.ask(question, { signal: c.signal, documentId: doc?.id });
+      // Streamed like ChatGPT: words appear as the server sends them; the final answer (checked against the
+      // sources) replaces the live text when it is complete.
+      let streamed = false;
+      const mine = (f: (s: { chatId: string; phase: Phase; text: string }) => { chatId: string; phase: Phase; text: string }) =>
+        setPending((s) => (s && s.chatId === chatId && ctrl.current === c ? f(s) : s));
+      const resp = await api.ai.askStream(question, {
+        signal: c.signal,
+        documentId: doc?.id,
+        onEvent: (e) => {
+          if (e.type === "status") mine((s) => ({ ...s, phase: e.phase }));
+          else if (e.type === "delta") {
+            streamed = true;
+            mine((s) => ({ ...s, phase: "writing", text: s.text + e.text }));
+          } else mine((s) => ({ ...s, text: "" })); // reset: the checked answer follows
+        },
+      });
       if (c.signal.aborted) return;
+      if (!streamed) markFresh(resp.request_id); // no stream from this server: reveal it word by word here
       live.current.chats.add(chatId, { kind: "answer", id: newId(), resp });
     } catch (err) {
       if (isAbort(err) || c.signal.aborted) return; // Stop already wrote the line
@@ -368,19 +451,22 @@ export function Ask() {
     void run(question);
   }
 
-  function toggleAttach() {
-    setAttachOpen((o) => !o);
-    if (me.role === "admin" && docs === null)
-      api.ai.listDocuments().then(setDocs, () => setDocs([])); // only adds department names; failing is fine
-  }
-
-  function closeAttach() {
-    setAttachOpen(false);
-    attachBtn.current?.focus();
+  /**
+   * ChatGPT-style attach: the paperclip opens the file picker, and the chosen (or dropped) file uploads at once to the
+   * person's own department, titled after the file. Company-wide sharing and other departments stay on the Documents page.
+   */
+  function attachFile(file: File | undefined) {
+    if (!file) return;
+    const department = me.departments[0]?.slug ?? "";
+    const errs = validateUpload(file, department);
+    if (errs.file) return setQError(errs.file);
+    if (errs.department) return setQError("You are not in a department yet, so you cannot add documents. Ask your admin.");
+    setQError(null);
+    const title = file.name.replace(/\.[^.]+$/, "").trim() || undefined;
+    void upload({ file, department, title, visibility: "department" });
   }
 
   async function upload(input: DocumentUploadInput) {
-    setAttachOpen(false);
     setUploading((n) => n + 1);
     const store = live.current.chats;
     const chatId = store.currentId ?? store.startChat(`Document: ${input.title || input.file.name}`, false);
@@ -418,7 +504,6 @@ export function Ask() {
       const askable = r.status !== "flagged" && canAsk(me, { visibility: input.visibility ?? "department", department: input.department });
       if (askable) live.current.chats.setDocument(chatId, { id: r.id, title: r.title });
       loadLibrary();
-      if (me.role === "admin") setDocs(null);
     } catch (err) {
       live.current.chats.replace(chatId, progressId, [
         { kind: "upload-error", id: newId(), error: err, message: uploadErrorMessage(err) },
@@ -431,19 +516,37 @@ export function Ask() {
     }
   }
 
+  /** Edit: put the question back in the composer to change it and ask again. */
+  function editQuestion(text: string) {
+    setQ(text.slice(0, MAX_Q));
+    setQError(null);
+    window.requestAnimationFrame(() => {
+      const el = inputRef.current;
+      if (el) {
+        el.focus();
+        el.setSelectionRange(el.value.length, el.value.length);
+      }
+    });
+  }
+
   function renderItem(it: ThreadItem) {
     switch (it.kind) {
       case "user":
+        return <UserMessage key={it.id} text={it.text} onEdit={() => editQuestion(it.text)} />;
+      case "answer": {
+        // Regenerate only on the latest answer, as in ChatGPT; it asks the question before it again.
+        const last = items[items.length - 1]?.id === it.id;
+        const at = items.indexOf(it);
+        const prev = items.slice(0, at).reverse().find((x) => x.kind === "user");
+        const question = prev && prev.kind === "user" ? prev.text : null;
         return (
-          <div key={it.id} className="msg msg-user">
-            <p className="bubble">
-              <span className="sr-only">You asked: </span>
-              {it.text}
-            </p>
-          </div>
+          <AnswerMessage
+            key={it.id}
+            resp={it.resp}
+            onRegenerate={last && question && !runningHere ? () => void run(question, { answerId: it.id }) : undefined}
+          />
         );
-      case "answer":
-        return <AnswerMessage key={it.id} resp={it.resp} />;
+      }
       case "stopped":
         return (
           <p key={it.id} className="msg-system">
@@ -467,7 +570,6 @@ export function Ask() {
         if (it.tone === "ready")
           return (
             <article key={it.id} className="msg msg-atlas" aria-label="Atlas">
-              <Who />
               <p>{it.text}</p>
             </article>
           );
@@ -506,9 +608,24 @@ export function Ask() {
         ) : (
           <section className="thread" role="log" aria-label="Conversation">
             {items.map(renderItem)}
-            {runningHere && (
+            {runningHere && pending.text && (
+              // The live text is for the eyes; screen readers get the finished answer once, from the log.
+              // Greyed until the server has checked it against the sources (ADR-0039: never present unchecked text as final).
+              <div className="msg msg-atlas msg-live" aria-busy="true">
+                <p className="msg-quiet" aria-hidden="true">
+                  <IconSpinner size={14} />
+                  <span>Checking the sources…</span>
+                </p>
+                <div aria-hidden="true">
+                  <AnswerText text={pending.text.replace(/\s?\[\d+(?:[,-]\s?\d+)*\]/g, "")} sources={[]} onOpen={() => {}} openN={null} />
+                </div>
+                <p className="sr-only" role="status">
+                  {PHASE_TEXT.writing}
+                </p>
+              </div>
+            )}
+            {runningHere && !pending.text && (
               <div className="msg msg-atlas" role="status">
-                <Who />
                 <p className="msg-system">
                   <span className="typing" aria-hidden="true">
                     <span />
@@ -524,7 +641,24 @@ export function Ask() {
         )}
 
         <div className="composer-wrap">
-          <form onSubmit={submit} className="composer" noValidate aria-label="Ask a question">
+          <form
+            onSubmit={submit}
+            className={dragging ? "composer composer-drop" : "composer"}
+            noValidate
+            aria-label="Ask a question"
+            onDragOver={(e) => {
+              if (!e.dataTransfer.types.includes("Files")) return;
+              e.preventDefault();
+              setDragging(true);
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(e) => {
+              if (!e.dataTransfer.files.length) return;
+              e.preventDefault();
+              setDragging(false);
+              if (uploading === 0) attachFile(e.dataTransfer.files[0]);
+            }}
+          >
             <label htmlFor="ask-input" className="sr-only">
               Ask about your documents
             </label>
@@ -553,15 +687,40 @@ export function Ask() {
                 ref={attachBtn}
                 className="icon-btn"
                 aria-label="Attach a document"
-                title="Attach a document"
-                aria-expanded={attachOpen}
-                aria-controls={attachOpen ? "attach-panel" : undefined}
+                title="Attach a document (.txt, .md, .pdf, .docx up to 2 MB)"
                 disabled={uploading > 0}
-                onClick={toggleAttach}
+                onClick={() => fileRef.current?.click()}
               >
                 <IconClip />
               </button>
+              <input
+                ref={fileRef}
+                type="file"
+                accept={ACCEPT}
+                className="sr-only"
+                tabIndex={-1}
+                aria-label="Choose a document to attach"
+                onChange={(e) => {
+                  attachFile(e.target.files?.[0]);
+                  e.target.value = ""; // the same file can be chosen again
+                }}
+              />
+              <div className="scope-pill" title={activeDoc ? `Search in: ${activeDoc.title}` : "Search in: all documents"}>
+                <IconDoc size={16} />
+                <label htmlFor="ask-doc" className="sr-only">
+                  Search in
+                </label>
+                <select id="ask-doc" value={activeDoc?.id ?? ""} onChange={(e) => chooseDoc(e.target.value)}>
+                  <option value="">All documents</option>
+                  {[...missing, ...docOptions].map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.title}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <div className="composer-right">
+                <DictateButton value={q} onChange={setQ} onError={setQError} max={MAX_Q} />
                 {len >= COUNTER_FROM && (
                   <span className={over ? "counter counter-over" : "counter"} aria-hidden="true">
                     {len} / {MAX_Q}
@@ -579,21 +738,9 @@ export function Ask() {
               </div>
             </div>
           </form>
-          <div className="ask-scope">
-            <label htmlFor="ask-doc">Search in</label>
-            <select id="ask-doc" value={activeDoc?.id ?? ""} onChange={(e) => chooseDoc(e.target.value)}>
-              <option value="">All documents you can read</option>
-              {[...missing, ...docOptions].map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.title}
-                </option>
-              ))}
-            </select>
-          </div>
           <p id="ask-err" className="field-error" role={qError ? "alert" : undefined}>
             {qError}
           </p>
-          {attachOpen && <AttachPanel me={me} docs={docs} onCancel={closeAttach} onUpload={(i) => void upload(i)} />}
           {!empty && <p className="composer-foot">Atlas answers only from your documents. Check the sources.</p>}
         </div>
 

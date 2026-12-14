@@ -408,10 +408,47 @@ export interface CoreApi {
   rejectAccessRequest(id: string, o?: CallOptions): Promise<void>;
   /** Admin setup routes (docs/SETUP-API.md). */
   setup: SetupApi;
+  /** Your saved chats. */
+  chats: ChatsApi;
+}
+
+/** Events from POST /v1/ask/stream (docs/API-CONTRACT.md). The final answer always comes as the resolved AskResponse. */
+export type AskStreamEvent =
+  | { type: "status"; phase: "searching" | "writing" }
+  | { type: "delta"; text: string }
+  | { type: "reset" };
+
+export interface AskStreamOptions extends AskOptions {
+  onEvent: (e: AskStreamEvent) => void;
+}
+
+/** Chat history kept on the server (Core /api/v1/chats): only the owner can read it. */
+export interface ChatSummary {
+  id: string;
+  title: string;
+  updated_at: string;
+}
+export interface StoredChat extends ChatSummary {
+  doc: { id: string; title: string } | null;
+  items: unknown[];
+}
+export interface SaveChatBody {
+  title: string;
+  doc: { id: string; title: string } | null;
+  items: unknown[];
+}
+export interface ChatsApi {
+  list(o?: CallOptions): Promise<ChatSummary[]>;
+  get(id: string, o?: CallOptions): Promise<StoredChat>;
+  save(id: string, body: SaveChatBody, o?: CallOptions): Promise<{ id: string; updated_at: string }>;
+  remove(id: string, o?: CallOptions): Promise<void>;
+  removeAll(o?: CallOptions): Promise<void>;
 }
 
 export interface AiApi {
   ask(question: string, o?: AskOptions): Promise<AskResponse>;
+  /** Streams the answer as it is written; resolves with the same final AskResponse as ask(). */
+  askStream(question: string, o: AskStreamOptions): Promise<AskResponse>;
   /** key: only to answer a needs_input question; it continues the same round. */
   leaveDraft(text: string, key?: string, o?: CallOptions): Promise<LeaveDraftResult>;
   feedback(requestId: string, helpful: boolean, o?: CallOptions): Promise<void>;

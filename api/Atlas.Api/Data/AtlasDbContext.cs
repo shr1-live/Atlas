@@ -26,6 +26,7 @@ public class AtlasDbContext(DbContextOptions<AtlasDbContext> options) : DbContex
     public DbSet<Invite> Invites => Set<Invite>();
     public DbSet<InviteDepartment> InviteDepartments => Set<InviteDepartment>();
     public DbSet<AccessRequest> AccessRequests => Set<AccessRequest>();
+    public DbSet<Chat> Chats => Set<Chat>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -241,6 +242,28 @@ public class AtlasDbContext(DbContextOptions<AtlasDbContext> options) : DbContex
             e.HasOne<Org>().WithMany().HasForeignKey(x => x.OrgId);
             e.HasOne<User>().WithMany().HasForeignKey(x => x.DecidedBy);
             e.HasOne<Invite>().WithMany().HasForeignKey(x => x.InviteId);
+        });
+
+        b.Entity<Chat>(e =>
+        {
+            e.ToTable("chats", t =>
+            {
+                t.HasCheckConstraint("ck_chats_id_len", "length(id) between 1 and 64");
+                t.HasCheckConstraint("ck_chats_title_len", "length(title) between 1 and 120");
+            });
+            // The owner is part of the key: the same chat id from two people is two rows, never a shared one.
+            e.HasKey(x => new { x.UserId, x.Id });
+            e.Property(x => x.Id).HasMaxLength(64).IsRequired();
+            e.Property(x => x.Title).HasMaxLength(120).IsRequired();
+            e.Property(x => x.Items).IsRequired();
+            if (pg)
+            {
+                e.Property(x => x.Doc).HasColumnType("jsonb");
+                e.Property(x => x.Items).HasColumnType("jsonb");
+            }
+            e.HasIndex(x => new { x.UserId, x.UpdatedAt }).IsDescending(false, true);
+            // Chats go with their owner if the user row is ever deleted.
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 
         ApplyNaming(b, pg);

@@ -1,6 +1,6 @@
 # ADR-0039: Streaming
 
-- Status: Accepted
+- Status: Superseded by ADR-0076
 - Master plan decision: D-049
 - Sources: 02
 - Date: 2026-11-30
