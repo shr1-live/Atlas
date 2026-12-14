@@ -33,6 +33,8 @@ create table if not exists ai.chunks (
   tsv         tsvector generated always as (to_tsvector('english', content)) stored,
   primary key (document_id, part)
 );
+-- W5C-2: the pdf page a chunk starts on (null for txt, md, docx and for chunks stored before this column existed).
+alter table ai.chunks add column if not exists page int;
 create index if not exists chunks_hnsw_idx on ai.chunks using hnsw (embedding vector_cosine_ops) with (m = 16, ef_construction = 64);
 create index if not exists chunks_tsv_idx on ai.chunks using gin (tsv);
 

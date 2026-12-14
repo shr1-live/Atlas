@@ -28,6 +28,23 @@ describe("Ask", () => {
     expect(screen.getByText("25 days of paid annual leave.")).toBeInTheDocument();
   });
 
+  it("shows the page of a PDF passage only when the source has a page", async () => {
+    const withPage: AskResponse = { ...ANSWER, sources: [{ ...ANSWER.sources[0], page: 7 }] };
+    const { unmount } = renderApp({ api: (b) => ({ ...b, ai: { ...b.ai, ask: async () => withPage } }) });
+    await userEvent.type(await screen.findByLabelText("Ask about your documents"), "How many days of leave?");
+    await userEvent.click(screen.getByRole("button", { name: "Ask" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Source 1: Leave policy 2026" }));
+    expect(screen.getByText(/page 7/)).toBeInTheDocument();
+    unmount();
+
+    renderApp({ api: (b) => ({ ...b, ai: { ...b.ai, ask: async () => ANSWER } }) });
+    await userEvent.type(await screen.findByLabelText("Ask about your documents"), "How many days of leave?");
+    await userEvent.click(screen.getByRole("button", { name: "Ask" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Source 1: Leave policy 2026" }));
+    expect(screen.getByText("25 days of paid annual leave.")).toBeInTheDocument();
+    expect(screen.queryByText(/page \d/)).not.toBeInTheDocument();
+  });
+
   it("shows a refusal as a result, not an error", async () => {
     renderApp({
       api: (b) => ({

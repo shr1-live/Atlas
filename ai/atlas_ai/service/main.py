@@ -43,7 +43,7 @@ def build_store(s: Settings) -> tuple[KnowledgeStore, DailyCounter]:
     """In-memory fake (default) or Postgres + pgvector (ATLAS_STORE=pg, URL from ATLAS_DB_URL)."""
     if s.store_backend == "pg":
         from .store_pg import PgDailyCounter, PgStore   # lazy: the default needs no database driver
-        store = PgStore(s.db_url)
+        store = PgStore(s.db_url, batch_size=s.embed_batch)
         return store, PgDailyCounter(pool=store.pool)
     return InMemoryStore(), InMemoryDailyCounter()
 

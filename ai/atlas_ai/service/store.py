@@ -43,6 +43,10 @@ class DocRecord:
     passages: list[str] = field(default_factory=list)
     created_at: str = ""
     org_id: str = DEFAULT_ORG_ID
+    pages: list[int | None] = field(default_factory=list)   # page number per passage (pdf only); empty or None = no page
+
+    def page_of(self, i: int) -> int | None:
+        return self.pages[i] if 0 <= i < len(self.pages) else None
 
     @property
     def chunk_count(self) -> int:
@@ -55,6 +59,7 @@ class Hit:
     title: str
     text: str
     score: float
+    page: int | None = None     # page of the passage in the original pdf; None for other file types
 
 
 def visible_to(doc: DocRecord, scope: AccessScope) -> bool:
@@ -125,14 +130,14 @@ class InMemoryStore:
         q = _terms(question)
         if not q:
             return []
-        pool = [(d, p, _terms(p)) for d in self._docs.values()
+        pool = [(d, p, _terms(p), d.page_of(i)) for d in self._docs.values()
                 if visible_to(d, scope) and (document_id is None or d.id == document_id)
-                for p in d.passages]            # access filter inside the query
+                for i, p in enumerate(d.passages)]            # access filter inside the query
         n = max(1, len(pool))
-        df = {t: sum(1 for _, _, pt in pool if t in pt) for t in q}
+        df = {t: sum(1 for _, _, pt, _ in pool if t in pt) for t in q}
         w = {t: math.log(1 + n / (1 + df[t])) for t in q}   # rare terms count more
         total = sum(w.values())
-        hits = [Hit(d.id, d.title, p, sum(w[t] for t in q & pt) / total) for d, p, pt in pool]
+        hits = [Hit(d.id, d.title, p, sum(w[t] for t in q & pt) / total, pg) for d, p, pt, pg in pool]
         hits.sort(key=lambda h: -h.score)
         return hits[:max(1, min(k, 10))]
 
@@ -140,10 +145,10 @@ class InMemoryStore:
 def new_record(title: str, department: str, visibility: str, passages: list[str], *,
                sha256: str, filename: str, mime: str, uploaded_by: str,
                status: str = "ready", reasons: list[str] | None = None,
-               org_id: str = DEFAULT_ORG_ID) -> DocRecord:
+               org_id: str = DEFAULT_ORG_ID, pages: list[int | None] | None = None) -> DocRecord:
     return DocRecord(str(uuid.uuid4()), title, department, visibility, status, list(reasons or []),
                      sha256, filename, mime, uploaded_by, passages,
-                     datetime.now(timezone.utc).isoformat(), org_id)
+                     datetime.now(timezone.utc).isoformat(), org_id, list(pages or []))
 
 
 def vector_lab_filter(scope: AccessScope) -> dict:

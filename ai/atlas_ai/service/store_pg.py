@@ -49,12 +49,12 @@ _ACCESS = ("d.org_id = %(org)s and d.status = 'ready' "
            "and (d.visibility = 'org' or d.department = any(%(depts)s::text[])) "
            "and (%(doc)s::uuid is null or d.id = %(doc)s::uuid)")   # optional: one document only
 
-VECTOR_SQL = f"""select c.document_id, d.title, c.content, 1 - (c.embedding <=> %(qv)s) as sim, c.part
+VECTOR_SQL = f"""select c.document_id, d.title, c.content, 1 - (c.embedding <=> %(qv)s) as sim, c.part, c.page
                 from ai.chunks c join ai.documents d on d.id = c.document_id
                 where {_ACCESS} and c.embed_model = %(model)s
                 order by c.embedding <=> %(qv)s limit %(n)s"""
 
-KEYWORD_SQL = f"""select c.document_id, d.title, c.content, 1 - (c.embedding <=> %(qv)s) as sim, c.part
+KEYWORD_SQL = f"""select c.document_id, d.title, c.content, 1 - (c.embedding <=> %(qv)s) as sim, c.part, c.page
                 from ai.chunks c join ai.documents d on d.id = c.document_id,
                      websearch_to_tsquery('english', %(q)s) query
                 where {_ACCESS} and c.embed_model = %(model)s and c.tsv @@ query
@@ -101,7 +101,8 @@ def _version_tuple(v: str) -> tuple[int, int]:
 
 
 class PgStore:
-    def __init__(self, url: str, embedder: Embedder | None = None, ef_search: int = 100):
+    def __init__(self, url: str, embedder: Embedder | None = None, ef_search: int = 100, batch_size: int = 32):
+        self.batch_size = batch_size
         self.emb = embedder or BgeEmbedder()
         if int(self.emb.dimensions) != 384:
             raise ValueError("ai.chunks.embedding is vector(384); another size needs its own column.")
@@ -137,10 +138,15 @@ class PgStore:
     # ---- writes ----
     def add(self, doc: DocRecord) -> None:
         import numpy as np
-        vecs = self.emb.embed_documents(doc.passages)       # outside the transaction
         created = datetime.fromisoformat(doc.created_at) if doc.created_at else datetime.now(timezone.utc)
-        rows = [(doc.id, i, text, self.model, np.array(v, dtype=np.float32))
-                for i, (text, v) in enumerate(zip(doc.passages, vecs), start=1)]
+        batch = max(1, int(self.batch_size))
+        # Embed in batches OUTSIDE the transaction (the model's working memory stays at one batch; the finished
+        # vectors are small: 384 floats each), then insert in batches inside one transaction.
+        rows = []
+        for lo in range(0, len(doc.passages), batch):
+            texts = doc.passages[lo:lo + batch]
+            for j, (t, v) in enumerate(zip(texts, self.emb.embed_documents(texts)), start=lo):
+                rows.append((doc.id, j + 1, t, self.model, np.array(v, dtype=np.float32), doc.page_of(j)))
         with self.pool.connection() as c, c.transaction():
             c.execute(
                 """insert into ai.documents (id, org_id, title, department, visibility, status, flag_reasons,
@@ -154,10 +160,10 @@ class PgStore:
                 (doc.id, doc.org_id, doc.title, doc.department, doc.visibility, doc.status, list(doc.flag_reasons),
                  doc.sha256, doc.filename, doc.mime, doc.uploaded_by, created))
             c.execute("delete from ai.chunks where document_id = %s", (doc.id,))   # re-add replaces
-            if rows:
-                with c.cursor() as cur:   # one batch, not one round trip per chunk
-                    cur.executemany("insert into ai.chunks (document_id, part, content, embed_model, embedding) "
-                                    "values (%s,%s,%s,%s,%s)", rows)
+            for lo in range(0, len(rows), batch):
+                with c.cursor() as cur:
+                    cur.executemany("insert into ai.chunks (document_id, part, content, embed_model, embedding, page) "
+                                    "values (%s,%s,%s,%s,%s,%s)", rows[lo:lo + batch])
 
     def delete(self, doc_id: str) -> bool:
         with self.pool.connection() as c:
@@ -179,10 +185,10 @@ class PgStore:
                          params).fetchall()
         out = []
         for r in rows:
-            parts = c.execute("select content from ai.chunks where document_id = %s order by part",
+            parts = c.execute("select content, page from ai.chunks where document_id = %s order by part",
                               (r[0],)).fetchall()
             out.append(DocRecord(str(r[0]), r[1], r[2], r[3], r[4], list(r[5]), r[6], r[7], r[8], r[9],
-                                 [p[0] for p in parts], r[10].isoformat(), r[11]))
+                                 [p[0] for p in parts], r[10].isoformat(), r[11], [p[1] for p in parts]))
         return out
 
     def get(self, doc_id: str) -> DocRecord | None:
@@ -265,7 +271,7 @@ class PgStore:
                 row_of.setdefault(key, r)
         order = sorted(fused, key=lambda x: -fused[x])[:k]
         return [Hit(str(row_of[x][0]), row_of[x][1], row_of[x][2],
-                    max(0.0, min(1.0, float(row_of[x][3])))) for x in order]
+                    max(0.0, min(1.0, float(row_of[x][3]))), row_of[x][5]) for x in order]
 
 
 class PgDailyCounter:

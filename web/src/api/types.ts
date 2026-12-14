@@ -81,7 +81,8 @@ export interface Page<T> {
   next_cursor: string | null;
 }
 
-export const MAX_DOCUMENT_BYTES = 2 * 1024 * 1024;
+export const MAX_DOCUMENT_BYTES = 2 * 1024 * 1024; // txt, md, docx
+export const MAX_PDF_BYTES = 10 * 1024 * 1024; // a pdf may be larger
 export const DOCUMENT_EXTENSIONS = ["txt", "md", "pdf", "docx"] as const;
 
 export type DocumentStatus = "flagged" | "ready";
@@ -125,6 +126,8 @@ export interface Source {
   excerpt: string;
   /** Search similarity 0..1. null for a summary: the passages were read in order, not searched. */
   similarity: number | null;
+  /** Page of the passage in the original PDF. Only present for PDF documents. */
+  page?: number;
 }
 
 export interface AskResponse {
