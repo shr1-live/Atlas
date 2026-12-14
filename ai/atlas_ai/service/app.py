@@ -38,6 +38,7 @@ from .injection import scan
 from .limits import (DailyCounter, FailureLimiter, InMemoryDailyCounter, InMemoryRateLimiter,
                      RateLimiter)
 from .logs import AuditLog, FeedbackStore, RequestLog
+from .stats import MemoryStatsLog, StatsLog, kind_of
 from .store import AccessScope, DocRecord, KnowledgeStore, new_record, visible_to
 
 log = logging.getLogger("atlas_ai.service")
@@ -63,6 +64,7 @@ class Services:
     daily: DailyCounter = field(default_factory=InMemoryDailyCounter)
     request_log: RequestLog = field(default_factory=RequestLog)
     audit: AuditLog = field(default_factory=AuditLog)
+    stats_log: StatsLog = field(default_factory=MemoryStatsLog)   # ai.request_log: counts and timings, no text
     feedback: FeedbackStore = field(default_factory=FeedbackStore)
     ready_check: Callable[[], dict] = lambda: {"db": "fake"}
     auth_failures: FailureLimiter | None = None  # built from settings when not given
@@ -147,6 +149,25 @@ class _Middleware:
                 await reply(500, "internal_error", "Something went wrong. Try again later.")
         finally:
             self._log(scope, state, info["status"], rid, t0)
+            await self._stats(scope, state, info["status"], rid, t0)
+
+    async def _stats(self, scope, state, status, rid, t0):
+        """One ai.request_log row for the four counted routes. Never raises, never holds text."""
+        try:
+            kind = kind_of(scope["method"], scope["path"])
+            if kind is None or status == 401:   # 401: not signed in, so not a real use (and cheap to flood)
+                return
+            extra = state.get("log", {})
+            outcome = "error" if status >= 400 or status == 0 else (extra.get("outcome") or "ok")
+            reason = extra.get("error_code") if outcome == "error" else extra.get("reason")
+            ms = (time.perf_counter() - t0) * 1000
+            await run_in_threadpool(
+                lambda: self.svc.stats_log.write(
+                    kind=kind, outcome=outcome, reason=reason, latency_ms=ms,
+                    used_model=bool(extra.get("used_model")), model_calls=extra.get("model_calls") or 0,
+                    http_status=status, request_id=rid))
+        except Exception as exc:
+            log.error("stats row failed type=%s", type(exc).__name__)
 
     def _log(self, scope, state, status, rid, t0):
         extra = state.get("log", {})
@@ -333,7 +354,10 @@ def create_app(svc: Services) -> FastAPI:
             if document is None or not visible_to(document, AccessScope(c.departments, s.org_id)):
                 raise ApiError(404, "not_found", "Document not found.")
         out = pipeline.run(question, c, document)
+        tried_model = (out.generator == "llm" or out.tokens_in > 0
+                       or out.fallback_reason in ("timeout", "model_error", "unverified"))
         request.state.log.update(
+            reason=out.reason, used_model=out.generator == "llm", model_calls=1 if tried_model else 0,
             outcome="refused" if out.refused else "answered", generator=out.generator,
             fallback_reason=out.fallback_reason, hits=out.hits,
             best_similarity=out.best_similarity, question_chars=len(question),
@@ -357,11 +381,15 @@ def create_app(svc: Services) -> FastAPI:
         token = (request.headers.get("authorization") or "")[7:].strip()
         model = svc.model if svc.model is not None and svc.daily.try_take(
             f"leave_draft:{c.user_id}", s.daily_model_answers) else RuleFormModel()
+        request.state.log.update(used_model=model is svc.model and svc.model is not None,
+                                 model_calls=1 if model is svc.model and svc.model is not None else 0)
         key = body.key or uuid.uuid4().hex
         wf = LeaveWorkflow(model, core_factory(token), leave_store, config=svc.leave_config,
                            today=svc.leave_today)
         st = wf.run(f"{c.user_id}:{key}", body.text)
         request.state.log["outcome"] = st["status"]
+        if st["status"] == "refused":
+            request.state.log["reason"] = "leave_refused"
         if st["status"] == "error":
             err = st.get("error") or {}
             status = 503 if err.get("code") in ("core_unavailable", "deadline") else 502
@@ -504,6 +532,20 @@ def create_app(svc: Services) -> FastAPI:
         svc.audit.write(actor=c.user_id, action=f"document.{body.action}", document_id=did,
                         request_id=request.state.request_id)
         return _public(svc.store.get(did), True)
+
+    # ---------- admin stats (counts and timings only, never text) ----------
+    @app.get("/v1/admin/stats")
+    def admin_stats(days: int = 7, c: Caller = Depends(admin_of)):
+        if not 1 <= days <= 30:
+            raise ApiError(422, "validation_error", "days must be from 1 to 30.")
+        limited(c, "admin_stats", s.documents_per_minute)
+        out = svc.stats_log.summary(days)
+        docs = svc.store.list_all()
+        out["documents"] = {"total": len(docs), "flagged": sum(1 for d in docs if d.status == "flagged")}
+        out["model_use"] = {"calls_today": out.pop("model_calls_today"),
+                            "daily_cap_per_user": s.daily_model_answers,
+                            "model_enabled": svc.model is not None}
+        return out
 
     # ---------- feedback ----------
     @app.post("/v1/feedback", status_code=204)

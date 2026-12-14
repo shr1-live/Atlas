@@ -21,6 +21,7 @@ from .core_access import CoreUserAccess
 from .seed import load_seed
 from ..llm import GeminiModel
 from .limits import DailyCounter, InMemoryDailyCounter
+from .stats import MemoryStatsLog, PgStatsLog
 from .store import InMemoryStore, KnowledgeStore
 
 
@@ -48,6 +49,13 @@ def build_store(s: Settings) -> tuple[KnowledgeStore, DailyCounter]:
     return InMemoryStore(), InMemoryDailyCounter()
 
 
+def build_stats_log(s: Settings, store):
+    """ai.request_log in Postgres when the store is Postgres, else the in-memory log (resets on restart)."""
+    if s.store_backend == "pg":
+        return PgStatsLog(store.pool)   # shares the store's connection pool
+    return MemoryStatsLog()
+
+
 def create_app_from_env():
     s = Settings.from_env()
     if not s.jwks_url:
@@ -58,7 +66,7 @@ def create_app_from_env():
     if s.store_backend == "memory" or (os.environ.get("ATLAS_SEED") == "1" and not store.list_all()):
         load_seed(store, org_id=s.org_id)
     svc = Services(settings=s, auth=Authenticator(JwksKeyFetcher(s.jwks_url), access,
-                                                  s.jwt_issuer, s.jwt_audience), store=store, daily=daily,
+                                                  s.jwt_issuer, s.jwt_audience), store=store, daily=daily, stats_log=build_stats_log(s, store),
                    model=GeminiModel.from_env(),  # None without GEMINI_API_KEY: behaves as before
                    ready_check=(lambda: {"db": "ok" if store.ping() else "down"})
                    if s.store_backend == "pg" else (lambda: {"db": "fake"}))

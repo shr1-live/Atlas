@@ -22,6 +22,7 @@ import {
 import { AcceptInvite } from "./pages/AcceptInvite";
 import { AdminUsers } from "./pages/AdminUsers";
 import { AuditLog } from "./pages/AuditLog";
+import { AiStatsPage } from "./pages/AiStats";
 import { Approvals } from "./pages/Approvals";
 import { Ask } from "./pages/Ask";
 import { Documents } from "./pages/Documents";
@@ -92,6 +93,7 @@ export function navFor(me: Me): NavItem[] {
     items.push({ to: "/admin/setup", label: "Setup", group: "admin" });
     items.push({ to: "/admin/users", label: "Users", group: "admin" });
     items.push({ to: "/admin/audit", label: "Audit log", group: "admin" });
+    items.push({ to: "/admin/stats", label: "AI quality", group: "admin" });
   }
   return items;
 }
@@ -105,6 +107,7 @@ const NAV_ICON: Record<string, ReactNode> = {
   "/admin/setup": <IconSettings />,
   "/admin/users": <IconUsers />,
   "/admin/audit": <IconLog />,
+  "/admin/stats": <IconCheck />,
 };
 
 const NARROW = "(max-width: 760px)";
@@ -460,6 +463,7 @@ function Frame({ auth, me }: { auth: AuthClient; me: Me }) {
             <Route path="/admin/setup" element={<Setup />} />
             <Route path="/admin/users" element={<AdminUsers />} />
             <Route path="/admin/audit" element={<AuditLog />} />
+            <Route path="/admin/stats" element={<AiStatsPage />} />
             <Route path="*" element={<Navigate to="/ask" replace />} />
           </Routes>
         </div>
