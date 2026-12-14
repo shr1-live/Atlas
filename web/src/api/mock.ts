@@ -1,5 +1,6 @@
 // Built-in mock mode (VITE_MOCK=1): fake data from the seed names, example.com addresses only.
 import { ApiError } from "./errors";
+import { createMockLocalAgent } from "./mockLocal";
 import { DOCUMENT_EXTENSIONS, MAX_DOCUMENT_BYTES } from "./types";
 import type {
   AccessRequestItem,
@@ -21,6 +22,8 @@ import type {
   LeaveType,
   Me,
   Role,
+  LlmStatus,
+  Generation,
   SetupApi,
   SetupDepartment,
   SetupHoliday,
@@ -295,7 +298,7 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
     ],
   ]);
 
-  const ask = async (question: string, o?: AskOptions): Promise<AskResponse> => {
+  const askCore = async (question: string, o?: AskOptions): Promise<AskResponse> => {
     await wait(delayMs * 3, o?.signal);
     const readable = documents.filter((d) => d.status === "ready" && canRead(d));
     let doc: DocumentRecord | undefined;
@@ -370,6 +373,26 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
     };
   };
 
+  const LLM: LlmStatus = {
+    providers: [
+      { id: "extractive", available: true, model: null, reason: null },
+      { id: "gemini", available: true, model: "gemini-2.0-flash", reason: null },
+      { id: "claude", available: false, model: null, reason: "No Claude key is set on this server." },
+      { id: "ollama", available: false, model: null, reason: "No laptop model is connected to this server." },
+    ],
+    default: "extractive",
+  };
+  const generationFor = (o?: AskOptions): Generation => {
+    const id = o?.provider ?? LLM.default;
+    const p = LLM.providers.find((x) => x.id === id && x.available);
+    if (!p || p.id === "extractive") return { provider: "extractive", model: null, tokens_out: 0, tokens_per_s: null, seconds: 0.1 };
+    return { provider: p.id, model: p.model, tokens_out: 64, tokens_per_s: 38, seconds: 1.7 };
+  };
+  const ask = async (question: string, o?: AskOptions): Promise<AskResponse> => {
+    const r = await askCore(question, o);
+    return r.refused ? r : { ...r, generation: generationFor(o) };
+  };
+
   /** Demo streaming: the same answer as ask(), sent a few words at a time like the real /v1/ask/stream. */
   const askStream = async (question: string, o: AskStreamOptions): Promise<AskResponse> => {
     o.onEvent({ type: "status", phase: "searching" });
@@ -380,6 +403,8 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
     for (let i = 0; i < parts.length; i += 6) {
       await wait(delayMs > 0 ? 30 : 0, o.signal);
       o.onEvent({ type: "delta", text: parts.slice(i, i + 6).join("") });
+      if (resp.generation && resp.generation.provider !== "extractive")
+        o.onEvent({ type: "stats", tokens: Math.min(i * 2 + 6, resp.generation.tokens_out), tokens_per_s: resp.generation.tokens_per_s });
     }
     return resp;
   };
@@ -715,6 +740,7 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
 
   return {
     wake: async () => {},
+    local: createMockLocalAgent(delayMs),
     core: {
       me: async (o) => {
         await wait(delayMs / 2, o?.signal);
@@ -969,6 +995,10 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
     ai: {
       ask,
       askStream,
+      llmStatus: async (o) => {
+        await wait(delayMs / 2, o?.signal);
+        return structuredClone(LLM);
+      },
       leaveDraft: async (text, key, o) => {
         await wait(delayMs * 2, o?.signal);
         const k = key ?? "mock-draft-" + ++seq;

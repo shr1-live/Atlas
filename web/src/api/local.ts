@@ -1,0 +1,66 @@
+import { ApiError, isAbort } from "./errors";
+import { readSse } from "./http";
+import { readLocalConfig, normalizeLocalUrl } from "../lib/localAgent";
+import type { LocalAgentApi, LocalCallOptions, LocalHealth, LocalJobEvent, LocalJobInfo } from "./types";
+
+const EVENTS = new Set(["step", "token", "stats", "file", "test", "diff", "awaiting_approval", "approve_failed", "done", "error"]);
+
+/** Client for Atlas Fixer on this laptop. The token goes only in X-Atlas-Local-Token, only to 127.0.0.1 or localhost. */
+export function createLocalAgent(fetchImpl?: typeof fetch): LocalAgentApi {
+  const target = (o?: LocalCallOptions) => {
+    const cfg = readLocalConfig();
+    const url = o?.url !== undefined ? normalizeLocalUrl(o.url) : (cfg?.url ?? null);
+    const token = o?.token ?? cfg?.token ?? "";
+    if (!url) throw new ApiError({ status: 0, code: "local_not_configured", message: "Atlas Fixer is not set up. Add its address and token in Settings." });
+    return { url, token };
+  };
+  async function call(method: string, path: string, o?: LocalCallOptions, body?: unknown, accept = "application/json"): Promise<Response> {
+    const { url, token } = target(o);
+    const headers: Record<string, string> = { Accept: accept, "X-Atlas-Local-Token": token };
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    let res: Response;
+    try {
+      res = await (fetchImpl ?? fetch)(url + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: o?.signal });
+    } catch (e) {
+      if (isAbort(e)) throw e;
+      throw new ApiError({ status: 0, code: "local_unreachable", message: "Atlas Fixer did not answer." });
+    }
+    if (!res.ok) {
+      let message = "";
+      let code = "http_" + res.status;
+      try {
+        const b = (await res.json()) as { error?: { code?: unknown; message?: unknown }; detail?: unknown };
+        if (typeof b.error?.message === "string") message = b.error.message;
+        if (typeof b.error?.code === "string") code = b.error.code;
+        const d = b.detail as { code?: unknown; message?: unknown } | string | undefined; // the agent may also answer { detail: ... }
+        if (d && typeof d === "object") {
+          if (typeof d.code === "string") code = d.code;
+          if (typeof d.message === "string" && !message) message = d.message;
+        } else if (typeof d === "string" && !message) message = d;
+      } catch {
+        /* not JSON */
+      }
+      if (res.status === 401 || res.status === 403) {
+        code = "local_token";
+        message = "Atlas Fixer refused the token. Check it in Settings.";
+      }
+      throw new ApiError({ status: res.status, code, message });
+    }
+    return res;
+  }
+  return {
+    health: async (o) => (await (await call("GET", "/health", o)).json()) as LocalHealth,
+    startJob: async (body, o) => (await (await call("POST", "/v1/jobs", o, body)).json()) as { id: string },
+    streamEvents: async (id, onEvent, o) => {
+      const res = await call("GET", `/v1/jobs/${encodeURIComponent(id)}/events`, o, undefined, "text/event-stream");
+      if (!res.body) return;
+      await readSse(res.body, ({ event, data }) => {
+        if (!EVENTS.has(event) || typeof data !== "object" || data === null) return; // unknown events are ignored
+        onEvent({ ...(data as object), type: event } as LocalJobEvent);
+      });
+    },
+    getJob: async (id, o) => (await (await call("GET", `/v1/jobs/${encodeURIComponent(id)}`, o)).json()) as LocalJobInfo,
+    approve: async (id, body, o) => void (await call("POST", `/v1/jobs/${encodeURIComponent(id)}/approve`, o, body)),
+    cancel: async (id, o) => void (await call("POST", `/v1/jobs/${encodeURIComponent(id)}/cancel`, o, {})),
+  };
+}

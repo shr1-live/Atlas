@@ -1,0 +1,28 @@
+import type { Generation } from "../api";
+
+const ENGINE: Record<string, string> = { ollama: "Laptop", claude: "Claude", gemini: "Gemini", extractive: "No AI" };
+const LONG: Record<string, string> = { ollama: "Laptop (Ollama)", claude: "Claude", gemini: "Gemini", extractive: "Extractive" };
+
+const whole = (n: number) => Math.round(n);
+
+/** "42 tokens/s · qwen2.5 · Laptop". Nothing at all when the speed is not known. For the eyes only (aria-hidden). */
+export function LiveSpeed({ tokensPerS, model, engine }: { tokensPerS: number | null | undefined; model?: string | null; engine?: string | null }) {
+  if (tokensPerS == null || !Number.isFinite(tokensPerS)) return null;
+  const parts = [`${whole(tokensPerS)} tokens/s`, model, engine ? (ENGINE[engine] ?? engine) : null].filter(Boolean);
+  return (
+    <p className="speed-live" aria-hidden="true">
+      {parts.join(" · ")}
+    </p>
+  );
+}
+
+/** What a finished answer says about who wrote it and how fast. Null when the server sent nothing. */
+export function generationCaption(g: Generation | undefined, generator: "llm" | "extractive"): string | null {
+  if (generator === "extractive" || g?.provider === "extractive") return "Quoted from your documents · no AI";
+  if (!g) return null;
+  const parts: string[] = [LONG[g.provider] ?? g.provider];
+  if (g.model) parts.push(g.model);
+  if (g.tokens_per_s != null) parts.push(`${whole(g.tokens_per_s)} tokens/s`);
+  if (Number.isFinite(g.seconds)) parts.push(`${g.seconds.toFixed(1)} s`);
+  return parts.join(" · ");
+}

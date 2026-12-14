@@ -1,9 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { ApiError, isAbort, type AskResponse, type DocumentRecord, type DocumentUploadInput } from "../api";
+import { ApiError, isAbort, type AskResponse, type DocumentRecord, type DocumentUploadInput, type LlmProviderId, type LlmStatus } from "../api";
 import { newId, useChats, type ChatDocument, type ThreadItem } from "../chat";
 import { AnswerText, markFresh, useReveal } from "../components/AnswerText";
+import { CodeJobView } from "../components/CodeJobView";
 import { ErrorNotice } from "../components/ErrorNotice";
+import { generationCaption, LiveSpeed } from "../components/Speed";
 import {
   IconArrowUp,
   IconCheckSmall,
@@ -21,13 +23,26 @@ import {
 import { DictateButton, ReadAloudButton } from "../components/Voice";
 import { useApp } from "../context";
 import { canAsk } from "../lib/askable";
+import { jobSummary, startCodeJob } from "../lib/codeJobs";
+import { normalizeRepo, openLocalSettings, readMode, saveMode, type Mode } from "../lib/localAgent";
+import { useLocalAgent, useOnline } from "../lib/useLocalAgent";
 import { cleanForSpeech } from "../lib/speech";
 import { ACCEPT, uploadErrorMessage, validateUpload } from "../lib/upload";
 
 const MIN_Q = 2;
 const MAX_Q = 500;
+const MAX_TASK = 2000;
 const COUNTER_FROM = 400;
 const WAKE_AFTER_MS = 6000;
+/** Plain words for the reason codes a server may send; anything else is shown as it came. */
+const REASON_WORDS: Record<string, string> = {
+  not_configured: "not set up on this server",
+  not_running: "not running",
+  model_not_installed: "model not installed",
+  temporarily_failing: "paused, retrying soon",
+};
+const reasonWords = (r: string) => REASON_WORDS[r] ?? r;
+
 const BUSY_SENTENCE = /The AI model was busy[^.]*\.\s*/;
 /** A chat's saved document, if it has the right shape (sessionStorage can hold anything). */
 function validDoc(d: unknown): ChatDocument | null {
@@ -56,6 +71,18 @@ const REFUSALS: Record<string, { chip: string; line: string; lead?: string; hint
 };
 
 type Phase = "searching" | "writing" | "slow";
+interface Pending {
+  chatId: string;
+  phase: Phase;
+  text: string;
+  stats?: { tokens: number; tokens_per_s: number | null };
+}
+const MODEL_LABEL: Record<LlmProviderId, string> = {
+  extractive: "Extractive (no AI)",
+  gemini: "Gemini",
+  claude: "Claude",
+  ollama: "Laptop model (Ollama)",
+};
 const PHASE_TEXT: Record<Phase, string> = {
   searching: "Searching your documents",
   writing: "Writing the answer",
@@ -140,6 +167,7 @@ function AnswerMessage({ resp, onRegenerate }: { resp: AskResponse; onRegenerate
   const refusal = resp.refused ? (REFUSALS[resp.reason ?? ""] ?? REFUSALS.no_evidence) : null;
   const { shown, done } = useReveal(resp.request_id, resp.answer.replace(BUSY_SENTENCE, ""));
   const quoted = !resp.refused && (resp.generator === "extractive" || BUSY_SENTENCE.test(resp.answer));
+  const caption = !resp.refused && resp.generation ? generationCaption(resp.generation, resp.generator) : null;
   return (
     <article className={`msg msg-atlas${refusal ? " msg-refusal" : ""}`} aria-label="Atlas answer" aria-busy={!refusal && !done ? true : undefined}>
       {refusal ? (
@@ -158,7 +186,8 @@ function AnswerMessage({ resp, onRegenerate }: { resp: AskResponse; onRegenerate
       ) : (
         <>
           <AnswerText text={shown} sources={resp.sources} onOpen={toggle} openN={openN} />
-          {done && quoted && (
+          {done && caption && <p className="gen-caption">{caption}</p>}
+          {done && quoted && !caption && (
             <p className="msg-quiet">
               <IconInfo size={14} />
               <span>Quoted word for word from your documents. AI-written answers are off.</span>
@@ -255,7 +284,26 @@ export function Ask() {
   const chats = useChats();
   const [q, setQ] = useState("");
   const [qError, setQError] = useState<string | null>(null);
-  const [pending, setPending] = useState<{ chatId: string; phase: Phase; text: string } | null>(null);
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [mode, setModeState] = useState<Mode>(readMode);
+  const [viaAtlas, setViaAtlas] = useState(false);
+  const [repo, setRepo] = useState("");
+  const [engine, setEngine] = useState<"ollama" | "claude" | "auto">("auto");
+  const [taskKind, setTaskKind] = useState<"none" | "tasks_md" | "github_issue">("none");
+  const [issueNo, setIssueNo] = useState("");
+  const [llm, setLlm] = useState<LlmStatus | null>(null);
+  const [trust, setTrust] = useState(false);
+  const [provider, setProvider] = useState<LlmProviderId | "">("");
+  const code = mode === "code";
+  const agent = useLocalAgent(api);
+  const online = useOnline();
+  const offline = !online || (agent.state === "ok" && agent.health?.offline === true);
+  const setMode = (m: Mode) => {
+    setModeState(m);
+    saveMode(m);
+    if (m === "documents") setViaAtlas(false);
+    setQError(null);
+  };
   const [uploading, setUploading] = useState(0);
   // Documents this person can ask about (ready, and company-wide or in one of their departments).
   const [library, setLibrary] = useState<DocumentRecord[] | null>(null);
@@ -271,7 +319,7 @@ export function Ask() {
   const [dragging, setDragging] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
   // Latest values for callbacks that outlive a render (timers, unmount).
-  const live = useRef({ chats, pending });
+  const live = useRef<{ chats: typeof chats; pending: Pending | null }>({ chats, pending });
   live.current = { chats, pending };
 
   const chat = chats.current;
@@ -330,6 +378,33 @@ export function Ask() {
     );
   };
   useEffect(loadLibrary, [api]);
+  // Which models can answer right now. Asked again when the picker is opened and when the window gets focus (at most every 10 s).
+  const llmAt = useRef(0);
+  const llmAlive = useRef(true);
+  const loadLlm = useCallback(
+    (force = false) => {
+      const now = Date.now();
+      if (!force && now - llmAt.current < 10_000) return;
+      llmAt.current = now;
+      void Promise.resolve()
+        .then(() => api.ai.llmStatus())
+        .then(
+          (st) => llmAlive.current && setLlm(st && Array.isArray(st.providers) ? st : null),
+          () => llmAlive.current && setLlm(null), // an older server: no picker, answers work as before
+        );
+    },
+    [api],
+  );
+  useEffect(() => {
+    llmAlive.current = true;
+    loadLlm(true);
+    const onFocus = () => loadLlm();
+    window.addEventListener("focus", onFocus);
+    return () => {
+      llmAlive.current = false;
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [loadLlm]);
 
   // /ask?doc=<id> (from "Ask about this" on the Documents page): a new chat about that document.
   const wanted = params.get("doc");
@@ -384,7 +459,7 @@ export function Ask() {
 
     const c = new AbortController();
     ctrl.current = c;
-    const p = { chatId, phase: "searching" as Phase, text: "" };
+    const p: Pending = { chatId, phase: "searching", text: "" };
     live.current.pending = p;
     setPending(p);
     const setPhase = (phase: Phase) => setPending((s) => (s && s.chatId === chatId && ctrl.current === c ? { ...s, phase } : s));
@@ -396,17 +471,19 @@ export function Ask() {
       // Streamed like ChatGPT: words appear as the server sends them; the final answer (checked against the
       // sources) replaces the live text when it is complete.
       let streamed = false;
-      const mine = (f: (s: { chatId: string; phase: Phase; text: string }) => { chatId: string; phase: Phase; text: string }) =>
+      const mine = (f: (s: Pending) => Pending) =>
         setPending((s) => (s && s.chatId === chatId && ctrl.current === c ? f(s) : s));
       const resp = await api.ai.askStream(question, {
         signal: c.signal,
         documentId: doc?.id,
+        provider: provider || undefined, // only when the person picked one
         onEvent: (e) => {
           if (e.type === "status") mine((s) => ({ ...s, phase: e.phase }));
           else if (e.type === "delta") {
             streamed = true;
             mine((s) => ({ ...s, phase: "writing", text: s.text + e.text }));
-          } else mine((s) => ({ ...s, text: "" })); // reset: the checked answer follows
+          } else if (e.type === "stats") mine((s) => ({ ...s, stats: { tokens: e.tokens, tokens_per_s: e.tokens_per_s } }));
+          else mine((s) => ({ ...s, text: "" })); // reset: the checked answer follows
         },
       });
       if (c.signal.aborted) return;
@@ -436,8 +513,57 @@ export function Ask() {
     }
   }
 
+  /** Start an Atlas Fixer code job in this chat. Nothing is sent to the Atlas servers. */
+  function submitCode() {
+    const task = q.trim();
+    if (task.length < MIN_Q) return setQError(`Describe the task in at least ${MIN_Q} characters.`);
+    if (task.length > MAX_TASK) return setQError(`Keep the task under ${MAX_TASK} characters (you have ${task.length}).`);
+    const clean = normalizeRepo(repo);
+    if (!clean) return setQError("Enter the repository as https://github.com/owner/name.");
+    if (agent.state !== "ok") return setQError("Atlas Fixer is not ready. See the message above the box.");
+    if (!trust) return setQError("Tick the box to say you trust this repository. Atlas Fixer runs its tests on this laptop.");
+    if (taskKind === "github_issue" && !/^\d{1,9}$/.test(issueNo.trim())) return setQError("Enter the issue number, for example 42.");
+    setQError(null);
+    setQ("");
+    setTrust(false);
+    const store = live.current.chats;
+    const chatId = store.currentId ?? store.startChat("Code job", false);
+    const itemId = newId();
+    const updateTask = taskKind !== "none";
+    const jobId = startCodeJob(
+      api,
+      {
+        task,
+        repo: clean,
+        engine,
+        base_branch: null,
+        trust_repo: true,
+        task_ref: updateTask ? { kind: taskKind, ref: taskKind === "tasks_md" ? "TASKS.md" : issueNo.trim() } : { kind: "none", ref: "" },
+      },
+      {
+        updateTask,
+        onSettled: (j) =>
+          live.current.chats.replace(chatId, itemId, [{ kind: "code-job", id: itemId, jobId: j.id, summary: jobSummary(j) }]),
+      },
+    );
+    store.add(chatId, { kind: "code-job", id: itemId, jobId, summary: jobSummary({ task, status: "running", result: null }) });
+  }
+
+  function onQChange(value: string) {
+    // "@atlas " at the start of a message switches to Code mode.
+    const m = /^@atlas\s+/i.exec(value);
+    if (m && mode === "documents") {
+      setMode("code");
+      setViaAtlas(true);
+      setQ(value.slice(m[0].length));
+      return;
+    }
+    setQ(value);
+  }
+
   function submit(e?: FormEvent) {
     e?.preventDefault();
+    if (code) return submitCode();
     const question = q.trim();
     if (question.length < MIN_Q) return setQError(`Type at least ${MIN_Q} characters.`);
     if (question.length > MAX_Q) return setQError(`Keep it under ${MAX_Q} characters (you have ${question.length}).`);
@@ -547,6 +673,8 @@ export function Ask() {
           />
         );
       }
+      case "code-job":
+        return <CodeJobView key={it.id} jobId={it.jobId} />;
       case "stopped":
         return (
           <p key={it.id} className="msg-system">
@@ -582,8 +710,12 @@ export function Ask() {
     }
   }
 
+  const max = code ? MAX_TASK : MAX_Q;
   const len = q.trim().length;
-  const over = len > MAX_Q;
+  const over = len > max;
+  const liveModel = llm?.providers.find((p) => p.id === (provider || llm.default));
+  const agentEngines = agent.health?.engines ?? [];
+  const engineOk = (id: "ollama" | "claude") => agentEngines.some((e) => e.id === id && e.available);
   const docOptions = library ?? [];
   const missing = activeDoc && !docOptions.some((d) => d.id === activeDoc.id) ? [activeDoc] : [];
   // With a document chosen, suggest questions about it (a chip naming another document would be confusing).
@@ -595,10 +727,20 @@ export function Ask() {
     <main id="main" className={`chat-page${empty ? " is-empty" : ""}`}>
       <h1 className="sr-only">Ask your documents</h1>
       <div className="chat-col">
+        {offline && (
+          <p className="notice notice-warning net-notice" role="status">
+            You are offline. Documents mode needs an Atlas service you can reach (or Local mode, see the docs). Code mode with the
+            Laptop engine can still work if Atlas Fixer is running on this laptop.
+          </p>
+        )}
         {empty ? (
           <div className="chat-hero">
             <h2 className="chat-hero-title">What do you want to know?</h2>
-            <p>Atlas answers only from documents you can read, and shows where each answer comes from.</p>
+            <p>
+              {code
+                ? "Code mode: Atlas Fixer changes code in a GitHub repository on this laptop, shows you the result, and opens a pull request only after you approve."
+                : "Atlas answers only from documents you can read, and shows where each answer comes from."}
+            </p>
             {docNotice && (
               <p className="muted small" role="status">
                 {docNotice}
@@ -619,6 +761,7 @@ export function Ask() {
                 <div aria-hidden="true">
                   <AnswerText text={pending.text.replace(/\s?\[\d+(?:[,-]\s?\d+)*\]/g, "")} sources={[]} onOpen={() => {}} openN={null} />
                 </div>
+                <LiveSpeed tokensPerS={pending.stats?.tokens_per_s} model={liveModel?.model} engine={liveModel?.id} />
                 <p className="sr-only" role="status">
                   {PHASE_TEXT.writing}
                 </p>
@@ -645,7 +788,7 @@ export function Ask() {
             onSubmit={submit}
             className={dragging ? "composer composer-drop" : "composer"}
             noValidate
-            aria-label="Ask a question"
+            aria-label={code ? "Start a code job" : "Ask a question"}
             onDragOver={(e) => {
               if (!e.dataTransfer.types.includes("Files")) return;
               e.preventDefault();
@@ -656,19 +799,105 @@ export function Ask() {
               if (!e.dataTransfer.files.length) return;
               e.preventDefault();
               setDragging(false);
-              if (uploading === 0) attachFile(e.dataTransfer.files[0]);
+              if (uploading === 0 && !code) attachFile(e.dataTransfer.files[0]);
             }}
           >
+            {code && (
+              <>
+                {agent.state === "none" && (
+                  <p className="code-note" role="status">
+                    Code mode needs Atlas Fixer on your laptop. It is not set up yet.{" "}
+                    <button type="button" className="link-btn" onClick={openLocalSettings}>
+                      Open Settings to add it
+                    </button>
+                  </p>
+                )}
+                {agent.state === "down" && (
+                  <p className="code-note" role="status">
+                    {agent.message} {agent.tokenRefused ? "Check the token in Settings." : "Start it on your laptop, then check the address and token."}{" "}
+                    <button type="button" className="link-btn" onClick={openLocalSettings}>
+                      Open Settings
+                    </button>{" "}
+                    <button type="button" className="link-btn" onClick={agent.recheck}>
+                      Try again
+                    </button>
+                  </p>
+                )}
+                {agent.state === "checking" && (
+                  <p className="code-note" role="status">
+                    Checking Atlas Fixer…
+                  </p>
+                )}
+                <div className="code-fields">
+                  <div className="field">
+                    <label htmlFor="code-repo">Repository</label>
+                    <input
+                      id="code-repo"
+                      type="text"
+                      inputMode="url"
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder="https://github.com/owner/name"
+                      value={repo}
+                      onChange={(e) => setRepo(e.target.value)}
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="code-engine">Engine</label>
+                    <select id="code-engine" value={engine} onChange={(e) => setEngine(e.target.value as typeof engine)}>
+                      <option value="ollama" disabled={agent.state === "ok" && !engineOk("ollama")}>
+                        Laptop (Ollama)
+                      </option>
+                      <option value="claude" disabled={agent.state === "ok" && !engineOk("claude")}>
+                        Claude
+                      </option>
+                      <option value="auto">Auto</option>
+                    </select>
+                  </div>
+                  <div className="field">
+                    <label htmlFor="code-task-kind">Update my task list</label>
+                    <select id="code-task-kind" value={taskKind} onChange={(e) => setTaskKind(e.target.value as typeof taskKind)}>
+                      <option value="none">No</option>
+                      <option value="tasks_md">TASKS.md</option>
+                      <option value="github_issue">GitHub issue</option>
+                    </select>
+                  </div>
+                  {taskKind === "github_issue" && (
+                    <div className="field">
+                      <label htmlFor="code-issue">Issue number</label>
+                      <input
+                        id="code-issue"
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="off"
+                        placeholder="42"
+                        value={issueNo}
+                        onChange={(e) => setIssueNo(e.target.value)}
+                      />
+                    </div>
+                  )}
+                </div>
+                <div className="field field-check">
+                  <label htmlFor="code-trust">
+                    <input id="code-trust" type="checkbox" required checked={trust} onChange={(e) => setTrust(e.target.checked)} aria-describedby="code-trust-hint" /> I trust this
+                    repository. Its tests will run on this laptop.
+                  </label>
+                  <p className="set-hint small" id="code-trust-hint">
+                    Running a project's tests runs its code, so only tick this for a repository you know is safe.
+                  </p>
+                </div>
+              </>
+            )}
             <label htmlFor="ask-input" className="sr-only">
-              Ask about your documents
+              {code ? "Describe the code task" : "Ask about your documents"}
             </label>
             <textarea
               id="ask-input"
               ref={inputRef}
               rows={1}
               value={q}
-              placeholder="Ask anything about your documents"
-              onChange={(e) => setQ(e.target.value)}
+              placeholder={code ? "Describe the change you want, for example: fix the login redirect" : "Ask anything about your documents"}
+              onChange={(e) => onQChange(e.target.value)}
               aria-describedby="ask-hint ask-err"
               aria-invalid={qError ? true : undefined}
               onKeyDown={(e) => {
@@ -679,51 +908,91 @@ export function Ask() {
               }}
             />
             <p id="ask-hint" className="sr-only">
-              Up to {MAX_Q} characters. Enter to send, Shift+Enter for a new line.
+              Up to {max} characters. Enter to send, Shift+Enter for a new line.
             </p>
             <div className="composer-row">
-              <button
-                type="button"
-                ref={attachBtn}
-                className="icon-btn"
-                aria-label="Attach a document"
-                title="Attach a document (.txt, .md, .pdf, .docx up to 2 MB)"
-                disabled={uploading > 0}
-                onClick={() => fileRef.current?.click()}
-              >
-                <IconClip />
-              </button>
-              <input
-                ref={fileRef}
-                type="file"
-                accept={ACCEPT}
-                className="sr-only"
-                tabIndex={-1}
-                aria-label="Choose a document to attach"
-                onChange={(e) => {
-                  attachFile(e.target.files?.[0]);
-                  e.target.value = ""; // the same file can be chosen again
-                }}
-              />
-              <div className="scope-pill" title={activeDoc ? `Search in: ${activeDoc.title}` : "Search in: all documents"}>
-                <IconDoc size={16} />
-                <label htmlFor="ask-doc" className="sr-only">
-                  Search in
-                </label>
-                <select id="ask-doc" value={activeDoc?.id ?? ""} onChange={(e) => chooseDoc(e.target.value)}>
-                  <option value="">All documents</option>
-                  {[...missing, ...docOptions].map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.title}
-                    </option>
-                  ))}
-                </select>
+              <div className="pills">
+<div className="mode-row">
+              <div className="seg" role="group" aria-label="Mode">
+                <button type="button" aria-pressed={!code} onClick={() => setMode("documents")}>
+                  Documents
+                </button>
+                <button type="button" aria-pressed={code} onClick={() => setMode("code")}>
+                  Code
+                </button>
+              </div>
+              {code && viaAtlas && (
+                <span className="chip chip-at" title="Typed @atlas">
+                  @atlas
+                </span>
+              )}
+            </div>
+                {!code && (
+                  <>
+                    <button
+                      type="button"
+                      ref={attachBtn}
+                      className="icon-btn"
+                      aria-label="Attach a document"
+                      title="Attach a document (.txt, .md, .pdf, .docx up to 2 MB)"
+                      disabled={uploading > 0}
+                      onClick={() => fileRef.current?.click()}
+                    >
+                      <IconClip />
+                    </button>
+                    <input
+                      ref={fileRef}
+                      type="file"
+                      accept={ACCEPT}
+                      className="sr-only"
+                      tabIndex={-1}
+                      aria-label="Choose a document to attach"
+                      onChange={(e) => {
+                        attachFile(e.target.files?.[0]);
+                        e.target.value = ""; // the same file can be chosen again
+                      }}
+                    />
+                    <div className="scope-pill" title={activeDoc ? `Search in: ${activeDoc.title}` : "Search in: all documents"}>
+                      <IconDoc size={16} />
+                      <label htmlFor="ask-doc" className="sr-only">
+                        Search in
+                      </label>
+                      <select id="ask-doc" value={activeDoc?.id ?? ""} onChange={(e) => chooseDoc(e.target.value)}>
+                        <option value="">All documents</option>
+                        {[...missing, ...docOptions].map((d) => (
+                          <option key={d.id} value={d.id}>
+                            {d.title}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    {llm && (
+                      <div className="scope-pill model-pill" title="Model: who writes the answer">
+                        <span className="small" aria-hidden="true">
+                          Model
+                        </span>
+                        <label htmlFor="ask-model" className="sr-only">
+                          Model
+                        </label>
+                        <select id="ask-model" value={provider} onFocus={() => loadLlm()} onMouseDown={() => loadLlm()} onChange={(e) => setProvider(e.target.value as LlmProviderId | "")}>
+                          <option value="">Auto (default)</option>
+                          {llm.providers.map((p) => (
+                            <option key={p.id} value={p.id} disabled={!p.available}>
+                              {MODEL_LABEL[p.id] ?? p.id}
+                              {p.available ? (p.model ? ` (${p.model})` : "") : ` - unavailable${p.reason ? `: ${reasonWords(p.reason)}` : ""}`}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                  </>
+                )}
               </div>
               <div className="composer-right">
-                <DictateButton value={q} onChange={setQ} onError={setQError} max={MAX_Q} />
+                <DictateButton value={q} onChange={setQ} onError={setQError} max={max} />
                 {len >= COUNTER_FROM && (
                   <span className={over ? "counter counter-over" : "counter"} aria-hidden="true">
-                    {len} / {MAX_Q}
+                    {len} / {max}
                   </span>
                 )}
                 {runningHere ? (
@@ -731,7 +1000,13 @@ export function Ask() {
                     <IconStop />
                   </button>
                 ) : (
-                  <button type="submit" className="send-btn" aria-label="Ask" title="Ask (Enter)">
+                  <button
+                    type="submit"
+                    className="send-btn"
+                    aria-label={code ? "Start code job" : "Ask"}
+                    title={code ? "Start code job (Enter)" : "Ask (Enter)"}
+                    disabled={code && agent.state !== "ok"}
+                  >
                     <IconArrowUp />
                   </button>
                 )}
@@ -741,7 +1016,11 @@ export function Ask() {
           <p id="ask-err" className="field-error" role={qError ? "alert" : undefined}>
             {qError}
           </p>
-          {!empty && <p className="composer-foot">Atlas answers only from your documents. Check the sources.</p>}
+          {!empty && (
+            <p className="composer-foot">
+              {code ? "Atlas Fixer works on this laptop. Check the changes before you approve." : "Atlas answers only from your documents. Check the sources."}
+            </p>
+          )}
         </div>
 
         {empty && suggestions.length > 0 && (

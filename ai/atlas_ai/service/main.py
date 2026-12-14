@@ -1,6 +1,8 @@
 """Local entry point: uvicorn --factory atlas_ai.service.main:create_app_from_env
 
-The model (build_model): ATLAS_LLM=claude|gemini|none chooses; when it is unset, Claude if
+The model (build_models): ATLAS_LLM=claude|gemini|ollama|none chooses (Ollama, a local model, only with
+ATLAS_LLM=ollama or OLLAMA_MODEL set; OLLAMA_URL default http://127.0.0.1:11434, loopback only unless
+OLLAMA_ALLOW_REMOTE=1; OLLAMA_TIMEOUT_S, OLLAMA_MAX_OUTPUT_TOKENS, OLLAMA_RETRIES); when it is unset, Claude if
 ANTHROPIC_API_KEY is set (ClaudeModel: ANTHROPIC_MODEL, default claude-haiku-5-5, ANTHROPIC_MAX_OUTPUT_TOKENS,
 ANTHROPIC_TIMEOUT_S, ANTHROPIC_RETRIES, ANTHROPIC_BREAKER_FAILURES, ANTHROPIC_EFFORT), else Gemini if
 GEMINI_API_KEY is set (GEMINI_MODEL, GEMINI_MAX_OUTPUT_TOKENS, GEMINI_TIMEOUT_S, GEMINI_RETRIES,
@@ -16,6 +18,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import logging
 import os
 
 from . import monitoring
@@ -24,7 +27,7 @@ from .auth import AccessRecord, Authenticator, FakeUserAccess, JwksKeyFetcher, U
 from .config import Settings
 from .core_access import CoreUserAccess
 from .seed import load_seed
-from ..llm import ClaudeModel, GeminiModel, Model
+from ..llm import ClaudeModel, GeminiModel, Model, ModelError, OllamaModel
 from .limits import DailyCounter, InMemoryDailyCounter
 from .store import InMemoryStore, KnowledgeStore
 
@@ -44,26 +47,46 @@ def build_access(s: Settings, dev_users_path: str | None) -> UserAccess:
     return access
 
 
-def build_model(env=None) -> Model | None:
-    """The answer model from env. ATLAS_LLM (claude, gemini or none) overrides; unset means Claude when
-    ANTHROPIC_API_KEY is set, else Gemini when GEMINI_API_KEY is set, else none (extractive).
-    A provider named in ATLAS_LLM without its key stops start-up (fail closed, nothing silent)."""
+def build_models(env=None) -> tuple[dict[str, Model], str | None]:
+    """Every configured provider (id -> model) and the default id (None = extractive).
+    ATLAS_LLM (claude, gemini, ollama or none) picks the default; unset means Claude when ANTHROPIC_API_KEY
+    is set, else Gemini when GEMINI_API_KEY is set, else none. Ollama is never picked silently: only with
+    ATLAS_LLM=ollama or OLLAMA_MODEL set (then it is available per request). ATLAS_LLM=none turns every
+    model off. A provider named in ATLAS_LLM that is not configured stops start-up (fail closed)."""
     env = os.environ if env is None else env
     choice = env.get("ATLAS_LLM", "").strip().lower()
-    if choice not in ("", "claude", "gemini", "none"):
-        raise RuntimeError("ATLAS_LLM must be claude, gemini or none.")
+    if choice not in ("", "claude", "gemini", "ollama", "none"):
+        raise RuntimeError("ATLAS_LLM must be claude, gemini, ollama or none.")
     if choice == "none":
-        return None
-    if choice in ("", "claude"):
-        model = ClaudeModel.from_env(env)
-        if model is not None or choice == "claude":
-            if model is None:
-                raise RuntimeError("ATLAS_LLM=claude needs ANTHROPIC_API_KEY.")
-            return model
-    model = GeminiModel.from_env(env)
-    if model is None and choice == "gemini":
-        raise RuntimeError("ATLAS_LLM=gemini needs GEMINI_API_KEY.")
-    return model
+        return {}, None
+    # A malformed variable only stops start-up when it belongs to the chosen provider (ATLAS_LLM), or when
+    # nothing is chosen (every provider is then a candidate for the default). Others are skipped, with a warning.
+    found: dict[str, Model | None] = {}
+    for pid, make in (("claude", ClaudeModel.from_env), ("gemini", GeminiModel.from_env), ("ollama", OllamaModel.from_env)):
+        try:
+            found[pid] = make(env)
+        except Exception as e:   # noqa: BLE001 ModelError, ValueError, RuntimeError from from_env
+            if choice and choice != pid:
+                logging.getLogger("atlas_ai.service").warning("provider %s ignored: its settings are not valid", pid)
+                found[pid] = None
+            elif pid == "ollama":
+                raise RuntimeError(f"Ollama setting rejected: {e}") from None
+            else:
+                raise
+    models: dict[str, Model] = {k: v for k, v in found.items() if v is not None}
+    if choice:
+        if choice not in models:
+            need = {"claude": "ANTHROPIC_API_KEY", "gemini": "GEMINI_API_KEY", "ollama": "OLLAMA_MODEL"}[choice]
+            raise RuntimeError(f"ATLAS_LLM={choice} needs {need}.")
+        return models, choice
+    default = "claude" if "claude" in models else "gemini" if "gemini" in models else None
+    return models, default
+
+
+def build_model(env=None) -> Model | None:
+    """The default answer model from env (see build_models)."""
+    models, default = build_models(env)
+    return models.get(default) if default else None
 
 
 def build_store(s: Settings) -> tuple[KnowledgeStore, DailyCounter]:
@@ -85,9 +108,11 @@ def create_app_from_env():
     # The fake store is always seeded. A real database is seeded (once, when empty) only with ATLAS_SEED=1.
     if s.store_backend == "memory" or (os.environ.get("ATLAS_SEED") == "1" and not store.list_all()):
         load_seed(store, org_id=s.org_id)
+    models, default_provider = build_models()
     svc = Services(settings=s, auth=Authenticator(JwksKeyFetcher(s.jwks_url), access,
                                                   s.jwt_issuer, s.jwt_audience), store=store, daily=daily,
-                   model=build_model(),  # None without a key: the extractive path, as before
+                   model=models.get(default_provider) if default_provider else None,  # None: extractive
+                   providers=models, default_provider=default_provider,
                    ready_check=(lambda: {"db": "ok" if store.ping() else "down"})
                    if s.store_backend == "pg" else (lambda: {"db": "fake"}))
     app = create_app(svc)

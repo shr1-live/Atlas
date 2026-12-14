@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { Api, AskResponse } from "./api";
 import { ApiError } from "./api/errors";
 import { AppContext } from "./context";
+import { resetCodeJobs } from "./lib/codeJobs";
 import { syncOn } from "./lib/prefs";
 
 /** One line in a conversation. Errors stay in memory only; everything else is kept for this tab (sessionStorage). */
@@ -10,8 +11,10 @@ export type ThreadItem =
   | { kind: "answer"; id: string; resp: AskResponse }
   | { kind: "stopped"; id: string }
   | { kind: "error"; id: string; question: string; error: unknown }
-  | { kind: "note"; id: string; text: string; tone: "progress" | "ready" | "info" }
-  | { kind: "upload-error"; id: string; error: unknown; message?: string };
+  | { kind: "note"; id: string; text: string; tone: "progress" | "ready" | "info" | "local" }
+  | { kind: "upload-error"; id: string; error: unknown; message?: string }
+  /** An Atlas Fixer code job. Its live state is in memory (lib/codeJobs.ts); never saved to the account chats. */
+  | { kind: "code-job"; id: string; jobId: string; summary: string };
 
 export interface Chat {
   id: string;
@@ -65,7 +68,8 @@ export function saveBody(c: Chat) {
   return { title: c.title.slice(0, 120), doc: c.doc ?? null, items };
 }
 
-const keep = (it: ThreadItem) => it.kind === "user" || it.kind === "answer" || it.kind === "stopped" || (it.kind === "note" && it.tone !== "progress");
+// Code jobs are not kept here: they can hold code and file names from a private repository, so they stay out of the account chats.
+const keep = (it: ThreadItem) => it.kind !== "code-job" && (it.kind === "user" || it.kind === "answer" || it.kind === "stopped" || (it.kind === "note" && it.tone !== "progress" && it.tone !== "local"));
 
 function readChats(key: string): Chat[] {
   try {
@@ -76,7 +80,14 @@ function readChats(key: string): Chat[] {
         (c): c is Chat =>
           typeof c === "object" && c !== null && typeof c.id === "string" && typeof c.title === "string" && Array.isArray(c.items),
       )
-      .slice(0, CHAT_MAX);
+      .slice(0, CHAT_MAX)
+      .map((c) => ({
+        ...c,
+        // A job that was running when the tab reloaded is not running any more.
+        items: c.items.map((it) =>
+          it.kind === "note" && it.tone === "local" && typeof it.text === "string" ? { ...it, text: it.text.replace(/\(in progress\)$/, "(interrupted)") } : it,
+        ),
+      }));
   } catch {
     return [];
   }
@@ -84,7 +95,11 @@ function readChats(key: string): Chat[] {
 
 function writeChats(key: string, chats: Chat[]) {
   try {
-    const slim = chats.map((c) => ({ ...c, items: c.items.filter(keep) }));
+    // In this tab a code job is kept as one summary line only (the code, diff and output stay in memory).
+    const asNote = (it: ThreadItem): ThreadItem =>
+      it.kind === "code-job" ? { kind: "note", id: it.id, text: it.summary, tone: "local" } : it;
+    // Summary notes of code jobs (tone "local") stay in this tab only: they are written here, but never saved to the account.
+    const slim = chats.map((c) => ({ ...c, items: c.items.map(asNote).filter((it) => keep(it) || (it.kind === "note" && it.tone === "local")) }));
     sessionStorage.setItem(key, JSON.stringify(slim));
   } catch {
     /* storage can be blocked or full; the chats still live in memory */
@@ -120,6 +135,9 @@ export function ChatProvider({ userId, children }: { userId: string; children: R
   // A new tab view opens on an empty chat; earlier ones are in Recent.
   const [currentId, setCurrentId] = useState<string | null>(null);
   const api: Api | undefined = useContext(AppContext)?.api;
+
+  // A different person (or sign-out): stop their code jobs, close the streams and cancel what still runs on the laptop.
+  useEffect(() => () => resetCodeJobs(), [userId]);
 
   useEffect(() => writeChats(key, chats.filter((c) => !c.stub)), [key, chats]);
 
@@ -166,6 +184,7 @@ export function ChatProvider({ userId, children }: { userId: string; children: R
       for (const c of chats) {
         if (c.stub || c.items.length === 0) continue;
         const body = saveBody(c);
+        if (body.items.length === 0) continue; // e.g. a chat that only holds a code job: nothing to save
         const json = JSON.stringify(body);
         if (saved.current.get(c.id) === json) continue;
         saved.current.set(c.id, json);

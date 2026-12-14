@@ -2,6 +2,9 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 
 import { useApp } from "../context";
 import type { Me } from "../api";
 import { useChats } from "../chat";
+import type { LocalHealth } from "../api";
+import { TOKEN_REFUSED } from "../lib/useLocalAgent";
+import { clearLocalConfig, LOCAL_DEFAULT_URL, normalizeLocalUrl, savedLocalToken, savedLocalUrl, saveLocalConfig } from "../lib/localAgent";
 import { motionOn, notifyOn, notifySupported, setMotion, setNotify, setSync, syncOn } from "../lib/prefs";
 
 export type ThemeChoice = "system" | "light" | "dark";
@@ -12,6 +15,7 @@ const TABS = [
   { id: "data", label: "Data and privacy" },
   { id: "account", label: "Account" },
   { id: "usage", label: "Usage" },
+  { id: "local", label: "Local agent" },
 ] as const;
 type Tab = (typeof TABS)[number]["id"];
 
@@ -28,6 +32,7 @@ const THEMES: { id: ThemeChoice; label: string }[] = [
 export function SettingsDialog({
   me,
   roleLabel,
+  initialTab,
   theme,
   onTheme,
   onSignOut,
@@ -35,18 +40,24 @@ export function SettingsDialog({
 }: {
   me: Me;
   roleLabel: string;
+  /** Open on this section (for example "local" from the Code composer). */
+  initialTab?: string;
   theme: ThemeChoice;
   onTheme: (t: ThemeChoice) => void;
   onSignOut: () => void;
   onClose: () => void;
 }) {
-  const [tab, setTab] = useState<Tab>("general");
+  const [tab, setTab] = useState<Tab>(() => TABS.find((t) => t.id === initialTab)?.id ?? "general");
+  const [lUrl, setLUrl] = useState(() => savedLocalUrl());
+  const [lToken, setLToken] = useState(() => savedLocalToken());
+  const [lMsg, setLMsg] = useState<{ kind: "error" | "ok"; text: string } | null>(null);
+  const [lTest, setLTest] = useState<{ state: "idle" | "testing" | "ok" | "failed"; health?: LocalHealth; text?: string }>({ state: "idle" });
   const [motion, setMotionState] = useState(motionOn);
   const [sync, setSyncState] = useState(syncOn);
   const [notify, setNotifyState] = useState(notifyOn);
   const [notifyNote, setNotifyNote] = useState<string | null>(null);
   const chats = useChats();
-  const { auth } = useApp();
+  const { auth, api } = useApp();
   const [pw, setPw] = useState("");
   const [pw2, setPw2] = useState("");
   const [pwState, setPwState] = useState<{ kind: "idle" | "saving" | "ok" | "error"; text?: string }>({ kind: "idle" });
@@ -66,6 +77,38 @@ export function SettingsDialog({
     }
   }
   const box = useRef<HTMLDivElement>(null);
+
+  const LOCAL_BAD = `Use an address on this computer: ${LOCAL_DEFAULT_URL} or http://localhost:8787. Other addresses and ports are not allowed.`;
+  function saveLocal(e?: FormEvent) {
+    e?.preventDefault();
+    const url = normalizeLocalUrl(lUrl);
+    if (!url) return setLMsg({ kind: "error", text: LOCAL_BAD });
+    if (!lToken.trim()) return setLMsg({ kind: "error", text: "Paste the token that Atlas Fixer printed when it started." });
+    saveLocalConfig(url, lToken.trim());
+    setLUrl(url);
+    setLMsg({ kind: "ok", text: "Saved. The token stays in this browser tab and is never sent to Atlas." });
+  }
+  async function testLocal() {
+    const url = normalizeLocalUrl(lUrl);
+    if (!url) return setLMsg({ kind: "error", text: LOCAL_BAD });
+    if (!lToken.trim()) return setLMsg({ kind: "error", text: "Paste the token that Atlas Fixer printed when it started, then test again." });
+    setLMsg(null);
+    setLTest({ state: "testing" });
+    try {
+      const health = await api.local!.health({ url, token: lToken.trim() });
+      if (health.token_ok === true) setLTest({ state: "ok", health });
+      else setLTest({ state: "failed", text: `${TOKEN_REFUSED} Check that you pasted the whole token.` });
+    } catch (err) {
+      const code = (err as { code?: string })?.code;
+      setLTest({
+        state: "failed",
+        text:
+          code === "local_token"
+            ? `${TOKEN_REFUSED} Check that you pasted the whole token.`
+            : "Atlas Fixer did not answer. Start it on your laptop and check the address.",
+      });
+    }
+  }
 
   const focusTab = () => box.current?.querySelector<HTMLElement>("[role=tab][aria-selected=true]")?.focus();
   useEffect(() => {
@@ -330,6 +373,92 @@ export function SettingsDialog({
                   </button>
                 </div>
               </>
+            )}
+
+            {tab === "local" && (
+              <form className="set-password" onSubmit={saveLocal} noValidate aria-labelledby="set-local-h">
+                <p className="set-sub" id="set-local-h">
+                  Atlas Fixer
+                </p>
+                <p className="set-hint">
+                  Atlas Fixer is a small program on your own laptop that changes code for you in Code mode. It is not part of
+                  Atlas and it is not your Atlas login. Its address must be on this computer. The token stays in this browser
+                  tab and is never sent to Atlas.
+                </p>
+                <div className="row row-wide">
+                  <div className="field">
+                    <label htmlFor="set-local-url">Address</label>
+                    <input
+                      id="set-local-url"
+                      type="text"
+                      inputMode="url"
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder={LOCAL_DEFAULT_URL}
+                      value={lUrl}
+                      aria-describedby="set-local-url-hint"
+                      onChange={(e) => setLUrl(e.target.value)}
+                    />
+                    <p className="set-hint" id="set-local-url-hint">
+                      Only port 8787 works, on 127.0.0.1 or localhost.
+                    </p>
+                  </div>
+                  <div className="field">
+                    <label htmlFor="set-local-token">Token</label>
+                    <input
+                      id="set-local-token"
+                      type="password"
+                      autoComplete="off"
+                      spellCheck={false}
+                      value={lToken}
+                      onChange={(e) => setLToken(e.target.value)}
+                    />
+                  </div>
+                </div>
+                <p className={lMsg?.kind === "error" ? "field-error" : "set-hint"} role={lMsg?.kind === "error" ? "alert" : "status"}>
+                  {lMsg?.text ?? ""}
+                </p>
+                <div className="job-actions">
+                  <button type="submit" className="btn btn-primary">
+                    Save
+                  </button>
+                  <button type="button" className="btn" disabled={lTest.state === "testing"} onClick={() => void testLocal()}>
+                    {lTest.state === "testing" ? "Testing…" : "Test connection"}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => {
+                      clearLocalConfig();
+                      setLUrl("");
+                      setLToken("");
+                      setLTest({ state: "idle" });
+                      setLMsg({ kind: "ok", text: "Removed from this browser." });
+                    }}
+                  >
+                    Remove
+                  </button>
+                </div>
+                <div className="local-test" role="status">
+                  {lTest.state === "failed" && <p className="field-error">{lTest.text}</p>}
+                  {lTest.state === "ok" && lTest.health && (
+                    <>
+                      <p>
+                        Connected. Atlas Fixer version {lTest.health.version}. Offline mode: {lTest.health.offline ? "on" : "off"}.
+                      </p>
+                      <ul>
+                        {lTest.health.engines.map((en) => (
+                          <li key={en.id}>
+                            {en.id === "ollama" ? "Laptop model (Ollama)" : "Claude"}: {en.available ? "available" : "not available"}
+                            {en.available && en.model ? `, model ${en.model}` : ""}
+                            {en.available && en.models && en.models.length ? `, installed: ${en.models.join(", ")}` : ""}
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                </div>
+              </form>
             )}
 
             {tab === "usage" && (

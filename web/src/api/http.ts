@@ -84,37 +84,42 @@ export function makeStream(baseUrl: string, getToken: TokenGetter, fetchImpl?: t
       throw err;
     }
     if (!res.body) return null;
-    const reader = res.body.getReader();
-    const dec = new TextDecoder();
-    let buf = "";
-    const flush = (chunk: string) => {
-      let event = "message";
-      const data: string[] = [];
-      for (const line of chunk.split(/\r?\n/)) {
-        if (line.startsWith("event:")) event = line.slice(6).trim();
-        else if (line.startsWith("data:")) data.push(line.slice(5).replace(/^ /, ""));
-      }
-      if (!data.length) return;
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(data.join("\n"));
-      } catch {
-        return; // a broken event is skipped; the final "done" decides the answer
-      }
-      onEvent({ event, data: parsed });
-    };
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buf += dec.decode(value, { stream: true });
-      let i: number;
-      while ((i = buf.search(/\r?\n\r?\n/)) >= 0) {
-        const m = /\r?\n\r?\n/.exec(buf.slice(i))!;
-        flush(buf.slice(0, i));
-        buf = buf.slice(i + m[0].length);
-      }
-    }
-    if (buf.trim()) flush(buf);
+    await readSse(res.body, onEvent);
     return true;
   };
+}
+
+/** Read a text/event-stream body and call onEvent for each event with JSON data. Unknown event names are passed on; callers ignore what they do not know. */
+export async function readSse(stream: ReadableStream<Uint8Array>, onEvent: (e: SseEvent) => void): Promise<void> {
+  const reader = stream.getReader();
+  const dec = new TextDecoder();
+  let buf = "";
+  const flush = (chunk: string) => {
+    let event = "message";
+    const data: string[] = [];
+    for (const line of chunk.split(/\r?\n/)) {
+      if (line.startsWith("event:")) event = line.slice(6).trim();
+      else if (line.startsWith("data:")) data.push(line.slice(5).replace(/^ /, ""));
+    }
+    if (!data.length) return;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(data.join("\n"));
+    } catch {
+      return; // a broken event is skipped; the final "done" decides the answer
+    }
+    onEvent({ event, data: parsed });
+  };
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let i: number;
+    while ((i = buf.search(/\r?\n\r?\n/)) >= 0) {
+      const m = /\r?\n\r?\n/.exec(buf.slice(i))!;
+      flush(buf.slice(0, i));
+      buf = buf.slice(i + m[0].length);
+    }
+  }
+  if (buf.trim()) flush(buf);
 }

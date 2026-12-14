@@ -1,0 +1,156 @@
+// Mock Atlas Fixer for `vite --mode mock` and tests: a scripted job, no network, nothing real is touched.
+import { ApiError } from "./errors";
+import { readLocalConfig } from "../lib/localAgent";
+import type { LocalAgentApi, LocalJobEvent, LocalJobRequest } from "./types";
+
+const PATCH = [
+  "--- a/src/greeting.ts",
+  "+++ b/src/greeting.ts",
+  "@@ -1,3 +1,3 @@",
+  " export function greet(name: string) {",
+  "-  return 'Hello ' + name;",
+  "+  return `Hello, ${name}!`;",
+  " }",
+].join("\n");
+
+const sleep = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) return reject(new DOMException("Aborted", "AbortError"));
+    const t = setTimeout(resolve, ms);
+    signal?.addEventListener(
+      "abort",
+      () => {
+        clearTimeout(t);
+        reject(new DOMException("Aborted", "AbortError"));
+      },
+      { once: true },
+    );
+  });
+
+interface MockJob {
+  req: LocalJobRequest;
+  decision: Promise<Decision | null>;
+  decide: (d: Decision | null) => void;
+  risky: string[];
+  truncated: boolean;
+  status: string;
+}
+interface Decision {
+  open_pr: boolean;
+  update_task: boolean;
+  confirm_risky?: boolean;
+}
+
+/**
+ * Task wording picks the script: "fail" makes the tests fail, "slow" waits (so Stop can be tried), "risky" lists
+ * package.json as a risky file (approval needs confirm_risky), "huge" marks the diff too large to approve, "pushrefused"
+ * makes the first approval fail with an approve_failed event. "offline" is not special.
+ * Everything else runs to the approval step. Mock tokens say "mock": this is not a real model.
+ */
+export function createMockLocalAgent(delayMs = 350): LocalAgentApi {
+  const jobs = new Map<string, MockJob>();
+  let seq = 0;
+  const pause = (signal?: AbortSignal) => sleep(delayMs > 0 ? 40 : 0, signal);
+  return {
+    health: async (o) => ({
+      ok: true,
+      version: "mock-0.1",
+      offline: false,
+      token_ok: !!o?.token || !!readLocalConfig()?.token,
+      engines: [
+        { id: "ollama", available: true, models: ["qwen2.5-coder:7b"], model: "qwen2.5-coder:7b" },
+        { id: "claude", available: false },
+      ],
+    }),
+    startJob: async (req) => {
+      if (!/^https:\/\/github\.com\/[^/]+\/[^/]+$/.test(req.repo))
+        throw new ApiError({ status: 422, code: "bad_repo", message: "The repository address is not valid." });
+      if (!req.trust_repo) throw new ApiError({ status: 400, code: "repo_not_trusted", message: "Confirm that you trust this repository." });
+      const id = "mock-job-" + ++seq;
+      let decide!: MockJob["decide"];
+      const decision = new Promise<Decision | null>((r) => (decide = r));
+      const t = req.task.toLowerCase();
+      jobs.set(id, { req, decision, decide, risky: t.includes("risky") ? ["package.json"] : [], truncated: t.includes("huge"), status: "running" });
+      return { id };
+    },
+    streamEvents: async (id, onEvent, o) => {
+      const job = jobs.get(id);
+      if (!job) throw new ApiError({ status: 404, code: "not_found", message: "Job not found." });
+      const s = o?.signal;
+      const emit = async (e: LocalJobEvent) => {
+        onEvent(e);
+        await pause(s);
+      };
+      const task = job.req.task.toLowerCase();
+      try {
+        await emit({ type: "step", name: "clone", status: "running" });
+        await emit({ type: "step", name: "clone", status: "done" });
+        await emit({ type: "step", name: "plan", status: "running" });
+        if (task.includes("slow")) await sleep(60_000, s);
+        await emit({ type: "token", text: "Mock plan: change the greeting " });
+        await emit({ type: "stats", tokens: 12, tokens_per_s: 42, engine: "ollama", model: "qwen2.5-coder:7b" });
+        await emit({ type: "token", text: "in src/greeting.ts." });
+        await emit({ type: "stats", tokens: 20, tokens_per_s: 41.6, engine: "ollama", model: "qwen2.5-coder:7b" });
+        await emit({ type: "step", name: "plan", status: "done" });
+        await emit({ type: "step", name: "edit", status: "running" });
+        await emit({ type: "file", path: "src/greeting.ts", action: "modified" });
+        await emit({ type: "diff", patch: PATCH });
+        await emit({ type: "step", name: "edit", status: "done" });
+        await emit({ type: "step", name: "test", status: "running" });
+        if (task.includes("fail")) {
+          await emit({ type: "test", command: "npm test", passed: false, output_tail: "FAIL src/greeting.test.ts\n  expected 'Hello, Sam!' but got 'Hello Sam'" });
+          await emit({ type: "step", name: "test", status: "failed" });
+          onEvent({ type: "error", code: "tests_failed", message: "The tests failed, so nothing was pushed." });
+          return;
+        }
+        await emit({ type: "test", command: "npm test", passed: true, output_tail: "Tests  3 passed (3)" });
+        await emit({ type: "step", name: "test", status: "done" });
+        await emit({ type: "step", name: "review", status: "running" });
+        await emit({ type: "step", name: "review", status: "done" });
+        job.status = "awaiting_approval";
+        await emit({ type: "awaiting_approval", branch: "atlas-fixer/greeting", files: ["src/greeting.ts", ...job.risky], risky_files: job.risky, diff_truncated: job.truncated });
+        let d: Decision | null = null;
+        for (let failed = false; ; ) {
+          d = await Promise.race([
+            job.decision,
+            new Promise<null>((r) => s?.addEventListener("abort", () => r(null), { once: true })),
+          ]);
+          if (!d) return; // discarded or stopped
+          if (task.includes("pushrefused") && !failed) {
+            failed = true;
+            job.decision = new Promise<Decision | null>((r) => (job.decide = r));
+            onEvent({ type: "approve_failed", message: "GitHub refused the push. Check your access, then try again." });
+            continue;
+          }
+          break;
+        }
+        job.status = "done";
+        onEvent({
+          type: "done",
+          branch: "atlas-fixer/greeting",
+          pr_url: d.open_pr ? "https://github.com/example/demo/pull/7" : null,
+          task_updated: d.update_task,
+          summary: "Changed the greeting to include a comma and an exclamation mark.",
+        });
+      } catch (e) {
+        if ((e as { name?: string }).name === "AbortError") return;
+        throw e;
+      }
+    },
+    approve: async (id, body) => {
+      const j = jobs.get(id);
+      if (!j) throw new ApiError({ status: 404, code: "not_found", message: "Job not found." });
+      if (j.truncated) throw new ApiError({ status: 409, code: "diff_too_large", message: "The change is too large to review." });
+      if (j.risky.length && !body.confirm_risky) throw new ApiError({ status: 409, code: "risky_files", message: "Confirm the risky files." });
+      j.decide(body);
+    },
+    getJob: async (id) => {
+      const j = jobs.get(id);
+      if (!j) throw new ApiError({ status: 404, code: "not_found", message: "Job not found." });
+      return { status: j.status };
+    },
+    cancel: async (id) => {
+      jobs.get(id)?.decide(null);
+    },
+  };
+}

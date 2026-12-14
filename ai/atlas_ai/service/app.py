@@ -30,7 +30,7 @@ from starlette.middleware.cors import CORSMiddleware
 from ..leave import CoreClient, HttpCoreClient, LeaveConfig, LeaveWorkflow, MemoryStore
 from ..leave.rule_model import RuleFormModel
 from ..llm import Model
-from .ask import AskOutcome, AskPipeline
+from .ask import AskOutcome, AskPipeline, _provider_of, spends_daily_cap
 from .auth import Authenticator, Caller
 from .chunking import chunk_text
 from .config import Settings
@@ -62,6 +62,9 @@ class Services:
     auth: Authenticator
     store: KnowledgeStore
     model: Model | None = None
+    # Every configured provider (id -> model) and the default id. Empty: only `model` (if any) is known.
+    providers: dict[str, Model] = field(default_factory=dict)
+    default_provider: str | None = None
     limiter: RateLimiter = field(default_factory=InMemoryRateLimiter)
     daily: DailyCounter = field(default_factory=InMemoryDailyCounter)
     request_log: RequestLog = field(default_factory=RequestLog)
@@ -185,6 +188,9 @@ class AskBody(BaseModel):
     question: str = Field(min_length=2, max_length=500)
     # Optional: answer from this one document only. The caller must be able to read it (404 otherwise).
     document_id: str | None = Field(default=None, max_length=64)
+    # Optional: which answer engine to use for this question (extractive, gemini, claude, ollama).
+    # Omitted means the service default. Only an id: it can never name an address.
+    provider: str | None = Field(default=None, max_length=32)
 
 
 class LeaveDraftBody(BaseModel):
@@ -223,6 +229,7 @@ class PatchBody(BaseModel):
     action: str = Field(pattern=r"^(flag|clear)$")
 
 
+PROVIDER_IDS = frozenset({"extractive", "gemini", "claude", "ollama"})
 STREAM_CHUNK_WORDS = 4          # words per delta when a finished answer is streamed (not a live model)
 STREAM_CHUNK_PAUSE_S = 0.015    # pause between those deltas
 _WORD_OR_SPACE = re.compile(r"\S+|\s+")
@@ -354,14 +361,35 @@ def create_app(svc: Services) -> FastAPI:
         return {"status": "ok", **info}
 
     # ---------- ask ----------
-    pipeline = AskPipeline(svc.store, s, svc.model, svc.daily)
+    providers = dict(svc.providers)
+    default_id = svc.default_provider
+    if svc.model is not None and default_id is None:
+        default_id = _provider_of(svc.model)
+    if svc.model is not None:
+        providers.setdefault(default_id, svc.model)  # type: ignore[arg-type]
+    default_model = providers.get(default_id) if default_id else None
+    pipeline = AskPipeline(svc.store, s, default_model, svc.daily, provider=default_id)
 
-    def ask_prelude(body: AskBody, c: Caller) -> tuple[str, DocRecord | None]:
+    def choose_provider(requested: str | None) -> tuple[Model | None, str | None]:
+        """(model, provider id) for this request. Unknown id: 422. Known but not set up here: 409."""
+        if requested is None or not requested.strip():
+            return default_model, default_id
+        pid = requested.strip().lower()
+        if pid == "extractive":
+            return None, "extractive"
+        if pid in providers:
+            return providers[pid], pid
+        if pid in PROVIDER_IDS:
+            raise ApiError(409, "provider_unavailable", "That answer engine is not available on this server.")
+        raise ApiError(422, "validation_error", "Unknown provider.")
+
+    def ask_prelude(body: AskBody, c: Caller) -> tuple[str, DocRecord | None, tuple]:
         """Checks shared by /v1/ask and /v1/ask/stream, all BEFORE any answer work starts, so each
         failure is a normal JSON error with its status code (never an event inside a stream)."""
         question = body.question.strip()
         if len(question) < 2:
             raise ApiError(422, "validation_error", "The question is too short.")
+        choice = choose_provider(body.provider)
         wait = svc.limiter.hit(f"ask:{c.user_id}", s.ask_per_minute, 60.0)
         if wait is not None:
             raise ApiError(429, "rate_limited", "Too many questions. Try again soon.",
@@ -372,7 +400,7 @@ def create_app(svc: Services) -> FastAPI:
             document = svc.store.get(_doc_id(body.document_id))
             if document is None or not visible_to(document, AccessScope(c.departments, s.org_id)):
                 raise ApiError(404, "not_found", "Document not found.")
-        return question, document
+        return question, document, choice
 
     def log_answer(request: Request, question: str, out: AskOutcome) -> None:
         request.state.log.update(
@@ -386,8 +414,8 @@ def create_app(svc: Services) -> FastAPI:
     def ask(body: AskBody, request: Request, c: Caller = Depends(caller_of)):
         # Plain def: FastAPI runs it in a worker thread, so a slow model or store cannot stall
         # the event loop (and /health/live).
-        question, document = ask_prelude(body, c)
-        out = pipeline.run(question, c, document)
+        question, document, (model, pid) = ask_prelude(body, c)
+        out = pipeline.run(question, c, document, model=model, provider=pid)
         log_answer(request, question, out)
         return out.body(request.state.request_id)
 
@@ -396,14 +424,14 @@ def create_app(svc: Services) -> FastAPI:
         """The same answer as /v1/ask as server-sent events (docs/API-CONTRACT.md): status, delta,
         reset, then done with the full /v1/ask body; error for a failure after the stream started.
         Auth, validation, the rate limit and the document check run first (JSON errors)."""
-        question, document = await run_in_threadpool(ask_prelude, body, c)   # the store may block
+        question, document, choice = await run_in_threadpool(ask_prelude, body, c)   # the store may block
         rid = request.state.request_id
-        return StreamingResponse(_ask_events(request, question, document, c, rid),
+        return StreamingResponse(_ask_events(request, question, document, c, rid, choice),
                                  media_type="text/event-stream",
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
     async def _ask_events(request: Request, question: str, document: DocRecord | None, c: Caller,
-                          rid: str) -> AsyncIterator[str]:
+                          rid: str, choice: tuple) -> AsyncIterator[str]:
         loop = asyncio.get_running_loop()
         queue: asyncio.Queue = asyncio.Queue()
         cancel = threading.Event()
@@ -412,7 +440,8 @@ def create_app(svc: Services) -> FastAPI:
             # The pipeline is blocking (store, model), so it runs in a worker thread and hands each
             # event to the event loop. It checks `cancel` between steps and model pieces.
             try:
-                for ev in pipeline.events(question, c, document, stream=True, cancel=cancel):
+                for ev in pipeline.events(question, c, document, stream=True, cancel=cancel,
+                                         model=choice[0], provider=choice[1]):
                     loop.call_soon_threadsafe(queue.put_nowait, ev)
                     if cancel.is_set():
                         break
@@ -440,6 +469,8 @@ def create_app(svc: Services) -> FastAPI:
                     break
                 if ev.kind == "status":
                     yield _sse("status", ev.data)
+                elif ev.kind == "stats":
+                    yield _sse("stats", ev.data)
                 elif ev.kind == "delta":
                     streamed += ev.data
                     yield _sse("delta", {"text": ev.data})
@@ -479,6 +510,36 @@ def create_app(svc: Services) -> FastAPI:
                 request.state.log.setdefault("outcome", "cancelled")
             del worker   # not awaited: it ends on its own at its next step
 
+    @app.get("/v1/llm/status")
+    def llm_status(c: Caller = Depends(caller_of)):
+        """Which answer engines this server can use now. No keys, no addresses. Ollama is probed
+        (GET /api/tags, 1 s) so the page can show "not running" instead of a failed answer."""
+        wait = svc.limiter.hit(f"llm_status:{c.user_id}", 60, 60.0)
+        if wait is not None:
+            raise ApiError(429, "rate_limited", "Too many requests. Try again soon.",
+                           headers={"Retry-After": str(int(wait) + 1)})
+        out: list[dict] = [{"id": "extractive", "available": True, "model": None, "reason": None}]
+        for pid in ("gemini", "claude", "ollama"):
+            m = providers.get(pid)
+            if m is None:
+                out.append({"id": pid, "available": False, "model": None, "reason": "not_configured"})
+                continue
+            entry = {"id": pid, "available": True, "model": getattr(m, "name", None) or None, "reason": None}
+            if pid == "ollama":
+                try:
+                    names = m.probe(1.0)  # type: ignore[attr-defined]
+                    # only the configured model, and only when installed: no list of what else is on the machine
+                    mine = [n for n in names if n == m.name or n == f"{m.name}:latest"]
+                    entry["models"] = mine[:1]
+                    if not mine:
+                        entry.update(available=False, reason="model_not_installed")
+                except Exception:   # noqa: BLE001 any probe failure means "not running"
+                    entry.update(available=False, reason="not_running", models=[])
+            elif getattr(m, "circuit_open", False):
+                entry.update(available=False, reason="temporarily_failing")
+            out.append(entry)
+        return {"providers": out, "default": default_id or "extractive"}
+
     # ---------- leave draft (a proposal only; nothing is saved, approved or rejected) ----------
     leave_store = _BoundedStore()
     core_factory = svc.leave_core
@@ -493,8 +554,8 @@ def create_app(svc: Services) -> FastAPI:
         if core_factory is None:
             raise ApiError(503, "core_not_configured", "The leave draft is not available here.")
         token = (request.headers.get("authorization") or "")[7:].strip()
-        model = svc.model if svc.model is not None and svc.daily.try_take(
-            f"leave_draft:{c.user_id}", s.daily_model_answers) else RuleFormModel()
+        model = svc.model if svc.model is not None and (not spends_daily_cap(svc.model) or svc.daily.try_take(
+            f"leave_draft:{c.user_id}", s.daily_model_answers)) else RuleFormModel()
         key = body.key or uuid.uuid4().hex
         wf = LeaveWorkflow(model, core_factory(token), leave_store, config=svc.leave_config,
                            today=svc.leave_today)

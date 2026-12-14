@@ -52,6 +52,9 @@ Every value below is a placeholder. Real secrets are typed by the owner into the
 | `ATLAS_LLM` | `claude` | no | Render, optional. Which answer model: `claude`, `gemini` or `none` (extractive only, no model call). Unset: Claude when `ANTHROPIC_API_KEY` is set, else Gemini when `GEMINI_API_KEY` is set, else none (`build_model` in `service/main.py`). Naming a provider whose key is missing stops start-up. |
 | `ANTHROPIC_API_KEY` | `<key>` | **yes** (for Claude answers) | Render (`sync: false`), optional. Turns on `ClaudeModel` (`llm/claude.py`, official `anthropic` SDK). Passed to the SDK only; never logged, never in an error message or repr. |
 | `ANTHROPIC_MODEL` | `claude-haiku-5-5` | no | Render, optional. Default `claude-haiku-5-5` (cheap, fast). Only letters, digits, `.`, `-`, `_` are accepted. |
+| `OLLAMA_MODEL` | `qwen2.5:7b-instruct` | no | AI service, optional. Turns on the laptop model (Ollama) as an option per question; with `ATLAS_LLM=ollama` it is also the default. Letters, digits, `.`, `-`, `_`, `:`, `/` only. |
+| `OLLAMA_URL` | `http://127.0.0.1:11434` | no | AI service, optional. Must be this machine (loopback) unless `OLLAMA_ALLOW_REMOTE=1`. Never taken from a request. Other knobs: `OLLAMA_TIMEOUT_S` (60), `OLLAMA_MAX_OUTPUT_TOKENS` (512), `OLLAMA_RETRIES` (1). |
+| `ATLAS_MODEL_TIMEOUT_S` | `8` | no | AI service, optional. Whole-answer deadline for any model, 1 to 600 s. Set 60 to 120 for a laptop model, which cannot finish in 8 s. |
 | `ANTHROPIC_MAX_OUTPUT_TOKENS` | `1024` | no | Optional. Cap on the answer length (default 1024). |
 | `ANTHROPIC_EFFORT` | `low` | no | Optional. `low` (default), `medium`, `high`, `xhigh`, `max`, or empty to send no effort setting. |
 | `ANTHROPIC_TIMEOUT_S` | `15` | no | Optional. Seconds per model call (the ask route also has its own 8 s answer budget). |
