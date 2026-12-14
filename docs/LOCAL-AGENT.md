@@ -24,7 +24,7 @@ never the token. Every route except `GET /health` needs the header `X-Atlas-Loca
 | Env var | Default | Meaning |
 |---|---|---|
 | `FIXER_PORT` | `8787` | Port on 127.0.0.1 (any other host is refused). |
-| `FIXER_ALLOWED_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Browser origins allowed by CORS (comma list). **To use the hosted web app it must include the deployed web origin** (for example `https://your-app.example`). Any script that runs on an allowed origin (an XSS bug there) could drive the Fixer with a token the page holds: list only origins you control. |
+| `FIXER_ALLOWED_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173,https://atlas-wheat-eta.vercel.app` | Browser origins allowed by CORS (comma list). **To use the hosted web app it must include the deployed web origin** (for example `https://your-app.example`). Any script that runs on an allowed origin (an XSS bug there) could drive the Fixer with a token the page holds: list only origins you control. |
 | `FIXER_TRUSTED_OWNERS` | none | GitHub owners (comma list) whose repos may run without `trust_repo:true`. Local folders always need `trust_repo:true`. |
 | `FIXER_NUM_CTX` | `8192` | Context window asked of Ollama (`options.num_ctx`, 1024-131072). A `step` note appears when a prompt fills more than 90% of it. |
 | `FIXER_LOCAL_ROOTS` | none | Folders (`;` or `:` list) in which a local `repo` path is accepted. Empty means local folders are refused. |
@@ -126,3 +126,9 @@ Limits per job: 30 model steps per attempt and engine, 20 minutes in total (if t
 ## A Teams or Slack bot later
 
 A bot service running on the same machine can call the API with the token: `POST /v1/jobs` with the text of the message and a repo URL, stream `GET /v1/jobs/{id}/events`, post the `diff` and `awaiting_approval` events as a message with Approve and Reject buttons, then call `POST /v1/jobs/{id}/approve` or `/cancel`. Keep the approval click tied to a named human, and keep the Fixer on loopback (a cloud bot needs a tunnel or a relay you trust, which is not built).
+
+
+## One-click connect and start with Windows
+
+- `GET /pair?return=<web origin>` answers a redirect to that origin with the token in the `#fragment` (`/#atlas-pair=<token>`), **only** if the origin is in `FIXER_ALLOWED_ORIGINS` and the Host is loopback. A fragment is never sent over the network or logged. The web app picks it up at start (`pickUpPairing` in `web/src/lib/localAgent.ts`), keeps it in the tab (sessionStorage) and clears the address bar. In the app: Settings > Local agent > **Connect this laptop**.
+- `scripts/install-local.ps1` puts one hidden launcher in your Startup folder so the Fixer starts when you sign in to Windows. Undo with `-Remove`.

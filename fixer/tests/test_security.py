@@ -113,3 +113,10 @@ def test_no_shell_true_anywhere():
         text = f.read_text("utf-8")
         assert not re.search(r"shell\s*=\s*True", text), f
         assert "os.system" not in text and "os.popen" not in text, f
+
+
+def test_unexpanded_windows_variable_folder_is_not_a_change():
+    from atlas_fixer.security import is_artifact_path
+    assert is_artifact_path("%SystemDrive%/ProgramData/Microsoft/Windows/Caches/cversions.2.db")
+    assert not is_artifact_path("src/app.py")
+    assert not is_artifact_path("docs/100%/notes.md")

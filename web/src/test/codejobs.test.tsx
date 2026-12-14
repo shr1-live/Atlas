@@ -227,6 +227,18 @@ describe("Code mode screen", () => {
     expect((sent[0] as { trust_repo: boolean }).trust_repo).toBe(true);
   });
 
+  it("folds the repository, engine and trust box into one line after sending, and Change opens it again", async () => {
+    configure();
+    renderApp();
+    await openCode();
+    await fill("tidy up");
+    await screen.findByRole("article", { name: "Code job" });
+    expect(screen.queryByLabelText("Repository")).toBeNull();
+    expect(screen.queryByLabelText(/I trust this repository/)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Change" }));
+    expect(screen.getByLabelText("Repository")).toBeInTheDocument();
+  });
+
   it("says when the agent is running but the token is not accepted", async () => {
     configure();
     renderApp({ api: (b) => ({ ...b, local: { ...b.local!, health: async () => ({ ok: true, version: "1", offline: false, token_ok: false, engines: [] }) } }) });

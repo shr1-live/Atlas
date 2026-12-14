@@ -9,6 +9,7 @@ import { App } from "./App";
 import { createMockApi, createRealApi } from "./api";
 import { createMockAuth, createSupabaseAuth, type AuthClient } from "./auth/client";
 import { serviceBase } from "./lib/baseUrl";
+import { pickUpPairing } from "./lib/localAgent";
 import { AppErrorBoundary, initMonitoring } from "./lib/monitoring";
 
 const env = import.meta.env;
@@ -28,6 +29,9 @@ if (mock) {
   auth = real;
   api = createRealApi(serviceBase(env.VITE_CORE_URL), serviceBase(env.VITE_AI_URL), async () => (await real.getSession())?.accessToken ?? null);
 }
+
+// One-click connect to Atlas Fixer: pick up the token it put in the address (see lib/localAgent.ts).
+pickUpPairing();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
