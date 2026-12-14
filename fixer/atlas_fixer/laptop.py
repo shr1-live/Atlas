@@ -191,6 +191,9 @@ def _start_env(engine: OllamaEngine) -> dict[str, str]:
     keep = ("PATH", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SYSTEMROOT", "SystemRoot",
             "SystemDrive", "ProgramData", "ALLUSERSPROFILE", "ProgramFiles", "ProgramW6432", "COMSPEC", "PATHEXT", "WINDIR")
     env = {k: os.environ[k] for k in keep if k in os.environ}
+    for k in ("OLLAMA_MODELS", "OLLAMA_KEEP_ALIVE", "OLLAMA_MAX_LOADED_MODELS", "OLLAMA_CONTEXT_LENGTH", "OLLAMA_NUM_PARALLEL"):
+        if k in os.environ:         # settings, not secrets: lets a custom models folder (for example D:\Ollama\models) be found
+            env[k] = os.environ[k]
     sp = urlsplit(engine.url)       # already checked as loopback; only a non-default port is passed on
     if sp.port and sp.port != 11434:
         env["OLLAMA_HOST"] = f"{sp.hostname}:{sp.port}"

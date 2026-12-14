@@ -299,7 +299,9 @@ def test_start_launches_fixed_argv_with_minimal_env(make_api, fake_exe, monkeypa
     args, kw = next(c for c in calls if c[0][1:] == ["serve"])
     assert isinstance(args, list) and args[1:] == ["serve"] and not kw.get("shell")
     assert set(kw["env"]) <= {"PATH", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SYSTEMROOT", "SystemRoot",
-                              "OLLAMA_HOST"}
+                              "SystemDrive", "ProgramData", "ALLUSERSPROFILE", "ProgramFiles", "ProgramW6432", "COMSPEC",
+                              "PATHEXT", "WINDIR", "OLLAMA_HOST", "OLLAMA_MODELS", "OLLAMA_KEEP_ALIVE",
+                              "OLLAMA_MAX_LOADED_MODELS", "OLLAMA_CONTEXT_LENGTH", "OLLAMA_NUM_PARALLEL"}
     seen = json.loads(marker.read_text())
     assert seen["argv"] == ["serve"]
     assert "FIXER_SECRET_TEST_VAR" not in seen["env"] and "OPENAI_API_KEY" not in seen["env"]
