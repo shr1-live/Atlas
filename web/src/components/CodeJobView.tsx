@@ -87,7 +87,7 @@ export function CodeJobView({ jobId }: { jobId: string }) {
           <pre>{j.text}</pre>
         </div>
       )}
-      {busy && <LiveSpeed tokensPerS={j.stats?.tokens_per_s} model={j.stats?.model} engine={j.stats?.engine} />}
+      {busy && <LiveSpeed waiting tokensPerS={j.stats?.tokens_per_s} model={j.stats?.model} engine={j.stats?.engine} />}
 
       {j.files.length > 0 && (
         <section aria-labelledby={`files-${j.id}`}>

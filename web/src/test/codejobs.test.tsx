@@ -430,3 +430,18 @@ describe("Model picker refresh and agent polling", () => {
     }
   });
 });
+
+describe("Live speed in a code job", () => {
+  it("says it is waiting until the model reports its speed", async () => {
+    const { LiveSpeed } = await import("../components/Speed");
+    const { render } = await import("@testing-library/react");
+    const waiting = render(<LiveSpeed waiting tokensPerS={undefined} />);
+    expect(waiting.getByRole("status").textContent).toMatch(/Waiting for the model/);
+    waiting.unmount();
+    const none = render(<LiveSpeed tokensPerS={undefined} />);
+    expect(none.container.textContent).toBe("");
+    none.unmount();
+    const live = render(<LiveSpeed waiting tokensPerS={12.4} model="qwen2.5:3b" engine="ollama" />);
+    expect(live.container.textContent).toMatch(/12 tokens\/s/);
+  });
+});
