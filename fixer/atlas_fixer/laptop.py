@@ -188,7 +188,8 @@ def find_ollama() -> str | None:
 
 
 def _start_env(engine: OllamaEngine) -> dict[str, str]:
-    keep = ("PATH", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SYSTEMROOT", "SystemRoot")
+    keep = ("PATH", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SYSTEMROOT", "SystemRoot",
+            "SystemDrive", "ProgramData", "ALLUSERSPROFILE", "ProgramFiles", "ProgramW6432", "COMSPEC", "PATHEXT", "WINDIR")
     env = {k: os.environ[k] for k in keep if k in os.environ}
     sp = urlsplit(engine.url)       # already checked as loopback; only a non-default port is passed on
     if sp.port and sp.port != 11434:

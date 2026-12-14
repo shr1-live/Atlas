@@ -97,7 +97,9 @@ def gh(args: list[str], cwd: Path, home: Path, timeout: float = 90, stdin_text: 
         raise GitError("gh_missing", "the gh CLI is not installed")
     rc, out, to = run(["gh", *args], cwd, env, timeout, stdin_text=stdin_text)
     if rc != 0:
-        raise GitError("gh_failed", redact(f"gh {' '.join(args[:2])} failed: {out[-400:]}"))
+        # gh prints its long help text after an error: keep the real reason (the part before "USAGE"), not the help.
+        reason = (out.split("USAGE")[0].strip() or out.strip())[-400:]
+        raise GitError("gh_failed", redact(f"gh {' '.join(args[:2])} failed: {reason}"))
     return out
 
 
