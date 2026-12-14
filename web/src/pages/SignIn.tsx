@@ -54,6 +54,12 @@ export function SignIn({
         setSent(true);
       }
     } catch (err) {
+      // A magic link must not tell whether an address is invited (A-093): a refusal for an unknown address looks like success.
+      // Rate limit, network and set-up problems say nothing about the address, so they still show.
+      if (mode === "magic" && err instanceof AuthFailure && (err.kind === "invalid" || err.kind === "other")) {
+        setSent(true);
+        return;
+      }
       setError(err instanceof AuthFailure ? err.message : "Sign-in failed. Try again.");
     } finally {
       setBusy(false);
@@ -118,7 +124,7 @@ export function SignIn({
         )}
         {sent && (
           <p className="notice notice-success" role="status">
-            Check your email. We sent a sign-in link to {email.trim()}.
+            Check your email. If {email.trim()} is invited to Atlas, a sign-in link is on its way.
           </p>
         )}
         <button type="submit" className="btn btn-primary" disabled={busy || !auth.configured}>

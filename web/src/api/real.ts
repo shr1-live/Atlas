@@ -1,4 +1,4 @@
-import { makeHttp, type TokenGetter } from "./http";
+import { makeDownload, makeHttp, type TokenGetter } from "./http";
 import type { Api, AiApi, CoreApi, DocumentUploadResult, LeaveRequest, Page } from "./types";
 
 /**
@@ -24,6 +24,7 @@ export function createRealApi(
   fetchImpl?: typeof fetch,
 ): Api {
   const core = makeHttp(coreUrl, getToken, fetchImpl);
+  const coreDownload = makeDownload(coreUrl, getToken, fetchImpl);
   const ai = makeHttp(aiUrl, getToken, fetchImpl);
   const year = new Date().getFullYear();
 
@@ -74,6 +75,8 @@ export function createRealApi(
       p.set("limit", String(q?.limit ?? 25));
       return core("GET", `/api/v1/audit?${p.toString()}`, o);
     },
+    exportAuditCsv: (q, o) =>
+      coreDownload(`/api/v1/audit/export${q?.entity_type ? `?entity_type=${encodeURIComponent(q.entity_type)}` : ""}`, o?.signal),
     setUserStatus: (id, status, o) =>
       core("PATCH", `/api/v1/admin/users/${encodeURIComponent(id)}`, { body: { status }, ...o }),
     listInvites: (o) => core("GET", "/api/v1/admin/invites", o),

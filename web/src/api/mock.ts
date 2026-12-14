@@ -769,6 +769,16 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
         const items = rows.slice(start, start + n);
         return { items, next_cursor: start + n < rows.length ? String(start + n) : null };
       },
+      exportAuditCsv: async (q, o) => {
+        await wait(delayMs, o?.signal);
+        requireAdmin();
+        const cell = (v: string) => (/^[=+\-@\t\r]/.test(v) ? `'${v}` : v);
+        const lines = auditRows
+          .filter((r) => !q?.entity_type || r.entity_type === q.entity_type)
+          .map((r) => [r.at, r.actor_id ?? r.actor_kind, r.action, r.entity_type, r.entity_id, r.request_id ?? ""].map(cell).join(","));
+        const csv = ["time_utc,actor,action,object_type,object_id,request_id", ...lines].join("\r\n") + "\r\n";
+        return { blob: new Blob([csv], { type: "text/csv;charset=utf-8" }), filename: "atlas-audit-mock.csv", truncated: false };
+      },
       setUserStatus: async (id, status, o) => {
         await wait(delayMs, o?.signal);
         requireAdmin();
