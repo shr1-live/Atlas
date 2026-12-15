@@ -1,0 +1,134 @@
+# Atlas Fixer (local agent)
+
+Atlas Fixer runs on your own laptop, on `127.0.0.1` only. You give it a task ("fix this bug", "turn this table into a dashboard") and a
+public GitHub repo (or a local folder you allowed). It clones the repo into a throwaway folder, changes it with a model, runs the repo's own
+tests, shows you the diff, and only after you approve does it push a branch, open a pull request and update a task list. It never merges.
+
+**Read this first: cloning a repo and running its tests executes that repo's code as you** (its test command, its test files, its plugins and hooks run
+with your user rights). The Fixer limits what it can (a throwaway folder and home, a reduced environment, no hooks, no token variables) but it is **not a sandbox**.
+Only run repositories you trust. The API makes you say so: `POST /v1/jobs` is refused (`400 repo_not_trusted`) unless `trust_repo` is `true` or the repo owner is in `FIXER_TRUSTED_OWNERS`.
+
+Code: `fixer/` (Python 3.12 standard library only, no dependencies). Tests: `fixer/tests`.
+
+## Run it
+
+```
+python -m atlas_fixer          # from the fixer/ folder
+```
+
+or `scripts/atlas-local.ps1` (Windows) / `scripts/atlas-local.sh` (macOS, Linux), which also start the AI service and serve `web/dist`.
+
+On first start it creates a random token in `~/.atlas-fixer/token` (owner-only permissions where the OS supports it) and prints the **path**,
+never the token. Every route except `GET /health` needs the header `X-Atlas-Local-Token: <contents of that file>`.
+
+| Env var | Default | Meaning |
+|---|---|---|
+| `FIXER_PORT` | `8787` | Port on 127.0.0.1 (any other host is refused). |
+| `FIXER_ALLOWED_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173,https://atlas-wheat-eta.vercel.app` | Browser origins allowed by CORS (comma list). **To use the hosted web app it must include the deployed web origin** (for example `https://your-app.example`). Any script that runs on an allowed origin (an XSS bug there) could drive the Fixer with a token the page holds: list only origins you control. |
+| `FIXER_TRUSTED_OWNERS` | none | GitHub owners (comma list) whose repos may run without `trust_repo:true`. Local folders always need `trust_repo:true`. |
+| `FIXER_NUM_CTX` | `8192` | Context window asked of Ollama (`options.num_ctx`, 1024-131072). A `step` note appears when a prompt fills more than 90% of it. |
+| `FIXER_LOCAL_ROOTS` | none | Folders (`;` or `:` list) in which a local `repo` path is accepted. Empty means local folders are refused. |
+| `OLLAMA_URL` | `http://127.0.0.1:11434` | Must be loopback. |
+| `OLLAMA_MODEL` | first installed model | Model for the ollama engine. |
+| `FIXER_HOME` / `FIXER_WORKDIR` | `~/.atlas-fixer` / temp dir | Token folder / throwaway clones. On start only old job folders (12 hex characters with a marker file) are deleted; a non-empty `FIXER_WORKDIR` that the Fixer did not create is refused. |
+| `FIXER_TEST_TIMEOUT` | `300` | Seconds for the repo's test command. |
+
+Requirements: `git`; `gh` logged in (`gh auth login`) for approve; `ollama` for the local engine; `claude` for the Claude engine.
+
+## API
+
+`GET /health` -> `{"ok":true,"version":"0.1.0","offline":bool,"engines":[{"id":"ollama","available":bool,"installed":bool,"models":[...],"model":str|null},{"id":"claude","available":bool}]}`.
+`offline` is true when a 1.5 s connection to github.com:443 fails. With a valid `X-Atlas-Local-Token` header the answer also has `"token_ok":true` (without it, or with a wrong one, the key is absent).
+
+`POST /v1/jobs` `{"task":str(<=4000),"repo":str,"engine":"ollama"|"claude"|"auto","base_branch":str|null,"task_ref":{"kind":"tasks_md"|"github_issue"|"none","ref":str}|null,"trust_repo":bool}` -> `202 {"id"}`.
+`trust_repo` (default false) says you trust the repository to run its own code; without it (and without the owner in `FIXER_TRUSTED_OWNERS`) the answer is `400 repo_not_trusted`.
+A local folder job clones the **last commit only** (uncommitted changes in the folder are not seen).
+`repo` is `https://github.com/<owner>/<name>(.git)` or a folder inside `FIXER_LOCAL_ROOTS`. Everything else (ssh, other hosts, `file://`, `..`) is a 400.
+Two jobs run at once; up to 20 wait (then 429).
+
+`GET /v1/jobs/{id}` -> `{id,status,engine,branch,files,tests_passed,result}`; status is `queued|running|awaiting_approval|approving|done|error|cancelled`.
+
+`GET /v1/jobs/{id}/events` (SSE, replayable: a late client first gets all past events). Browsers cannot set headers on `EventSource`,
+so read it with `fetch` and a stream reader. Events:
+`step {name: clone|plan|edit|test|review, status: running|done|failed}`, `token {text}`, `stats {tokens,tokens_per_s,engine,model}`,
+`file {path,action: read|write}`, `test {command,passed,output_tail}`, `diff {patch}`,
+`awaiting_approval {branch,files,tests_passed,engine,risky_files:[str],diff_truncated:bool}`, `approve_failed {message}`, `done {branch,pr_url|null,task_updated,summary}`, `error {code,message}`.
+`step` may carry a `note` (for example when the model context is nearly full). The diff is capped at 400000 characters and the changed files at 200.
+
+`POST /v1/jobs/{id}/approve` `{"open_pr":bool,"update_task":bool,"confirm_risky":bool}` -> 202 (watch the events for `done`). Refusals:
+`409 risky_files` (changed files that choose what tests or builds run, such as `package.json`, `conftest.py`, `Makefile`, `.github/**`, `*.sh`; resend with `confirm_risky:true` after reading them),
+`409 diff_too_large` (diff cut at the cap: review in GitHub, you can only discard), `409 no_remote` (a local folder with no GitHub origin), `409 bad_state`.
+If a push or PR step fails (network, permissions) the job keeps its workspace and branch, emits `approve_failed {message}` and goes back to `awaiting_approval`, so approve can be retried.
+`POST /v1/jobs/{id}/cancel`.
+
+## Laptop answers (the web app's "local model" menu)
+The hosted AI service cannot reach Ollama (it runs on your laptop). So: the hosted service finds the passages with the usual
+access checks (`POST /v1/ask/context`, no model, no daily unit), the browser sends the prompt to this agent, the agent writes
+the answer with Ollama, and the browser checks the citations and numbers against the passages before showing it.
+- `POST /v1/generate` body `{"system":str (max 8000),"prompt":str (max 60000),"max_tokens":int|null (1-4096)}` -> SSE:
+  `token` `{text}`, `stats` `{tokens,tokens_per_s,model}`, `done` `{text,tokens_out,tokens_per_s,model,seconds}`,
+  `error` `{code,message}` (`ollama_unavailable`, `ollama_error`, `timeout`). Errors before the stream: 400 `bad_request`, 413,
+  429 `busy` (more than 2 generations at once). Closing the connection cancels the generation. No tools, no files, the prompt is
+  never logged. Same token, Origin and Host rules as every route; the model and `FIXER_NUM_CTX` are the same as for jobs.
+- `POST /v1/ollama/start` (no body needed) -> `{"available":bool,"models":[str],"started":bool,"hint":str|null}`.
+  Already answering: `started:false`. Otherwise it finds `ollama` on PATH (on Windows also `%LOCALAPPDATA%\Programs\Ollama\ollama.exe`)
+  and starts `ollama serve` detached, then waits up to 20 s for `/api/tags`. Hints: `Ollama is not installed`,
+  `No models installed: run: ollama pull qwen2.5:7b-instruct`, or "did not answer in time". One start attempt per 20 s (429 `rate_limited`).
+- Limits of autostart: the argument list is fixed (`serve`, nothing from the request), there is no shell, and the process gets a
+  minimal environment (PATH, HOME, USERPROFILE, APPDATA, LOCALAPPDATA, SYSTEMROOT; `OLLAMA_HOST` only if `OLLAMA_URL` uses a
+  port other than 11434). It never stops or restarts Ollama. It cannot install Ollama or download models, and it cannot start
+  an Ollama that lives elsewhere (a container, another machine): `OLLAMA_URL` must stay loopback.
+
+## Engines
+
+- `ollama`: local model, free, works offline. The agent loop is ours: tools `list_tree`, `search`, `read_file`, `write_file`, `run_tests`, all sandboxed to the clone.
+  Uses Ollama native tool calling; if the model has none, it falls back to a strict JSON action format. The model sees a file tree and reads files on demand, never the whole repo.
+- `claude`: runs `claude -p ... --output-format stream-json --verbose --tools Read,Grep,Glob,Edit,Write --allowedTools Read,Grep,Glob,Edit,Write --disallowedTools Bash --permission-mode acceptEdits --permission-prompts none --setting-sources user --strict-mcp-config --no-session-persistence`
+  with the clone as the working directory. It uses the seat you are logged in with. **No API key is used or asked for**: variables whose names contain KEY, TOKEN, SECRET or PASSWORD are removed from the child environment. No `--dangerously-skip-permissions`, no Bash tool.
+- `auto`: ollama first (two tries, the second gets the failing test output); if ollama is unavailable or the tests fail twice, claude gets one try.
+  A Claude error such as "not logged in" or a usage limit is reported in plain words (and makes `auto` fall back) instead of ending as "no changes".
+
+Limits per job: 30 model steps per attempt and engine, 20 minutes in total (if the limit hits after files were changed, the changes still go to tests and review). If the tests still fail, you still get the diff (the `awaiting_approval` event carries `tests_passed:false` and the PR body says so).
+
+## Offline mode
+
+| Works with no internet | Needs internet |
+|---|---|
+| Fixer, ollama engine, local folder repos (`FIXER_LOCAL_ROOTS`), repo tests (if they need no network), the diff | `claude` engine, cloning a GitHub URL, push, PR, issue comment (`gh`) |
+
+`/health` reports `offline:true` so a UI can grey out those parts. For an offline demo: a local folder + ollama, then stop at the diff (approve needs GitHub).
+
+## What the launch scripts cannot do yet (nothing is faked)
+
+- The web app in `web/dist` is a Vite build with its API and Supabase settings baked in at build time (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_CORE_URL`)
+  and it needs Supabase sign-in and the Core (.NET) API. A purely local AI service with no Supabase and no Core cannot serve it. `VITE_MOCK` is the only offline path and it is a different build.
+- The AI service verifies caller tokens against a JWKS (`SUPABASE_JWKS_URL`), so the script starts it only when you have set that variable.
+- The AI service **has an ollama provider**: set `ATLAS_LLM=ollama` and `OLLAMA_MODEL` (and `ATLAS_MODEL_TIMEOUT_S=120`, a local model is slow). The scripts pass these through when you set `OLLAMA_MODEL`;
+  otherwise they start it with `ATLAS_LLM=none` (extractive answers). `OLLAMA_NUM_CTX` (default 8192) sets its context window and `OLLAMA_DEADLINE_S` its whole-answer limit (default: at least 120 s).
+- To use the **hosted** web app with your local Fixer, set `FIXER_ALLOWED_ORIGINS` to include the deployed web origin (see the table above and its XSS warning).
+
+## Security notes
+
+- Binds to 127.0.0.1 only and checks the `Host` header (DNS-rebinding). Token in a file, compared in constant time. CORS only for listed origins; Chrome's Private Network Access preflight is answered for them.
+- **Repo tests run arbitrary repo code as you.** The test command is detected from files in the repo (`package.json`, `pytest` config, `*.csproj`, `go.mod`), so whoever controls the repo controls what runs, and a model could try to influence it.
+  Mitigations (not a sandbox): `trust_repo` / `FIXER_TRUSTED_OWNERS`; the model's `write_file` refuses build and test configuration (`package.json`, `package-lock.json`, `.npmrc`, `conftest.py`, `pytest.ini`, `tox.ini`, `setup.cfg`, `setup.py`, `pyproject.toml`, `Makefile`, `*.csproj`, `*.sln`, `Directory.Build.*`, `global.json`, `go.mod`, `go.sum`, `.github/**`, `*.sh`, `*.bat`, `*.ps1`);
+  changed files of that kind (for example edited by the Claude engine or by the tests) are listed as `risky_files` and need `confirm_risky` to approve; the test run gets a minimal environment (PATH and temp variables, a throwaway HOME), no tokens.
+  Use a container or VM for anything you do not fully trust.
+- **No dependency install.** The Fixer never runs `npm install` or `pip install`, because those run repo code too. Prepare the repo yourself (or accept that tests fail for missing packages); the failing output is shown in the diff view.
+- Git in the working copy runs with hooks, fsmonitor and ssh command switched off, `ext::` transport refused; hooks are deleted and `.git/config` is restored from the post-clone copy after each engine run and test run.
+- Tools are sandboxed: no `..`, no absolute paths, no symlink escapes, no `.git` (also not through Windows tricks: `name:stream`, trailing dot or space, `GIT~1`), no `.env`/`*.pem`/`*.key`/secret-named files, no binary, no file over 200 KB. The model cannot choose a command; the test command is detected from the repo (the npm placeholder `no test specified` is ignored).
+- No `shell=True`; all subprocess arguments are lists. Tool results and file text are treated as data in the system prompt (a best-effort defence, not a guarantee).
+- Push goes only through `gh` (used as git's credential helper for one push). That single command runs with your real profile (so `gh` finds its login) but without any variable whose name contains TOKEN, SECRET, PASSWORD, KEY or CREDENTIAL; the program never reads or stores a token. It refuses `main`, `master`, `develop`, `develop01`, `release/*` and any branch not named `atlas-fixer/...`. For a repo you cannot push to it forks first. It never merges.
+- Event text is capped and passed through a redactor for GitHub tokens, `sk-` keys and bearer tokens (best effort). Jobs live in memory; throwaway clones are deleted on finish, cancel and start.
+- The server accepts at most 32 connections at once and drops a silent client after 30 s. The PR body shows the task and the engine summary inside code fences with `@` mentions neutralised.
+- Windows note: owner-only token permissions use `icacls` best effort.
+
+## A Teams or Slack bot later
+
+A bot service running on the same machine can call the API with the token: `POST /v1/jobs` with the text of the message and a repo URL, stream `GET /v1/jobs/{id}/events`, post the `diff` and `awaiting_approval` events as a message with Approve and Reject buttons, then call `POST /v1/jobs/{id}/approve` or `/cancel`. Keep the approval click tied to a named human, and keep the Fixer on loopback (a cloud bot needs a tunnel or a relay you trust, which is not built).
+
+
+## One-click connect and start with Windows
+
+- `GET /pair?return=<web origin>` answers a redirect to that origin with the token in the `#fragment` (`/#atlas-pair=<token>`), **only** if the origin is in `FIXER_ALLOWED_ORIGINS` and the Host is loopback. A fragment is never sent over the network or logged. The web app picks it up at start (`pickUpPairing` in `web/src/lib/localAgent.ts`), keeps it in the tab (sessionStorage) and clears the address bar. In the app: Settings > Local agent > **Connect this laptop**.
+- `scripts/install-local.ps1` puts one hidden launcher in your Startup folder so the Fixer starts when you sign in to Windows. Undo with `-Remove`.

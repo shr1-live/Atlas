@@ -1,18 +1,49 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { ApiError, isAbort, type AskResponse, type DocumentRecord, type DocumentUploadInput, type Source } from "../api";
+import { ApiError, isAbort, type AskResponse, type DocumentRecord, type DocumentUploadInput, type LlmProviderId, type LlmStatus } from "../api";
 import { newId, useChats, type ChatDocument, type ThreadItem } from "../chat";
-import { AttachPanel } from "../components/AttachPanel";
+import { AnswerText, markFresh, useReveal } from "../components/AnswerText";
+import { CodeJobView } from "../components/CodeJobView";
 import { ErrorNotice } from "../components/ErrorNotice";
-import { IconArrowUp, IconClip, IconInfo, IconSpinner, IconStop } from "../components/Icons";
+import { generationCaption, LiveSpeed } from "../components/Speed";
+import {
+  IconArrowUp,
+  IconCheckSmall,
+  IconClip,
+  IconCopy,
+  IconPencil,
+  IconRefresh,
+  IconDoc,
+  IconInfo,
+  IconSpinner,
+  IconStop,
+  IconThumbDown,
+  IconThumbUp,
+} from "../components/Icons";
+import { DictateButton, ReadAloudButton } from "../components/Voice";
 import { useApp } from "../context";
 import { canAsk } from "../lib/askable";
-import { uploadErrorMessage } from "../lib/upload";
+import { jobSummary, startCodeJob } from "../lib/codeJobs";
+import { normalizeRepo, openLocalSettings, readMode, readProvider, saveMode, saveProvider, type Mode } from "../lib/localAgent";
+import { askWithLaptop, laptopState } from "../lib/laptop";
+import { useLocalAgent, useOnline } from "../lib/useLocalAgent";
+import { cleanForSpeech } from "../lib/speech";
+import { ACCEPT, uploadErrorMessage, validateUpload } from "../lib/upload";
 
 const MIN_Q = 2;
 const MAX_Q = 500;
+const MAX_TASK = 2000;
 const COUNTER_FROM = 400;
 const WAKE_AFTER_MS = 6000;
+/** Plain words for the reason codes a server may send; anything else is shown as it came. */
+const REASON_WORDS: Record<string, string> = {
+  not_configured: "not set up on this server",
+  not_running: "not running",
+  model_not_installed: "model not installed",
+  temporarily_failing: "paused, retrying soon",
+};
+const reasonWords = (r: string) => REASON_WORDS[r] ?? r;
+
 const BUSY_SENTENCE = /The AI model was busy[^.]*\.\s*/;
 /** A chat's saved document, if it has the right shape (sessionStorage can hold anything). */
 function validDoc(d: unknown): ChatDocument | null {
@@ -41,65 +72,97 @@ const REFUSALS: Record<string, { chip: string; line: string; lead?: string; hint
 };
 
 type Phase = "searching" | "writing" | "slow";
+interface Pending {
+  chatId: string;
+  phase: Phase;
+  text: string;
+  stats?: { tokens: number; tokens_per_s: number | null };
+  /** Who is writing, when the stream says so (the laptop model). */
+  via?: { engine: string; model: string | null };
+}
+type Choice = LlmProviderId | "laptop" | "";
+const START_MAX_MS = 25_000;
+/** Start Ollama on its own only once per page load, the first time the laptop model is picked while it is not running. */
+let autoStartTried = false;
+export const resetAutoStart = () => {
+  autoStartTried = false;
+};
+const MODEL_LABEL: Record<LlmProviderId, string> = {
+  extractive: "Extractive (no AI)",
+  gemini: "Gemini",
+  claude: "Claude",
+  ollama: "Laptop model (Ollama)",
+};
 const PHASE_TEXT: Record<Phase, string> = {
   searching: "Searching your documents",
   writing: "Writing the answer",
   slow: "Still working. The free AI model is slow right now.",
 };
 
-/** Plain text with [n] markers turned into buttons. No HTML is ever injected. */
-function AnswerText({
-  text,
-  sources,
-  onOpen,
-  openN,
-}: {
-  text: string;
-  sources: Source[];
-  onOpen: (n: number) => void;
-  openN: number | null;
-}) {
-  const parts = text.split(/(\[\d+\])/g);
-  return (
-    <p className="answer-text">
-      {parts.map((p, i) => {
-        const m = /^\[(\d+)\]$/.exec(p);
-        const src = m ? sources.find((s) => s.n === Number(m[1])) : undefined;
-        if (!m || !src) return <Fragment key={i}>{p}</Fragment>;
-        return (
-          <button
-            key={i}
-            type="button"
-            className="cite"
-            aria-label={`Source ${src.n}: ${src.title}`}
-            aria-expanded={openN === src.n}
-            onClick={() => onOpen(src.n)}
-          >
-            {src.n}
-          </button>
-        );
-      })}
-    </p>
-  );
-}
-
-function Who() {
-  return (
-    <p className="msg-who">
-      <span className="brand-mark" aria-hidden="true">
-        A
-      </span>
-      Atlas
-    </p>
-  );
-}
 
 /** One Atlas reply: the answer with sources, or a calm refusal. Each has its own Helpful buttons. */
-function AnswerMessage({ resp }: { resp: AskResponse }) {
+/** Your question: a soft bubble on the right; Copy and Edit show under it on hover or focus, as in ChatGPT. */
+function UserMessage({ text, onEdit }: { text: string; onEdit: () => void }) {
+  const [copied, setCopied] = useState(false);
+  const t = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(t.current), []);
+  return (
+    <div className="msg msg-user">
+      <p className="bubble">
+        <span className="sr-only">You asked: </span>
+        {text}
+      </p>
+      <div className="msg-user-actions" role="group" aria-label="Question actions">
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label={copied ? "Question copied" : "Copy question"}
+          title="Copy"
+          onClick={() => {
+            void navigator.clipboard?.writeText(text).then(
+              () => {
+                setCopied(true);
+                window.clearTimeout(t.current);
+                t.current = window.setTimeout(() => setCopied(false), 2000);
+              },
+              () => {},
+            );
+          }}
+        >
+          {copied ? <IconCheckSmall /> : <IconCopy />}
+        </button>
+        <button type="button" className="icon-btn" aria-label="Edit question" title="Edit" onClick={onEdit}>
+          <IconPencil />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function AnswerMessage({ resp, onRegenerate }: { resp: AskResponse; onRegenerate?: () => void }) {
   const { api } = useApp();
   const [openN, setOpenN] = useState<number | null>(null);
   const [vote, setVote] = useState<"none" | "sending" | "sent" | "failed">("none");
   const toggle = (n: number) => setOpenN((cur) => (cur === n ? null : n));
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
+  const copyTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(copyTimer.current), []);
+  const copied = copyState === "copied";
+
+  async function copy() {
+    window.clearTimeout(copyTimer.current);
+    try {
+      // Plain text only: the answer as shown on screen, plus the source titles.
+      const text = resp.answer.replace(BUSY_SENTENCE, "");
+      const src = resp.sources.map((s) => `[${s.n}] ${s.title}`).join("\n");
+      await navigator.clipboard.writeText(src ? `${text}\n\nSources:\n${src}` : text);
+      setCopyState("copied");
+    } catch {
+      // The clipboard can be blocked or missing (no permission, not https): say so instead of failing silently.
+      setCopyState("failed");
+    }
+    copyTimer.current = window.setTimeout(() => setCopyState("idle"), 2000);
+  }
 
   async function sendVote(helpful: boolean) {
     setVote("sending");
@@ -112,10 +175,11 @@ function AnswerMessage({ resp }: { resp: AskResponse }) {
   }
 
   const refusal = resp.refused ? (REFUSALS[resp.reason ?? ""] ?? REFUSALS.no_evidence) : null;
+  const { shown, done } = useReveal(resp.request_id, resp.answer.replace(BUSY_SENTENCE, ""));
   const quoted = !resp.refused && (resp.generator === "extractive" || BUSY_SENTENCE.test(resp.answer));
+  const caption = !resp.refused && resp.generation ? generationCaption(resp.generation, resp.generator) : null;
   return (
-    <article className={`msg msg-atlas${refusal ? " msg-refusal" : ""}`} aria-label="Atlas answer">
-      <Who />
+    <article className={`msg msg-atlas${refusal ? " msg-refusal" : ""}`} aria-label="Atlas answer" aria-busy={!refusal && !done ? true : undefined}>
       {refusal ? (
         <>
           <p>
@@ -131,14 +195,15 @@ function AnswerMessage({ resp }: { resp: AskResponse }) {
         </>
       ) : (
         <>
-          {quoted && (
-            <p className="msg-note">
-              <IconInfo />
-              <span>Showing the matching passage word for word because the writing model is not available right now.</span>
+          <AnswerText text={shown} sources={resp.sources} onOpen={toggle} openN={openN} />
+          {done && caption && <p className="gen-caption">{caption}</p>}
+          {done && quoted && !caption && (
+            <p className="msg-quiet">
+              <IconInfo size={14} />
+              <span>Quoted word for word from your documents. AI-written answers are off.</span>
             </p>
           )}
-          <AnswerText text={resp.answer.replace(BUSY_SENTENCE, "")} sources={resp.sources} onOpen={toggle} openN={openN} />
-          {resp.sources.length > 0 && (
+          {done && resp.sources.length > 0 && (
             <div className="sources-row">
               <p className="sources-head" id={`src-${resp.request_id}`}>
                 Sources
@@ -168,21 +233,60 @@ function AnswerMessage({ resp }: { resp: AskResponse }) {
               ))}
         </>
       )}
-      <div className="feedback" role="group" aria-label="Was this helpful?">
-        <span>Helpful?</span>
+      <div className="msg-actions" role="group" aria-label="Answer actions" hidden={!refusal && !done}>
+        {!refusal && (
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label={copied ? "Copied" : "Copy answer"}
+            title={copied ? "Copied" : "Copy"}
+            onClick={() => void copy()}
+          >
+            {copied ? <IconCheckSmall /> : <IconCopy />}
+          </button>
+        )}
+        {!refusal && <ReadAloudButton text={cleanForSpeech(resp.answer.replace(BUSY_SENTENCE, ""))} />}
+        {onRegenerate && (
+          <button type="button" className="icon-btn" aria-label="Regenerate" title="Regenerate" onClick={onRegenerate}>
+            <IconRefresh />
+          </button>
+        )}
+        <span role="status" className={copyState === "failed" ? "msg-actions-note" : "sr-only"}>
+          {copyState === "copied" ? "Copied to the clipboard." : copyState === "failed" ? "Could not copy. Select the text instead." : ""}
+        </span>
         {vote === "sent" ? (
-          <span role="status">Thanks for the feedback.</span>
+          <span role="status" className="msg-actions-note">
+            Thanks for the feedback.
+          </span>
         ) : (
           <>
-            <button type="button" className="btn btn-small" disabled={vote === "sending"} onClick={() => void sendVote(true)} aria-label="Yes, helpful">
-              Yes
+            <button
+              type="button"
+              className="icon-btn"
+              disabled={vote === "sending"}
+              onClick={() => void sendVote(true)}
+              aria-label="Yes, helpful"
+              title="Helpful"
+            >
+              <IconThumbUp />
             </button>
-            <button type="button" className="btn btn-small" disabled={vote === "sending"} onClick={() => void sendVote(false)} aria-label="No, not helpful">
-              No
+            <button
+              type="button"
+              className="icon-btn"
+              disabled={vote === "sending"}
+              onClick={() => void sendVote(false)}
+              aria-label="No, not helpful"
+              title="Not helpful"
+            >
+              <IconThumbDown />
             </button>
           </>
         )}
-        {vote === "failed" && <span role="alert">Could not send. Try again.</span>}
+        {vote === "failed" && (
+          <span role="alert" className="msg-actions-note">
+            Could not send. Try again.
+          </span>
+        )}
       </div>
     </article>
   );
@@ -193,10 +297,38 @@ export function Ask() {
   const chats = useChats();
   const [q, setQ] = useState("");
   const [qError, setQError] = useState<string | null>(null);
-  const [pending, setPending] = useState<{ chatId: string; phase: Phase } | null>(null);
-  const [attachOpen, setAttachOpen] = useState(false);
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [mode, setModeState] = useState<Mode>(readMode);
+  const [viaAtlas, setViaAtlas] = useState(false);
+  const [repo, setRepo] = useState("");
+  const [engine, setEngine] = useState<"ollama" | "claude" | "auto">("auto");
+  const [taskKind, setTaskKind] = useState<"none" | "tasks_md" | "github_issue">("none");
+  const [issueNo, setIssueNo] = useState("");
+  const [llm, setLlm] = useState<LlmStatus | null>(null);
+  const [trust, setTrust] = useState(false);
+  // After the first send the repository, engine and trust box fold into one line; trust is remembered for that repository only.
+  const [setupOpen, setSetupOpen] = useState(true);
+  const [trustedRepo, setTrustedRepo] = useState("");
+  const [provider, setProviderState] = useState<Choice>(() => readProvider() as Choice);
+  const setProvider = (p: Choice) => {
+    setProviderState(p);
+    saveProvider(p);
+  };
+  const [startedOllama, setStartedOllama] = useState<{ models: string[] } | null>(null);
+  const [startState, setStartState] = useState<{ busy: boolean; note: string }>({ busy: false, note: "" });
+  const code = mode === "code";
+  const agent = useLocalAgent(api);
+  const online = useOnline();
+  const laptop = laptopState(agent, online, startedOllama);
+  useEffect(() => setStartedOllama(null), [agent.health]); // a fresh health answer is the truth again
+  const offline = !online || (agent.state === "ok" && agent.health?.offline === true);
+  const setMode = (m: Mode) => {
+    setModeState(m);
+    saveMode(m);
+    if (m === "documents") setViaAtlas(false);
+    setQError(null);
+  };
   const [uploading, setUploading] = useState(0);
-  const [docs, setDocs] = useState<DocumentRecord[] | null>(null);
   // Documents this person can ask about (ready, and company-wide or in one of their departments).
   const [library, setLibrary] = useState<DocumentRecord[] | null>(null);
   // The document for the next question while no chat exists yet (a chat keeps its own).
@@ -207,9 +339,11 @@ export function Ask() {
   const timers = useRef<number[]>([]);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const attachBtn = useRef<HTMLButtonElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [dragging, setDragging] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
   // Latest values for callbacks that outlive a render (timers, unmount).
-  const live = useRef({ chats, pending });
+  const live = useRef<{ chats: typeof chats; pending: Pending | null }>({ chats, pending });
   live.current = { chats, pending };
 
   const chat = chats.current;
@@ -268,6 +402,39 @@ export function Ask() {
     );
   };
   useEffect(loadLibrary, [api]);
+  // Which models can answer right now. Asked again when the picker is opened and when the window gets focus (at most every 10 s).
+  const llmAt = useRef(0);
+  const llmAlive = useRef(true);
+  const loadLlm = useCallback(
+    (force = false) => {
+      const now = Date.now();
+      if (!force && now - llmAt.current < 10_000) return;
+      llmAt.current = now;
+      void Promise.resolve()
+        .then(() => api.ai.llmStatus())
+        .then(
+          (st) => llmAlive.current && setLlm(st && Array.isArray(st.providers) ? st : null),
+          () => llmAlive.current && setLlm(null), // an older server: no picker, answers work as before
+        );
+    },
+    [api],
+  );
+  useEffect(() => {
+    llmAlive.current = true;
+    loadLlm(true);
+    const onFocus = () => loadLlm();
+    window.addEventListener("focus", onFocus);
+    return () => {
+      llmAlive.current = false;
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [loadLlm]);
+
+  // A remembered hosted choice that this server no longer offers goes back to Auto.
+  useEffect(() => {
+    if (!llm || provider === "" || provider === "laptop") return;
+    if (!llm.providers.some((p) => p.id === provider && p.available)) setProvider("");
+  }, [llm, provider]);
 
   // /ask?doc=<id> (from "Ask about this" on the Documents page): a new chat about that document.
   const wanted = params.get("doc");
@@ -295,7 +462,7 @@ export function Ask() {
   useEffect(() => {
     const el = endRef.current;
     if (el && typeof el.scrollIntoView === "function" && !empty) el.scrollIntoView({ block: "end" });
-  }, [items.length, runningHere, empty]);
+  }, [items.length, runningHere, empty, pending?.text.length]);
 
   // The box grows with the text, up to a limit.
   useLayoutEffect(() => {
@@ -305,7 +472,44 @@ export function Ask() {
     if (el.scrollHeight > 0) el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
   }, [q]);
 
-  async function run(question: string) {
+  /** Ask the local agent to start Ollama (up to 25 s), then choose the laptop model. Failure shows the agent's hint. */
+  async function startOllama() {
+    if (startState.busy || !api.local) return;
+    setStartState({ busy: true, note: "Starting Ollama…" });
+    const c = new AbortController();
+    const t = window.setTimeout(() => c.abort(), START_MAX_MS + 5000);
+    try {
+      const r = await api.local.ollamaStart({ signal: c.signal });
+      if (r.available) {
+        setStartedOllama({ models: r.models });
+        setProvider("laptop");
+        setStartState({ busy: false, note: "Ollama is running." });
+        agent.recheck();
+      } else setStartState({ busy: false, note: r.hint || "Ollama did not start. Start it yourself, then try again." });
+    } catch {
+      setStartState({ busy: false, note: "Could not start Ollama from here. Start it yourself, then try again." });
+    } finally {
+      window.clearTimeout(t);
+    }
+  }
+
+  function chooseProvider(v: Choice) {
+    setProvider(v);
+    setStartState((s) => (s.busy ? s : { busy: false, note: "" }));
+    if (v === "laptop" && laptop.canStart && !autoStartTried && agent.state === "ok") {
+      autoStartTried = true;
+      void startOllama();
+    }
+  }
+
+  /** Ask a question. With `again`, the last answer (id) is replaced instead of adding the question once more. */
+  async function run(question: string, again?: { answerId: string }) {
+    if (provider === "laptop" && !laptop.ok) {
+      // Never send a question to a model that cannot answer it: say why, and keep the text.
+      setQError(`The laptop model is not ready: ${laptop.reason}.`);
+      if (!again) setQ(question);
+      return;
+    }
     abortPending();
     const store = live.current.chats;
     let chatId = store.currentId;
@@ -316,11 +520,12 @@ export function Ask() {
       if (doc) store.setDocument(chatId, doc);
       setDraftDoc(null);
     } else if (store.current && !store.current.titled) store.setTitle(chatId, question);
-    store.add(chatId, { kind: "user", id: newId(), text: question });
+    if (again) store.replace(chatId, again.answerId, []);
+    else store.add(chatId, { kind: "user", id: newId(), text: question });
 
     const c = new AbortController();
     ctrl.current = c;
-    const p = { chatId, phase: "searching" as Phase };
+    const p: Pending = { chatId, phase: "searching", text: "" };
     live.current.pending = p;
     setPending(p);
     const setPhase = (phase: Phase) => setPending((s) => (s && s.chatId === chatId && ctrl.current === c ? { ...s, phase } : s));
@@ -329,8 +534,48 @@ export function Ask() {
       window.setTimeout(() => setPhase("slow"), 8000),
     );
     try {
-      const resp = await api.ai.ask(question, { signal: c.signal, documentId: doc?.id });
+      // Streamed like ChatGPT: words appear as the server sends them; the final answer (checked against the
+      // sources) replaces the live text when it is complete.
+      let streamed = false;
+      const mine = (f: (s: Pending) => Pending) =>
+        setPending((s) => (s && s.chatId === chatId && ctrl.current === c ? f(s) : s));
+      let resp: AskResponse;
+      let note: string | null = null;
+      if (provider === "laptop") {
+        // Retrieval on the hosted service, writing on this laptop, checking here with the server's own rules.
+        const r = await askWithLaptop(api, question, {
+          signal: c.signal,
+          documentId: doc?.id,
+          onStatus: (phase) => mine((s) => ({ ...s, phase })),
+          onDelta: (text) => {
+            streamed = true;
+            mine((s) => ({ ...s, phase: "writing", text: s.text + text }));
+          },
+          onStats: (st) => mine((s) => ({ ...s, stats: { tokens: st.tokens, tokens_per_s: st.tokens_per_s }, via: { engine: "ollama", model: st.model } })),
+          onReset: () => {
+            streamed = false;
+            mine((s) => ({ ...s, text: "" }));
+          },
+        });
+        resp = r.resp;
+        note = r.note;
+      } else
+        resp = await api.ai.askStream(question, {
+          signal: c.signal,
+          documentId: doc?.id,
+          provider: provider || undefined, // only when the person picked one
+          onEvent: (e) => {
+            if (e.type === "status") mine((s) => ({ ...s, phase: e.phase }));
+            else if (e.type === "delta") {
+              streamed = true;
+              mine((s) => ({ ...s, phase: "writing", text: s.text + e.text }));
+            } else if (e.type === "stats") mine((s) => ({ ...s, stats: { tokens: e.tokens, tokens_per_s: e.tokens_per_s } }));
+            else mine((s) => ({ ...s, text: "" })); // reset: the checked answer follows
+          },
+        });
       if (c.signal.aborted) return;
+      if (!streamed) markFresh(resp.request_id); // no stream from this server: reveal it word by word here
+      if (note) live.current.chats.add(chatId, { kind: "note", id: newId(), tone: "info", text: note });
       live.current.chats.add(chatId, { kind: "answer", id: newId(), resp });
     } catch (err) {
       if (isAbort(err) || c.signal.aborted) return; // Stop already wrote the line
@@ -356,8 +601,59 @@ export function Ask() {
     }
   }
 
+  /** Start an Atlas Fixer code job in this chat. Nothing is sent to the Atlas servers. */
+  function submitCode() {
+    const task = q.trim();
+    if (task.length < MIN_Q) return setQError(`Describe the task in at least ${MIN_Q} characters.`);
+    if (task.length > MAX_TASK) return setQError(`Keep the task under ${MAX_TASK} characters (you have ${task.length}).`);
+    const clean = normalizeRepo(repo);
+    if (!clean) return setQError("Enter the repository as https://github.com/owner/name.");
+    if (agent.state !== "ok") return setQError("Atlas Fixer is not ready. See the message above the box.");
+    if (!trust && trustedRepo !== clean) return setQError("Tick the box to say you trust this repository. Atlas Fixer runs its tests on this laptop.");
+    if (taskKind === "github_issue" && !/^\d{1,9}$/.test(issueNo.trim())) return setQError("Enter the issue number, for example 42.");
+    setQError(null);
+    setQ("");
+    setTrust(false);
+    setTrustedRepo(clean);
+    setSetupOpen(false);
+    const store = live.current.chats;
+    const chatId = store.currentId ?? store.startChat("Code job", false);
+    const itemId = newId();
+    const updateTask = taskKind !== "none";
+    const jobId = startCodeJob(
+      api,
+      {
+        task,
+        repo: clean,
+        engine,
+        base_branch: null,
+        trust_repo: true,
+        task_ref: updateTask ? { kind: taskKind, ref: taskKind === "tasks_md" ? "TASKS.md" : issueNo.trim() } : { kind: "none", ref: "" },
+      },
+      {
+        updateTask,
+        onSettled: (j) =>
+          live.current.chats.replace(chatId, itemId, [{ kind: "code-job", id: itemId, jobId: j.id, summary: jobSummary(j) }]),
+      },
+    );
+    store.add(chatId, { kind: "code-job", id: itemId, jobId, summary: jobSummary({ task, status: "running", result: null }) });
+  }
+
+  function onQChange(value: string) {
+    // "@atlas " at the start of a message switches to Code mode.
+    const m = /^@atlas\s+/i.exec(value);
+    if (m && mode === "documents") {
+      setMode("code");
+      setViaAtlas(true);
+      setQ(value.slice(m[0].length));
+      return;
+    }
+    setQ(value);
+  }
+
   function submit(e?: FormEvent) {
     e?.preventDefault();
+    if (code) return submitCode();
     const question = q.trim();
     if (question.length < MIN_Q) return setQError(`Type at least ${MIN_Q} characters.`);
     if (question.length > MAX_Q) return setQError(`Keep it under ${MAX_Q} characters (you have ${question.length}).`);
@@ -371,19 +667,22 @@ export function Ask() {
     void run(question);
   }
 
-  function toggleAttach() {
-    setAttachOpen((o) => !o);
-    if (me.role === "admin" && docs === null)
-      api.ai.listDocuments().then(setDocs, () => setDocs([])); // only adds department names; failing is fine
-  }
-
-  function closeAttach() {
-    setAttachOpen(false);
-    attachBtn.current?.focus();
+  /**
+   * ChatGPT-style attach: the paperclip opens the file picker, and the chosen (or dropped) file uploads at once to the
+   * person's own department, titled after the file. Company-wide sharing and other departments stay on the Documents page.
+   */
+  function attachFile(file: File | undefined) {
+    if (!file) return;
+    const department = me.departments[0]?.slug ?? "";
+    const errs = validateUpload(file, department);
+    if (errs.file) return setQError(errs.file);
+    if (errs.department) return setQError("You are not in a department yet, so you cannot add documents. Ask your admin.");
+    setQError(null);
+    const title = file.name.replace(/\.[^.]+$/, "").trim() || undefined;
+    void upload({ file, department, title, visibility: "department" });
   }
 
   async function upload(input: DocumentUploadInput) {
-    setAttachOpen(false);
     setUploading((n) => n + 1);
     const store = live.current.chats;
     const chatId = store.currentId ?? store.startChat(`Document: ${input.title || input.file.name}`, false);
@@ -421,7 +720,6 @@ export function Ask() {
       const askable = r.status !== "flagged" && canAsk(me, { visibility: input.visibility ?? "department", department: input.department });
       if (askable) live.current.chats.setDocument(chatId, { id: r.id, title: r.title });
       loadLibrary();
-      if (me.role === "admin") setDocs(null);
     } catch (err) {
       live.current.chats.replace(chatId, progressId, [
         { kind: "upload-error", id: newId(), error: err, message: uploadErrorMessage(err) },
@@ -434,19 +732,39 @@ export function Ask() {
     }
   }
 
+  /** Edit: put the question back in the composer to change it and ask again. */
+  function editQuestion(text: string) {
+    setQ(text.slice(0, MAX_Q));
+    setQError(null);
+    window.requestAnimationFrame(() => {
+      const el = inputRef.current;
+      if (el) {
+        el.focus();
+        el.setSelectionRange(el.value.length, el.value.length);
+      }
+    });
+  }
+
   function renderItem(it: ThreadItem) {
     switch (it.kind) {
       case "user":
+        return <UserMessage key={it.id} text={it.text} onEdit={() => editQuestion(it.text)} />;
+      case "answer": {
+        // Regenerate only on the latest answer, as in ChatGPT; it asks the question before it again.
+        const last = items[items.length - 1]?.id === it.id;
+        const at = items.indexOf(it);
+        const prev = items.slice(0, at).reverse().find((x) => x.kind === "user");
+        const question = prev && prev.kind === "user" ? prev.text : null;
         return (
-          <div key={it.id} className="msg msg-user">
-            <p className="bubble">
-              <span className="sr-only">You asked: </span>
-              {it.text}
-            </p>
-          </div>
+          <AnswerMessage
+            key={it.id}
+            resp={it.resp}
+            onRegenerate={last && question && !runningHere ? () => void run(question, { answerId: it.id }) : undefined}
+          />
         );
-      case "answer":
-        return <AnswerMessage key={it.id} resp={it.resp} />;
+      }
+      case "code-job":
+        return <CodeJobView key={it.id} jobId={it.jobId} />;
       case "stopped":
         return (
           <p key={it.id} className="msg-system">
@@ -470,7 +788,6 @@ export function Ask() {
         if (it.tone === "ready")
           return (
             <article key={it.id} className="msg msg-atlas" aria-label="Atlas">
-              <Who />
               <p>{it.text}</p>
             </article>
           );
@@ -483,8 +800,12 @@ export function Ask() {
     }
   }
 
+  const max = code ? MAX_TASK : MAX_Q;
   const len = q.trim().length;
-  const over = len > MAX_Q;
+  const over = len > max;
+  const liveModel = llm?.providers.find((p) => p.id === (provider === "laptop" ? "ollama" : provider || llm.default));
+  const agentEngines = agent.health?.engines ?? [];
+  const engineOk = (id: "ollama" | "claude") => agentEngines.some((e) => e.id === id && e.available);
   const docOptions = library ?? [];
   const missing = activeDoc && !docOptions.some((d) => d.id === activeDoc.id) ? [activeDoc] : [];
   // With a document chosen, suggest questions about it (a chip naming another document would be confusing).
@@ -496,10 +817,20 @@ export function Ask() {
     <main id="main" className={`chat-page${empty ? " is-empty" : ""}`}>
       <h1 className="sr-only">Ask your documents</h1>
       <div className="chat-col">
+        {offline && (
+          <p className="notice notice-warning net-notice" role="status">
+            You are offline. Documents mode needs an Atlas service you can reach (or Local mode, see the docs). Code mode with the
+            Laptop engine can still work if Atlas Fixer is running on this laptop.
+          </p>
+        )}
         {empty ? (
           <div className="chat-hero">
             <h2 className="chat-hero-title">What do you want to know?</h2>
-            <p>Atlas answers only from documents you can read, and shows where each answer comes from.</p>
+            <p>
+              {code
+                ? "Code mode: Atlas Fixer changes code in a GitHub repository on this laptop, shows you the result, and opens a pull request only after you approve."
+                : "Atlas answers only from documents you can read, and shows where each answer comes from."}
+            </p>
             {docNotice && (
               <p className="muted small" role="status">
                 {docNotice}
@@ -509,9 +840,25 @@ export function Ask() {
         ) : (
           <section className="thread" role="log" aria-label="Conversation">
             {items.map(renderItem)}
-            {runningHere && (
+            {runningHere && pending.text && (
+              // The live text is for the eyes; screen readers get the finished answer once, from the log.
+              // Greyed until the server has checked it against the sources (ADR-0039: never present unchecked text as final).
+              <div className="msg msg-atlas msg-live" aria-busy="true">
+                <p className="msg-quiet" aria-hidden="true">
+                  <IconSpinner size={14} />
+                  <span>Checking the sources…</span>
+                </p>
+                <div aria-hidden="true">
+                  <AnswerText text={pending.text.replace(/\s?\[\d+(?:[,-]\s?\d+)*\]/g, "")} sources={[]} onOpen={() => {}} openN={null} />
+                </div>
+                <LiveSpeed tokensPerS={pending.stats?.tokens_per_s} model={pending.via ? pending.via.model : liveModel?.model} engine={pending.via ? pending.via.engine : liveModel?.id} />
+                <p className="sr-only" role="status">
+                  {PHASE_TEXT.writing}
+                </p>
+              </div>
+            )}
+            {runningHere && !pending.text && (
               <div className="msg msg-atlas" role="status">
-                <Who />
                 <p className="msg-system">
                   <span className="typing" aria-hidden="true">
                     <span />
@@ -527,17 +874,132 @@ export function Ask() {
         )}
 
         <div className="composer-wrap">
-          <form onSubmit={submit} className="composer" noValidate aria-label="Ask a question">
+          <form
+            onSubmit={submit}
+            className={dragging ? "composer composer-drop" : "composer"}
+            noValidate
+            aria-label={code ? "Start a code job" : "Ask a question"}
+            onDragOver={(e) => {
+              if (!e.dataTransfer.types.includes("Files")) return;
+              e.preventDefault();
+              setDragging(true);
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(e) => {
+              if (!e.dataTransfer.files.length) return;
+              e.preventDefault();
+              setDragging(false);
+              if (uploading === 0 && !code) attachFile(e.dataTransfer.files[0]);
+            }}
+          >
+            {code && (
+              <>
+                {agent.state === "none" && (
+                  <p className="code-note" role="status">
+                    Code mode needs Atlas Fixer on your laptop. It is not set up yet.{" "}
+                    <button type="button" className="link-btn" onClick={openLocalSettings}>
+                      Open Settings to add it
+                    </button>
+                  </p>
+                )}
+                {agent.state === "down" && (
+                  <p className="code-note" role="status">
+                    {agent.message} {agent.tokenRefused ? "Check the token in Settings." : "Start it on your laptop, then check the address and token."}{" "}
+                    <button type="button" className="link-btn" onClick={openLocalSettings}>
+                      Open Settings
+                    </button>{" "}
+                    <button type="button" className="link-btn" onClick={agent.recheck}>
+                      Try again
+                    </button>
+                  </p>
+                )}
+                {agent.state === "checking" && (
+                  <p className="code-note" role="status">
+                    Checking Atlas Fixer…
+                  </p>
+                )}
+                {!setupOpen ? (
+                  <p className="code-note" role="status">
+                    {normalizeRepo(repo) ?? repo} · {engine === "ollama" ? "Laptop (Ollama)" : engine === "claude" ? "Claude" : "Automatic"}
+                    {trustedRepo === normalizeRepo(repo) ? " · trusted" : ""}{" "}
+                    <button type="button" className="link-btn" onClick={() => setSetupOpen(true)}>
+                      Change
+                    </button>
+                  </p>
+                ) : (
+                  <>
+                <div className="code-fields">
+                  <div className="field">
+                    <label htmlFor="code-repo">Repository</label>
+                    <input
+                      id="code-repo"
+                      type="text"
+                      inputMode="url"
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder="https://github.com/owner/name"
+                      value={repo}
+                      onChange={(e) => setRepo(e.target.value)}
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="code-engine">Engine</label>
+                    <select id="code-engine" value={engine} onChange={(e) => setEngine(e.target.value as typeof engine)}>
+                      <option value="ollama" disabled={agent.state === "ok" && !engineOk("ollama")}>
+                        Laptop (Ollama)
+                      </option>
+                      <option value="claude" disabled={agent.state === "ok" && !engineOk("claude")}>
+                        Claude
+                      </option>
+                      <option value="auto">Auto</option>
+                    </select>
+                  </div>
+                  <div className="field">
+                    <label htmlFor="code-task-kind">Update my task list</label>
+                    <select id="code-task-kind" value={taskKind} onChange={(e) => setTaskKind(e.target.value as typeof taskKind)}>
+                      <option value="none">No</option>
+                      <option value="tasks_md">TASKS.md</option>
+                      <option value="github_issue">GitHub issue</option>
+                    </select>
+                  </div>
+                  {taskKind === "github_issue" && (
+                    <div className="field">
+                      <label htmlFor="code-issue">Issue number</label>
+                      <input
+                        id="code-issue"
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="off"
+                        placeholder="42"
+                        value={issueNo}
+                        onChange={(e) => setIssueNo(e.target.value)}
+                      />
+                    </div>
+                  )}
+                </div>
+                <div className="field field-check">
+                  <label htmlFor="code-trust">
+                    <input id="code-trust" type="checkbox" required checked={trust} onChange={(e) => setTrust(e.target.checked)} aria-describedby="code-trust-hint" /> I trust this
+                    repository. Its tests will run on this laptop.
+                  </label>
+                  <p className="set-hint small" id="code-trust-hint">
+                    Running a project's tests runs its code, so only tick this for a repository you know is safe.
+                  </p>
+                </div>
+                  </>
+                )}
+              </>
+            )}
             <label htmlFor="ask-input" className="sr-only">
-              Ask about your documents
+              {code ? "Describe the code task" : "Ask about your documents"}
             </label>
             <textarea
               id="ask-input"
               ref={inputRef}
               rows={1}
               value={q}
-              placeholder="Ask anything about your documents"
-              onChange={(e) => setQ(e.target.value)}
+              placeholder={code ? "Describe the change you want, for example: fix the login redirect" : "Ask anything about your documents"}
+              onChange={(e) => onQChange(e.target.value)}
               aria-describedby="ask-hint ask-err"
               aria-invalid={qError ? true : undefined}
               onKeyDown={(e) => {
@@ -548,26 +1010,100 @@ export function Ask() {
               }}
             />
             <p id="ask-hint" className="sr-only">
-              Up to {MAX_Q} characters. Enter to send, Shift+Enter for a new line.
+              Up to {max} characters. Enter to send, Shift+Enter for a new line.
             </p>
             <div className="composer-row">
-              <button
-                type="button"
-                ref={attachBtn}
-                className="icon-btn"
-                aria-label="Attach a document"
-                title="Attach a document"
-                aria-expanded={attachOpen}
-                aria-controls={attachOpen ? "attach-panel" : undefined}
-                disabled={uploading > 0}
-                onClick={toggleAttach}
-              >
-                <IconClip />
-              </button>
+              <div className="pills">
+<div className="mode-row">
+              <div className="seg" role="group" aria-label="Mode">
+                <button type="button" aria-pressed={!code} onClick={() => setMode("documents")}>
+                  Documents
+                </button>
+                <button type="button" aria-pressed={code} onClick={() => setMode("code")}>
+                  Code
+                </button>
+              </div>
+              {code && viaAtlas && (
+                <span className="chip chip-at" title="Typed @atlas">
+                  @atlas
+                </span>
+              )}
+            </div>
+                {!code && (
+                  <>
+                    <button
+                      type="button"
+                      ref={attachBtn}
+                      className="icon-btn"
+                      aria-label="Attach a document"
+                      title="Attach a document (.txt, .md, .pdf, .docx up to 2 MB)"
+                      disabled={uploading > 0}
+                      onClick={() => fileRef.current?.click()}
+                    >
+                      <IconClip />
+                    </button>
+                    <input
+                      ref={fileRef}
+                      type="file"
+                      accept={ACCEPT}
+                      className="sr-only"
+                      tabIndex={-1}
+                      aria-label="Choose a document to attach"
+                      onChange={(e) => {
+                        attachFile(e.target.files?.[0]);
+                        e.target.value = ""; // the same file can be chosen again
+                      }}
+                    />
+                    <div className="scope-pill" title={activeDoc ? `Search in: ${activeDoc.title}` : "Search in: all documents"}>
+                      <IconDoc size={16} />
+                      <label htmlFor="ask-doc" className="sr-only">
+                        Search in
+                      </label>
+                      <select id="ask-doc" value={activeDoc?.id ?? ""} onChange={(e) => chooseDoc(e.target.value)}>
+                        <option value="">All documents</option>
+                        {[...missing, ...docOptions].map((d) => (
+                          <option key={d.id} value={d.id}>
+                            {d.title}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    {llm && (
+                      <div className="scope-pill model-pill" title="Model: who writes the answer">
+                        <span className="small" aria-hidden="true">
+                          Model
+                        </span>
+                        <label htmlFor="ask-model" className="sr-only">
+                          Model
+                        </label>
+                        <select id="ask-model" value={provider} onFocus={() => loadLlm()} onMouseDown={() => loadLlm()} onChange={(e) => chooseProvider(e.target.value as Choice)}>
+                          <option value="">Auto (default)</option>
+                          {llm.providers.filter((p) => p.id !== "ollama").map((p) => (
+                            <option key={p.id} value={p.id} disabled={!p.available}>
+                              {MODEL_LABEL[p.id] ?? p.id}
+                              {p.available ? (p.model ? ` (${p.model})` : "") : ` - unavailable${p.reason ? `: ${reasonWords(p.reason)}` : ""}`}
+                            </option>
+                          ))}
+                          <option value="laptop" disabled={!laptop.ok && !laptop.canStart}>
+                            {MODEL_LABEL.ollama}
+                            {laptop.ok ? (laptop.model ? ` (${laptop.model})` : "") : ` - unavailable: ${laptop.reason}`}
+                          </option>
+                        </select>
+                      </div>
+                    )}
+                    {llm && agent.state === "ok" && laptop.canStart && (
+                      <button type="button" className="link-btn" disabled={startState.busy} onClick={() => void startOllama()}>
+                        {startState.busy ? "Starting Ollama…" : "Start Ollama"}
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
               <div className="composer-right">
+                <DictateButton value={q} onChange={setQ} onError={setQError} max={max} />
                 {len >= COUNTER_FROM && (
                   <span className={over ? "counter counter-over" : "counter"} aria-hidden="true">
-                    {len} / {MAX_Q}
+                    {len} / {max}
                   </span>
                 )}
                 {runningHere ? (
@@ -575,29 +1111,32 @@ export function Ask() {
                     <IconStop />
                   </button>
                 ) : (
-                  <button type="submit" className="send-btn" aria-label="Ask" title="Ask (Enter)">
+                  <button
+                    type="submit"
+                    className="send-btn"
+                    aria-label={code ? "Start code job" : "Ask"}
+                    title={code ? "Start code job (Enter)" : "Ask (Enter)"}
+                    disabled={code && agent.state !== "ok"}
+                  >
                     <IconArrowUp />
                   </button>
                 )}
               </div>
             </div>
           </form>
-          <div className="ask-scope">
-            <label htmlFor="ask-doc">Search in</label>
-            <select id="ask-doc" value={activeDoc?.id ?? ""} onChange={(e) => chooseDoc(e.target.value)}>
-              <option value="">All documents you can read</option>
-              {[...missing, ...docOptions].map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.title}
-                </option>
-              ))}
-            </select>
-          </div>
+          {startState.note && (
+            <p className="set-hint small" role="status">
+              {startState.note}
+            </p>
+          )}
           <p id="ask-err" className="field-error" role={qError ? "alert" : undefined}>
             {qError}
           </p>
-          {attachOpen && <AttachPanel me={me} docs={docs} onCancel={closeAttach} onUpload={(i) => void upload(i)} />}
-          {!empty && <p className="composer-foot">Atlas answers only from your documents. Check the sources.</p>}
+          {!empty && (
+            <p className="composer-foot">
+              {code ? "Atlas Fixer works on this laptop. Check the changes before you approve." : "Atlas answers only from your documents. Check the sources."}
+            </p>
+          )}
         </div>
 
         {empty && suggestions.length > 0 && (

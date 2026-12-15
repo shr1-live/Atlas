@@ -1,0 +1,377 @@
+from __future__ import annotations
+
+import hmac
+import json
+import os
+import secrets
+import socket
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+from . import __version__
+from . import gitops
+from .config import Config
+from .engines import claude_available
+from .jobs import JobManager
+from .laptop import BadRequest, OllamaStarter, Slots, find_ollama, generate, parse_generate
+from .security import ValidationError
+
+MAX_BODY = 64 * 1024
+MAX_GENERATE_BODY = 512 * 1024      # 60000 + 8000 characters, up to 4 bytes each, plus JSON escapes
+_JOB_RE = __import__("re").compile(r"^/v1/jobs/([0-9a-f]{12})(/events|/approve|/cancel)?$")
+
+
+def load_or_create_token(home: Path) -> tuple[str, Path]:
+    home.mkdir(parents=True, exist_ok=True)
+    f = home / "token"
+    if f.exists() and f.read_text("utf-8").strip():
+        return f.read_text("utf-8").strip(), f
+    tok = secrets.token_urlsafe(32)
+    fd = os.open(f, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as fh:
+        fh.write(tok)
+    try:
+        os.chmod(f, 0o600)
+        if os.name == "nt":  # best effort: drop inherited ACLs, keep the current user only
+            import subprocess
+            subprocess.run(["icacls", str(f), "/inheritance:r", "/grant:r", f"{os.environ.get('USERNAME', '')}:F"],
+                           capture_output=True, timeout=10, shell=False)
+    except OSError:
+        pass
+    return tok, f
+
+
+def is_offline(host: str, port: int, timeout: float = 1.5) -> bool:
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return False
+    except OSError:
+        return True
+
+
+MAX_CONNECTIONS = 32
+SOCKET_TIMEOUT = 30
+
+
+class FixerServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, cfg: Config, token: str):
+        if cfg.host != "127.0.0.1":
+            raise ValueError("Atlas Fixer binds to 127.0.0.1 only")
+        super().__init__((cfg.host, cfg.port), Handler)
+        self.cfg, self.token = cfg, token
+        self._slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
+        try:
+            self.manager = JobManager(cfg, token)
+            self.slots, self.starter = Slots(), OllamaStarter()
+        except Exception:
+            self.server_close()
+            raise
+
+    def process_request(self, request, client_address):
+        if not self._slots.acquire(blocking=False):   # too many open connections: refuse instead of piling up threads
+            try:
+                request.sendall(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            except OSError:
+                pass
+            self.shutdown_request(request)
+            return
+        super().process_request(request, client_address)
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._slots.release()
+
+
+class Handler(BaseHTTPRequestHandler):
+    server: FixerServer
+    protocol_version = "HTTP/1.1"
+    timeout = SOCKET_TIMEOUT   # a client that stops talking does not hold a thread forever
+
+    def log_message(self, fmt, *args):  # no request logging: paths can hold ids, headers hold the token
+        pass
+
+    # ---- helpers
+    def _origin_ok(self) -> bool:
+        o = self.headers.get("Origin")
+        return o is None or o.rstrip("/") in self.server.cfg.allowed_origins
+
+    def _host_ok(self) -> bool:
+        host = (self.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]")
+        return host in ("127.0.0.1", "localhost")
+
+    def _cors(self) -> dict[str, str]:
+        o = self.headers.get("Origin")
+        if o and o.rstrip("/") in self.server.cfg.allowed_origins:
+            h = {"Access-Control-Allow-Origin": o, "Vary": "Origin",
+                 "Access-Control-Allow-Headers": "Content-Type, X-Atlas-Local-Token",
+                 "Access-Control-Allow-Methods": "GET, POST, OPTIONS", "Access-Control-Max-Age": "600"}
+            if self.headers.get("Access-Control-Request-Private-Network", "").lower() == "true":
+                h["Access-Control-Allow-Private-Network"] = "true"
+            return h
+        return {}
+
+    def _send(self, code: int, obj=None, extra: dict | None = None) -> None:
+        body = b"" if obj is None else json.dumps(obj).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        for k, v in {**self._cors(), **(extra or {})}.items():
+            self.send_header(k, v)
+        self.end_headers()
+        if body:
+            self.wfile.write(body)
+
+    def _err(self, code: int, err: str, message: str) -> None:
+        self._send(code, {"error": {"code": err, "message": message}})
+
+    def _auth(self) -> bool:
+        got = self.headers.get("X-Atlas-Local-Token", "")
+        return bool(got) and hmac.compare_digest(got.encode(), self.server.token.encode())
+
+    def _body(self, limit: int = MAX_BODY) -> dict | None:
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            n = -1
+        if n < 0 or n > limit:
+            self._err(413, "too_large", "body too large")
+            return None
+        try:
+            data = json.loads(self.rfile.read(n) or b"{}")
+        except ValueError:
+            self._err(400, "bad_json", "invalid JSON")
+            return None
+        if not isinstance(data, dict):
+            self._err(400, "bad_json", "JSON object expected")
+            return None
+        return data
+
+    # ---- routes
+    def do_OPTIONS(self):
+        if not self._host_ok() or not self._origin_ok() or not self.headers.get("Origin"):
+            return self._err(403, "origin_not_allowed", "origin not allowed")
+        self._send(204)
+
+    def do_GET(self):
+        self._route("GET")
+
+    def do_POST(self):
+        self._route("POST")
+
+    def _route(self, method: str):
+        if not self._host_ok():
+            return self._err(403, "bad_host", "bad Host header")
+        path = urlparse(self.path).path
+        if method == "GET" and path == "/health":
+            return self._health()
+        if method == "GET" and path == "/pair":
+            return self._pair()
+        if not self._origin_ok():
+            return self._err(403, "origin_not_allowed", "origin not allowed")
+        if not self._auth():
+            return self._err(401, "unauthorized", "missing or wrong X-Atlas-Local-Token")
+        mgr = self.server.manager
+        try:
+            if method == "POST" and path == "/v1/jobs":
+                body = self._body()
+                if body is None:
+                    return
+                job = mgr.submit(body)
+                return self._send(202, {"id": job.id})
+            if method == "POST" and path == "/v1/generate":
+                return self._generate()
+            if method == "POST" and path == "/v1/ollama/start":
+                res = self.server.starter.start(mgr.ollama)
+                if res is None:
+                    return self._send(429, {"error": {"code": "rate_limited",
+                                                      "message": "Ollama was started a moment ago. Wait 20 seconds."}},
+                                      {"Retry-After": "20"})
+                return self._send(200, res)
+            if method == "GET" and path == "/v1/github/status":
+                return self._github_status()
+            if method == "POST" and path == "/v1/github/switch":
+                body = self._body()
+                if body is None:
+                    return
+                login = body.get("login")
+                if not isinstance(login, str):
+                    return self._err(400, "bad_request", "login must be a string")
+                self.server.cfg.workdir.mkdir(parents=True, exist_ok=True)
+                try:
+                    gitops.gh_switch(login, self.server.cfg.workdir, self.server.cfg.home)
+                except gitops.GitError as e:
+                    return self._err(400, e.code, e.message)
+                return self._send(200, {"active": gitops.gh_active_login(self.server.cfg.workdir, self.server.cfg.home)})
+            m = _JOB_RE.match(path)
+            if not m:
+                return self._err(404, "not_found", "not found")
+            job = mgr.get(m.group(1))
+            if job is None:
+                return self._err(404, "not_found", "job not found")
+            sub = m.group(2)
+            if method == "GET" and sub is None:
+                return self._send(200, job.view())
+            if method == "GET" and sub == "/events":
+                return self._events(job)
+            if method == "POST" and sub == "/approve":
+                body = self._body()
+                if body is None:
+                    return
+                if not all(isinstance(body.get(k, False), bool) for k in ("open_pr", "update_task", "confirm_risky", "allow_fork")):
+                    return self._err(400, "bad_request", "open_pr, update_task, confirm_risky and allow_fork must be booleans")
+                mgr.approve(job, body.get("open_pr", False), body.get("update_task", False), body.get("confirm_risky", False),
+                            body.get("allow_fork", False))
+                return self._send(202, {"id": job.id, "status": job.status})
+            if method == "POST" and sub == "/cancel":
+                mgr.cancel(job)
+                return self._send(202, {"id": job.id, "status": job.status})
+            return self._err(405, "method_not_allowed", "method not allowed")
+        except ValidationError as e:
+            code = 409 if e.code in ("bad_state", "risky_files", "diff_too_large", "no_remote") else 429 if e.code == "queue_full" else 400
+            return self._err(code, e.code, e.message)
+
+    def _github_status(self):
+        """Which GitHub account gh uses on this laptop, which others are signed in, and what the active one may do on a repo."""
+        cfg = self.server.cfg
+        cfg.workdir.mkdir(parents=True, exist_ok=True)
+        repo = (parse_qs(urlparse(self.path).query).get("repo") or [""])[0]
+        slug = gitops.parse_github_remote(repo) if repo else None
+        out = {"active": gitops.gh_active_login(cfg.workdir, cfg.home), "accounts": gitops.gh_accounts(cfg.workdir, cfg.home),
+               "repo": slug, "owner": slug.split("/")[0] if slug else None, "permission": None, "can_push": None}
+        if slug:
+            try:
+                perm = gitops.gh(["repo", "view", slug, "--json", "viewerPermission", "-q", ".viewerPermission"],
+                                 cfg.workdir, cfg.home, timeout=30).strip()
+                out["permission"] = perm
+                out["can_push"] = perm in ("ADMIN", "MAINTAIN", "WRITE")
+            except gitops.GitError:
+                pass
+        self._send(200, out)
+
+    def _pair(self):
+        """One-click connect: send the browser back to an ALLOWED web origin with the token in the #fragment.
+        The fragment is never sent over the network or logged; the redirect can only go to an allow-listed origin."""
+        ret = (parse_qs(urlparse(self.path).query).get("return") or [""])[0]
+        u = urlparse(ret)
+        origin = f"{u.scheme}://{u.netloc}"
+        if not u.scheme or not u.netloc or origin not in self.server.cfg.allowed_origins:
+            return self._err(403, "origin_not_allowed", "origin not allowed")
+        self.send_response(302)
+        self.send_header("Location", f"{origin}/#atlas-pair={self.server.token}")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def _health(self):
+        s = self.server
+        ollama = s.manager.ollama.probe()
+        ollama["installed"] = find_ollama() is not None
+        engines = [ollama, {"id": "claude", "available": claude_available()}]
+        body = {"ok": True, "version": __version__, "offline": is_offline(*s.cfg.offline_probe), "engines": engines}
+        if self._auth():
+            body["token_ok"] = True
+        self._send(200, body)
+
+    def _generate(self):
+        """Laptop answers: one local-model generation as SSE. No tools, no files; closing the connection cancels."""
+        body = self._body(MAX_GENERATE_BODY)
+        if body is None:
+            return
+        try:
+            system, prompt, max_tokens = parse_generate(body)
+        except BadRequest as e:
+            return self._err(400, "bad_request", e.message)
+        slots = self.server.slots
+        if not slots.try_enter():
+            return self._err(429, "busy", "The local model is busy. Try again in a moment.")
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Connection", "close")
+            for k, v in self._cors().items():
+                self.send_header(k, v)
+            self.end_headers()
+            self.close_connection = True
+
+            def write(raw: bytes) -> bool:
+                try:
+                    self.wfile.write(raw)
+                    self.wfile.flush()
+                    return True
+                except (BrokenPipeError, ConnectionResetError, OSError):
+                    return False
+
+            def emit(kind: str, data: dict) -> bool:
+                return write(f"event: {kind}\ndata: {json.dumps(data)}\n\n".encode())
+
+            generate(self.server.manager.ollama, system, prompt, max_tokens, emit,
+                     lambda: write(b": keepalive\n\n"))
+        finally:
+            slots.leave()
+
+    def _events(self, job):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
+        for k, v in self._cors().items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.close_connection = True
+        i = 0
+        try:
+            while True:
+                with job.cond:
+                    while i >= len(job.events) and not (job.finished()):
+                        if not job.cond.wait(timeout=15):
+                            break
+                    batch = job.events[i:]
+                    done = job.finished() and i + len(batch) >= len(job.events)
+                if not batch:
+                    if done:
+                        return
+                    self.wfile.write(b": keepalive\n\n")
+                    self.wfile.flush()
+                    continue
+                for idx, kind, data in batch:
+                    self.wfile.write(f"id: {idx}\nevent: {kind}\ndata: {json.dumps(data)}\n\n".encode())
+                i += len(batch)
+                self.wfile.flush()
+                if done and i >= len(job.events):
+                    return
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            return
+
+
+def main() -> int:
+    cfg = Config.from_env()
+    for a in sys.argv[1:]:
+        if a.startswith("--host="):
+            cfg.host = a.split("=", 1)[1]
+        if a.startswith("--port="):
+            cfg.port = int(a.split("=", 1)[1])
+    try:
+        token, tfile = load_or_create_token(cfg.home)
+        srv = FixerServer(cfg, token)
+    except ValueError as e:
+        print(f"refusing to start: {e}", file=sys.stderr)
+        return 2
+    print(f"Atlas Fixer {__version__} listening on http://{cfg.host}:{cfg.port}")
+    print(f"Token file (send its content in X-Atlas-Local-Token): {tfile}")
+    print(f"Allowed origins: {', '.join(cfg.allowed_origins)}")
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    return 0

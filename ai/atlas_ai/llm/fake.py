@@ -1,6 +1,9 @@
 """FakeModel (scripted, deterministic) and ExtractiveModel (fallback)."""
 from __future__ import annotations
 
+import re
+from typing import Iterator
+
 from .base import (ModelError, ModelResult, Passage, estimate_tokens, log_call, log_failure,
                    now_ms)
 
@@ -39,6 +42,16 @@ class FakeModel:
                           estimate_tokens(item), now_ms() - t0, 0.0, "ok")
         log_call(res)
         return res
+
+    def stream(self, prompt: str, *, prompt_version: str,
+               passages: tuple[Passage, ...] = (),
+               deadline: float | None = None) -> Iterator[str | ModelResult]:
+        """The scripted reply in word pieces (like a real token stream), then the ModelResult.
+        Goes through generate(), so a subclass that wraps generate() sees streamed calls too."""
+        res = self.generate(prompt, prompt_version=prompt_version, passages=passages, deadline=deadline)
+        for piece in re.findall(r"\s*\S+", res.text):
+            yield piece
+        yield res
 
 
 class ExtractiveModel:

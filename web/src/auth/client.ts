@@ -24,6 +24,8 @@ export interface AuthClient {
   signInWithPassword(email: string, password: string): Promise<void>;
   /** redirectPath: where the link lands (same site only, default /ask). Never put a secret in it. */
   sendMagicLink(email: string, redirectPath?: string): Promise<void>;
+  /** Signed in: set or change your password, so you can sign in without an email link next time. */
+  setPassword(password: string): Promise<void>;
   signOut(): Promise<void>;
 }
 
@@ -39,6 +41,7 @@ export function createSupabaseAuth(url: string | undefined, anonKey: string | un
       onChange: () => () => {},
       signInWithPassword: fail,
       sendMagicLink: fail,
+      setPassword: fail,
       signOut: async () => {},
     };
   }
@@ -83,6 +86,15 @@ export function createSupabaseAuth(url: string | undefined, anonKey: string | un
         throw toFailure(error);
       }
     },
+    setPassword: async (password) => {
+      const { error } = await sb.auth.updateUser({ password });
+      if (!error) return;
+      const code = (error as { code?: string }).code;
+      if (code === "same_password") throw new AuthFailure("invalid", "That is already your password.");
+      if (code === "weak_password" || error.status === 422)
+        throw new AuthFailure("invalid", "Choose a longer password: at least 8 characters, not a common one.");
+      throw toFailure(error);
+    },
     signOut: async () => {
       await sb.auth.signOut();
     },
@@ -110,6 +122,9 @@ export function createMockAuth(initial: Session | null = null): AuthClient & { c
       set({ email, accessToken: "mock-token" });
     },
     sendMagicLink: async () => {},
+    setPassword: async (password) => {
+      if (password.length < 8) throw new AuthFailure("invalid", "Choose a longer password: at least 8 characters, not a common one.");
+    },
     signOut: async () => set(null),
   };
 }

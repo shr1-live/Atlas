@@ -50,12 +50,8 @@ describe("Ask about any document", () => {
         },
       }),
     });
-    await userEvent.click(await screen.findByRole("button", { name: "Attach a document" }));
-    const panel = screen.getByRole("form", { name: "Attach a document" });
     const text = "Every Friday the platform team freezes deployments at 14:00.\n\nOpen incidents go to the weekend rota.";
-    await userEvent.upload(within(panel).getByLabelText("File"), new File([text], "friday.md", { type: "text/markdown" }));
-    await userEvent.type(within(panel).getByLabelText("Title (optional)"), "Friday");
-    await userEvent.click(within(panel).getByRole("button", { name: "Upload" }));
+    await userEvent.upload(await screen.findByLabelText("Choose a document to attach"), new File([text], "Friday.md", { type: "text/markdown" }));
     await screen.findByText(/Friday is ready/);
     await waitFor(() => expect((screen.getByLabelText("Search in") as HTMLSelectElement).selectedOptions[0].text).toBe("Friday"));
 

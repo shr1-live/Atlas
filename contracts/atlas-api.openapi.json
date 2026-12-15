@@ -1769,6 +1769,202 @@
           }
         ]
       }
+    },
+    "/api/v1/chats": {
+      "get": {
+        "tags": [
+          "chats"
+        ],
+        "operationId": "ListChats",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ChatSummaryDto"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or a token that is expired, has the wrong issuer or audience, or a bad signature (code unauthorized)."
+          },
+          "403": {
+            "description": "Signed in but not allowed: no Atlas account (no_account), disabled account (account_disabled), or the role lacks the action (forbidden)."
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "chats"
+        ],
+        "operationId": "DeleteAllChats",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "description": "No token, or a token that is expired, has the wrong issuer or audience, or a bad signature (code unauthorized)."
+          },
+          "403": {
+            "description": "Signed in but not allowed: no Atlas account (no_account), disabled account (account_disabled), or the role lacks the action (forbidden)."
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/chats/{id}": {
+      "get": {
+        "tags": [
+          "chats"
+        ],
+        "operationId": "GetChat",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or a token that is expired, has the wrong issuer or audience, or a bad signature (code unauthorized)."
+          },
+          "403": {
+            "description": "Signed in but not allowed: no Atlas account (no_account), disabled account (account_disabled), or the role lacks the action (forbidden)."
+          },
+          "422": {
+            "description": "The chat id or a body field is not valid (code validation_error, see details), or there are over 400 items (code too_many_items)."
+          },
+          "404": {
+            "description": "No chat with this id belongs to the caller (code not_found)."
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "chats"
+        ],
+        "operationId": "PutChat",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PutChatBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatSavedDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or a token that is expired, has the wrong issuer or audience, or a bad signature (code unauthorized)."
+          },
+          "403": {
+            "description": "Signed in but not allowed: no Atlas account (no_account), disabled account (account_disabled), or the role lacks the action (forbidden)."
+          },
+          "422": {
+            "description": "The chat id or a body field is not valid (code validation_error, see details), or there are over 400 items (code too_many_items)."
+          },
+          "413": {
+            "description": "items is over 200 KB, or the body is over the request cap (code too_large)."
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "chats"
+        ],
+        "operationId": "DeleteChat",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "description": "No token, or a token that is expired, has the wrong issuer or audience, or a bad signature (code unauthorized)."
+          },
+          "403": {
+            "description": "Signed in but not allowed: no Atlas account (no_account), disabled account (account_disabled), or the role lacks the action (forbidden)."
+          },
+          "422": {
+            "description": "The chat id or a body field is not valid (code validation_error, see details), or there are over 400 items (code too_many_items)."
+          },
+          "404": {
+            "description": "No chat with this id belongs to the caller (code not_found)."
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -3155,6 +3351,118 @@
           }
         },
         "additionalProperties": false
+      },
+      "ChatDocDto": {
+        "required": [
+          "id",
+          "title"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "ChatDto": {
+        "required": [
+          "id",
+          "title",
+          "doc",
+          "items",
+          "updated_at"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "doc": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ChatDocDto"
+              }
+            ]
+          },
+          "items": {
+            "$ref": "#/components/schemas/JsonElement"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ChatSavedDto": {
+        "required": [
+          "id",
+          "updated_at"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ChatSummaryDto": {
+        "required": [
+          "id",
+          "title",
+          "updated_at"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "PutChatBody": {
+        "required": [
+          "title",
+          "doc",
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "doc": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ChatDocDto"
+              }
+            ]
+          },
+          "items": {
+            "$ref": "#/components/schemas/JsonElement"
+          }
+        }
       }
     },
     "securitySchemes": {
@@ -3189,6 +3497,9 @@
     },
     {
       "name": "admin"
+    },
+    {
+      "name": "chats"
     }
   ]
 }

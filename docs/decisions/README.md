@@ -42,7 +42,7 @@ One number series. Written from the decision table in `docs/plan/00-master-plan.
 | [0036](ADR-0036-chat-to-leave.md) | D-046 | Chat to leave | Accepted |
 | [0037](ADR-0037-mcp-tools.md) | D-047 | MCP tools | Accepted |
 | [0038](ADR-0038-mcp-transport.md) | D-048 | MCP transport | Accepted |
-| [0039](ADR-0039-streaming.md) | D-049 | Streaming | Accepted |
+| [0039](ADR-0039-streaming.md) | D-049 | Streaming | Superseded by 0076 |
 | [0040](ADR-0040-model.md) | D-050 | Model | Accepted |
 | [0041](ADR-0041-embeddings.md) | D-051 | Embeddings | Accepted |
 | [0042](ADR-0042-email-notice.md) | D-052 | Email notice | Accepted |
@@ -79,3 +79,5 @@ One number series. Written from the decision table in `docs/plan/00-master-plan.
 | [0073](ADR-0073-estimate-and-cut-order.md) | D-099 | Estimate and cut order | Accepted |
 | [0074](ADR-0074-runtime-versions.md) | D-100 | Runtime versions | Accepted |
 | [0075](ADR-0075-request-access.md) | refines D-096 | Request access (public sign-up stays off) | Proposed (owner to confirm) |
+| [0076](ADR-0076-streaming-answers.md) | supersedes D-049 | Streaming answers, shown as unchecked until verified | Proposed (owner to confirm) |
+| [0077](ADR-0077-chat-history.md) | new | Chat history saved to the account | Proposed (owner to confirm) |

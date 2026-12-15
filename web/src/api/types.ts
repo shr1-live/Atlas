@@ -141,6 +141,31 @@ export interface AskResponse {
   standalone_question?: string;
   sources: Source[];
   timing_ms?: { retrieve: number; generate: number; total: number };
+  /** Who wrote the answer and how fast (AI service; absent on older servers). */
+  generation?: Generation;
+}
+
+export type LlmProviderId = "extractive" | "gemini" | "claude" | "ollama";
+
+export interface Generation {
+  provider: LlmProviderId | string;
+  model: string | null;
+  tokens_out: number;
+  tokens_per_s: number | null;
+  seconds: number;
+}
+
+/** GET /v1/llm/status */
+export interface LlmProvider {
+  id: LlmProviderId;
+  available: boolean;
+  model: string | null;
+  reason: string | null;
+  models?: string[];
+}
+export interface LlmStatus {
+  providers: LlmProvider[];
+  default: string;
 }
 
 export interface DraftWarning {
@@ -378,6 +403,8 @@ export interface CallOptions {
 export interface AskOptions extends CallOptions {
   /** Answer from this one document only (the service returns 404 if the caller cannot read it). */
   documentId?: string;
+  /** Pick the answer writer. Send only when the person chose one (the service answers 409 provider_unavailable otherwise). */
+  provider?: LlmProviderId;
 }
 
 export interface CoreApi {
@@ -413,6 +440,8 @@ export interface CoreApi {
   rejectAccessRequest(id: string, o?: CallOptions): Promise<void>;
   /** Admin setup routes (docs/SETUP-API.md). */
   setup: SetupApi;
+  /** Your saved chats. */
+  chats: ChatsApi;
 }
 
 /** GET /v1/admin/stats (admin only). Counts and timings; never question or answer text. */
@@ -438,11 +467,63 @@ export interface AiStats {
   documents: { total: number; flagged: number };
 }
 
+/** Events from POST /v1/ask/stream (docs/API-CONTRACT.md). The final answer always comes as the resolved AskResponse. */
+export type AskStreamEvent =
+  | { type: "status"; phase: "searching" | "writing" }
+  | { type: "delta"; text: string }
+  | { type: "reset" }
+  | { type: "stats"; tokens: number; tokens_per_s: number | null };
+
+export interface AskStreamOptions extends AskOptions {
+  onEvent: (e: AskStreamEvent) => void;
+}
+
+/** Chat history kept on the server (Core /api/v1/chats): only the owner can read it. */
+export interface ChatSummary {
+  id: string;
+  title: string;
+  updated_at: string;
+}
+export interface StoredChat extends ChatSummary {
+  doc: { id: string; title: string } | null;
+  items: unknown[];
+}
+export interface SaveChatBody {
+  title: string;
+  doc: { id: string; title: string } | null;
+  items: unknown[];
+}
+export interface ChatsApi {
+  list(o?: CallOptions): Promise<ChatSummary[]>;
+  get(id: string, o?: CallOptions): Promise<StoredChat>;
+  save(id: string, body: SaveChatBody, o?: CallOptions): Promise<{ id: string; updated_at: string }>;
+  remove(id: string, o?: CallOptions): Promise<void>;
+  removeAll(o?: CallOptions): Promise<void>;
+}
+
+/** POST /v1/ask/context: retrieval only. The question is answered on the person's own laptop from these passages. */
+export interface AskContextReady {
+  request_id: string;
+  refused: false;
+  system: string;
+  prompt: string;
+  sources: Source[];
+  passages: { n: number; text: string }[];
+  max_chars: number;
+}
+export type AskContext = AskContextReady | (Omit<AskResponse, "answer" | "generator"> & { refused: true; answer: string | null; generator: "llm" | "extractive" | null });
+
 export interface AiApi {
+  /** Retrieval for the laptop model: a refusal shaped like AskResponse, or the prompt and passages to verify against. */
+  askContext(question: string, o?: { documentId?: string; signal?: AbortSignal }): Promise<AskContext>;
   ask(question: string, o?: AskOptions): Promise<AskResponse>;
+  /** Streams the answer as it is written; resolves with the same final AskResponse as ask(). */
+  askStream(question: string, o: AskStreamOptions): Promise<AskResponse>;
   /** key: only to answer a needs_input question; it continues the same round. */
   leaveDraft(text: string, key?: string, o?: CallOptions): Promise<LeaveDraftResult>;
   feedback(requestId: string, helpful: boolean, o?: CallOptions): Promise<void>;
+  /** Which answer writers this server offers. */
+  llmStatus(o?: CallOptions): Promise<LlmStatus>;
   listDocuments(o?: CallOptions): Promise<DocumentRecord[]>;
   uploadDocument(input: DocumentUploadInput, o?: CallOptions): Promise<DocumentUploadResult>;
   deleteDocument(id: string, o?: CallOptions): Promise<void>;
@@ -450,9 +531,100 @@ export interface AiApi {
   adminStats(days: number, o?: CallOptions): Promise<AiStats>;
 }
 
+// ---- Atlas Fixer: a local agent on the person's laptop (not the Atlas servers, not the Atlas login) ----
+
+export type LocalEngine = "ollama" | "claude" | "auto";
+export interface LocalHealth {
+  ok: boolean;
+  version: string;
+  offline: boolean;
+  /** Only present when a token header was sent: true when the agent accepted it. */
+  token_ok?: boolean;
+  engines: { id: "ollama" | "claude"; available: boolean; installed?: boolean; models?: string[]; model?: string | null }[];
+}
+export interface LocalTaskRef {
+  kind: "tasks_md" | "github_issue" | "none";
+  ref: string;
+}
+export interface LocalJobRequest {
+  task: string;
+  repo: string;
+  engine: LocalEngine;
+  base_branch: string | null;
+  task_ref: LocalTaskRef | null;
+  /** The person confirmed they trust this repository (its tests run on this laptop). */
+  trust_repo?: boolean;
+}
+/** What GET /v1/jobs/{id} says (used to finish a job when the event stream is gone). */
+export interface LocalJobInfo {
+  status: string;
+  branch?: string | null;
+  pr_url?: string | null;
+  task_updated?: boolean;
+  summary?: string;
+  error?: { code?: string; message?: string } | null;
+}
+export type LocalStepName = "clone" | "plan" | "edit" | "test" | "review";
+export type LocalJobEvent =
+  | { type: "step"; name: LocalStepName; status: "running" | "done" | "failed" }
+  | { type: "token"; text: string }
+  | { type: "stats"; tokens: number; tokens_per_s: number | null; engine?: string; model?: string | null }
+  | { type: "file"; path: string; action: string }
+  | { type: "test"; command: string; passed: boolean; output_tail: string }
+  | { type: "diff"; patch: string }
+  | { type: "awaiting_approval"; branch: string; files: string[]; risky_files?: string[]; diff_truncated?: boolean }
+  | { type: "approve_failed"; message: string; code?: string }
+  | { type: "done"; branch: string; pr_url: string | null; task_updated: boolean; summary: string }
+  | { type: "error"; code: string; message: string };
+/** Address and token are given for "Test connection" before they are saved; otherwise the saved ones are used. */
+export interface LocalCallOptions extends CallOptions {
+  url?: string;
+  token?: string;
+}
+/** Events of POST /v1/generate on the local agent. */
+export type LocalGenEvent =
+  | { type: "token"; text: string }
+  | { type: "stats"; tokens: number; tokens_per_s: number | null; model: string | null }
+  | { type: "done"; text: string; tokens_out: number; tokens_per_s: number | null; model: string | null; seconds: number }
+  | { type: "error"; code: string; message: string };
+/** POST /v1/ollama/start */
+export interface OllamaStartResult {
+  available: boolean;
+  models: string[];
+  started: boolean;
+  hint: string | null;
+}
+export interface GithubStatus {
+  active: string | null;
+  accounts: string[];
+  repo: string | null;
+  owner: string | null;
+  permission: string | null;
+  can_push: boolean | null;
+}
+export interface LocalAgentApi {
+  health(o?: LocalCallOptions): Promise<LocalHealth>;
+  /** Writes an answer with the laptop model. Resolves when the stream ends (a 429 "busy" or a refused call throws). */
+  generate(body: { system: string; prompt: string; max_tokens: number | null }, onEvent: (e: LocalGenEvent) => void, o?: LocalCallOptions): Promise<void>;
+  /** Starts Ollama on this laptop if it is installed (waits up to about 25 s). */
+  ollamaStart(o?: LocalCallOptions): Promise<OllamaStartResult>;
+  startJob(body: LocalJobRequest, o?: LocalCallOptions): Promise<{ id: string }>;
+  /** Resolves when the stream ends. Unknown events are ignored. */
+  streamEvents(id: string, onEvent: (e: LocalJobEvent) => void, o?: LocalCallOptions): Promise<void>;
+  approve(id: string, body: { open_pr: boolean; update_task: boolean; confirm_risky?: boolean; allow_fork?: boolean }, o?: LocalCallOptions): Promise<void>;
+  /** Which GitHub account the laptop uses, which others are signed in, and what the active one may do on `repo`. */
+  githubStatus(repo: string, o?: LocalCallOptions): Promise<GithubStatus>;
+  /** Make another signed-in GitHub account the active one (never signs in or out). */
+  githubSwitch(login: string, o?: LocalCallOptions): Promise<void>;
+  getJob(id: string, o?: LocalCallOptions): Promise<LocalJobInfo>;
+  cancel(id: string, o?: LocalCallOptions): Promise<void>;
+}
+
 export interface Api {
   core: CoreApi;
   ai: AiApi;
+  /** Atlas Fixer client. Optional so older test doubles keep working. */
+  local?: LocalAgentApi;
   /** Wake both hosts (free tier sleeps). Never throws. */
   wake(): Promise<void>;
 }

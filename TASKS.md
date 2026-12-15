@@ -1,6 +1,6 @@
 # Atlas tasks
 
-Last updated: 2026-12-04 (branch ticket/q-x4: W5-X4 ticked, Core API rate limit, HSTS, CSP, body cap; earlier: ticket/p-docs docs refresh)
+Last updated: 2026-12-14 (UI revamp, streaming, chat history, Code mode, laptop model: section "UI revamp and AI engines")
 Task count: see `python scripts/pipeline/queue.py status` (counted from the checkboxes; recount after every change)
 
 Format: `- [ ] ID [worker] title | needs: IDs | check: command`. Workers: `claude`, `opencode`, `owner`, `any`. Detail for every ticket: `docs/plan/05-delivery-and-qa.md` and `docs/plan/00-master-plan.md` section 6. Tick a ticket only with proof written below it.
@@ -131,3 +131,34 @@ The sheet rows for Week 5 are: discovery and design, implementation I, implement
 - [x] W5C-6 [claude] Hardening: `THIRD-PARTY-NOTICES.md`, `docs/evidence/w5-hardening.md` (test and security checklist with exact counts, performance numbers, known limitations), runbook and handover doc `docs/HANDOVER.md` | check: `python scripts/docs_check.py` | proof (2026-12-14): THIRD-PARTY-NOTICES.md (licences from public listings, no scanner), docs/HANDOVER.md, docs/evidence/w5-hardening.md; `docs_check.py` PASS x3
 - [x] W5C-7 [claude] Review and release: code-reviewer, security-reviewer, qa-engineer on the merged branch; fixes; AI failures logged; CHANGELOG; compare link to `develop01` | proof (2026-12-14): code-reviewer, security-reviewer and qa-engineer run on the merged branch; no critical findings; fixes and the rest listed in docs/evidence/w5-hardening.md "Review"; AI failures logged in docs/AI-DEVELOPMENT.md
 - [ ] W5C-8 [owner] Mentor review of the capstone brief (A-057); set `GEMINI_API_KEY` (UX-6); rollback and restore drills on Render and Supabase (A-087); then run the real-model eval
+
+## UI revamp and AI engines (branches wave/ui-revamp-errors, merged in PR #33 to #35, and wave/laptop-model, 2026-12-11 to 2026-12-14)
+Done in the repo:
+- [x] U-101 [claude] ChatGPT-style app shell: sidebar with New chat, search, rename, delete; Settings dialog; formatted answers; one-step attach | check: `cd web && npx vitest run`
+  - Proof: merged to `develop01` and `main` (PR #35). Web tests at the last run: 347 passed, typecheck and build OK.
+- [x] U-102 [claude] Error tracking with Sentry in web, AI service and Core API (off until a DSN is set; errors only) | check: `src/test/monitoring.test.tsx`
+- [x] U-103 [claude] Streaming answers: `POST /v1/ask/stream` (SSE), grey unchecked text, `reset` on a failed check; ADR-0076 replaces ADR-0039 | check: `cd ai && python -m pytest tests/test_service_ask_stream.py`
+- [x] U-104 [claude] Chat history on the account: `/api/v1/chats`, migration `Chats`, safe client sync, ADR-0077 | check: `cd api && dotnet test` (347 passed, 23 skipped need Postgres)
+  - Proof: owner-only access, 100 chats, 400 items, 200 KB. NOT run: the 2 Postgres tests and the migration on the live database (owner step U-201).
+- [x] U-105 [claude] Claude and Ollama as answer engines; `GET /v1/llm/status`; per-question `provider`; live tokens per second | check: `cd ai && python -m pytest tests -q`
+  - Proof: AI tests 907 passed, 256 skipped (Postgres variants). NOT run: a real Claude or Ollama call.
+- [x] U-106 [claude] Code mode and the local agent "Atlas Fixer" (`fixer/`): clone, edit with Ollama or the claude CLI, run tests, diff, approve, PR; security and code reviews fixed | check: `PYTHONNOUSERSITE=1 python -I -m pytest fixer/tests -q`
+  - Proof: 148 passed, 3 skipped (symlink and POSIX tests). NOT run: real Ollama, real GitHub push, the real `claude` stream output.
+- [x] U-107 [claude] Password set in Settings; CSP pinned to exact hosts; microphone allowed for dictation | check: `src/test/settings.test.tsx`, `src/test/monitoring.test.tsx`
+- [x] U-108 [claude] Laptop model in Documents mode through the local agent (`POST /v1/ask/context`, `/v1/generate`, `/v1/ollama/start`), browser-side verification with fallback | check: `src/test/laptop.test.tsx`, `fixer/tests/test_laptop.py`
+  - Proof: on branch `wave/laptop-model` (143e032), security review: no blockers. NOT yet merged or deployed.
+Open:
+- [ ] U-201 [owner] Run the `Chats` migration on the live database with your own connection string (`dotnet run --project Atlas.Api -- migrate`) | check: prints `migrations applied`
+- [ ] U-202 [owner] Merge `wave/laptop-model` into `develop01`, then `develop01` into `main`; then tag and release notes | needs: U-108 | check: live bundle contains `ask/context`
+- [ ] U-203 [owner] Decide: ADR-0075, 0076, 0077 (Proposed); turn on Supabase "secure password change"; ask IT whether the claude CLI may run unattended on your seat, and for Teams app access | check: owner replies in chat
+- [ ] U-204 [claude] Make the request log, document audit and feedback durable in Postgres; fix the one-query-per-item `list_all`; keep-awake job and backups | check: restart keeps the data
+- [ ] U-205 [claude] Sign-in without email limits: password reset page and a proper set-password flow | check: sign in twice in an hour without a magic link
+- [ ] U-206 [claude] OCR for scanned PDFs and images | check: a scanned PDF becomes answerable
+- [ ] U-207 [claude] Laptop-model follow-ups: do not run `ollama.exe` found in the current folder, cap laptop answer length, ASCII-only digit parity in the browser check, count a fallback as one question in the rate limit | needs: U-108 | check: tests for each
+- [ ] U-208 [owner] First real run of the Fixer with your Ollama, your GitHub login and the real claude tool; report speed and quality | needs: U-202 | check: one PR opened by the Fixer
+- [ ] U-209 [claude] Saved default repository in Settings; read a GitHub issue by number into the task | check: `@atlas` pre-fills the Atlas repo
+- [ ] U-210 [claude] Teams and Slack bot that calls the Fixer's `POST /v1/jobs` | needs: U-203, U-208 | check: a message in Teams starts a job
+- [ ] U-211 [claude] Local sign-in mode so document Q&A works fully offline on the laptop | check: ask a question with the network off
+- [x] U-212 [claude] One-click connect to Atlas Fixer: /pair redirect with token in the fragment, Connect this laptop button, start-with-Windows installer | check: fixer test_server pair test, web pairing.test.ts; owner: run scripts/install-local.ps1 once, click Connect this laptop
+- [x] U-213 [claude] GitHub account choice when a push is refused (status, switch, use my fork), fork flag fix, read-only jobs finish as done with the report, live activity and diff, setup-local.ps1 | check: fixer test_server github test, web codejobs.test.tsx
+- [ ] U-214 [claude] Lite prompt and tools for small local models (1.5B to 3B) so repo tasks finish in minutes and do not invent answers | check: count endpoints with qwen2.5:3b matches Claude's 76

@@ -101,7 +101,7 @@ describe("AI quality page", () => {
       }),
     });
     const alert = await screen.findByRole("alert");
-    await userEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+    await userEvent.click(within(alert).getByRole("button", { name: /try again/i }));
     expect(await screen.findByRole("list", { name: "Summary" })).toBeInTheDocument();
   });
 

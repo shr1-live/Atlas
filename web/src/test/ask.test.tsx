@@ -101,6 +101,19 @@ describe("Ask", () => {
     expect(await screen.findByText("Thanks for the feedback.")).toBeInTheDocument();
   });
 
+  it("copies the answer with its sources, and says so when the clipboard is blocked", async () => {
+    const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("blocked"));
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    renderApp({ api: (b) => ({ ...b, ai: { ...b.ai, ask: async () => ANSWER } }) });
+    await userEvent.type(await screen.findByLabelText("Ask about your documents"), "How many days?");
+    await userEvent.click(screen.getByRole("button", { name: "Ask" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Copy answer" }));
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining("Sources:\n[1] Leave policy 2026"));
+    expect(await screen.findByText("Copied to the clipboard.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Copied" }));
+    expect(await screen.findByText("Could not copy. Select the text instead.")).toBeInTheDocument();
+  });
+
   it("keeps chats in Recent: New chat clears the view and a Recent item reopens it", async () => {
     sessionStorage.clear();
     renderApp({ api: (b) => ({ ...b, ai: { ...b.ai, ask: async () => ANSWER } }) });
@@ -140,26 +153,18 @@ describe("Ask", () => {
         },
       }),
     });
-    await userEvent.click(await screen.findByRole("button", { name: "Attach a document" }));
-    const panel = screen.getByRole("form", { name: "Attach a document" });
-    const dept = within(panel).getByLabelText("Department") as HTMLSelectElement;
-    expect(Array.from(dept.options).map((o) => o.value)).toEqual(["", "engineering"]);
-    expect(within(panel).queryByRole("checkbox")).not.toBeInTheDocument();
-    await userEvent.upload(within(panel).getByLabelText("File"), new File(["Team rules."], "team.txt", { type: "text/plain" }));
-    await userEvent.type(within(panel).getByLabelText("Title (optional)"), "Team rules");
-    await userEvent.click(within(panel).getByRole("button", { name: "Upload" }));
+    await userEvent.upload(await screen.findByLabelText("Choose a document to attach"), new File(["Team rules."], "Team rules.txt", { type: "text/plain" }));
     expect(await screen.findByText(/Team rules is ready\. Questions in this chat now use it\./)).toBeInTheDocument();
     expect(upload.mock.calls[0][0]).toMatchObject({ department: "engineering", title: "Team rules", visibility: "department" });
     expect(screen.getByLabelText("Ask about your documents")).toHaveFocus();
   });
 
-  it("shows an admin every department and the company-wide option", async () => {
-    renderApp({ email: "admin@example.com" });
-    await userEvent.click(await screen.findByRole("button", { name: "Attach a document" }));
-    const panel = screen.getByRole("form", { name: "Attach a document" });
-    expect(within(panel).getByRole("checkbox", { name: "Share with the whole company" })).toBeInTheDocument();
-    const dept = within(panel).getByLabelText("Department") as HTMLSelectElement;
-    expect(Array.from(dept.options).map((o) => o.value)).toEqual(["", "engineering", "people", "legal"]);
+  it("attaches in one step and says why a wrong file type is refused", async () => {
+    const upload = vi.fn();
+    renderApp({ api: (b) => ({ ...b, ai: { ...b.ai, uploadDocument: async (i, o) => (upload(i), b.ai.uploadDocument(i, o)) } }) });
+    await userEvent.upload(await screen.findByLabelText("Choose a document to attach"), new File(["x"], "photo.png", { type: "image/png" }), { applyAccept: false });
+    expect(await screen.findByText("Choose a .txt, .md, .pdf or .docx file.")).toBeInTheDocument();
+    expect(upload).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -170,10 +175,27 @@ describe("Ask", () => {
     [new ApiError({ status: 0, code: "network", message: "Network error" }), "Could not reach Atlas. The server may be waking up; try again in a minute."],
   ])("shows a failed upload in the thread in plain words (%#)", async (err, words) => {
     renderApp({ api: (b) => ({ ...b, ai: { ...b.ai, uploadDocument: async () => Promise.reject(err) } }) });
-    await userEvent.click(await screen.findByRole("button", { name: "Attach a document" }));
-    const panel = screen.getByRole("form", { name: "Attach a document" });
-    await userEvent.upload(within(panel).getByLabelText("File"), new File(["x"], "scan.pdf", { type: "application/pdf" }));
-    await userEvent.click(within(panel).getByRole("button", { name: "Upload" }));
+    await userEvent.upload(await screen.findByLabelText("Choose a document to attach"), new File(["x"], "scan.pdf", { type: "application/pdf" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(words);
+  });
+});
+
+describe("Message actions like ChatGPT", () => {
+  it("regenerates the latest answer in place and lets you edit a question", async () => {
+    const ask = vi.fn();
+    renderApp({ api: (b) => ({ ...b, ai: { ...b.ai, ask: async (q, o) => (ask(q), b.ai.ask(q, o)) } }) });
+    await userEvent.type(await screen.findByLabelText("Ask about your documents"), "Leave days in 2026?");
+    await userEvent.click(screen.getByRole("button", { name: "Ask" }));
+    await screen.findByRole("article", { name: "Atlas answer" });
+
+    await userEvent.click(screen.getByRole("button", { name: "Regenerate" }));
+    await waitFor(() => expect(ask).toHaveBeenCalledTimes(2));
+    expect(ask).toHaveBeenLastCalledWith("Leave days in 2026?");
+    await screen.findByRole("article", { name: "Atlas answer" });
+    expect(screen.getAllByRole("article", { name: "Atlas answer" })).toHaveLength(1);
+    expect(screen.getAllByText("Leave days in 2026?", { selector: ".bubble *, .bubble" }).length).toBe(1);
+
+    await userEvent.click(screen.getByRole("button", { name: "Edit question" }));
+    await waitFor(() => expect(screen.getByLabelText("Ask about your documents")).toHaveValue("Leave days in 2026?"));
   });
 });

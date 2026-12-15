@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { createPortal } from "react-dom";
+import { SettingsDialog } from "./components/Settings";
+import { NetBadge } from "./components/NetBadge";
 import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import type { Api, Me } from "./api";
 import type { AuthClient, Session } from "./auth/client";
 import { ErrorNotice } from "./components/ErrorNotice";
 import { AppContext } from "./context";
 import { ChatProvider, clearChatStorage, useChats } from "./chat";
+import { resetCodeJobs } from "./lib/codeJobs";
 import {
   IconCalendar,
   IconChat,
@@ -14,6 +18,10 @@ import {
   IconDoc,
   IconList,
   IconLog,
+  IconLogout,
+  IconPencil,
+  IconSearch,
+  IconTrash,
   IconMenu,
   IconSettings,
   IconSidebar,
@@ -43,6 +51,7 @@ type ThemeChoice = "system" | "light" | "dark";
 
 /** Sign out and forget the conversations kept for this tab (they can hold personal details). */
 async function signOutAndClear(auth: { signOut: () => Promise<unknown> | void }) {
+  resetCodeJobs();
   clearChatStorage();
   try {
     return await auth.signOut();
@@ -83,7 +92,6 @@ export interface NavItem {
 /** Role-based navigation hides what a role cannot do. The API is still the real guard. */
 export function navFor(me: Me): NavItem[] {
   const items: NavItem[] = [
-    { to: "/ask", label: "Ask", group: "main" },
     { to: "/documents", label: "Documents", group: "main" },
     { to: "/requests", label: "My requests", group: "leave" },
     { to: "/calendar", label: "Team calendar", group: "leave" },
@@ -191,6 +199,37 @@ function Sidebar({ me, narrow, theme, onTheme, onSignOut, onHide, onNewChat, clo
         </li>
       ));
   const admin = group("admin");
+  const [query, setQuery] = useState("");
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<string | undefined>(undefined);
+  // Other parts of the app (the Code composer) can ask for Settings on a given tab.
+  useEffect(() => {
+    const open = (e: Event) => {
+      setSettingsTab(typeof (e as CustomEvent).detail === "string" ? (e as CustomEvent<string>).detail : undefined);
+      setSettingsOpen(true);
+    };
+    window.addEventListener("atlas:open-settings", open);
+    return () => window.removeEventListener("atlas:open-settings", open);
+  }, []);
+  const settingsBtn = useRef<HTMLButtonElement>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
+  const q = query.trim().toLowerCase();
+  const shown = q ? chats.chats.filter((c) => c.title.toLowerCase().includes(q)) : chats.chats;
+
+  function openChat(id: string) {
+    chats.openChat(id);
+    navigate("/ask");
+    if (narrow) onHide();
+  }
+  function saveRename(id: string) {
+    const t = draft.trim();
+    if (t) chats.setTitle(id, t);
+    setEditing(null);
+  }
+  function remove(id: string, title: string) {
+    if (window.confirm(`Delete the chat "${title}"? This cannot be undone.`)) chats.removeChat(id);
+  }
 
   return (
     <>
@@ -209,44 +248,32 @@ function Sidebar({ me, narrow, theme, onTheme, onSignOut, onHide, onNewChat, clo
           {narrow ? <IconClose /> : <IconSidebar />}
         </button>
       </div>
-      <button type="button" className="sb-item" onClick={onNewChat}>
+      <button type="button" className="sb-item sb-new" onClick={onNewChat}>
         <IconCompose />
         <span>New chat</span>
       </button>
 
-      <p className="sb-label" id="recent-label">
-        Recent
-      </p>
-      {chats.chats.length === 0 ? (
-        <p className="sb-empty">Your chats in this tab show here.</p>
-      ) : (
-        <ul className="sb-list sb-recent" aria-labelledby="recent-label">
-          {chats.chats.map((c) => (
-            <li key={c.id}>
-              <button
-                type="button"
-                aria-current={pathname === "/ask" && c.id === chats.currentId ? "true" : undefined}
-                title={c.title}
-                onClick={() => {
-                  chats.openChat(c.id);
-                  navigate("/ask");
-                  if (narrow) onHide();
-                }}
-              >
-                <span>{c.title}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
+      {chats.chats.length > 0 && (
+        <div className="sb-search">
+          <IconSearch size={16} />
+          <label htmlFor="chat-search" className="sr-only">
+            Search chats
+          </label>
+          <input
+            id="chat-search"
+            type="search"
+            placeholder="Search chats"
+            autoComplete="off"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </div>
       )}
 
+      {/* ChatGPT-style: the middle scrolls (pages, then chats); the account row stays at the bottom. */}
+      <div className="sb-scroll">
       <nav aria-label="Main" className="sb-nav">
-        <p className="sb-label" id="nav-main-label">
-          Workspace
-        </p>
-        <ul className="sb-list" aria-labelledby="nav-main-label">
-          {group("main")}
-        </ul>
+        <ul className="sb-list">{group("main")}</ul>
         <p className="sb-label" id="nav-leave-label">
           Leave
         </p>
@@ -265,30 +292,120 @@ function Sidebar({ me, narrow, theme, onTheme, onSignOut, onHide, onNewChat, clo
         )}
       </nav>
 
+      <p className="sb-label" id="recent-label">
+        Recent
+      </p>
+      {chats.chats.length === 0 ? (
+        <p className="sb-empty">Your chats in this tab show here.</p>
+      ) : shown.length === 0 ? (
+        <p className="sb-empty" role="status">
+          No chats match.
+        </p>
+      ) : (
+        <ul className="sb-list sb-recent" aria-labelledby="recent-label">
+          {shown.map((c) => (
+            <li key={c.id} className="sb-chat">
+              {editing === c.id ? (
+                <input
+                  className="sb-rename"
+                  aria-label="Chat name"
+                  value={draft}
+                  maxLength={120}
+                  autoFocus
+                  onChange={(e) => setDraft(e.target.value)}
+                  onBlur={() => saveRename(c.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      saveRename(c.id);
+                    } else if (e.key === "Escape") {
+                      e.preventDefault();
+                      setEditing(null);
+                    }
+                  }}
+                />
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    aria-current={pathname === "/ask" && c.id === chats.currentId ? "true" : undefined}
+                    title={c.title}
+                    onClick={() => openChat(c.id)}
+                  >
+                    <span>{c.title}</span>
+                  </button>
+                  <span className="sb-chat-actions">
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      aria-label={`Rename ${c.title}`}
+                      title="Rename"
+                      onClick={() => {
+                        setDraft(c.title);
+                        setEditing(c.id);
+                      }}
+                    >
+                      <IconPencil size={16} />
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      aria-label={`Delete ${c.title}`}
+                      title="Delete"
+                      onClick={() => remove(c.id, c.title)}
+                    >
+                      <IconTrash size={16} />
+                    </button>
+                  </span>
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      </div>
+
       <div className="sb-bottom">
+        <NetBadge />
         <div className="user">
-          <span className="avatar" aria-hidden="true">
-            {initials(me.display_name)}
-          </span>
-          <span className="user-text">
-            <span className="who">{me.display_name}</span>
-            <span className="role small">{ROLE_LABEL[me.role] ?? me.role}</span>
-          </span>
-        </div>
-        <div className="sb-tools">
-          <label className="theme">
-            <span className="sr-only">Theme</span>
-            <select value={theme} onChange={(e) => onTheme(e.target.value as ThemeChoice)}>
-              <option value="system">System</option>
-              <option value="light">Light</option>
-              <option value="dark">Dark</option>
-            </select>
-          </label>
-          <button type="button" className="btn btn-small" onClick={onSignOut}>
-            Sign out
+          <button
+            type="button"
+            ref={settingsBtn}
+            className="user-btn"
+            aria-label={`${me.display_name}: settings`}
+            title="Settings"
+            aria-haspopup="dialog"
+            onClick={() => setSettingsOpen(true)}
+          >
+            <span className="avatar" aria-hidden="true">
+              {initials(me.display_name)}
+            </span>
+            <span className="user-text">
+              <span className="who">{me.display_name}</span>
+              <span className="role small">{ROLE_LABEL[me.role] ?? me.role}</span>
+            </span>
+          </button>
+          <button type="button" className="icon-btn" aria-label="Sign out" title="Sign out" onClick={onSignOut}>
+            <IconLogout />
           </button>
         </div>
       </div>
+      {settingsOpen &&
+        createPortal(
+          <SettingsDialog
+            me={me}
+            roleLabel={ROLE_LABEL[me.role] ?? me.role}
+            initialTab={settingsTab}
+            theme={theme}
+            onTheme={onTheme}
+            onSignOut={onSignOut}
+            onClose={() => {
+              setSettingsOpen(false);
+              settingsBtn.current?.focus();
+            }}
+          />,
+          document.body,
+        )}
     </>
   );
 }

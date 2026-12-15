@@ -105,6 +105,7 @@ public static class HttpPipeline
                 await ErrorWriter.Write(ctx, 400, "bad_request", "The request could not be read.");
                 return;
             }
+            Sentry.SentrySdk.ConfigureScope(s => s.SetTag("request_id", RequestIds.Resolve(ctx)));   // no-op when Sentry is off
             ctx.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("Atlas.Api.Errors")
                 .LogError(ex, "Unhandled error on {Path} (request {RequestId})", ctx.Request.Path.Value, RequestIds.Resolve(ctx));
             await ErrorWriter.Write(ctx, 500, "internal_error", "Something went wrong. Try again later.");

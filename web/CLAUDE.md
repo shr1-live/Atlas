@@ -12,7 +12,7 @@ Design: `DESIGN.md` in this folder. Tokens live once at the top of `src/styles.c
 ## Hard rules
 - The UI only shows what the API returns. The API enforces every permission; hiding a button is not security. Do not trust a role you stored or typed in the browser.
 - Call the backend only through `src/api/`. Show errors with `ErrorNotice` using the standard error body.
-- Secrets never go in the web app. Only public `VITE_` settings come from env (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_CORE_URL`, `VITE_AI_URL`, `VITE_MOCK`).
+- Secrets never go in the web app. Only public `VITE_` settings come from env (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_CORE_URL`, `VITE_AI_URL`, `VITE_MOCK`, `VITE_SENTRY_DSN`, `VITE_SENTRY_ENVIRONMENT`, `VITE_SENTRY_RELEASE`). Error tracking lives in `src/lib/monitoring.tsx` (off without `VITE_SENTRY_DSN`); report API failures only through `reportError`, never with a body.
 - The session lives in `localStorage` (ADR-0028); never put a token in a URL or a log.
 - Do not use `dangerouslySetInnerHTML` (none today). Render answers and document text as text.
 - Keep the CSP working: no inline scripts or styles, no new external hosts without updating `vercel.json`.

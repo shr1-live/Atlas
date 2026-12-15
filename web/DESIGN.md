@@ -9,7 +9,7 @@ The values live once, as tokens, at the top of `src/styles.css`. Pages use token
 1. Ink on white. Black is the only "brand" colour. Colour is kept for meaning (ready, waiting, refused, error), and the meaning is always also said in words.
 2. Hairlines, not shadows. Cards have a 1 px hairline border. Only things that float (the composer, menus, the phone drawer) get a soft shadow.
 3. Pills for anything you press or type in. Buttons, inputs and chips are fully round. Cards are 12 px. The composer is 28 px.
-4. One reading column. The chat is a centred column of about 768 px. Other pages use up to 1040 px.
+4. One reading column. The chat is a centred column of about 768 px. Other pages use up to 960 px.
 5. Everyone can use it. 44 px targets, a visible blue focus ring, no sideways scrolling at 360, 390, 768, 1280 and 1366 px, light and dark.
 
 ## Colour tokens
@@ -87,9 +87,14 @@ Inter, bundled with the app through `@fontsource/inter` (400, 500, 600). No remo
 
 ## Layout
 
-- App shell: a 260 px left sidebar (brand, New chat, Recent chats of this tab, Workspace, Leave, Admin, then the person, the theme choice and Sign out). It can be hidden on wide screens. At 760 px and below it becomes a drawer opened by the Menu button in a slim top bar; Escape closes it and focus returns to Menu.
-- Chat: an empty chat shows the big question, one line about sources, the composer and three examples. In a conversation, your questions are soft-cloud bubbles on the right; Atlas answers sit on the left with no bubble. The composer is pinned to the bottom: a growing text box, the paperclip (Attach a document) and a round black send button (Stop while Atlas works). A character counter appears from 400 of 500 characters.
-- Attach: a small panel under the composer. File, department (your own; admins see all and can share with the whole company), optional title, Upload. Progress and results appear as lines in the chat.
+- App shell: a 260 px left sidebar. Brand, New chat and Search chats stay at the top (there is no separate Ask link: New chat is the way into the chat, as in ChatGPT); each Recent chat shows Rename and Delete on hover, keyboard focus, when open and always on touch screens; the middle (Documents, Leave, Admin, then Recent chats of this tab) scrolls on its own; the account row stays at the bottom: your avatar, name and role as one button that opens Settings, then a Sign out icon. It can be hidden on wide screens. At 760 px and below it becomes a drawer opened by the Menu button in a slim top bar; Escape closes it and focus returns to Menu.
+- Chat: an empty chat shows the big question, one line about sources, the composer and three examples. In a conversation, your questions are soft-cloud bubbles on the right; Atlas answers sit on the left with no bubble. The composer is pinned to the bottom: a growing text box, then one row with the paperclip (Attach a document), the "Search in" pill (All documents or one document; labelled for screen readers) and a round black send button (Stop while Atlas works). Focus shows as a 1 px blue ring on the composer border (the focus colour), not a wide halo.
+- Answer actions: under each answer, a row of small icon buttons: Copy (answer plus its sources), Yes, helpful, No, not helpful, Read aloud, and Regenerate on the latest answer only (it replaces that answer). Under your question, Copy and Edit (puts the question back in the composer) show on hover, keyboard focus and always on touch screens. A microphone in the composer dictates a question where the browser supports speech.
+- Settings: a dialog (680 px, 16 px radius, the only strong shadow) with sections on the left (General, Notifications, Data and privacy, Account, Usage; tabs on phones). Rows are label plus hint on the left, the control on the right, with hairlines between. Only real settings: theme, word-by-word answers, answer-ready notifications, save chats to your account, delete all chats, account facts, set password, usage and limits. Notes about an answer (for example "Quoted word for word from the source") are one quiet caption line under it, never a box above it. A character counter appears from 400 of 500 characters.
+- Attach: one step, as in ChatGPT. The paperclip opens the file picker (or drop a file on the composer); the file uploads at once to your own department, titled after the file name. Progress and results appear as lines in the chat; a wrong file type shows under the composer. Company-wide sharing and other departments are on the Documents page.
+- Answers: no name or avatar above them. Text is formatted (paragraphs, bullet and numbered lists, short headings, bold, code) from plain text, never from injected HTML. A new answer appears word by word in about 1.5 s with a pulsing dot; sources and actions follow when it is complete. With reduced motion, and for reopened chats, it shows at once.
+- Streaming: while an answer is written, its text appears in `--text-2` (grey) under a quiet "Checking the sources…" line with a spinner, citation marks hidden and no action row. When the checked answer arrives it replaces that block in normal text with sources and actions. Screen readers hear only the phase, not each word.
+- Chat history: Recent lists chats saved to the account as well as this tab's; opening a saved chat loads it. Settings > Data and privacy has the "Save chats to your account" switch; Settings > Account has Set password (two fields, at least 8 characters).
 - Public pages (sign in, request access, accept invite): one centred column of 440 px with the Atlas mark on top.
 
 ## Accessibility checklist
@@ -100,3 +105,14 @@ Inter, bundled with the app through `@fontsource/inter` (400, 500, 600). No remo
 - Status is never colour alone: chips and notices always say the word.
 - No sideways scrolling at 360, 390, 768, 1280 and 1366 px (checked in a browser for sign-in, chat, attach, Documents, My requests and Setup).
 - Motion is reduced when the system asks for it.
+
+## Code mode, model picker and speed line
+
+- Mode switch: a `.seg` pair "Documents | Code" in the composer row (after the text box, so the box stays the first tab stop). The choice is kept per tab (`sessionStorage`).
+- Code job card: steps with a word for each state (never only an icon), live model text in graphite, diff lines tinted with `--success-soft` / `--danger-soft` and always keeping the `+` / `-` characters. The approve panel says in one sentence what each button does.
+- Speed: the live line ("42 tokens/s · qwen2.5 · Laptop") is `aria-hidden` and uses `--text-3`; the finished caption uses `--text-2`. No new colours; spinners stop under `prefers-reduced-motion`.
+- Atlas Fixer: address limited to `http://127.0.0.1:PORT` / `http://localhost:PORT`; the token lives in `sessionStorage` only.
+
+## Model menu: laptop model
+
+The "Laptop model (Ollama)" entry comes from the local agent's health, not the hosted status. A disabled entry names what is missing in plain words (local agent, Ollama not installed, not running, no model). When Ollama is installed but not running, a "Start Ollama" link button sits beside the menu and shows "Starting Ollama…" in a polite status line. Streamed laptop text stays grey until it passes the server's checks in the browser; if it fails, the quoted answer is shown with a quiet note.

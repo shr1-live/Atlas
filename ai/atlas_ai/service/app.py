@@ -7,6 +7,8 @@ caller's own token on three read-only GET routes and nothing else.
 """
 from __future__ import annotations
 
+import asyncio
+import json
 import threading
 import hashlib
 import logging
@@ -15,12 +17,12 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import date
-from typing import Callable
+from typing import AsyncIterator, Callable
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.cors import CORSMiddleware
@@ -28,7 +30,7 @@ from starlette.middleware.cors import CORSMiddleware
 from ..leave import CoreClient, HttpCoreClient, LeaveConfig, LeaveWorkflow, MemoryStore
 from ..leave.rule_model import RuleFormModel
 from ..llm import Model
-from .ask import AskPipeline
+from .ask import AskOutcome, AskPipeline, _provider_of, spends_daily_cap
 from .auth import Authenticator, Caller
 from .chunking import chunk_pages
 from .config import Settings
@@ -39,6 +41,7 @@ from .limits import (DailyCounter, FailureLimiter, InMemoryDailyCounter, InMemor
                      RateLimiter)
 from .logs import AuditLog, FeedbackStore, RequestLog
 from .stats import MemoryStatsLog, StatsLog, kind_of
+from . import monitoring
 from .store import AccessScope, DocRecord, KnowledgeStore, new_record, visible_to
 
 log = logging.getLogger("atlas_ai.service")
@@ -60,6 +63,9 @@ class Services:
     auth: Authenticator
     store: KnowledgeStore
     model: Model | None = None
+    # Every configured provider (id -> model) and the default id. Empty: only `model` (if any) is known.
+    providers: dict[str, Model] = field(default_factory=dict)
+    default_provider: str | None = None
     limiter: RateLimiter = field(default_factory=InMemoryRateLimiter)
     daily: DailyCounter = field(default_factory=InMemoryDailyCounter)
     request_log: RequestLog = field(default_factory=RequestLog)
@@ -76,6 +82,11 @@ class Services:
 
 class _BodyTooLarge(Exception):
     pass
+
+
+def _route_of(scope) -> str:
+    """The route template (for example /v1/documents/{document_id}), never the concrete URL."""
+    return getattr(scope.get("route"), "path", None) or "unmatched"
 
 
 class _Middleware:
@@ -110,6 +121,10 @@ class _Middleware:
                       if k.lower() not in {h.encode() for h in SECURITY_HEADERS}
                       and k.lower() not in (b"x-request-id", b"x-client-request-id")]
                 hs += [(k.encode(), v.encode()) for k, v in SECURITY_HEADERS.items()]
+                if any(k.lower() == b"content-type" and v.startswith(b"text/event-stream")
+                       for k, v in msg.get("headers", [])):
+                    # An answer stream: still never stored, and proxies must not hold it back.
+                    hs = [(k, v) for k, v in hs if k != b"cache-control"] + [(b"cache-control", b"no-cache, no-store")]
                 hs.append((b"x-request-id", rid.encode()))
                 if client_rid:
                     hs.append((b"x-client-request-id", client_rid.encode()))
@@ -145,9 +160,13 @@ class _Middleware:
                 await reply(413, "payload_too_large", "The request body is too large.")
         except Exception as exc:  # no stack trace and no message text leave the service
             log.error("unhandled error type=%s request_id=%s", type(exc).__name__, rid)
+            info["reported"] = True
+            monitoring.capture_exception(exc, request_id=rid, route=_route_of(scope))  # no-op without SENTRY_DSN
             if not info["started"]:
                 await reply(500, "internal_error", "Something went wrong. Try again later.")
         finally:
+            if info["status"] >= 500 and not info.get("reported"):
+                monitoring.capture_server_error(info["status"], request_id=rid, route=_route_of(scope))
             self._log(scope, state, info["status"], rid, t0)
             await self._stats(scope, state, info["status"], rid, t0)
 
@@ -171,7 +190,7 @@ class _Middleware:
 
     def _log(self, scope, state, status, rid, t0):
         extra = state.get("log", {})
-        route = getattr(scope.get("route"), "path", None) or "unmatched"
+        route = _route_of(scope)
         outcome = extra.get("outcome") or ("ok" if 0 < status < 400 else "error")
         self.svc.request_log.write(
             request_id=rid, client_request_id=extra.get("client_request_id"),
@@ -190,6 +209,19 @@ class AskBody(BaseModel):
     question: str = Field(min_length=2, max_length=500)
     # Optional: answer from this one document only. The caller must be able to read it (404 otherwise).
     document_id: str | None = Field(default=None, max_length=64)
+    # Optional: which answer engine to use for this question (extractive, gemini, claude, ollama).
+    # Omitted means the service default. Only an id: it can never name an address.
+    provider: str | None = Field(default=None, max_length=32)
+
+
+class ContextBody(BaseModel):
+    """POST /v1/ask/context: the same question fields as /v1/ask, without a provider (the laptop is the engine)."""
+    question: str = Field(min_length=2, max_length=500)
+    document_id: str | None = Field(default=None, max_length=64)
+
+
+CONTEXT_MAX_CHARS = 4000        # longest laptop answer the browser accepts (about 512 tokens plus margin)
+CONTEXT_GENERATOR = "ollama-local"
 
 
 class LeaveDraftBody(BaseModel):
@@ -226,6 +258,32 @@ class FeedbackBody(BaseModel):
 class PatchBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     action: str = Field(pattern=r"^(flag|clear)$")
+
+
+PROVIDER_IDS = frozenset({"extractive", "gemini", "claude", "ollama"})
+STREAM_CHUNK_WORDS = 4          # words per delta when a finished answer is streamed (not a live model)
+STREAM_CHUNK_PAUSE_S = 0.015    # pause between those deltas
+_WORD_OR_SPACE = re.compile(r"\S+|\s+")
+
+
+def _sse(event: str, data) -> str:
+    """One server-sent event. JSON data is a single line (json.dumps escapes new lines)."""
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False, separators=(',', ':'))}\n\n"
+
+
+def _word_chunks(text: str, words: int = STREAM_CHUNK_WORDS) -> list[str]:
+    """Groups of `words` words with their spacing kept, so the chunks join back to `text` exactly."""
+    out, cur, n = [], "", 0
+    for tok in _WORD_OR_SPACE.findall(text):
+        if not tok.isspace():
+            if n == words:
+                out.append(cur)
+                cur, n = "", 0
+            n += 1
+        cur += tok
+    if cur:
+        out.append(cur)
+    return out
 
 
 NON_ADMIN_UPLOADS_PER_MINUTE = 5
@@ -337,15 +395,35 @@ def create_app(svc: Services) -> FastAPI:
         return {"status": "ok", **info}
 
     # ---------- ask ----------
-    pipeline = AskPipeline(svc.store, s, svc.model, svc.daily)
+    providers = dict(svc.providers)
+    default_id = svc.default_provider
+    if svc.model is not None and default_id is None:
+        default_id = _provider_of(svc.model)
+    if svc.model is not None:
+        providers.setdefault(default_id, svc.model)  # type: ignore[arg-type]
+    default_model = providers.get(default_id) if default_id else None
+    pipeline = AskPipeline(svc.store, s, default_model, svc.daily, provider=default_id)
 
-    @app.post("/v1/ask")
-    def ask(body: AskBody, request: Request, c: Caller = Depends(caller_of)):
-        # Plain def: FastAPI runs it in a worker thread, so a slow model or store cannot stall
-        # the event loop (and /health/live).
+    def choose_provider(requested: str | None) -> tuple[Model | None, str | None]:
+        """(model, provider id) for this request. Unknown id: 422. Known but not set up here: 409."""
+        if requested is None or not requested.strip():
+            return default_model, default_id
+        pid = requested.strip().lower()
+        if pid == "extractive":
+            return None, "extractive"
+        if pid in providers:
+            return providers[pid], pid
+        if pid in PROVIDER_IDS:
+            raise ApiError(409, "provider_unavailable", "That answer engine is not available on this server.")
+        raise ApiError(422, "validation_error", "Unknown provider.")
+
+    def ask_prelude(body: AskBody, c: Caller) -> tuple[str, DocRecord | None, tuple]:
+        """Checks shared by /v1/ask and /v1/ask/stream, all BEFORE any answer work starts, so each
+        failure is a normal JSON error with its status code (never an event inside a stream)."""
         question = body.question.strip()
         if len(question) < 2:
             raise ApiError(422, "validation_error", "The question is too short.")
+        choice = choose_provider(body.provider)
         wait = svc.limiter.hit(f"ask:{c.user_id}", s.ask_per_minute, 60.0)
         if wait is not None:
             raise ApiError(429, "rate_limited", "Too many questions. Try again soon.",
@@ -356,7 +434,9 @@ def create_app(svc: Services) -> FastAPI:
             document = svc.store.get(_doc_id(body.document_id))
             if document is None or not visible_to(document, AccessScope(c.departments, s.org_id)):
                 raise ApiError(404, "not_found", "Document not found.")
-        out = pipeline.run(question, c, document)
+        return question, document, choice
+
+    def log_answer(request: Request, question: str, out: AskOutcome) -> None:
         tried_model = (out.generator == "llm" or out.tokens_in > 0
                        or out.fallback_reason in ("timeout", "model_error", "unverified"))
         request.state.log.update(
@@ -366,7 +446,156 @@ def create_app(svc: Services) -> FastAPI:
             best_similarity=out.best_similarity, question_chars=len(question),
             tokens_in=out.tokens_in, tokens_out=out.tokens_out,
             cited_document_ids=[x["document_id"] for x in out.sources])
+
+    @app.post("/v1/ask")
+    def ask(body: AskBody, request: Request, c: Caller = Depends(caller_of)):
+        # Plain def: FastAPI runs it in a worker thread, so a slow model or store cannot stall
+        # the event loop (and /health/live).
+        question, document, (model, pid) = ask_prelude(body, c)
+        out = pipeline.run(question, c, document, model=model, provider=pid)
+        log_answer(request, question, out)
         return out.body(request.state.request_id)
+
+    @app.post("/v1/ask/context")
+    def ask_context(body: ContextBody, request: Request, c: Caller = Depends(caller_of)):
+        """Laptop answers: the same retrieval and refusal rules as /v1/ask, but no model runs here and
+        no daily unit is taken. The reply is the prompt the user's own agent gives its local model; the
+        browser then checks the answer against `passages`."""
+        question, document, _ = ask_prelude(AskBody(question=body.question, document_id=body.document_id), c)
+        ctx = pipeline.context(question, c, document)
+        rid = request.state.request_id
+        out = ctx.get("outcome")
+        if ctx["refused"]:
+            log_answer(request, question, out)
+            request.state.log["generator"] = CONTEXT_GENERATOR
+            return {"request_id": rid, "refused": True, "reason": out.reason, "answer": None,
+                    "sources": [], "generator": None, "cited": 0, "fallback_reason": None}
+        request.state.log.update(
+            outcome="answered", generator=CONTEXT_GENERATOR, hits=ctx["hits"], best_similarity=ctx["best"],
+            question_chars=len(question), cited_document_ids=sorted({x["document_id"] for x in ctx["sources"]}))
+        return {"request_id": rid, "refused": False, "system": ctx["system"], "prompt": ctx["prompt"],
+                "sources": ctx["sources"], "passages": ctx["passages"], "max_chars": CONTEXT_MAX_CHARS}
+
+    @app.post("/v1/ask/stream")
+    async def ask_stream(body: AskBody, request: Request, c: Caller = Depends(caller_of)):
+        """The same answer as /v1/ask as server-sent events (docs/API-CONTRACT.md): status, delta,
+        reset, then done with the full /v1/ask body; error for a failure after the stream started.
+        Auth, validation, the rate limit and the document check run first (JSON errors)."""
+        question, document, choice = await run_in_threadpool(ask_prelude, body, c)   # the store may block
+        rid = request.state.request_id
+        return StreamingResponse(_ask_events(request, question, document, c, rid, choice),
+                                 media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+    async def _ask_events(request: Request, question: str, document: DocRecord | None, c: Caller,
+                          rid: str, choice: tuple) -> AsyncIterator[str]:
+        loop = asyncio.get_running_loop()
+        queue: asyncio.Queue = asyncio.Queue()
+        cancel = threading.Event()
+
+        def work() -> None:
+            # The pipeline is blocking (store, model), so it runs in a worker thread and hands each
+            # event to the event loop. It checks `cancel` between steps and model pieces.
+            try:
+                for ev in pipeline.events(question, c, document, stream=True, cancel=cancel,
+                                         model=choice[0], provider=choice[1]):
+                    loop.call_soon_threadsafe(queue.put_nowait, ev)
+                    if cancel.is_set():
+                        break
+            except BaseException as exc:  # noqa: BLE001 reported as an error event below
+                loop.call_soon_threadsafe(queue.put_nowait, exc)
+            finally:
+                loop.call_soon_threadsafe(queue.put_nowait, None)
+
+        worker = loop.run_in_executor(None, work)
+        streamed = ""          # text sent since the last reset
+        finished = False
+        try:
+            while True:
+                ev = await queue.get()
+                if ev is None:
+                    break
+                if isinstance(ev, BaseException):
+                    log.error("ask stream error type=%s request_id=%s", type(ev).__name__, rid)
+                    monitoring.capture_exception(ev, request_id=rid, route="/v1/ask/stream")
+                    request.state.log.update(outcome="error", error_code="internal_error")
+                    yield _sse("error", {"status": 500, "code": "internal_error",
+                                         "message": "Something went wrong. Try again later.",
+                                         "request_id": rid})
+                    finished = True
+                    break
+                if ev.kind == "status":
+                    yield _sse("status", ev.data)
+                elif ev.kind == "stats":
+                    yield _sse("stats", ev.data)
+                elif ev.kind == "delta":
+                    streamed += ev.data
+                    yield _sse("delta", {"text": ev.data})
+                elif ev.kind == "reset":
+                    streamed = ""
+                    yield _sse("reset", {})
+                elif ev.kind == "done":
+                    out: AskOutcome = ev.data
+                    answer = out.answer or ""
+                    if out.refused or not answer:
+                        if streamed:
+                            yield _sse("reset", {})
+                    elif streamed.strip() != answer.strip():
+                        # Not streamed by a model (extractive, fallback or a one-piece model): send
+                        # the final text in small word groups so the reader sees it being written.
+                        if streamed:
+                            yield _sse("reset", {})
+                        for i, chunk in enumerate(_word_chunks(answer)):
+                            if i:
+                                await asyncio.sleep(STREAM_CHUNK_PAUSE_S)
+                            if await request.is_disconnected():
+                                cancel.set()
+                                request.state.log["outcome"] = "cancelled"
+                                return
+                            yield _sse("delta", {"text": chunk})
+                    log_answer(request, question, out)
+                    yield _sse("done", out.body(rid))
+                    finished = True
+            if not finished and not cancel.is_set():
+                # The pipeline ended without an answer (should not happen): say so, do not hang.
+                request.state.log.update(outcome="error", error_code="internal_error")
+                yield _sse("error", {"status": 500, "code": "internal_error",
+                                     "message": "Something went wrong. Try again later.", "request_id": rid})
+        finally:
+            if not finished:
+                cancel.set()   # the client went away: the worker stops at its next step
+                request.state.log.setdefault("outcome", "cancelled")
+            del worker   # not awaited: it ends on its own at its next step
+
+    @app.get("/v1/llm/status")
+    def llm_status(c: Caller = Depends(caller_of)):
+        """Which answer engines this server can use now. No keys, no addresses. Ollama is probed
+        (GET /api/tags, 1 s) so the page can show "not running" instead of a failed answer."""
+        wait = svc.limiter.hit(f"llm_status:{c.user_id}", 60, 60.0)
+        if wait is not None:
+            raise ApiError(429, "rate_limited", "Too many requests. Try again soon.",
+                           headers={"Retry-After": str(int(wait) + 1)})
+        out: list[dict] = [{"id": "extractive", "available": True, "model": None, "reason": None}]
+        for pid in ("gemini", "claude", "ollama"):
+            m = providers.get(pid)
+            if m is None:
+                out.append({"id": pid, "available": False, "model": None, "reason": "not_configured"})
+                continue
+            entry = {"id": pid, "available": True, "model": getattr(m, "name", None) or None, "reason": None}
+            if pid == "ollama":
+                try:
+                    names = m.probe(1.0)  # type: ignore[attr-defined]
+                    # only the configured model, and only when installed: no list of what else is on the machine
+                    mine = [n for n in names if n == m.name or n == f"{m.name}:latest"]
+                    entry["models"] = mine[:1]
+                    if not mine:
+                        entry.update(available=False, reason="model_not_installed")
+                except Exception:   # noqa: BLE001 any probe failure means "not running"
+                    entry.update(available=False, reason="not_running", models=[])
+            elif getattr(m, "circuit_open", False):
+                entry.update(available=False, reason="temporarily_failing")
+            out.append(entry)
+        return {"providers": out, "default": default_id or "extractive"}
 
     # ---------- leave draft (a proposal only; nothing is saved, approved or rejected) ----------
     leave_store = _BoundedStore()
@@ -382,8 +611,8 @@ def create_app(svc: Services) -> FastAPI:
         if core_factory is None:
             raise ApiError(503, "core_not_configured", "The leave draft is not available here.")
         token = (request.headers.get("authorization") or "")[7:].strip()
-        model = svc.model if svc.model is not None and svc.daily.try_take(
-            f"leave_draft:{c.user_id}", s.daily_model_answers) else RuleFormModel()
+        model = svc.model if svc.model is not None and (not spends_daily_cap(svc.model) or svc.daily.try_take(
+            f"leave_draft:{c.user_id}", s.daily_model_answers)) else RuleFormModel()
         request.state.log.update(used_model=model is svc.model and svc.model is not None,
                                  model_calls=1 if model is svc.model and svc.model is not None else 0)
         key = body.key or uuid.uuid4().hex
@@ -571,7 +800,8 @@ def create_app(svc: Services) -> FastAPI:
     @app.post("/v1/feedback", status_code=204)
     def feedback(body: FeedbackBody, c: Caller = Depends(caller_of)):
         limited(c, "feedback", s.feedback_per_minute)
-        if svc.request_log.find(body.request_id, c.user_id, "/v1/ask") is None:
+        if all(svc.request_log.find(body.request_id, c.user_id, r) is None
+               for r in ("/v1/ask", "/v1/ask/stream", "/v1/ask/context")):
             raise ApiError(404, "not_found", "Request not found.")
         svc.feedback.put(c.user_id, body.request_id, body.helpful)
         return Response(status_code=204)

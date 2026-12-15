@@ -1,0 +1,127 @@
+/**
+ * Settings for Atlas Fixer, the local agent on this laptop. It is not the Atlas login and not an Atlas server:
+ * the address may only be this computer (127.0.0.1 or localhost), and the token stays in this tab (sessionStorage).
+ * The token is never put in localStorage, never logged, and never sent to the Atlas servers.
+ */
+
+const URL_KEY = "atlas.local.url";
+const TOKEN_KEY = "atlas.local.token";
+const MODE_KEY = "atlas.mode";
+
+export const LOCAL_DEFAULT_URL = "http://127.0.0.1:8787";
+
+/** The only port allowed: the page's security policy (CSP) only lets it talk to 127.0.0.1:8787 and localhost:8787. */
+export const LOCAL_PORT = "8787";
+
+/** Only http://127.0.0.1:8787 or http://localhost:8787. Returns the clean origin, or null for anything else. */
+export function normalizeLocalUrl(input: string): string | null {
+  const raw = input.trim();
+  if (!raw || /\s/.test(raw)) return null;
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== "http:") return null;
+  if (u.hostname !== "127.0.0.1" && u.hostname !== "localhost") return null;
+  if (u.port !== LOCAL_PORT) return null;
+  if (u.username || u.password || u.search || u.hash) return null;
+  if (u.pathname !== "/" && u.pathname !== "") return null;
+  return `http://${u.hostname}:${LOCAL_PORT}`;
+}
+
+function get(store: () => Storage, key: string): string | null {
+  try {
+    return store().getItem(key);
+  } catch {
+    return null; // storage can be blocked
+  }
+}
+function put(store: () => Storage, key: string, value: string | null) {
+  try {
+    if (value === null || value === "") store().removeItem(key);
+    else store().setItem(key, value);
+  } catch {
+    /* storage can be blocked */
+  }
+}
+
+export interface LocalConfig {
+  url: string;
+  token: string;
+}
+
+export function readLocalConfig(): LocalConfig | null {
+  const url = normalizeLocalUrl(get(() => localStorage, URL_KEY) ?? "");
+  const token = get(() => sessionStorage, TOKEN_KEY) ?? "";
+  return url && token ? { url, token } : null;
+}
+export const savedLocalUrl = () => normalizeLocalUrl(get(() => localStorage, URL_KEY) ?? "") ?? "";
+export const savedLocalToken = () => get(() => sessionStorage, TOKEN_KEY) ?? "";
+
+export function saveLocalConfig(url: string, token: string) {
+  put(() => localStorage, URL_KEY, url); // the address is not a secret
+  put(() => sessionStorage, TOKEN_KEY, token);
+  window.dispatchEvent(new Event("atlas:local-config"));
+}
+export function clearLocalConfig() {
+  put(() => localStorage, URL_KEY, null);
+  put(() => sessionStorage, TOKEN_KEY, null);
+  window.dispatchEvent(new Event("atlas:local-config"));
+}
+
+export type Mode = "documents" | "code";
+export const readMode = (): Mode => (get(() => sessionStorage, MODE_KEY) === "code" ? "code" : "documents");
+export const saveMode = (m: Mode) => put(() => sessionStorage, MODE_KEY, m === "code" ? "code" : null);
+
+/** Ask the app to open Settings on the Local agent tab (Settings is a dialog owned by the app shell). */
+export const openLocalSettings = () => window.dispatchEvent(new CustomEvent("atlas:open-settings", { detail: "local" }));
+
+/** A github.com repository page address. Returns the clean address, or null. */
+export function normalizeRepo(input: string): string | null {
+  const m = /^https:\/\/github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/.exec(input.trim());
+  return m ? `https://github.com/${m[1]}/${m[2]}` : null;
+}
+
+/** Only https links from outside are shown as links. */
+export const isHttps = (u: string | null | undefined): u is string => {
+  if (!u) return false;
+  try {
+    return new URL(u).protocol === "https:";
+  } catch {
+    return false;
+  }
+};
+
+/** The answer writer chosen in the Model menu, kept for this tab only ("" is Auto). */
+const PROVIDER_KEY = "atlas.provider";
+const PROVIDERS = ["extractive", "gemini", "claude", "ollama", "laptop"];
+export const readProvider = (): string => {
+  const v = get(() => sessionStorage, PROVIDER_KEY) ?? "";
+  return PROVIDERS.includes(v) ? v : "";
+};
+export const saveProvider = (p: string) => put(() => sessionStorage, PROVIDER_KEY, p);
+
+/** The link that makes Atlas Fixer send this browser back here with its token (one click, no copy and paste). */
+export const pairUrl = (base = LOCAL_DEFAULT_URL, here = window.location.origin) =>
+  `${base}/pair?return=${encodeURIComponent(here)}`;
+
+/**
+ * Called once at start. If the address ends in #atlas-pair=<token> (Atlas Fixer put it there), save it as the
+ * connection to the default local address and remove it from the address bar. Anything else is left alone,
+ * because the sign-in link also uses the #fragment. Returns true when a token was picked up.
+ */
+export function pickUpPairing(): boolean {
+  let value: string | null = null;
+  try {
+    value = new URLSearchParams(window.location.hash.replace(/^#/, "")).get("atlas-pair");
+  } catch {
+    return false;
+  }
+  if (value === null) return false;
+  window.history.replaceState(null, "", window.location.pathname + window.location.search);
+  if (!/^[A-Za-z0-9_-]{20,128}$/.test(value)) return false;
+  saveLocalConfig(LOCAL_DEFAULT_URL, value);
+  return true;
+}

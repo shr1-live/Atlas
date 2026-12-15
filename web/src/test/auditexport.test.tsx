@@ -30,7 +30,7 @@ describe("Audit log CSV export (A-097)", () => {
     await screen.findByRole("list", { name: "Audit entries" });
     await userEvent.click(screen.getByRole("button", { name: "Export CSV" }));
     expect(await screen.findByText("The CSV file was downloaded.")).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent("downloaded");
+    expect(screen.getByText("The CSV file was downloaded.")).toHaveAttribute("role", "status");
     expect(create).toHaveBeenCalledTimes(1);
     const blob = create.mock.calls[0][0] as Blob;
     expect(await readBlob(blob)).toMatch(/^time_utc,actor,action,object_type,object_id,request_id\r\n/);
@@ -64,7 +64,7 @@ describe("Audit log CSV export (A-097)", () => {
     });
     await screen.findByRole("list", { name: "Audit entries" });
     await userEvent.click(screen.getByRole("button", { name: "Export CSV" }));
-    expect(await screen.findByRole("status")).toHaveTextContent("newest 10,000");
+    expect(await screen.findByText(/newest 10,000/)).toHaveAttribute("role", "status");
   });
 
   it("shows a clear error and downloads nothing when the export fails", async () => {

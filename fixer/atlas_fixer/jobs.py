@@ -1,0 +1,524 @@
+from __future__ import annotations
+
+import collections
+import os
+import queue
+import re
+import shutil
+import stat
+import threading
+import time
+import uuid
+from pathlib import Path
+
+from . import gitops
+from .config import Config
+from .engines import (Budget, BudgetExceeded, ClaudeEngine, EngineCtx, EngineUnavailable, OllamaEngine, claude_available)
+from .procs import Cancelled, run_repo_tests
+from .security import (ValidationError, add_live_secret, assert_pushable, cap, is_risky_path, make_branch, redact, safe_path,
+                       validate_branch_name, validate_repo)
+from .tools import Toolbox
+
+MAX_EVENTS = 5000
+ENGINES = ("ollama", "claude", "auto")
+TASK_KINDS = ("tasks_md", "github_issue", "none")
+
+
+def rm_tree(p: Path) -> None:
+    def onerr(fn, path, exc):
+        try:
+            os.chmod(path, stat.S_IWRITE)
+            fn(path)
+        except OSError:
+            pass
+    shutil.rmtree(p, onerror=onerr)
+
+
+WORKDIR_MARKER = ".atlas-fixer-workdir"
+JOB_MARKER = ".atlas-fixer-job"
+_JOB_DIR = re.compile(r"^[0-9a-f]{12}$")
+
+
+def purge_stale(workdir: Path) -> None:
+    """Delete leftover job folders (name = 12 hex chars AND a marker file). Refuses a non-empty folder this program did not create."""
+    marker = workdir / WORKDIR_MARKER
+    if workdir.exists():
+        if not workdir.is_dir():
+            raise ValueError("FIXER_WORKDIR is not a folder")
+        entries = list(workdir.iterdir())
+        if entries and not marker.exists():
+            raise ValueError("FIXER_WORKDIR is not empty and was not created by Atlas Fixer; choose an empty or new folder")
+        for child in entries:
+            if child.is_dir() and not child.is_symlink() and _JOB_DIR.match(child.name) and (child / JOB_MARKER).is_file():
+                rm_tree(child)
+    workdir.mkdir(parents=True, exist_ok=True)
+    marker.touch()
+
+
+def _scrub(v):
+    if isinstance(v, str):
+        return redact(v)
+    if isinstance(v, dict):
+        return {k: _scrub(x) for k, x in v.items()}
+    if isinstance(v, list):
+        return [_scrub(x) for x in v]
+    return v
+
+
+PATCH_CAP = 400_000
+# A task that says it must not change files only wants an answer (a report): that answer is the result, not a failure.
+_READ_ONLY_TASK = re.compile(r"(?i)\b(do not|don't|dont|without)\s+(change|changing|modify|modifying|edit|editing|touch|write|writing)\b|\bread[- ]only\b|\bno changes\b")
+MAX_FILES = 200
+TAIL_TOKENS = 200
+_CAPS = {"text": 2000, "patch": PATCH_CAP, "output_tail": 4000, "message": 1000, "summary": 20000, "command": 300, "path": 300}
+
+
+class Job:
+    def __init__(self, spec: dict, source: tuple[str, object], cfg: Config):
+        self.id = uuid.uuid4().hex[:12]
+        self.spec = spec
+        self.source = source
+        self.cfg = cfg
+        self.cond = threading.Condition()
+        self.lock = threading.RLock()   # approve / cancel check-and-set
+        self._status = "queued"
+        self.created = time.time()
+        self.events: list[tuple[int, str, dict]] = []
+        self._tail: collections.deque = collections.deque(maxlen=TAIL_TOKENS)
+        self.cancel_flag = threading.Event()
+        self.proc = None
+        self.dir = cfg.workdir / self.id
+        self.repo_dir = self.dir / "repo"
+        self.home = self.dir / "home"
+        self.branch = make_branch(spec["task"], self.id)
+        self.files: list[str] = []
+        self.test_result: dict | None = None
+        self.engine_used = ""
+        self.summary = ""
+        self.base_branch: str | None = spec.get("base_branch")
+        self.result: dict | None = None
+        self.files_overflow = False
+        self.live_diff = None      # set by the manager: called after a file is written, to show the change while the job runs
+        self.risky_files: list[str] = []
+        self.diff_truncated = False
+        self.slug: str | None = None
+        self.committed = False
+        self.task_updated = False
+        self.pr_url: str | None = None
+
+    @property
+    def status(self) -> str:
+        return self._status
+
+    @status.setter
+    def status(self, v: str) -> None:
+        with self.cond:
+            self._status = v
+            self.cond.notify_all()   # SSE streams notice a finished job at once
+
+    # ---- events
+    def emit(self, kind: str, data: dict) -> None:
+        data = _scrub({k: (cap(v, _CAPS.get(k, 2000)) if isinstance(v, str) else v) for k, v in data.items()})
+        with self.cond:
+            if kind == "token" and len(self.events) >= MAX_EVENTS:
+                self._tail.append((kind, data))   # keep only the newest tokens; they are replayed before the next other event
+                return
+            while self._tail:
+                k, d = self._tail.popleft()
+                self.events.append((len(self.events), k, d))
+            self.events.append((len(self.events), kind, data))
+            self.cond.notify_all()
+        if kind == "file" and data.get("action") != "read" and self.live_diff is not None:
+            try:
+                self.live_diff()
+            except Exception:
+                pass   # a live preview must never break the job
+
+    def step(self, name: str, status: str) -> None:
+        self.emit("step", {"name": name, "status": status})
+
+    def is_cancelled(self) -> bool:
+        return self.cancel_flag.is_set()
+
+    def finished(self) -> bool:
+        return self.status in ("done", "error", "cancelled")
+
+    def view(self) -> dict:
+        return {"id": self.id, "status": self.status, "engine": self.engine_used or self.spec["engine"], "branch": self.branch,
+                "files": self.files, "tests_passed": (self.test_result or {}).get("passed"), "result": self.result,
+                "risky_files": self.risky_files, "diff_truncated": self.diff_truncated}
+
+    def cleanup(self) -> None:
+        rm_tree(self.dir) if self.dir.exists() else None
+
+
+class JobManager:
+    def __init__(self, cfg: Config, secret: str | None = None):
+        self.cfg = cfg
+        add_live_secret(secret)
+        self.jobs: dict[str, Job] = {}
+        self.q: queue.Queue[Job] = queue.Queue()
+        self.lock = threading.Lock()
+        purge_stale(cfg.workdir)
+        self.ollama = OllamaEngine(cfg.ollama_url, cfg.ollama_model, cfg.num_ctx)
+        self.claude = ClaudeEngine()
+        for _ in range(cfg.max_concurrent):
+            threading.Thread(target=self._worker, daemon=True).start()
+
+    # ---- submit
+    def validate_spec(self, body: dict) -> dict:
+        task = body.get("task")
+        if not isinstance(task, str) or not task.strip() or len(task) > 4000:
+            raise ValidationError("bad_task", "task must be 1-4000 characters")
+        engine = body.get("engine", "auto")
+        if engine not in ENGINES:
+            raise ValidationError("bad_engine", "engine must be ollama, claude or auto")
+        base = body.get("base_branch")
+        if base is not None:
+            validate_branch_name(base)
+        ref = body.get("task_ref")
+        if ref is not None:
+            if not isinstance(ref, dict) or ref.get("kind") not in TASK_KINDS or not isinstance(ref.get("ref", ""), str) or len(ref.get("ref", "")) > 200:
+                raise ValidationError("bad_task_ref", "task_ref must be {kind: tasks_md|github_issue|none, ref: string}")
+            if ref["kind"] == "github_issue" and not re.search(r"(\d+)/?$", ref.get("ref", "")):
+                raise ValidationError("bad_task_ref", "github_issue ref must be an issue number or URL")
+        return {"task": task.strip(), "engine": engine, "base_branch": base, "task_ref": ref}
+
+    def submit(self, body: dict) -> Job:
+        spec = self.validate_spec(body)
+        source = validate_repo(body.get("repo"), self.cfg.local_roots)
+        trust = body.get("trust_repo", False)
+        if not isinstance(trust, bool):
+            raise ValidationError("bad_request", "trust_repo must be a boolean")
+        kind, src = source
+        owner = str(src).split("/")[0].lower() if kind == "github" else None
+        if not trust and not (owner and owner in self.cfg.trusted_owners):
+            raise ValidationError("repo_not_trusted", "Atlas Fixer runs the repository's own tests, which executes its code as you. "
+                                  "Confirm you trust this repository (trust_repo) or list its owner in FIXER_TRUSTED_OWNERS.")
+        with self.lock:
+            self._purge_old()
+            if self.q.qsize() >= self.cfg.max_queue:
+                raise ValidationError("queue_full", "too many queued jobs")
+            job = Job(spec, source, self.cfg)
+            job.live_diff = lambda j=job: self._emit_live_diff(j)
+            self.jobs[job.id] = job
+            self.q.put(job)
+        return job
+
+    def _purge_old(self) -> None:
+        now = time.time()
+        for j in list(self.jobs.values()):
+            if j.status == "awaiting_approval" and now - j.created > 2 * 3600:
+                j.cancel_flag.set()
+                j.status = "cancelled"
+                j.cleanup()
+            if j.finished() and now - j.created > 6 * 3600:
+                self.jobs.pop(j.id, None)
+
+    def get(self, jid: str) -> Job | None:
+        return self.jobs.get(jid)
+
+    def cancel(self, job: Job) -> None:
+        with job.lock:
+            if job.finished():
+                return
+            job.cancel_flag.set()
+            if job.proc is not None:
+                from .procs import kill_tree
+                kill_tree(job.proc)
+            if job.status in ("queued", "awaiting_approval"):
+                job.emit("error", {"code": "cancelled", "message": "cancelled"})
+                job.status = "cancelled"
+                job.cleanup()
+
+    # ---- worker
+    def _worker(self) -> None:
+        while True:
+            job = self.q.get()
+            if job.status != "queued":
+                continue
+            try:
+                self._run(job)
+            except Cancelled:
+                self._fail(job, "cancelled", "cancelled")
+            except Exception as e:  # never leak raw exceptions
+                self._fail(job, "internal_error", f"{type(e).__name__}")
+
+    def _fail(self, job: Job, code: str, msg: str) -> None:
+        job.cleanup()
+        job.emit("error", {"code": code, "message": msg})
+        job.status = "cancelled" if code == "cancelled" else "error"
+
+    def _pick_engines(self, choice: str) -> list:
+        if choice == "ollama":
+            return [self.ollama]
+        if choice == "claude":
+            return [self.claude]
+        # Auto: Claude first (fast and reliable on code), the laptop model only if Claude is unavailable or did not pass.
+        return [self.claude, self.ollama]
+
+    def _sanitize(self, job: Job) -> None:
+        """The engine or the tests may have planted hooks or edited .git/config: undo that before any later git command."""
+        gitops.sanitize_git_dir(job.repo_dir, job.home)
+
+    def _run(self, job: Job) -> None:
+        job.status = "running"
+        cfg = self.cfg
+        job.dir.mkdir(parents=True, exist_ok=True)
+        (job.dir / JOB_MARKER).touch()
+        # clone
+        job.step("clone", "running")
+        kind, src = job.source
+        source = f"https://github.com/{src}.git" if kind == "github" else str(src)
+        try:
+            gitops.clone(source, job.repo_dir, job.home, job.base_branch, job.is_cancelled)
+            gitops.snapshot_git_config(job.repo_dir, job.home)
+            gitops.git(["checkout", "-b", job.branch], job.repo_dir, job.home)
+        except gitops.GitError as e:
+            job.step("clone", "failed")
+            return self._fail(job, e.code, e.message)
+        job.step("clone", "done")
+        # plan
+        job.step("plan", "running")
+        probe = Toolbox(job.repo_dir, lambda k, d: None, lambda: {})
+        tree = probe.list_tree(".", 3)
+        job.step("plan", "done")
+        # edit + test loop. The step budget is per attempt per engine; the wall clock is shared.
+        toolbox = Toolbox(job.repo_dir, job.emit, lambda: self._tests(job))
+        deadline = time.monotonic() + cfg.max_job_seconds
+        engines = self._pick_engines(job.spec["engine"])
+        feedback, fails, ok = None, 0, False
+        budget_hit = ""
+        report_only = False
+        job.step("edit", "running")
+        queue_engines = list(engines)
+        while queue_engines and not ok and time.monotonic() < deadline:
+            eng = queue_engines[0]
+            attempts = 2 if (eng.id == "ollama" or job.spec["engine"] != "auto") else 1
+            engine_ok = False
+            for _ in range(attempts):
+                if time.monotonic() >= deadline:
+                    break
+                budget = Budget(cfg.max_steps, deadline)
+                ctx = EngineCtx(job.repo_dir, job.spec["task"], tree, job.emit, toolbox, budget, job.is_cancelled, feedback,
+                                set_proc=lambda p: setattr(job, "proc", p))
+                try:
+                    job.engine_used = eng.id
+                    job.summary = eng.run(ctx) or job.summary
+                except EngineUnavailable as e:
+                    self._sanitize(job)
+                    if job.spec["engine"] != "auto" or len(queue_engines) == 1:
+                        job.step("edit", "failed")
+                        return self._fail(job, "engine_unavailable", str(e))
+                    break
+                except BudgetExceeded as e:
+                    budget_hit = str(e)   # keep whatever was changed: it still goes to the tests and the review
+                finally:
+                    job.proc = None
+                self._sanitize(job)
+                engine_ok = True
+                job.files = self._changed_files(job)
+                if not job.files and job.summary.strip() and _READ_ONLY_TASK.search(job.spec["task"]):
+                    report_only = True      # the task asked for no changes: the engine's answer IS the result
+                    break
+                if not job.files:
+                    feedback = "No files were changed yet. Make the change with write_file."
+                    fails += 1
+                    continue
+                job.step("test", "running")
+                res = self._tests(job, announce=True)
+                self._sanitize(job)
+                job.step("test", "done" if res["passed"] else "failed")
+                if res["passed"]:
+                    ok = True
+                    break
+                feedback = res["output_tail"]
+                fails += 1
+            if ok or report_only:
+                break
+            queue_engines.pop(0)
+            if queue_engines:
+                job.emit("token", {"text": f"\n[atlas-fixer] {eng.id} did not pass; switching to {queue_engines[0].id}\n"})
+            elif engine_ok:
+                break
+        job.step("edit", "done")
+        if report_only:
+            for st in ("test", "review"):
+                job.step(st, "done")
+            job.result = {"branch": "", "pr_url": None, "task_updated": False, "summary": job.summary, "report_only": True}
+            job.cleanup()
+            job.emit("done", {**job.result})
+            job.status = "done"
+            return
+        # review
+        job.step("review", "running")
+        job.files = self._changed_files(job)
+        if not job.files:
+            job.step("review", "failed")
+            if budget_hit or time.monotonic() >= deadline:
+                return self._fail(job, "budget_exceeded", budget_hit or "time limit reached")
+            return self._fail(job, "no_changes", "the engine made no changes")
+        if job.is_cancelled():
+            raise Cancelled()
+        patch = self._stage_and_diff(job)
+        job.diff_truncated = len(patch) > PATCH_CAP or job.files_overflow
+        job.risky_files = [f for f in job.files if is_risky_path(f)]
+        job.emit("diff", {"patch": patch})
+        job.step("review", "done")
+        with job.lock:
+            if job.is_cancelled():
+                raise Cancelled()
+            job.status = "awaiting_approval"
+        payload = {"branch": job.branch, "files": job.files, "tests_passed": bool((job.test_result or {}).get("passed")),
+                   "engine": job.engine_used, "risky_files": job.risky_files, "diff_truncated": job.diff_truncated}
+        job.emit("awaiting_approval", payload)
+
+    def _tests(self, job: Job, announce: bool = False) -> dict:
+        res = run_repo_tests(job.repo_dir, job.home, self.cfg.test_timeout, job.is_cancelled)
+        job.test_result = res
+        job.emit("test", {"command": res["command"], "passed": res["passed"], "output_tail": res["output_tail"]})
+        return res
+
+    def _changed_files(self, job: Job) -> list[str]:
+        out = gitops.git(["status", "--porcelain", "-z", "--untracked-files=all"], job.repo_dir, job.home)
+        files = gitops.parse_porcelain_z(out)
+        job.files_overflow = len(files) > MAX_FILES
+        return files[:MAX_FILES]
+
+    LIVE_DIFF_EVERY_S = 2.0
+    LIVE_DIFF_CAP = 60_000
+
+    def _emit_live_diff(self, job: Job) -> None:
+        """A read-only preview of the change so far (git status + git diff; no staging), at most every 2 seconds.
+        New files are shown as all-added. The final diff after the review step replaces it."""
+        now = time.monotonic()
+        if now - getattr(job, "_live_t", 0.0) < self.LIVE_DIFF_EVERY_S or job.is_cancelled():
+            return
+        job._live_t = now
+        parts: list[str] = []
+        size = 0
+        for f in self._changed_files(job)[:30]:
+            d = gitops.git(["diff", "--no-color", "HEAD", "--", f], job.repo_dir, job.home, keep=self.LIVE_DIFF_CAP)
+            if not d.strip():
+                try:
+                    text = safe_path(job.repo_dir, f).read_text(encoding="utf-8", errors="replace")
+                except Exception:
+                    continue
+                lines = text.splitlines()[:300]
+                d = (f"diff --git a/{f} b/{f}\nnew file mode 100644\n--- /dev/null\n+++ b/{f}\n@@ -0,0 +1,{len(lines)} @@\n"
+                     + "\n".join("+" + ln for ln in lines) + "\n")
+            size += len(d)
+            if size > self.LIVE_DIFF_CAP:
+                break
+            parts.append(d)
+        if parts:
+            job.emit("diff", {"patch": "".join(parts)})
+
+    def _stage_and_diff(self, job: Job) -> str:
+        gitops.git(["add", "--", *job.files], job.repo_dir, job.home)
+        return gitops.git(["diff", "--cached", "--no-color"], job.repo_dir, job.home, keep=2_000_000)
+
+    # ---- approve
+    def approve(self, job: Job, open_pr: bool, update_task: bool, confirm_risky: bool = False, allow_fork: bool = False) -> None:
+        with job.lock:   # two parallel approves push once
+            if job.status != "awaiting_approval":
+                raise ValidationError("bad_state", "job is not awaiting approval")
+            if job.diff_truncated:
+                raise ValidationError("diff_too_large", "review in GitHub: too large to approve here")
+            if job.risky_files and not confirm_risky:
+                raise ValidationError("risky_files", "this change edits files that decide what tests or builds run ("
+                                      + ", ".join(job.risky_files[:5]) + "); send confirm_risky:true after reading them")
+            kind, src = job.source
+            slug = self._slug(job, kind, src)
+            if not slug:
+                raise ValidationError("no_remote", "the repository has no GitHub origin to push to")
+            job.slug = slug
+            job.status = "approving"
+        threading.Thread(target=self._approve_run, args=(job, open_pr, update_task, allow_fork), daemon=True).start()
+
+    def _approve_run(self, job: Job, open_pr: bool, update_task: bool, allow_fork: bool = False) -> None:
+        keep = False
+        try:
+            assert_pushable(job.branch)
+            slug = job.slug
+            repo, home = job.repo_dir, job.home
+            self._sanitize(job)
+            ref = job.spec.get("task_ref") or {"kind": "none", "ref": ""}
+            if update_task and ref["kind"] == "tasks_md" and not job.task_updated:
+                job.task_updated = gitops.tasks_md_update(repo, job.spec["task"], ref.get("ref", ""), None)
+                job.files = sorted(set(job.files) | {"TASKS.md"})
+            if not job.committed:
+                gitops.git(["add", "--", *job.files], repo, home)
+                msg = f"Atlas Fixer: {job.spec['task'].splitlines()[0][:70]}\n\nProduced by Atlas Fixer ({job.engine_used})."
+                gitops.git([*gitops.GIT_ID, "commit", "-m", msg], repo, home)
+                job.committed = True
+            login = None
+            head = job.branch
+            perm = gitops.gh(["repo", "view", slug, "--json", "viewerPermission", "-q", ".viewerPermission"], repo, home).strip()
+            if perm not in ("ADMIN", "MAINTAIN", "WRITE"):
+                if not allow_fork:
+                    active = gitops.gh_active_login(repo, home) or "an account"
+                    raise gitops.GitError("no_write_access",
+                                          f"GitHub is signed in as {active}, which cannot push to {slug}. Switch to an account with "
+                                          f"write access (the owner is {slug.split('/')[0]}), or open the pull request from your own fork.")
+                # gh refuses --remote together with a repository argument, so only --clone=false is passed
+                gitops.gh(["repo", "fork", slug, "--clone=false"], repo, home)
+                login = gitops.gh(["api", "user", "-q", ".login"], repo, home).strip()
+                head = f"{login}:{job.branch}"
+            gitops.git_push(slug, job.branch, repo, home, login)
+            if open_pr and not job.pr_url:
+                base = job.base_branch or gitops.gh(["repo", "view", slug, "--json", "defaultBranchRef", "-q", ".defaultBranchRef.name"], repo, home).strip()
+                tr = job.test_result or {}
+                body = (f"Produced by **Atlas Fixer** with the `{job.engine_used}` engine. A human approved this push.\n\n"
+                        f"Task (text from the requester):\n{_fenced(job.spec['task'][:1000])}\n\n"
+                        f"Test command: `{_plain(str(tr.get('command', 'n/a')))}`\n"
+                        f"Test result: {'passed' if tr.get('passed') else 'FAILED or not run'}\n\n"
+                        f"Engine summary (untrusted text):\n{_fenced(job.summary[:1000])}\n")
+                out = gitops.gh(["pr", "create", "--repo", slug, "--head", head, "--base", base,
+                                 "--title", f"Atlas Fixer: {_plain(job.spec['task'].splitlines()[0][:70])}", "--body-file", "-"],
+                                repo, home, stdin_text=body)
+                m = re.findall(r"https://github\.com/\S+", out)
+                job.pr_url = m[-1] if m else None
+            if update_task and ref["kind"] == "github_issue":
+                num = re.search(r"(\d+)/?$", ref["ref"]).group(1)
+                note = f"Atlas Fixer opened {job.pr_url}" if job.pr_url else f"Atlas Fixer pushed branch `{job.branch}`"
+                gitops.gh(["issue", "comment", num, "--repo", slug, "--body", note], repo, home)
+                job.task_updated = True
+            job.result = {"branch": job.branch, "pr_url": job.pr_url, "task_updated": job.task_updated, "summary": job.summary}
+            job.cleanup()
+            job.emit("done", {**job.result})
+            job.status = "done"
+        except gitops.GitError as e:
+            # a transient failure must not lose the work: keep the workspace and branch, let the user retry
+            keep = True
+            job.emit("approve_failed", {"message": e.message, "code": e.code})
+            job.status = "awaiting_approval"
+        except ValidationError as e:
+            job.cleanup()
+            job.emit("error", {"code": e.code, "message": e.message})
+            job.status = "error"
+        except Exception as e:
+            job.cleanup()
+            job.emit("error", {"code": "internal_error", "message": type(e).__name__})
+            job.status = "error"
+        finally:
+            if not keep:
+                job.cleanup()
+
+    def _slug(self, job: Job, kind: str, src) -> str | None:
+        if kind == "github":
+            return str(src)
+        try:
+            url = gitops.git(["-C", str(src), "remote", "get-url", "origin"], job.repo_dir, job.home).strip()
+        except gitops.GitError:
+            return None
+        return gitops.parse_github_remote(url)
+
+
+def _plain(text: str) -> str:
+    """Untrusted text in a PR: no @mentions, no backticks that could break out of formatting."""
+    return redact(text).replace("@", "@\u200b").replace("`", "'")
+
+
+def _fenced(text: str) -> str:
+    return "```text\n" + redact(text).replace("```", "'" * 3).replace("@", "@\u200b") + "\n```"

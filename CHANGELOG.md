@@ -11,8 +11,6 @@ Each version is a git tag on `main`: https://github.com/shr1-live/Atlas/tags
 - Docs: capstone brief, handover guide, third-party notices, Week 5 hardening evidence.
 - Showcase folder `docs/showcase/`: a 17-slide deck, a Gamma outline, 5 architecture and flow diagrams, 25 live screenshots, a plan-vs-done count (about 78% of the planned scope) and a project summary. The narrated demo video and the Figma design are linked from its README.
 - **Deploy order:** run `001_ai_schema.sql` then `002_ai_service_role.sql` on Supabase first. The AI service now refuses to start without the new column and table.
-
-## v0.6.0 (10 Dec 2026, `6921de9`)
 - Ask about any document, not only leave. "What is this document about?" and "Summarise ..." now give a short summary with sources instead of "Not in your documents".
 - After you upload a document in a chat, the next questions in that chat use that document. A new "Search in" box under the question picks all documents or one.
 - Documents page: "Ask about this" on every ready document.
@@ -20,6 +18,26 @@ Each version is a git tag on `main`: https://github.com/shr1-live/Atlas/tags
 - A summary with no document named now asks "Which document do you mean?". Refusals say what to try next.
 - Local demo mode (`VITE_MOCK=1`) answers from document text on any topic; before, it only answered questions with the word "leave", "holiday" or "days".
 - API: `POST /v1/ask` takes an optional `document_id` (404 if you cannot read it) and can return reason `pick_document`.
+- Error tracking with Sentry in the web app, the AI service and the Core API. Off until a DSN is set (`VITE_SENTRY_DSN`, `SENTRY_DSN`). Errors only: no tracing, no session replay, no breadcrumbs. Headers, cookies, bodies, query strings, URL fragments, the user and exception message text are removed before anything is sent. The web app shows a plain "Something went wrong" message instead of a blank page if a screen crashes.
+- Chat looks more like ChatGPT (per `web/DESIGN.md`): the sidebar's middle scrolls on its own so Recent chats are never cut off; one account row with Theme and Sign out icons; "Search in" is a small pill inside the question box; under each answer, Copy, thumbs up and thumbs down icons; the "quoted word for word" note is one quiet line under the answer.
+- "Atlas is waking up": when the free server is asleep (502, 503, 504 or no answer), pages that can retry say so and try again by themselves after 10 seconds (at most 6 times in 5 minutes).
+- Attach in one step: the paperclip opens the file picker (or drop a file on the question box) and the file uploads at once to your department. The old attach form is gone.
+- Sidebar like ChatGPT: no duplicate "Ask" link (New chat does that), Search chats, and Rename and Delete on every chat.
+- Answers are formatted (paragraphs, lists, bold, code) and appear word by word; no "Atlas" name above each answer.
+- Answers without the AI model are now structured: the sentence that best answers the question first, then up to 3 key points as cited bullets (all quoted word for word). Summaries are a bullet list.
+- Regenerate the latest answer; Copy and Edit your own question; Read aloud on answers; speak a question with the microphone (where the browser supports it).
+- API: chat history saved per person, so chats follow you across devices: `GET /api/v1/chats`, `GET`, `PUT` and `DELETE /api/v1/chats/{id}`, `DELETE /api/v1/chats`. Only the owner can see a chat (admins too get 404). At most 100 chats per person (the oldest goes); a chat holds at most 400 items and 200 KB. New migration `Chats` (table `core.chats`).
+- Settings (click your name): theme, word-by-word answers, "answer ready" notifications, delete all chats, your account, usage and limits. The theme icon moved into Settings.
+- Real streaming: the answer appears while it is written (`POST /v1/ask/stream`, server-sent events). Until the citation and number checks pass, the text is grey under "Checking the sources…" with no citations; text that fails the check is replaced (ADR-0076, supersedes ADR-0039). An older server falls back to `/v1/ask`.
+- AI service: `POST /v1/ask/stream` sends the answer as server-sent events (`status`, `delta`, `reset`, `done`, `error`; `done` is the same body as `/v1/ask`). Same sign-in, limits, daily model share, access checks and logging as `/v1/ask`, on one shared code path. Model text streams live; text that fails the citation or number check is reset and the quoted (extractive) answer follows. Claude is now an optional answer model (`ANTHROPIC_API_KEY`, default `claude-haiku-5-5`, official `anthropic` SDK); `ATLAS_LLM=claude|gemini|none` chooses. Gemini answers can stream too. Tested with fakes and a mock HTTP transport only; no live model call yet.
+- Chat history follows you: chats are saved to your account (Settings > Data and privacy > "Save chats to your account", on by default) and appear in Recent on any device; delete one or all (ADR-0077).
+- Settings > Account: set a password, so you can sign in without waiting for an email link.
+- Security: the web CSP allows only the Sentry ingest host (no longer every `sentry.io` host); the microphone is allowed for this site only, so voice questions work.
+- Laptop model (Ollama) as an answer engine, next to Gemini, Claude and "no AI" (quoted answers). Pick it per question in the new Model menu; `GET /v1/llm/status` shows which engines are available. Live tokens per second while an answer is written, and a caption on the finished answer (engine, model, speed, seconds).
+- Code mode in the chat box ("Documents | Code", or start a message with `@atlas `): give a public GitHub repo and a task; the local agent "Atlas Fixer" (`fixer/`, runs only on your laptop) clones it, edits with Ollama or your own `claude` seat, runs the tests, shows the diff and, after you approve, opens a pull request and updates your task list. Settings > Local agent holds its address and token. Online/Offline badge in the app. See `docs/LOCAL-AGENT.md`.
+- Laptop model in Documents mode: the Model menu now shows "Laptop model (Ollama)" from your local agent, not the hosted server (which can never see your laptop). The hosted service finds the passages (`POST /v1/ask/context`), your laptop writes the answer (local agent `POST /v1/generate`), and the browser checks the citations and numbers before showing it; a failed check falls back to the quoted answer. "Start Ollama" starts it from the app (`POST /v1/ollama/start`, fixed command).
+- Forms: fields no longer touch (a spacing rule was being overridden); Users puts Email with Role and Manager with Expiry.
+- Content pages are a narrower 960 px column with more room between form fields; on Documents, Title and Department sit side by side.
 
 ## v0.5.1 (10 Dec 2026, `d0d6398`)
 - Security: `Microsoft.Bcl.Cryptography` raised from 10.0.2 to 10.0.16 in the Core API (high severity, GHSA-jhxf-6qff-p2jg). `dotnet list package --vulnerable` now reports none.

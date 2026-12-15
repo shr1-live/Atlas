@@ -14,6 +14,7 @@ They are two languages, so they are two Render services. You can go live with th
 | `ConnectionStrings__Core` | `Host=<POOLER-HOST>;Port=5432;Database=postgres;Username=atlas_core.bpixiuropzjotxhjdpqo;Password=<TYPE>;SSL Mode=Require` |
 | `SUPABASE_URL` | `https://bpixiuropzjotxhjdpqo.supabase.co` |
 | `Cors__Origins__0` | `https://atlas-wheat-eta.vercel.app` |
+| optional `SENTRY_DSN` | `<SENTRY-DSN-API>` (error tracking; leave out to keep it off) |
 
 On an older build that does not know `SUPABASE_URL`, use `Auth__Issuer` = `https://bpixiuropzjotxhjdpqo.supabase.co/auth/v1` and `Proxy__ForwardedHeaders` = `true` instead.
 
@@ -25,6 +26,7 @@ On an older build that does not know `SUPABASE_URL`, use `Auth__Issuer` = `https
 | `ATLAS_CORE_URL` | `https://atlas-d2ir.onrender.com/api/v1` |
 | `ATLAS_WEB_ORIGIN` | `https://atlas-wheat-eta.vercel.app` |
 | optional `GEMINI_API_KEY` | `<TYPE>` (without it answers are plain extracts) |
+| optional `SENTRY_DSN` | `<SENTRY-DSN-AI>` (error tracking; leave out to keep it off) |
 
 ## Vercel: web  (Settings, Environment Variables, Production; Root Directory `web`)
 | Name | Value |
@@ -33,6 +35,7 @@ On an older build that does not know `SUPABASE_URL`, use `Auth__Issuer` = `https
 | `VITE_SUPABASE_ANON_KEY` | Supabase, Settings, API: the anon / publishable key (public). Never the `service_role` key. |
 | `VITE_CORE_URL` | `https://atlas-d2ir.onrender.com` (no `/api/v1`: the web app adds it) |
 | `VITE_AI_URL` | `https://<AI-SERVICE>.onrender.com` (leave out until the AI service exists) |
+| optional `VITE_SENTRY_DSN` | `<SENTRY-DSN-WEB>` (public; error tracking; leave out to keep it off) |
 Redeploy after changing them: the values are read at build time.
 
 ## Supabase, once, in this order

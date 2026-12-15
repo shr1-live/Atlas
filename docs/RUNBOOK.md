@@ -103,6 +103,24 @@ Free-tier facts checked in the plan: Supabase free pauses after about 7 days of 
 - No pinger. A daily CI read query keeps Supabase awake.
 - Before a demo, the owner runs `scripts/wake.ps1`. It calls `/health/ready` on both services. **Planned**.
 
+## Error tracking
+
+Off until a DSN is set. With no DSN, nothing starts and no request goes to Sentry. **Not yet turned on** on any host.
+
+**Turn it on.** Make a free Sentry account and three projects, one per part: React (web), Python FastAPI (AI service), ASP.NET Core (API). Each project shows a DSN. Paste it into the host settings (never into chat or a file):
+- Vercel, web: `VITE_SENTRY_DSN`, then redeploy (read at build time).
+- Render, atlas-ai: `SENTRY_DSN`.
+- Render, atlas-api: `SENTRY_DSN` (or `Sentry__Dsn`).
+Optional: `SENTRY_ENVIRONMENT` / `VITE_SENTRY_ENVIRONMENT`. The release is the git SHA (Render and Vercel set it). Names and defaults: `deploy/ENVIRONMENT.md`.
+
+**Where to look.** Sentry, Issues, pick the project. Each event has the route and, for the services, the `request_id` tag. Search the host logs for that request id to see the same request (the AI request log row and the API log line carry it). The web app tags API failures with the route (ids replaced by `:id`), the status, the error code and the API request id.
+
+**What is sent.** Errors only: unhandled errors and 5xx answers (the AI service, the API), render crashes, API 5xx answers and network failures (the web app). No 4xx. No tracing, no session replay, no breadcrumbs, no console logs, no sessions.
+
+**What is removed before sending** (`web/src/lib/monitoring.tsx`, `ai/atlas_ai/service/monitoring.py`, `api/Atlas.Api/Http/Monitoring.cs`): all request headers (so `Authorization`), cookies, request and response bodies, query strings, URL fragments (the invite token on `/accept-invite`), the user, the server name, local variables. On the AI service and the API the exception message text is replaced by `[redacted]` (the type and the stack stay). The web app keeps the browser error message. Question text, answers, document text, tokens and e-mails are never sent. Tests prove it: `ai/tests/test_monitoring.py`, `web/src/test/monitoring.test.tsx`, `api/Atlas.Tests/MonitoringTests.cs`.
+
+**Turn it off.** Remove the DSN and redeploy.
+
 ## Key and incident notes
 
 - Key rotation steps for the JWT check are **Planned** in A-099. The plan must record JWKS or shared secret, then test wrong, expired and foreign-project tokens.

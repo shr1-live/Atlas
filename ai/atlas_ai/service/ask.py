@@ -10,16 +10,23 @@ Two more paths, so any document can be asked about (not only one topic):
   is searched like any question; only when that finds nothing is the answer a refusal with reason
   `pick_document` (the web app then asks which document).
 
-Returns an AskOutcome. It never raises for model problems: it falls back or refuses.
+`AskPipeline.events()` is the one code path, as a series of events (status, delta, reset, done);
+POST /v1/ask uses `run()`, which keeps only the final `done`, and POST /v1/ask/stream sends every
+event as it happens. Returns an AskOutcome. It never raises for model problems: it falls back or refuses.
 """
 from __future__ import annotations
 
+import os
 import re
+import threading
 import time
 from dataclasses import dataclass, field
+from typing import Iterator
 
 from ..agent import sanitize
-from ..llm import CallTimeout, ExtractiveModel, Model, ModelError, Passage, call_with_timeout
+from ..llm import (CallTimeout, ExtractiveModel, Model, ModelError, ModelResult, Passage,
+                   call_with_timeout, stream_of)
+from ..llm.ollama import SYSTEM_MESSAGE as OLLAMA_SYSTEM_MESSAGE
 from .auth import Caller
 from .config import Settings
 from .limits import DailyCounter
@@ -73,6 +80,59 @@ def _lead(text: str, limit: int = 240) -> str:
     return out
 
 
+_SENT_SPLIT = re.compile(r"(?<=[.!?])\s+(?=[\"'(\[]?[A-Z0-9])")
+_WORD = re.compile(r"[a-z0-9]+")
+_STOP = frozenset("a an and are as at be been by can do does for from get got has have how i if in is it its "
+                  "me my of on or our so than that the their them then there these they this to was we were "
+                  "what when where which who why will with you your".split())
+STRUCTURED_POINTS = 3          # extra cited sentences listed under the direct answer
+
+
+def _terms(text: str) -> set[str]:
+    return {w for w in _WORD.findall(text.lower()) if w not in _STOP and (len(w) > 2 or w.isdigit())}
+
+
+def _sentences(text: str) -> list[str]:
+    t = _HEADING.sub("", " ".join(text.split()))
+    return [x.strip() for x in _SENT_SPLIT.split(t) if len(x.strip()) > 1]
+
+
+def _structured(question: str, numbered: list[tuple[int, str]], top: int) -> tuple[str, set[int]] | None:
+    """A ChatGPT-like answer built only from the documents' own sentences: the sentence that best
+    matches the question first, then up to STRUCTURED_POINTS more as cited bullet points. Every
+    sentence is quoted word for word and cited. None when no sentence shares a word with the
+    question (the caller then quotes the whole best passage, as before)."""
+    q = _terms(question)
+    if not q:
+        return None
+    scored: list[tuple[float, int, int, str]] = []   # (score, passage order, sentence order, text)
+    for order, (n, text) in enumerate(numbered):
+        for i, sent in enumerate(_sentences(text)):
+            hit = len(q & _terms(sent))
+            if hit:
+                # Overlap first; the best-ranked passage wins ties, then earlier sentences.
+                scored.append((hit + (0.5 if n == top else 0.0), order, i, sent))
+    if not scored:
+        return None
+    scored.sort(key=lambda x: (-x[0], x[1], x[2]))
+    seen: set[str] = set()
+    picked: list[tuple[int, str]] = []
+    for _, order, _, sent in scored:
+        key = sent.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        picked.append((numbered[order][0], sent))
+        if len(picked) > STRUCTURED_POINTS:
+            break
+    lead_n, lead = picked[0]
+    lines = [f"{lead} [{lead_n}]"]
+    if len(picked) > 1:
+        lines.append("")
+        lines.extend(f"- {s} [{n}]" for n, s in picked[1:])
+    return "\n".join(lines), {n for n, _ in picked}
+
+
 @dataclass
 class AskOutcome:
     answer: str | None
@@ -86,12 +146,17 @@ class AskOutcome:
     best_similarity: float = 0.0
     tokens_in: int = 0
     tokens_out: int = 0
+    # {"provider", "model", "tokens_out", "tokens_per_s", "seconds"}; None when no answer was written
+    generation: dict | None = None
 
     def body(self, request_id: str) -> dict:
-        return {"request_id": request_id, "answer": self.answer, "refused": self.refused,
-                "reason": self.reason, "cited": len(self.sources), "generator": self.generator,
-                "fallback_reason": self.fallback_reason, "sources": self.sources,
-                "timing_ms": self.timing_ms}
+        b = {"request_id": request_id, "answer": self.answer, "refused": self.refused,
+             "reason": self.reason, "cited": len(self.sources), "generator": self.generator,
+             "fallback_reason": self.fallback_reason, "sources": self.sources,
+             "timing_ms": self.timing_ms}
+        if self.generation is not None:
+            b["generation"] = self.generation
+        return b
 
 
 def _prompt(question: str, passages: list[tuple[int, str]]) -> str:
@@ -134,29 +199,109 @@ class _ModelTry:
     fallback: str | None = None
     tokens_in: int = 0
     tokens_out: int = 0
+    cancelled: bool = False
+    provider: str | None = None
+    model_name: str | None = None
+    tokens_per_s: float | None = None
+    seconds: float = 0.0
+
+
+@dataclass
+class _Plan:
+    """What retrieval decided: an early refusal (`early`), or the numbered passages, the prompt and the sources."""
+    early: AskOutcome | None = None
+    summary: bool = False
+    doc: DocRecord | None = None
+    numbered: list = field(default_factory=list)       # (n, Hit | None, text)
+    passages: list = field(default_factory=list)       # (n, text)
+    prompt: str = ""
+    version: str = PROMPT_VERSION
+    model_passages: tuple = ()
+    sources: dict = field(default_factory=dict)        # n -> source object
+    hits: int = 0
+    best: float = 0.0
+    retrieve_ms: float = 0.0
+
+
+@dataclass(frozen=True)
+class AskEvent:
+    """One step of an answer. kind: status (data {"phase": ...}), delta (data: text to append),
+    reset (discard the text streamed so far) or done (data: the AskOutcome)."""
+    kind: str
+    data: object = None
+
+
+_REFUSE = "REFUSE"
+_UNSET = object()
+STATS_EVERY_S = 0.5            # live token-speed update while the model writes
+
+
+def _provider_of(model) -> str:
+    """Provider id of a model object (Claude, Gemini, Ollama; anything else is reported as 'llm')."""
+    return getattr(model, "provider_id", None) or {
+        "ClaudeModel": "claude", "GeminiModel": "gemini", "OllamaModel": "ollama"}.get(
+        type(model).__name__, "llm")
+
+
+def spends_daily_cap(model) -> bool:
+    """The daily cap protects paid models (Gemini, Claude). A local Ollama model costs nothing, so it never takes a unit."""
+    return _provider_of(model) != "ollama"
+
+
+def answer_window_s(model, settings: Settings) -> float:
+    """Whole-answer deadline in seconds. A local model on a laptop is slow: at least 120 s, or OLLAMA_DEADLINE_S
+    (1-600) when set. Other providers use ATLAS_MODEL_TIMEOUT_S."""
+    if _provider_of(model) != "ollama":
+        return settings.model_timeout_s
+    raw = (os.environ.get("OLLAMA_DEADLINE_S") or "").strip()
+    if raw:
+        try:
+            return max(1.0, min(600.0, float(raw)))
+        except ValueError:
+            pass
+    return max(settings.model_timeout_s, 120.0)
 
 
 class AskPipeline:
     def __init__(self, store: KnowledgeStore, settings: Settings, model: Model | None,
-                 daily: DailyCounter):
+                 daily: DailyCounter, provider: str | None = None):
         self._store, self._s, self._model, self._daily = store, settings, model, daily
+        self._provider = provider or (_provider_of(model) if model is not None else None)
 
-    def run(self, question: str, caller: Caller, document: DocRecord | None = None) -> AskOutcome:
-        """`document`: the one document to answer from. The route has already checked that the
-        caller may read it (404 otherwise); it is checked again here, never widened."""
-        t0 = time.perf_counter()
+    def run(self, question: str, caller: Caller, document: DocRecord | None = None, *,
+            model=_UNSET, provider: str | None = None) -> AskOutcome:
+        """The whole answer at once (POST /v1/ask). Same code path as the stream, without deltas."""
+        for ev in self.events(question, caller, document, stream=False, model=model, provider=provider):
+            if ev.kind == "done":
+                return ev.data  # type: ignore[return-value]
+        raise RuntimeError("ask pipeline ended without an answer")
+
+    def events(self, question: str, caller: Caller, document: DocRecord | None = None, *,
+               stream: bool = False, cancel: threading.Event | None = None,
+               model=_UNSET, provider: str | None = None) -> Iterator[AskEvent]:
+        """`model`/`provider`: the model for this one request (None = extractive only); left out means
+        the pipeline's default. The route resolves it from its own registry, never from a URL."""
+        if model is _UNSET:
+            model, provider = self._model, self._provider
+        yield from self._events(question, caller, document, stream, cancel, model, provider)
+
+    def prepare(self, question: str, caller: Caller, document: DocRecord | None = None,
+                t0: float | None = None) -> "_Plan":
+        """Retrieval, the evidence gate, sanitising and prompt building: the ONE place for them.
+        `_events` (answers) and `context()` (laptop answers) both use it. No model is called here."""
+        t0 = time.perf_counter() if t0 is None else t0
         # The filter comes from the caller's DB-view fields only (never from the request).
         scope = AccessScope(caller.departments, self._s.org_id)
         if document is not None and not visible_to(document, scope):
-            return AskOutcome(answer=None, refused=True, reason="no_evidence", generator=None,
-                              fallback_reason=None)
+            return _Plan(early=AskOutcome(answer=None, refused=True, reason="no_evidence", generator=None,
+                                          fallback_reason=None))
         summary = wants_summary(question)
         if summary:
             # A readable document named in the question wins over the chosen one ("summarise the
             # travel policy" means that policy even inside a chat about another document).
             doc = self._title_match(question, scope) or document
             if doc is not None:
-                return self._summarise(doc, caller, t0)
+                return self._summary_plan(doc, t0)
             # No document: search as usual; only if that finds nothing, ask which document.
         if document is not None:
             hits = self._store.search(question, self._s.top_k, scope, document_id=document.id)
@@ -168,36 +313,86 @@ class AskPipeline:
         hits = [h for h in hits if self._allowed(h, scope)]
         t_retrieve = (time.perf_counter() - t0) * 1000
         best = hits[0].score if hits else 0.0
+        plan = _Plan(hits=len(hits), best=round(best, 3), retrieve_ms=t_retrieve)
 
-        def done(**kw) -> AskOutcome:
+        def refuse(reason: str) -> "_Plan":
             total = (time.perf_counter() - t0) * 1000
-            timing = {"retrieve": round(t_retrieve, 1),
-                      "generate": round(total - t_retrieve, 1), "total": round(total, 1)}
-            return AskOutcome(hits=len(hits), best_similarity=round(best, 3), timing_ms=timing, **kw)
+            timing = {"retrieve": round(t_retrieve, 1), "generate": round(total - t_retrieve, 1),
+                      "total": round(total, 1)}
+            plan.early = AskOutcome(hits=len(hits), best_similarity=round(best, 3), timing_ms=timing,
+                                    answer=None, refused=True, reason=reason, generator=None,
+                                    fallback_reason=None)
+            return plan
 
         if not hits or best < self._s.min_score:
-            return done(answer=None, refused=True, reason="pick_document" if summary else "no_evidence",
-                        generator=None,
-                        fallback_reason=None)
-
+            return refuse("pick_document" if summary else "no_evidence")
         usable = self._clean(hits)
         if not usable:  # everything retrieved looked like instructions
-            return done(answer=None, refused=True, reason="unsafe_content", generator=None,
-                        fallback_reason=None)
-
+            return refuse("unsafe_content")
         numbered = [(n, h, t) for n, (h, t) in enumerate(usable, start=1)]
-        passages = [(n, t) for n, _, t in numbered]
+        plan.numbered = numbered
+        plan.passages = [(n, t) for n, _, t in numbered]
+        plan.prompt, plan.version = _prompt(question, plan.passages), PROMPT_VERSION
+        plan.model_passages = tuple(Passage(str(n), t, h.title, h.score) for n, h, t in numbered)
+        plan.sources = {n: self._source(n, h, t) for n, h, t in numbered}
+        return plan
 
-        m = self._call_model(caller, _prompt(question, passages), PROMPT_VERSION,
-                             tuple(Passage(str(n), t, h.title, h.score) for n, h, t in numbered), passages)
+    def context(self, question: str, caller: Caller, document: DocRecord | None = None) -> dict:
+        """Laptop answers (POST /v1/ask/context): what a local model needs, or the refusal. No model call."""
+        plan = self.prepare(question, caller, document)
+        if plan.early is not None:
+            return {"refused": True, "outcome": plan.early}
+        return {"refused": False, "system": OLLAMA_SYSTEM_MESSAGE, "prompt": plan.prompt,
+                "sources": [plan.sources[n] for n, _ in plan.passages],
+                "passages": [{"n": n, "text": t} for n, t in plan.passages],
+                "hits": plan.hits, "best": plan.best}
+
+    def _events(self, question: str, caller: Caller, document: DocRecord | None, stream: bool,
+                cancel: threading.Event | None, model, provider: str | None) -> Iterator[AskEvent]:
+        """The ask pipeline as events. `stream=True` forwards model text as `delta` events while the
+        model writes (a `reset` follows when that text then fails verification); otherwise the model
+        is called once and no delta is produced. Always ends with one `done` event, unless `cancel`
+        is set (the client went away): then it stops early and yields nothing more.
+
+        `document`: the one document to answer from. The route has already checked that the
+        caller may read it (404 otherwise); it is checked again here, never widened."""
+        t0 = time.perf_counter()
+        yield AskEvent("status", {"phase": "searching"})
+        plan = self.prepare(question, caller, document, t0)
+        if plan.early is not None:
+            yield AskEvent("done", plan.early)
+            return
+
+        def done(**kw) -> AskEvent:
+            total = (time.perf_counter() - t0) * 1000
+            timing = {"retrieve": round(plan.retrieve_ms, 1),
+                      "generate": round(total - plan.retrieve_ms, 1), "total": round(total, 1)}
+            return AskEvent("done", AskOutcome(hits=plan.hits, best_similarity=plan.best,
+                                               timing_ms=timing, **kw))
+
+        numbered, passages = plan.numbered, plan.passages
+        if cancel is not None and cancel.is_set():
+            return
+        yield AskEvent("status", {"phase": "writing"})
+
+        m = _ModelTry(provider=provider)
+        yield from self._model_events(m, caller, plan.prompt, plan.version, plan.model_passages,
+                                      passages, stream, cancel, model)
+        if m.cancelled:
+            return
         tin, tout, fallback = m.tokens_in, m.tokens_out, m.fallback
+        if plan.summary:
+            yield from self._finish_summary(plan, m, done)
+            return
         if m.refused:
-            return self._with_tokens(done(answer=None, refused=True, reason="no_evidence",
-                                          generator="llm", fallback_reason=None), tin, tout)
+            yield self._with_tokens(done(answer=None, refused=True, reason="no_evidence",
+                                         generator="llm", fallback_reason=None), tin, tout, m)
+            return
         if m.text is not None:
-            srcs = [self._source(n, h, t) for n, h, t in numbered if n in m.cited]
-            return self._with_tokens(done(answer=m.text, refused=False, reason=None, generator="llm",
-                                          fallback_reason=None, sources=srcs), tin, tout)
+            srcs = [plan.sources[n] for n, _, _ in numbered if n in m.cited]
+            yield self._with_tokens(done(answer=m.text, refused=False, reason=None, generator="llm",
+                                         fallback_reason=None, sources=srcs), tin, tout, m)
+            return
 
         # Extractive answer (the default and tested path, D-050): best passage, sanitised.
         try:
@@ -205,45 +400,116 @@ class AskPipeline:
                 question, prompt_version=PROMPT_VERSION,
                 passages=tuple(Passage(str(i), tx, str(i), hh.score) for i, hh, tx in numbered))
         except ModelError:
-            return self._with_tokens(done(answer=None, refused=True, reason="no_evidence",
-                                          generator=None, fallback_reason=fallback), tin, tout)
+            yield self._with_tokens(done(answer=None, refused=True, reason="no_evidence",
+                                         generator=None, fallback_reason=fallback), tin, tout, m)
+            return
         pick = int(ex.meta["passage_id"])
         n, h, t = next(x for x in numbered if x[0] == pick)
-        return self._with_tokens(done(answer=f"{t} [{n}]", refused=False, reason=None,
-                                      generator="extractive", fallback_reason=fallback,
-                                      sources=[self._source(n, h, t)]), tin, tout)
+        # Key points come only from the best passage: one source, as the contract says for extractive answers.
+        shaped = _structured(question, [(n, t)], top=n)
+        if shaped is not None:
+            answer, cited = shaped
+            srcs = [plan.sources[k] for k, _, _ in numbered if k in cited]
+            yield self._with_tokens(done(answer=answer, refused=False, reason=None, generator="extractive",
+                                         fallback_reason=fallback, sources=srcs), tin, tout, m)
+            return
+        yield self._with_tokens(done(answer=f"{t} [{n}]", refused=False, reason=None,
+                                     generator="extractive", fallback_reason=fallback,
+                                     sources=[plan.sources[n]]), tin, tout, m)
 
-    def _call_model(self, caller: Caller, prompt: str, version: str, model_passages: tuple[Passage, ...],
-                    passages: list[tuple[int, str]]) -> "_ModelTry":
-        """One model answer, if a model is set and the daily budget allows. Never raises."""
-        out = _ModelTry()
-        if self._model is None:
-            return out
-        if not self._daily.try_take(caller.user_id, self._s.daily_model_answers):
+    def _model_events(self, out: _ModelTry, caller: Caller, prompt: str, version: str,
+                      model_passages: tuple[Passage, ...], passages: list[tuple[int, str]],
+                      stream: bool, cancel: threading.Event | None, model) -> Iterator[AskEvent]:
+        """One model answer, if a model is set and the daily budget allows. Fills `out`; never raises
+        for model problems. In stream mode the model's text goes out as `delta` events while it is
+        written; when the answer is then not used (refusal, error, failed verification) a `reset`
+        follows. A reply that may still turn out to be the REFUSE word is held back, so a refusal
+        never shows text."""
+        if model is None:
+            return
+        if spends_daily_cap(model) and not self._daily.try_take(caller.user_id, self._s.daily_model_answers):
             out.fallback = "quota"
-            return out
+            return
+        window = answer_window_s(model, self._s)
+        if not stream:
+            try:
+                res = call_with_timeout(
+                    lambda: model.generate(prompt, prompt_version=version, passages=model_passages,
+                                                 deadline=time.monotonic() + window),
+                    window)
+            except CallTimeout:
+                out.fallback = "timeout"
+                return
+            except ModelError:
+                out.fallback = "model_error"
+                return
+            self._judge(out, res, passages)
+            return
+
+        deadline = time.monotonic() + window
+        gen = stream_of(model, prompt, prompt_version=version, passages=model_passages,
+                        deadline=deadline)
+        sent, held, res = False, "", None
+        by_piece = bool(getattr(model, "pieces_are_tokens", False))
+        pieces, chars, t_first, last_stats = 0, 0, None, 0.0
         try:
-            res = call_with_timeout(
-                lambda: self._model.generate(prompt, prompt_version=version, passages=model_passages,
-                                             deadline=time.monotonic() + self._s.model_timeout_s),
-                self._s.model_timeout_s)
-        except CallTimeout:
-            out.fallback = "timeout"
-            return out
-        except ModelError:
+            for item in gen:
+                if cancel is not None and cancel.is_set():
+                    out.cancelled = True
+                    return
+                if isinstance(item, ModelResult):
+                    res = item
+                    break
+                if time.monotonic() >= deadline:
+                    out.fallback = "timeout"
+                    break
+                now = time.monotonic()
+                pieces, chars = pieces + 1, chars + len(item)
+                t_first = now if t_first is None else t_first
+                if sent:
+                    yield AskEvent("delta", item)
+                else:
+                    held = (held + item).lstrip()
+                    if held.upper().startswith(_REFUSE) or _REFUSE.startswith(held.upper()):
+                        continue   # may still be the refusal word: show nothing yet (no stats either)
+                    sent = True
+                    yield AskEvent("delta", held)
+                if now - last_stats >= STATS_EVERY_S:
+                    last_stats = now
+                    tokens = pieces if by_piece else max(1, chars // 4)
+                    tps = round(tokens / (now - t_first), 1) if now - t_first > 0.05 else None
+                    yield AskEvent("stats", {"tokens": tokens, "tokens_per_s": tps})
+        except Exception:   # a broken connection mid-stream may not arrive as ModelError: still fall back to the quoted answer
             out.fallback = "model_error"
-            return out
+        finally:
+            gen.close()   # stops the model call (closes its HTTP stream) when we leave early
+        if res is not None:
+            self._judge(out, res, passages)
+            if out.text is not None:   # a refusal or a failed check shows no speed
+                yield AskEvent("stats", {"tokens": out.tokens_out, "tokens_per_s": out.tokens_per_s})
+        elif out.fallback is None:
+            out.fallback = "model_error"   # the stream ended without a result
+        if sent and out.text is None:
+            yield AskEvent("reset", {})
+
+    @staticmethod
+    def _judge(out: _ModelTry, res: ModelResult, passages: list[tuple[int, str]]) -> None:
+        """Refusal or a verified answer (citations exist, every number is in a cited passage)."""
         out.tokens_in, out.tokens_out = res.tokens_in, res.tokens_out
+        out.model_name, out.seconds = res.model, round(res.latency_ms / 1000.0, 2)
+        tps = res.meta.get("tokens_per_s")
+        if tps is None and out.seconds > 0 and res.tokens_out > 0:
+            tps = res.tokens_out / out.seconds
+        out.tokens_per_s = round(float(tps), 1) if tps else None
         text = res.text.strip()
-        if text.upper().startswith("REFUSE"):
+        if text.upper().startswith(_REFUSE):
             out.refused = True
-            return out
+            return
         cited = _verify(text, passages)
         if cited is None:
             out.fallback = "unverified"
-            return out
+            return
         out.text, out.cited = text, cited
-        return out
 
     def _title_match(self, question: str, scope: AccessScope) -> DocRecord | None:
         """A readable document whose whole title is in the question (the longest title wins).
@@ -265,8 +531,8 @@ class AskPipeline:
         doc = self._store.get(best[0])
         return doc if doc is not None and visible_to(doc, scope) else None
 
-    def _summarise(self, doc: DocRecord, caller: Caller, t0: float) -> AskOutcome:
-        """The gist of one document from its first passages (in order), cited. No search."""
+    def _summary_plan(self, doc: DocRecord, t0: float) -> "_Plan":
+        """The gist of one document from its first passages (in order). No search."""
         t_read = time.perf_counter()
         numbered: list[tuple[int, str]] = []
         page_of_n: dict[int, int | None] = {}
@@ -276,48 +542,61 @@ class AskPipeline:
                 numbered.append((len(numbered) + 1, text))
                 page_of_n[len(numbered)] = doc.page_of(i)
         read_ms = (time.perf_counter() - t_read) * 1000
-
-        def done(**kw) -> AskOutcome:
-            total = (time.perf_counter() - t0) * 1000
-            return AskOutcome(hits=len(numbered), best_similarity=0.0,
-                              timing_ms={"retrieve": round(read_ms, 1), "generate": round(total - read_ms, 1),
-                                         "total": round(total, 1)}, **kw)
-
+        plan = _Plan(summary=True, doc=doc, hits=len(numbered), best=0.0, retrieve_ms=read_ms)
         if not numbered:
             reason = "unsafe_content" if doc.passages else "no_evidence"
-            return done(answer=None, refused=True, reason=reason, generator=None, fallback_reason=None)
+            total = (time.perf_counter() - t0) * 1000
+            plan.early = AskOutcome(
+                hits=0, best_similarity=0.0,
+                timing_ms={"retrieve": round(read_ms, 1), "generate": round(total - read_ms, 1),
+                           "total": round(total, 1)},
+                answer=None, refused=True, reason=reason, generator=None, fallback_reason=None)
+            return plan
+        plan.passages = numbered
+        plan.numbered = [(n, None, t) for n, t in numbered]
+        plan.prompt, plan.version = _summary_prompt(numbered), SUMMARY_PROMPT_VERSION
+        plan.model_passages = tuple(Passage(str(n), t, doc.title, 1.0) for n, t in numbered)
+        # No search ran, so there is no similarity score for these passages.
+        plan.sources = {n: {"n": n, "document_id": doc.id, "title": doc.title, "excerpt": t, "similarity": None,
+                            **({"page": page_of_n[n]} if page_of_n.get(n) is not None else {})}
+                        for n, t in numbered}
+        return plan
 
-        def src(n: int, text: str) -> dict:
-            # No search ran, so there is no similarity score for these passages.
-            out = {"n": n, "document_id": doc.id, "title": doc.title, "excerpt": text, "similarity": None}
-            if page_of_n.get(n) is not None:
-                out["page"] = page_of_n[n]
-            return out
-
-        m = self._call_model(caller, _summary_prompt(numbered), SUMMARY_PROMPT_VERSION,
-                             tuple(Passage(str(n), t, doc.title, 1.0) for n, t in numbered), numbered)
+    def _finish_summary(self, plan: "_Plan", m: _ModelTry, done) -> Iterator[AskEvent]:
+        doc, numbered = plan.doc, plan.passages
         if m.text is not None:
-            return self._with_tokens(done(answer=m.text, refused=False, reason=None, generator="llm",
-                                          fallback_reason=None,
-                                          sources=[src(n, t) for n, t in numbered if n in m.cited]),
-                                     m.tokens_in, m.tokens_out)
+            yield self._with_tokens(done(answer=m.text, refused=False, reason=None, generator="llm",
+                                         fallback_reason=None,
+                                         sources=[plan.sources[n] for n, _ in numbered if n in m.cited]),
+                                    m.tokens_in, m.tokens_out, m)
+            return
         # Extractive summary (no model, or it refused, failed or could not be verified): the first
         # sentence of the first passages, each cited. Quoting the document needs no trust in a model.
         picked = numbered[:SUMMARY_EXTRACT]
-        answer = " ".join(f"{_lead(t)} [{n}]" for n, t in picked)
+        # Structured like ChatGPT: one line saying what this is, then the main points as bullets.
+        answer = f"Main points of {doc.title}:\n\n" + "\n".join(f"- {_lead(t)} [{n}]" for n, t in picked)
         fallback = m.fallback or ("model_refused" if m.refused else None)
-        return self._with_tokens(done(answer=answer, refused=False, reason=None, generator="extractive",
-                                      fallback_reason=fallback, sources=[src(n, t) for n, t in picked]),
-                                 m.tokens_in, m.tokens_out)
+        yield self._with_tokens(done(answer=answer, refused=False, reason=None, generator="extractive",
+                                     fallback_reason=fallback, sources=[plan.sources[n] for n, _ in picked]),
+                                m.tokens_in, m.tokens_out, m)
 
     def _allowed(self, hit: Hit, scope: AccessScope) -> bool:
         doc = self._store.get(hit.document_id)
         return doc is not None and visible_to(doc, scope)
 
     @staticmethod
-    def _with_tokens(o: AskOutcome, tin: int, tout: int) -> AskOutcome:
-        o.tokens_in, o.tokens_out = tin, tout
-        return o
+    def _with_tokens(ev: AskEvent, tin: int, tout: int, m: _ModelTry) -> AskEvent:
+        o = ev.data
+        o.tokens_in, o.tokens_out = tin, tout  # type: ignore[attr-defined]
+        if o.generator == "llm" and o.refused:
+            pass   # a model refusal wrote no answer: no generation block (see AskOutcome.generation)
+        elif o.generator == "llm":
+            o.generation = {"provider": m.provider, "model": m.model_name, "tokens_out": tout,
+                            "tokens_per_s": m.tokens_per_s, "seconds": m.seconds}
+        elif o.generator == "extractive":
+            o.generation = {"provider": "extractive", "model": None, "tokens_out": 0, "tokens_per_s": None,
+                            "seconds": round(o.timing_ms.get("total", 0.0) / 1000.0, 2)}
+        return ev
 
     @staticmethod
     def _source(n: int, h: Hit, text: str) -> dict:
