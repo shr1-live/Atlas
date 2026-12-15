@@ -29,6 +29,7 @@ from .core_access import CoreUserAccess
 from .seed import load_seed
 from ..llm import ClaudeModel, GeminiModel, Model, ModelError, OllamaModel
 from .limits import DailyCounter, InMemoryDailyCounter
+from .stats import MemoryStatsLog, PgStatsLog
 from .store import InMemoryStore, KnowledgeStore
 
 
@@ -93,9 +94,16 @@ def build_store(s: Settings) -> tuple[KnowledgeStore, DailyCounter]:
     """In-memory fake (default) or Postgres + pgvector (ATLAS_STORE=pg, URL from ATLAS_DB_URL)."""
     if s.store_backend == "pg":
         from .store_pg import PgDailyCounter, PgStore   # lazy: the default needs no database driver
-        store = PgStore(s.db_url)
+        store = PgStore(s.db_url, batch_size=s.embed_batch)
         return store, PgDailyCounter(pool=store.pool)
     return InMemoryStore(), InMemoryDailyCounter()
+
+
+def build_stats_log(s: Settings, store):
+    """ai.request_log in Postgres when the store is Postgres, else the in-memory log (resets on restart)."""
+    if s.store_backend == "pg":
+        return PgStatsLog(store.pool)   # shares the store's connection pool
+    return MemoryStatsLog()
 
 
 def create_app_from_env():
@@ -110,7 +118,7 @@ def create_app_from_env():
         load_seed(store, org_id=s.org_id)
     models, default_provider = build_models()
     svc = Services(settings=s, auth=Authenticator(JwksKeyFetcher(s.jwks_url), access,
-                                                  s.jwt_issuer, s.jwt_audience), store=store, daily=daily,
+                                                  s.jwt_issuer, s.jwt_audience), store=store, daily=daily, stats_log=build_stats_log(s, store),
                    model=models.get(default_provider) if default_provider else None,  # None: extractive
                    providers=models, default_provider=default_provider,
                    ready_check=(lambda: {"db": "ok" if store.ping() else "down"})

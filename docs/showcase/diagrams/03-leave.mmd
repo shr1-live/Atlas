@@ -1,0 +1,8 @@
+flowchart LR
+  S(["Employee asks for leave<br/>(web form or AI draft)"]) --> P["Pending<br/>working days counted,<br/>days reserved"]
+  P -- "their manager approves" --> AP["Approved<br/>reserved days move to used"]
+  P -- "their manager rejects" --> RJ["Rejected<br/>days released"]
+  P -- "employee cancels" --> CN["Cancelled<br/>days released"]
+  AI["AI leave draft<br/>reads balance, working days,<br/>team calendar (3 GET routes)"] -. "fills the form only" .-> S
+  N["Rules<br/>Only the person's own manager sees Approve / Reject.<br/>The AI has no route to approve, reject or create.<br/>Every change = one transaction + one audit row."]
+  P --- N

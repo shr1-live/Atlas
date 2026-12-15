@@ -535,10 +535,12 @@ class AskPipeline:
         """The gist of one document from its first passages (in order). No search."""
         t_read = time.perf_counter()
         numbered: list[tuple[int, str]] = []
-        for part in doc.passages[:SUMMARY_PASSAGES]:
+        page_of_n: dict[int, int | None] = {}
+        for i, part in enumerate(doc.passages[:SUMMARY_PASSAGES]):
             text, _ = sanitize(part)
             if text:
                 numbered.append((len(numbered) + 1, text))
+                page_of_n[len(numbered)] = doc.page_of(i)
         read_ms = (time.perf_counter() - t_read) * 1000
         plan = _Plan(summary=True, doc=doc, hits=len(numbered), best=0.0, retrieve_ms=read_ms)
         if not numbered:
@@ -555,7 +557,8 @@ class AskPipeline:
         plan.prompt, plan.version = _summary_prompt(numbered), SUMMARY_PROMPT_VERSION
         plan.model_passages = tuple(Passage(str(n), t, doc.title, 1.0) for n, t in numbered)
         # No search ran, so there is no similarity score for these passages.
-        plan.sources = {n: {"n": n, "document_id": doc.id, "title": doc.title, "excerpt": t, "similarity": None}
+        plan.sources = {n: {"n": n, "document_id": doc.id, "title": doc.title, "excerpt": t, "similarity": None,
+                            **({"page": page_of_n[n]} if page_of_n.get(n) is not None else {})}
                         for n, t in numbered}
         return plan
 
@@ -597,8 +600,11 @@ class AskPipeline:
 
     @staticmethod
     def _source(n: int, h: Hit, text: str) -> dict:
-        return {"n": n, "document_id": h.document_id, "title": h.title, "excerpt": text,
-                "similarity": round(h.score, 3)}
+        out = {"n": n, "document_id": h.document_id, "title": h.title, "excerpt": text,
+               "similarity": round(h.score, 3)}
+        if h.page is not None:      # only a pdf passage has a page
+            out["page"] = h.page
+        return out
 
     @staticmethod
     def _clean(hits: list[Hit]) -> list[tuple[Hit, str]]:

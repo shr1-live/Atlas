@@ -54,6 +54,8 @@ export function SignIn({
         setSent(true);
       }
     } catch (err) {
+      // The auth client already turns the "address is not invited" refusal into success (A-093), so anything that
+      // reaches here is a real problem and is shown.
       setError(err instanceof AuthFailure ? err.message : "Sign-in failed. Try again.");
     } finally {
       setBusy(false);
@@ -118,7 +120,7 @@ export function SignIn({
         )}
         {sent && (
           <p className="notice notice-success" role="status">
-            Check your email. We sent a sign-in link to {email.trim()}.
+            Check your email. If {email.trim()} is invited to Atlas, a sign-in link is on its way.
           </p>
         )}
         <button type="submit" className="btn btn-primary" disabled={busy || !auth.configured}>

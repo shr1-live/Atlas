@@ -1,7 +1,8 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
-import { MAX_DOCUMENT_BYTES, type Api } from "../api";
+import { MAX_DOCUMENT_BYTES, MAX_PDF_BYTES, type Api } from "../api";
+import { validateUpload } from "../lib/upload";
 import { renderApp } from "./utils";
 
 function spyAi<K extends keyof Api["ai"]>(base: Api, name: K, spy: (...args: unknown[]) => void): Api {
@@ -176,7 +177,7 @@ describe("Documents", () => {
 
   it("shows help text built from the allowed types and size", async () => {
     renderApp({ email: "admin@example.com", route: "/documents" });
-    expect(await screen.findByText("Allowed: .txt, .md, .pdf, .docx. Up to 2 MB")).toBeInTheDocument();
+    expect(await screen.findByText("Allowed: .txt, .md, .pdf, .docx. Up to 2 MB, PDF up to 10 MB")).toBeInTheDocument();
   });
 
   it("shows the chosen file name and size, and a clear error for a bad file at once", async () => {
@@ -212,5 +213,19 @@ describe("Documents", () => {
     await userEvent.type(screen.getByLabelText("Search documents"), "zzz");
     expect(screen.getByText("Showing 0 of 3")).toBeInTheDocument();
     expect(screen.getByText(/No documents match your search/)).toBeInTheDocument();
+  });
+});
+
+describe("upload size limits", () => {
+  function sized(name: string, size: number): File {
+    const f = new File(["x"], name);
+    Object.defineProperty(f, "size", { value: size });
+    return f;
+  }
+  it("lets a PDF be up to 10 MB while other files stay at 2 MB", () => {
+    expect(validateUpload(sized("a.pdf", MAX_DOCUMENT_BYTES + 1), "it").file).toBeUndefined();
+    expect(validateUpload(sized("a.pdf", MAX_PDF_BYTES), "it").file).toBeUndefined();
+    expect(validateUpload(sized("a.pdf", MAX_PDF_BYTES + 1), "it").file).toBe("A PDF must be 10 MB or smaller.");
+    expect(validateUpload(sized("a.docx", MAX_DOCUMENT_BYTES + 1), "it").file).toBe("The file must be 2 MB or smaller.");
   });
 });

@@ -69,7 +69,7 @@ const cases: PageCase[] = [
     email: "admin@example.com",
     route: "/documents",
     ready: "Leave policy 2026",
-    links: [...EMPLOYEE_LINKS, "Approvals", "Setup", "Users", "Audit log"],
+    links: [...EMPLOYEE_LINKS, "Approvals", "Setup", "Users", "Audit log", "AI quality"],
     first: [
       { role: "textbox", name: /Title/ },
       { role: "combobox", name: "Department" },
@@ -80,7 +80,7 @@ const cases: PageCase[] = [
     email: "admin@example.com",
     route: "/admin/users",
     ready: "Sam Lee",
-    links: [...EMPLOYEE_LINKS, "Approvals", "Setup", "Users", "Audit log"],
+    links: [...EMPLOYEE_LINKS, "Approvals", "Setup", "Users", "Audit log", "AI quality"],
     first: [
       { role: "textbox", name: "Email" },
       { role: "combobox", name: "Role" },
@@ -92,7 +92,7 @@ const cases: PageCase[] = [
     email: "admin@example.com",
     route: "/admin/setup",
     ready: "Company named",
-    links: [...EMPLOYEE_LINKS, "Approvals", "Setup", "Users", "Audit log"],
+    links: [...EMPLOYEE_LINKS, "Approvals", "Setup", "Users", "Audit log", "AI quality"],
     first: [
       { role: "combobox", name: "Year" },
       { role: "link", name: "Company named" },
@@ -103,8 +103,16 @@ const cases: PageCase[] = [
     email: "admin@example.com",
     route: "/admin/audit",
     ready: /approved a leave request/,
-    links: [...EMPLOYEE_LINKS, "Approvals", "Setup", "Users", "Audit log"],
+    links: [...EMPLOYEE_LINKS, "Approvals", "Setup", "Users", "Audit log", "AI quality"],
     first: [{ role: "combobox", name: "Show" }],
+  },
+  {
+    label: "AI quality",
+    email: "admin@example.com",
+    route: "/admin/stats",
+    ready: "Refusals by reason",
+    links: [...EMPLOYEE_LINKS, "Approvals", "Setup", "Users", "Audit log", "AI quality"],
+    first: [{ role: "combobox", name: "Period" }],
   },
 ];
 

@@ -29,7 +29,8 @@ describe("Audit log page", () => {
 
   it("shows a loading state, then who did what and when", async () => {
     renderApp(admin);
-    expect(await screen.findByRole("status", { name: "Loading the audit log" })).toBeInTheDocument();
+    // findByRole proves the loading state appeared; it may already be gone by the next line on a fast machine
+    await screen.findByRole("status", { name: "Loading the audit log" });
     const list = await screen.findByRole("list", { name: "Audit entries" });
     const items = within(list).getAllByRole("listitem");
     expect(items).toHaveLength(5);

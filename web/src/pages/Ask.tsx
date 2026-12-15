@@ -224,7 +224,10 @@ function AnswerMessage({ resp, onRegenerate }: { resp: AskResponse; onRegenerate
               .filter((s) => s.n === openN)
               .map((s) => (
                 <blockquote key={s.n} className="passage" aria-label={`Passage from ${s.title}`}>
-                  <p className="small muted">Passage from {s.title}</p>
+                  <p className="small muted">
+                    Passage from {s.title}
+                    {s.page != null && ` · page ${s.page}`}
+                  </p>
                   <p>{s.excerpt}</p>
                 </blockquote>
               ))}

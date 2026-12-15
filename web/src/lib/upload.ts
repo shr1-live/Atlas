@@ -1,6 +1,6 @@
-import { ApiError, DOCUMENT_EXTENSIONS, MAX_DOCUMENT_BYTES, type DocumentRecord, type Me } from "../api";
+import { ApiError, DOCUMENT_EXTENSIONS, MAX_DOCUMENT_BYTES, MAX_PDF_BYTES, type DocumentRecord, type Me } from "../api";
 
-export const ALLOWED_TEXT = `Allowed: ${DOCUMENT_EXTENSIONS.map((e) => `.${e}`).join(", ")}. Up to ${MAX_DOCUMENT_BYTES / (1024 * 1024)} MB`;
+export const ALLOWED_TEXT = `Allowed: ${DOCUMENT_EXTENSIONS.map((e) => `.${e}`).join(", ")}. Up to ${MAX_DOCUMENT_BYTES / (1024 * 1024)} MB, PDF up to ${MAX_PDF_BYTES / (1024 * 1024)} MB`;
 export const ACCEPT = DOCUMENT_EXTENSIONS.map((ext) => `.${ext}`).join(",");
 
 /** Checks done in the browser before an upload. The AI service checks everything again. */
@@ -11,7 +11,8 @@ export function validateUpload(file: File | null, department: string): Record<st
   } else {
     const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
     if (!(DOCUMENT_EXTENSIONS as readonly string[]).includes(ext)) errs.file = "Choose a .txt, .md, .pdf or .docx file.";
-    else if (file.size > MAX_DOCUMENT_BYTES) errs.file = "The file must be 2 MB or smaller.";
+    else if (ext === "pdf" ? file.size > MAX_PDF_BYTES : file.size > MAX_DOCUMENT_BYTES)
+      errs.file = ext === "pdf" ? "A PDF must be 10 MB or smaller." : "The file must be 2 MB or smaller.";
   }
   if (!department) errs.department = "Choose a department.";
   return errs;

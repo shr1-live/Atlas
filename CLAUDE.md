@@ -16,8 +16,10 @@ This file names only files that exist today. When a command or folder is added, 
 9. Plain simple English in docs and in replies to the owner: short sentences.
 10. Do not edit `.claude/`, `.githooks/`, `.github/`, or the eval baseline file (file name baseline, json, in the evals folder; it does not exist yet) without the owner's unlock (see `docs/plan/00-master-plan.md` D-098).
 
+11. When a change includes SQL (a script in `ai/atlas_ai/service/sql/` or a core migration), run it yourself on the live Supabase project through the Supabase MCP, then prove it with a query (columns, tables, policies). Then check the deploy with the Render MCP: deploy status `live`, and `/health/ready` on Core and AI both `ok`. Do not say "deployed" or "done" before both checks. Scripts must be safe to run many times and touch only schemas `ai` and `core`; other apps share the project. Never set or print a password; the owner sets role passwords.
+
 ## Definition of done (a ticket)
-Code and tests pass locally (exact counts), docs updated, reviewers run, ticket ticked with proof, `TASKS.md` count line recounted.
+Code and tests pass locally (exact counts), docs updated, reviewers run, ticket ticked with proof, `TASKS.md` count line recounted. A ticket with SQL also needs the live run and the deploy check from rule 11.
 
 ## Layout
 `api/` .NET core API, `ai/` Python AI service, `web/` React + Vite, `contracts/`, `evals/`, `scripts/` (`seed.py`, `e2e_local.py` local wiring check, `tests/`), `notebooks/`, `docs/`. Synthetic seed output is written by `scripts/seed.py` into a git-ignored `data/` folder that exists only after a seed run. Details: master plan section 4.
