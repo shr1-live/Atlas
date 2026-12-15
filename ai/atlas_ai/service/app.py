@@ -32,14 +32,15 @@ from ..leave.rule_model import RuleFormModel
 from ..llm import Model
 from .ask import AskOutcome, AskPipeline, _provider_of, spends_daily_cap
 from .auth import Authenticator, Caller
-from .chunking import chunk_text
+from .chunking import chunk_pages
 from .config import Settings
 from .errors import ApiError, error_body
-from .extract import ALLOWED, extract_text, file_kind
+from .extract import ALLOWED, extract_pages, file_kind, join_pages
 from .injection import scan
 from .limits import (DailyCounter, FailureLimiter, InMemoryDailyCounter, InMemoryRateLimiter,
                      RateLimiter)
 from .logs import AuditLog, FeedbackStore, RequestLog
+from .stats import MemoryStatsLog, StatsLog, kind_of
 from . import monitoring
 from .store import AccessScope, DocRecord, KnowledgeStore, new_record, visible_to
 
@@ -69,6 +70,7 @@ class Services:
     daily: DailyCounter = field(default_factory=InMemoryDailyCounter)
     request_log: RequestLog = field(default_factory=RequestLog)
     audit: AuditLog = field(default_factory=AuditLog)
+    stats_log: StatsLog = field(default_factory=MemoryStatsLog)   # ai.request_log: counts and timings, no text
     feedback: FeedbackStore = field(default_factory=FeedbackStore)
     ready_check: Callable[[], dict] = lambda: {"db": "fake"}
     auth_failures: FailureLimiter | None = None  # built from settings when not given
@@ -166,6 +168,25 @@ class _Middleware:
             if info["status"] >= 500 and not info.get("reported"):
                 monitoring.capture_server_error(info["status"], request_id=rid, route=_route_of(scope))
             self._log(scope, state, info["status"], rid, t0)
+            await self._stats(scope, state, info["status"], rid, t0)
+
+    async def _stats(self, scope, state, status, rid, t0):
+        """One ai.request_log row for the four counted routes. Never raises, never holds text."""
+        try:
+            kind = kind_of(scope["method"], scope["path"])
+            if kind is None or not state.get("log", {}).get("user_id"):
+                return   # only a signed-in caller is a real use; anonymous 400/401/413/429 would be cheap to flood
+            extra = state.get("log", {})
+            outcome = "error" if status >= 400 or status == 0 else (extra.get("outcome") or "ok")
+            reason = extra.get("error_code") if outcome == "error" else extra.get("reason")
+            ms = (time.perf_counter() - t0) * 1000
+            await run_in_threadpool(
+                lambda: self.svc.stats_log.write(
+                    kind=kind, outcome=outcome, reason=reason, latency_ms=ms,
+                    used_model=bool(extra.get("used_model")), model_calls=extra.get("model_calls") or 0,
+                    http_status=status, request_id=rid))
+        except Exception as exc:
+            log.error("stats row failed type=%s", type(exc).__name__)
 
     def _log(self, scope, state, status, rid, t0):
         extra = state.get("log", {})
@@ -303,6 +324,9 @@ def create_app(svc: Services) -> FastAPI:
                 return last[:64]
         return request.client.host if request.client else "unknown"
 
+    # At most a few documents are indexed at once: embedding is slow on a free CPU and each one holds a worker thread.
+    ingest_gate = threading.BoundedSemaphore(s.max_parallel_ingests)
+
     def caller_of(request: Request) -> Caller:
         ip = client_ip(request)
         wait = failures.blocked(ip)  # checked BEFORE the token is looked at
@@ -413,7 +437,10 @@ def create_app(svc: Services) -> FastAPI:
         return question, document, choice
 
     def log_answer(request: Request, question: str, out: AskOutcome) -> None:
+        tried_model = (out.generator == "llm" or out.tokens_in > 0
+                       or out.fallback_reason in ("timeout", "model_error", "unverified"))
         request.state.log.update(
+            reason=out.reason, used_model=out.generator == "llm", model_calls=1 if tried_model else 0,
             outcome="refused" if out.refused else "answered", generator=out.generator,
             fallback_reason=out.fallback_reason, hits=out.hits,
             best_similarity=out.best_similarity, question_chars=len(question),
@@ -586,11 +613,15 @@ def create_app(svc: Services) -> FastAPI:
         token = (request.headers.get("authorization") or "")[7:].strip()
         model = svc.model if svc.model is not None and (not spends_daily_cap(svc.model) or svc.daily.try_take(
             f"leave_draft:{c.user_id}", s.daily_model_answers)) else RuleFormModel()
+        request.state.log.update(used_model=model is svc.model and svc.model is not None,
+                                 model_calls=1 if model is svc.model and svc.model is not None else 0)
         key = body.key or uuid.uuid4().hex
         wf = LeaveWorkflow(model, core_factory(token), leave_store, config=svc.leave_config,
                            today=svc.leave_today)
         st = wf.run(f"{c.user_id}:{key}", body.text)
         request.state.log["outcome"] = st["status"]
+        if st["status"] == "refused":
+            request.state.log["reason"] = "leave_refused"
         if st["status"] == "error":
             err = st.get("error") or {}
             status = 503 if err.get("code") in ("core_unavailable", "deadline") else 502
@@ -631,11 +662,13 @@ def create_app(svc: Services) -> FastAPI:
             raise ApiError(422, "validation_error", "A file is required.")
         filename = (up.filename or "").replace("\\", "/").rsplit("/", 1)[-1][:120]
         kind = file_kind(filename)  # 415 before anything is read
-        if up.size is not None and up.size > s.max_file_bytes:
-            raise ApiError(413, "file_too_large", "The file is larger than 2 MB.")
-        data = await up.read(s.max_file_bytes + 1)
-        if len(data) > s.max_file_bytes:
-            raise ApiError(413, "file_too_large", "The file is larger than 2 MB.")
+        cap = s.max_pdf_bytes if kind == "pdf" else s.max_file_bytes   # a pdf may be larger (W5C-2)
+        too_big = f"The file is larger than {cap // 1_000_000} MB."
+        if up.size is not None and up.size > cap:
+            raise ApiError(413, "file_too_large", too_big)
+        data = await up.read(cap + 1)
+        if len(data) > cap:
+            raise ApiError(413, "file_too_large", too_big)
         department = str(form.get("department") or "")
         visibility = str(form.get("visibility") or "department")
         title = str(form.get("title") or filename.rsplit(".", 1)[0])[:120].strip()
@@ -672,12 +705,27 @@ def create_app(svc: Services) -> FastAPI:
                 raise ApiError(409, "duplicate_document", "This file is already uploaded.")
 
         def work():  # blocking: worker subprocess, regex scan, store write
-            text = extract_text(filename, data, s)
-            reasons = scan(title + "\n" + text)
+            if not ingest_gate.acquire(blocking=False):
+                raise ApiError(429, "busy", "Atlas is indexing other documents. Try again in a minute.",
+                               headers={"Retry-After": "30"})
+            try:
+                return _index()
+            finally:
+                ingest_gate.release()
+
+        def _index():
+            pages = extract_pages(filename, data, s)
+            reasons = scan(title + "\n" + join_pages(pages))   # the whole text, before chunking: a phrase over a page break is seen
             status = "flagged" if reasons else "ready"
-            rec = new_record(title, department, visibility, chunk_text(text, s.max_chunk_chars),
+            chunks = chunk_pages(pages, s.max_chunk_chars, s.chunk_overlap)
+            if len(chunks) > s.max_chunks:
+                raise ApiError(413, "too_many_chunks",
+                               f"This document is too long to index (more than {s.max_chunks} passages). "
+                               "Split it into smaller files and upload them one by one.")
+            rec = new_record(title, department, visibility, [t for t, _ in chunks],
                              sha256=sha, filename=filename, mime=ALLOWED[kind],
-                             uploaded_by=c.user_id, status=status, reasons=reasons, org_id=s.org_id)
+                             uploaded_by=c.user_id, status=status, reasons=reasons, org_id=s.org_id,
+                             pages=[p for _, p in chunks])
             svc.store.add(rec)  # clean text only; the raw file is dropped here
             return rec, reasons, status
 
@@ -733,6 +781,20 @@ def create_app(svc: Services) -> FastAPI:
         svc.audit.write(actor=c.user_id, action=f"document.{body.action}", document_id=did,
                         request_id=request.state.request_id)
         return _public(svc.store.get(did), True)
+
+    # ---------- admin stats (counts and timings only, never text) ----------
+    @app.get("/v1/admin/stats")
+    def admin_stats(days: int = 7, c: Caller = Depends(admin_of)):
+        if not 1 <= days <= 30:
+            raise ApiError(422, "validation_error", "days must be from 1 to 30.")
+        limited(c, "admin_stats", s.documents_per_minute)
+        out = svc.stats_log.summary(days)
+        total, flagged = svc.store.count_docs()   # two numbers from SQL, not every document and chunk
+        out["documents"] = {"total": total, "flagged": flagged}
+        out["model_use"] = {"calls_today": out.pop("model_calls_today"),
+                            "daily_cap_per_user": s.daily_model_answers,
+                            "model_enabled": svc.model is not None}
+        return out
 
     # ---------- feedback ----------
     @app.post("/v1/feedback", status_code=204)

@@ -1,4 +1,4 @@
-import { makeHttp, makeStream, type TokenGetter } from "./http";
+import { makeDownload, makeHttp, makeStream, type TokenGetter } from "./http";
 import { ApiError } from "./errors";
 import { createLocalAgent } from "./local";
 import type { Api, AiApi, AskResponse, CoreApi, DocumentUploadResult, LeaveRequest, Page } from "./types";
@@ -26,6 +26,7 @@ export function createRealApi(
   fetchImpl?: typeof fetch,
 ): Api {
   const core = makeHttp(coreUrl, getToken, fetchImpl);
+  const coreDownload = makeDownload(coreUrl, getToken, fetchImpl);
   const ai = makeHttp(aiUrl, getToken, fetchImpl);
   const aiStream = makeStream(aiUrl, getToken, fetchImpl);
   const year = new Date().getFullYear();
@@ -77,6 +78,8 @@ export function createRealApi(
       p.set("limit", String(q?.limit ?? 25));
       return core("GET", `/api/v1/audit?${p.toString()}`, o);
     },
+    exportAuditCsv: (q, o) =>
+      coreDownload(`/api/v1/audit/export${q?.entity_type ? `?entity_type=${encodeURIComponent(q.entity_type)}` : ""}`, o?.signal),
     setUserStatus: (id, status, o) =>
       core("PATCH", `/api/v1/admin/users/${encodeURIComponent(id)}`, { body: { status }, ...o }),
     listInvites: (o) => core("GET", "/api/v1/admin/invites", o),
@@ -166,6 +169,7 @@ export function createRealApi(
       return ai<DocumentUploadResult>("POST", "/v1/documents", { form, signal: o?.signal });
     },
     deleteDocument: (id, o) => ai("DELETE", `/v1/documents/${encodeURIComponent(id)}`, o),
+    adminStats: (days, o) => ai("GET", `/v1/admin/stats?days=${encodeURIComponent(String(days))}`, o),
   };
 
   const ping = async (base: string, path: string) => {

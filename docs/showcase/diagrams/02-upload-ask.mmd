@@ -1,0 +1,32 @@
+sequenceDiagram
+  autonumber
+  actor U as Person
+  participant W as Web chat
+  participant AI as AI service
+  participant C as Core API
+  participant DB as Postgres (ai schema)
+  participant G as Gemini (optional)
+
+  U->>W: Attach a file (txt, md, pdf, docx up to 2 MB)
+  W->>AI: POST /v1/documents (JWT, department)
+  AI->>C: GET /me (same JWT)
+  C-->>AI: role, departments
+  AI->>AI: Own department? rate limit 5/min, cap 20
+  AI->>AI: Extract text in a sandboxed subprocess
+  AI->>AI: Injection scan: flagged files wait for an admin
+  AI->>DB: Store clean chunks + embeddings (raw file dropped)
+  AI-->>W: 201 ready
+  W-->>U: "Ready. Ask anything about it."
+
+  U->>W: Ask a question
+  W->>AI: POST /v1/ask
+  AI->>C: GET /me
+  AI->>DB: Search only documents this person may read
+  alt Gemini key set
+    AI->>G: Question + allowed passages
+    G-->>AI: Answer with [n] citations
+  else No key or model busy
+    AI->>AI: Extractive answer (the passage word for word)
+  end
+  AI-->>W: Answer + sources + request id
+  W-->>U: Answer, source chips, passage, Helpful? Yes / No

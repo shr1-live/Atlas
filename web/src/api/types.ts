@@ -81,7 +81,8 @@ export interface Page<T> {
   next_cursor: string | null;
 }
 
-export const MAX_DOCUMENT_BYTES = 2 * 1024 * 1024;
+export const MAX_DOCUMENT_BYTES = 2 * 1024 * 1024; // txt, md, docx
+export const MAX_PDF_BYTES = 10 * 1024 * 1024; // a pdf may be larger
 export const DOCUMENT_EXTENSIONS = ["txt", "md", "pdf", "docx"] as const;
 
 export type DocumentStatus = "flagged" | "ready";
@@ -125,6 +126,8 @@ export interface Source {
   excerpt: string;
   /** Search similarity 0..1. null for a summary: the passages were read in order, not searched. */
   similarity: number | null;
+  /** Page of the passage in the original PDF. Only present for PDF documents. */
+  page?: number;
 }
 
 export interface AskResponse {
@@ -417,6 +420,8 @@ export interface CoreApi {
   listAdminUsers(o?: CallOptions): Promise<Page<AdminUser>>;
   /** Admin only. Newest first, keyset paged. */
   listAudit(q?: AuditQuery, o?: CallOptions): Promise<Page<AuditRow>>;
+  /** Admin only. The same filter as the list; at most 10,000 rows, newest first. The token goes in a header. */
+  exportAuditCsv(q?: Pick<AuditQuery, "entity_type">, o?: CallOptions): Promise<{ blob: Blob; filename: string; truncated: boolean }>;
   setUserStatus(id: string, status: UserStatus, o?: CallOptions): Promise<AdminUser>;
   listInvites(o?: CallOptions): Promise<Page<Invite>>;
   createInvite(body: CreateInviteBody, o?: CallOptions): Promise<InviteCreated>;
@@ -437,6 +442,29 @@ export interface CoreApi {
   setup: SetupApi;
   /** Your saved chats. */
   chats: ChatsApi;
+}
+
+/** GET /v1/admin/stats (admin only). Counts and timings; never question or answer text. */
+export interface AiLatency {
+  count: number;
+  p50: number;
+  p95: number;
+  max: number;
+}
+export interface AiStats {
+  days: number;
+  since: string;
+  retention_days: number;
+  /** "memory" resets when the service restarts; "postgres" is kept. */
+  source: "memory" | "postgres";
+  totals: Record<"ask" | "upload" | "leave_draft" | "feedback", number>;
+  answered: number;
+  refused: number;
+  errors: number;
+  refusals_by_reason: { reason: string; count: number }[];
+  latency_ms: Record<"ask" | "upload" | "leave_draft" | "feedback", AiLatency>;
+  model_use: { calls_today: number; daily_cap_per_user: number; model_enabled: boolean };
+  documents: { total: number; flagged: number };
 }
 
 /** Events from POST /v1/ask/stream (docs/API-CONTRACT.md). The final answer always comes as the resolved AskResponse. */
@@ -499,6 +527,8 @@ export interface AiApi {
   listDocuments(o?: CallOptions): Promise<DocumentRecord[]>;
   uploadDocument(input: DocumentUploadInput, o?: CallOptions): Promise<DocumentUploadResult>;
   deleteDocument(id: string, o?: CallOptions): Promise<void>;
+  /** Admin only. days: 1 to 30. */
+  adminStats(days: number, o?: CallOptions): Promise<AiStats>;
 }
 
 // ---- Atlas Fixer: a local agent on the person's laptop (not the Atlas servers, not the Atlas login) ----

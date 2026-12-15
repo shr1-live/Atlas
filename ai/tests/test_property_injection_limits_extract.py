@@ -507,7 +507,7 @@ def test_text_in_other_parts_of_the_zip_is_ignored():
 
 def test_docx_text_over_the_char_limit_is_refused_by_the_worker():
     para = "<w:p><w:r><w:t>" + "x" * 10_000 + "</w:t></w:r></w:p>"
-    e = err("a.docx", docx_bytes(doc_xml(para * 21)))   # 210,000 characters
+    e = err("a.docx", docx_bytes(doc_xml(para * 21)), replace(S, max_chars=200_000))   # 210,000 characters, cap set to the old 200,000
     assert (e.status, e.code) == (413, "document_too_complex")
 
 

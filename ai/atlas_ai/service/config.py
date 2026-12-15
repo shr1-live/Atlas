@@ -32,14 +32,20 @@ class Settings:
     ask_per_minute: int = 10         # D-037
     daily_model_answers: int = 3     # D-037 proposal, set from the measured quota later
     model_timeout_s: float = 8.0     # D-040
-    max_file_bytes: int = 2_000_000  # D-030
-    max_body_bytes: int = 3_000_000  # D-030
+    max_file_bytes: int = 2_000_000  # D-030: txt, md and docx
+    max_pdf_bytes: int = 10_000_000  # ATLAS_MAX_PDF_BYTES: a pdf may be larger (W5C-2)
+    max_body_bytes: int = 11_000_000  # D-030: must stay above max_pdf_bytes (multipart overhead); from_env keeps it so
+    max_chars: int = 2_000_000       # ATLAS_MAX_CHARS: clean text per document
+    max_parallel_ingests: int = 2    # ATLAS_MAX_PARALLEL_INGESTS: uploads being indexed at the same moment; more get 429 busy
+    max_chunks: int = 600            # ATLAS_MAX_CHUNKS: more chunks than this is a 413 (about 80 pages; embedding is slow on a free CPU, see docs/evidence/w5-hardening.md)
+    chunk_overlap: int = 60          # ATLAS_CHUNK_OVERLAP: characters repeated at the start of the next chunk
+    embed_batch: int = 32            # ATLAS_EMBED_BATCH: texts embedded and inserted per batch (flat memory)
     max_json_body_bytes: int = 16_384
     max_docx_entries: int = 500
     max_docx_unpacked: int = 20_000_000
     max_pdf_pages: int = 300
     extract_timeout_s: float = 20.0
-    max_chunk_chars: int = 400
+    max_chunk_chars: int = 800
     env: str = "development"         # ATLAS_ENV; "production" makes CORS fail fast
     trusted_proxy: bool = False      # ATLAS_TRUSTED_PROXY=1: client IP from X-Forwarded-For
     auth_failures_per_minute: int = 20   # failed sign-ins per client IP, checked before auth
@@ -74,7 +80,15 @@ class Settings:
             raise RuntimeError("ATLAS_STORE must be memory or pg.")
         if backend == "pg" and not db_url:
             raise RuntimeError("ATLAS_STORE=pg needs ATLAS_DB_URL (Postgres with pgvector).")
+        pdf_bytes = _number("ATLAS_MAX_PDF_BYTES", e.get("ATLAS_MAX_PDF_BYTES", d.max_pdf_bytes), int, 1_000, 50_000_000)
         return Settings(
+            max_pdf_bytes=pdf_bytes,
+            max_body_bytes=max(d.max_body_bytes, pdf_bytes + 1_000_000),   # the body cap always covers the file cap
+            max_chars=_number("ATLAS_MAX_CHARS", e.get("ATLAS_MAX_CHARS", d.max_chars), int, 1_000, 20_000_000),
+            max_parallel_ingests=_number("ATLAS_MAX_PARALLEL_INGESTS", e.get("ATLAS_MAX_PARALLEL_INGESTS", d.max_parallel_ingests), int, 1, 16),
+            max_chunks=_number("ATLAS_MAX_CHUNKS", e.get("ATLAS_MAX_CHUNKS", d.max_chunks), int, 1, 100_000),
+            chunk_overlap=_number("ATLAS_CHUNK_OVERLAP", e.get("ATLAS_CHUNK_OVERLAP", d.chunk_overlap), int, 0, 400),
+            embed_batch=_number("ATLAS_EMBED_BATCH", e.get("ATLAS_EMBED_BATCH", d.embed_batch), int, 1, 256),
             store_backend=backend,
             db_url=db_url,
             org_id=e.get("ATLAS_ORG_ID", "").strip() or d.org_id,

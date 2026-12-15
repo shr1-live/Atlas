@@ -30,7 +30,7 @@ class BgeEmbedder:
         self._m = TextEmbedding(model_name=model)
 
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
-        return [v.tolist() for v in self._m.embed(texts)] if texts else []
+        return [v.tolist() for v in self._m.embed(texts, batch_size=32)] if texts else []
 
     def embed_query(self, text: str) -> list[float]:
         return next(iter(self._m.embed([QUERY_PREFIX + text]))).tolist()

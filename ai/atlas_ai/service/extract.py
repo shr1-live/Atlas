@@ -18,7 +18,8 @@ from .errors import ApiError
 WORKER = str(Path(__file__).with_name("_extract_worker.py"))
 ALLOWED = {"txt": "text/plain", "md": "text/markdown", "pdf": "application/pdf",
            "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}
-MAX_CHARS = 200_000
+MAX_CHARS = Settings().max_chars   # the default; the live cap is Settings.max_chars (env ATLAS_MAX_CHARS)
+Pages = list[tuple["int | None", str]]   # (page number or None, clean text of that page)
 _CTRL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 _STATUS = {"too_many_entries": (413, "document_too_complex"),
@@ -44,7 +45,9 @@ def _check_magic(kind: str, data: bytes) -> None:
         raise ApiError(415, "unsupported_type", "The file content does not match its type.")
 
 
-def extract_text(filename: str, data: bytes, settings: Settings) -> str:
+def extract_pages(filename: str, data: bytes, settings: Settings) -> Pages:
+    """Clean text with a page number per piece. pdf: one piece per page that has text (1-based).
+    txt, md, docx: one piece with page None. Limits and checks are the same as before."""
     kind = file_kind(filename)
     _check_magic(kind, data)
     if kind in ("txt", "md"):
@@ -54,22 +57,36 @@ def extract_text(filename: str, data: bytes, settings: Settings) -> str:
             raise ApiError(422, "document_unreadable", "The text file must be UTF-8.") from None
         if "\x00" in text:
             raise ApiError(415, "unsupported_type", "The file content does not match its type.")
+        raw: Pages = [(None, text)]
     else:
-        text = _run_worker(kind, data, settings)
-    text = _CTRL.sub(" ", text).strip()
-    if len(text) > MAX_CHARS:
+        raw = _run_worker(kind, data, settings)
+    pieces: Pages = []
+    for page, t in raw:
+        t = _CTRL.sub(" ", t).strip()
+        if t:
+            pieces.append((page, t))
+    if sum(len(t) + 1 for _, t in pieces) - 1 > settings.max_chars:
         raise ApiError(413, "document_too_complex", "The document has too much text.")
-    if not text:
+    if not pieces:
         raise ApiError(422, "document_empty",
                        "No text could be read from this file. It may be scanned pages or images "
                        "(for example slides saved as PDF). Upload a version with real text, "
                        "such as Word (.docx), Markdown or a PDF where you can select the text.")
-    return text
+    return pieces
 
 
-def _run_worker(kind: str, data: bytes, s: Settings) -> str:
+def join_pages(pages: Pages) -> str:
+    """The whole document text, for the injection scan (it runs on this, before any chunking)."""
+    return "\n".join(t for _, t in pages)
+
+
+def extract_text(filename: str, data: bytes, settings: Settings) -> str:
+    return join_pages(extract_pages(filename, data, settings))
+
+
+def _run_worker(kind: str, data: bytes, s: Settings) -> Pages:
     args = [sys.executable, "-I", WORKER, kind, str(s.max_pdf_pages), str(s.max_docx_entries),
-            str(s.max_docx_unpacked), str(MAX_CHARS)]
+            str(s.max_docx_unpacked), str(s.max_chars)]
     # Minimal environment: no service secrets reach the worker, only what Python needs to start.
     env = {k: os.environ[k] for k in ("PATH", "SYSTEMROOT") if k in os.environ}
     try:
@@ -79,7 +96,7 @@ def _run_worker(kind: str, data: bytes, s: Settings) -> str:
         raise ApiError(422, "extract_timeout", "Reading this file took too long.") from None
     # The worker writes UTF-8 JSON with ensure_ascii=False: at most 4 bytes per character, and a
     # control character or quote can grow to 6 bytes escaped. Anything larger is refused.
-    if len(proc.stdout) > MAX_CHARS * 6 + 1000:
+    if len(proc.stdout) > s.max_chars * 6 + 1000:
         raise ApiError(413, "document_too_complex", "The document has too much text.")
     try:
         out = json.loads(proc.stdout.decode("utf-8"))
@@ -88,6 +105,9 @@ def _run_worker(kind: str, data: bytes, s: Settings) -> str:
     if not isinstance(out, dict):  # valid JSON that is not an object (a crashed or odd worker)
         raise ApiError(422, "document_unreadable", "This file could not be read.")
     if out.get("ok"):
-        return str(out.get("text", ""))
+        pages = out.get("pages")
+        if isinstance(pages, list):
+            return [(i, str(t)) for i, t in enumerate(pages, start=1)]
+        return [(None, str(out.get("text", "")))]
     status, code = _STATUS.get(out.get("code"), (422, "document_unreadable"))
     raise ApiError(status, code, str(out.get("message", "This file could not be read.")))
