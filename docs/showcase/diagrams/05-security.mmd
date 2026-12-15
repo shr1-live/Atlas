@@ -1,0 +1,12 @@
+flowchart LR
+  R["Request with JWT"] --> V{"Signature ES256,<br/>issuer, audience, expiry"}
+  V -- "bad" --> X1["401"]
+  V -- "ok" --> L["Look up role + departments<br/>in the database (never the token body)"]
+  L -- "disabled / unknown" --> X2["403"]
+  L --> P{"Allowed for this<br/>role and department?"}
+  P -- "no" --> X3["403 / 404<br/>(hidden things look missing)"]
+  P -- "yes" --> RL{"Rate limit"}
+  RL -- "over" --> X4["429"]
+  RL --> H["Handler"]
+  H --> AU["Audit row<br/>(no question or document text)"]
+  H --> RS["Response + security headers<br/>CSP, HSTS, nosniff, no-store"]
