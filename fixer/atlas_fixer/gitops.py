@@ -160,14 +160,12 @@ def git_push(slug: str, branch: str, cwd: Path, home: Path, owner_login: str | N
 
 
 def tasks_md_update(root: Path, task: str, ref: str, pr_url: str | None) -> bool:
-    """Tick a matching '- [ ]' line (ref text or id) in TASKS.md, else append a done line. Keeps CRLF. Returns True if changed."""
+    """Tick a matching '- [ ]' line (ref text or id) in TASKS.md, else append a done line. Keeps CRLF. Returns True if changed; False (and no file) when the repo has no TASKS.md."""
     f = safe_path(root, "TASKS.md", for_write=True)
     suffix = f" (Atlas Fixer{', ' + pr_url if pr_url else ''})"
     line = task.strip().splitlines()[0][:120]
-    if not f.exists():
-        with open(f, "w", encoding="utf-8", newline="") as fh:
-            fh.write(f"# Tasks\n\n- [x] {line}{suffix}\n")
-        return True
+    if not f.exists():          # never invent a TASKS.md: a task that says "change only X" must not add files
+        return False
     with open(f, "r", encoding="utf-8", errors="replace", newline="") as fh:
         text = fh.read()
     eol = "\r\n" if "\r\n" in text else "\n"

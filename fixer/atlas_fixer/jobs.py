@@ -446,7 +446,8 @@ class JobManager:
             ref = job.spec.get("task_ref") or {"kind": "none", "ref": ""}
             if update_task and ref["kind"] == "tasks_md" and not job.task_updated:
                 job.task_updated = gitops.tasks_md_update(repo, job.spec["task"], ref.get("ref", ""), None)
-                job.files = sorted(set(job.files) | {"TASKS.md"})
+                if job.task_updated:
+                    job.files = sorted(set(job.files) | {"TASKS.md"})
             if not job.committed:
                 gitops.git(["add", "--", *job.files], repo, home)
                 msg = f"Atlas Fixer: {job.spec['task'].splitlines()[0][:70]}\n\nProduced by Atlas Fixer ({job.engine_used})."

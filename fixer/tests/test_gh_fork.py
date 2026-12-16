@@ -65,3 +65,9 @@ def test_fork_that_never_becomes_ready_says_so(monkeypatch, tmp_path):
     with pytest.raises(gitops.GitError) as e:
         gitops.fork_repo("acme/demo", Path(tmp_path), Path(tmp_path), tries=3)
     assert e.value.code == "fork_not_ready"
+
+
+def test_tasks_md_is_never_created(tmp_path):
+    from atlas_fixer import gitops
+    assert gitops.tasks_md_update(tmp_path, "fix", "B-1", None) is False
+    assert not (tmp_path / "TASKS.md").exists()

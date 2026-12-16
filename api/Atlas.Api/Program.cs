@@ -31,10 +31,17 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddHttpClient("ai", c => c.Timeout = TimeSpan.FromSeconds(3));
 
 // The connection string comes from the environment (ConnectionStrings__Core); it is never stored in a file.
+// GSS (Kerberos) encryption is switched off: Supabase does not use it, and the Render image has no libgssapi, so the
+// driver's probe logged an error line on every start.
+var coreConnection = new Npgsql.NpgsqlConnectionStringBuilder(builder.Configuration.GetConnectionString("Core")
+        ?? throw new InvalidOperationException("ConnectionStrings__Core is not set."))
+    { GssEncryptionMode = Npgsql.GssEncryptionMode.Disable }.ConnectionString;
 builder.Services.AddDbContext<AtlasDbContext>(o =>
-    o.UseNpgsql(builder.Configuration.GetConnectionString("Core")
-                ?? throw new InvalidOperationException("ConnectionStrings__Core is not set."),
-        npg => npg.MigrationsHistoryTable("__ef_migrations_history", AtlasDbContext.Schema)));
+    o.UseNpgsql(coreConnection, npg => npg.MigrationsHistoryTable("__ef_migrations_history", AtlasDbContext.Schema)));
+
+// Atlas signs in with bearer tokens only (no cookies, no antiforgery), so nothing needs persisted Data Protection keys.
+// An in-memory provider says so on purpose and stops the "keys not persisted" warning on every start.
+Microsoft.AspNetCore.DataProtection.DataProtectionBuilderExtensions.UseEphemeralDataProtectionProvider(builder.Services.AddDataProtection());
 
 builder.Services.AddAtlasAuth(builder.Configuration);
 builder.Services.Configure<AdminOptions>(builder.Configuration.GetSection(AdminOptions.Section));

@@ -4,6 +4,8 @@ Versions follow `vMAJOR.MINOR.PATCH`. Below `v1.0.0` means working but not finis
 Each version is a git tag on `main`: https://github.com/shr1-live/Atlas/tags
 
 ## Unreleased (same pull request as the v0.7.0 notes, from `wave/release-v0.7.0` into `develop01`)
+- Core: Npgsql GSS encryption is off and Data Protection is in-memory on purpose, to stop the two start-up log errors (bearer-token sign-in needs no keys).
+- Atlas Fixer: ticking a task no longer creates a `TASKS.md` in a repo that has none.
 - Atlas Fixer: opening a pull request from a fork no longer uses `gh repo fork` (it kept failing and showed only gh's help text). The fork is now made through the GitHub API, the Fixer waits until the fork can be pushed to, and any other gh failure shows its real reason.
 
 ## v0.7.0 (15 Dec 2026, `8a62416`)

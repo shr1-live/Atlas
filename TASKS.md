@@ -166,4 +166,5 @@ Open:
 ## Atlas Fixer and live checks (wave/release-v0.7.0, 2026-12-16)
 - [x] FX-1 [claude] Atlas Fixer: replace `gh repo fork` with the GitHub API fork, wait until the fork is ready, show gh's real error | check: `cd fixer && python -m pytest tests -q` | proof (2026-12-16): tests/test_gh_fork.py (4 tests) and tests/test_flow.py pass (19 passed); NOT run against real GitHub (it would create a real fork)
 - [ ] FX-2 [owner] Run the `atlas_ai_all` policy on `ai.request_log` in Supabase (002_ai_service_role.sql); the tool call was declined for Claude | check: query `pg_policies` for ai.request_log
-- [ ] FX-3 [claude] Items 3, 4 and 7 of `docs/ISSUES-FIX-LIST.md` (Npgsql GSS probe noise, Data Protection keys, AI logs) | check: Render logs show no new `libgssapi` error after the change
+- [ ] FX-3 [claude] Items 3 and 4 of `docs/ISSUES-FIX-LIST.md`: code done (GSS off, ephemeral Data Protection; `dotnet test` 375 passed, 0 failed). Stays open until a Render deploy of this change shows no new `libgssapi` / Data Protection line (item 7, AI logs, is a Render-side 503) | check: Render logs after the deploy
+- [x] FX-4 [claude] Atlas Fixer: never create a TASKS.md that the repo does not have | check: `cd fixer && python -m pytest tests -q` | proof (2026-12-16): 158 passed, 3 skipped; new test `test_tasks_md_is_never_created`
