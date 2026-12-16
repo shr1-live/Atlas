@@ -11,7 +11,7 @@ pydantic==2.14.4
 defusedxml==0.7.1
 # Postgres + pgvector store (B-142, ATLAS_STORE=pg). Imported lazily: the in-memory default needs none of these.
 psycopg[binary]==3.3.9
-psycopg_pool==3.3.3
+psycopg_pool==3.3.4
 pgvector==0.5.1
 numpy==2.5.5
 fastembed==0.9.1
