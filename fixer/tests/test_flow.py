@@ -96,12 +96,12 @@ def test_approve_updates_tasks_md_in_branch_and_issue_comment(make_api, demo_rep
     # Without write access and without the user's OK to use a fork, nothing is forked or pushed: the user is asked.
     api.call("POST", f"/v1/jobs/{jid}/approve", {"open_pr": True, "update_task": True})
     api.wait_status(jid, {"awaiting_approval"})
-    assert not any(json.loads(l)["args"][:2] == ["repo", "fork"] for l in log.read_text().splitlines())
+    assert not any("forks" in " ".join(json.loads(l)["args"]) for l in log.read_text().splitlines())
     api.call("POST", f"/v1/jobs/{jid}/approve", {"open_pr": True, "update_task": True, "allow_fork": True})
     api.wait_status(jid, {"done", "error"})
     calls = [json.loads(l)["args"] for l in log.read_text().splitlines()]
-    assert any(c[:2] == ["repo", "fork"] for c in calls)
-    assert not any("--remote=false" in c for c in calls if c[:2] == ["repo", "fork"])
+    assert any(c[:3] == ["api", "-X", "POST"] and c[3] == "repos/acme/demo/forks" for c in calls)
+    assert not any(c[:2] == ["repo", "fork"] for c in calls)  # the flaky CLI command is no longer used
     assert pushes[0][2] == "me"
     assert any(c[:2] == ["issue", "comment"] and c[2] == "12" for c in calls)
     pr = next(c for c in calls if c[:2] == ["pr", "create"])

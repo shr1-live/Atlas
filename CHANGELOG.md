@@ -3,6 +3,11 @@
 Versions follow `vMAJOR.MINOR.PATCH`. Below `v1.0.0` means working but not finished.
 Each version is a git tag on `main`: https://github.com/shr1-live/Atlas/tags
 
+## Unreleased (same pull request as the v0.7.0 notes, from `wave/release-v0.7.0` into `develop01`)
+- Core: Npgsql GSS encryption is off and Data Protection is in-memory on purpose, to stop the two start-up log errors (bearer-token sign-in needs no keys).
+- Atlas Fixer: ticking a task no longer creates a `TASKS.md` in a repo that has none.
+- Atlas Fixer: opening a pull request from a fork no longer uses `gh repo fork` (it kept failing and showed only gh's help text). The fork is now made through the GitHub API, the Fixer waits until the fork can be pushed to, and any other gh failure shows its real reason.
+
 ## v0.7.0 (15 Dec 2026, `8a62416`)
 - Long documents: PDFs are read page by page; each source can show "page N"; chunks overlap by about 60 characters; PDF limit 10 MB; a document may have up to 600 passages (about 80 pages) and larger ones get a clear message. At most 2 documents are indexed at once.
 - Admin: new "AI quality" page (answers, refusals by reason, answer speed, model use, flagged documents) from `GET /v1/admin/stats`. The new table `ai.request_log` holds no question, answer, file name or user id.
