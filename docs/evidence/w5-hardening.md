@@ -97,3 +97,9 @@ Not fixed, on purpose or not yet:
 - The CSV has no UTF-8 byte-order mark, so Excel may misread some non-English names when opened by double click; import it as UTF-8.
 - The web upload limit and the passage cap are copies of the server values.
 - The stats page was not checked in a real browser at 375 px.
+
+## After the merge to main (2026-12-16)
+- `main` `8a62416`: Core and AI both `live` on Render, `/health/ready` ok on both, web 200 (checked with the Render tools and curl).
+- Merged code: `pytest ai/tests` 959 passed, 312 skipped; `dotnet test` 375 passed, 23 skipped, 0 failed; `vitest run` 385 passed (33 files); `tsc --noEmit` clean; `npm run build` OK.
+- Evals gate after the merge: `python evals/run_evals.py --fake-model` gate=PASS (40 cases).
+- Database: `ai.chunks.page` and `ai.request_log` exist on the live Supabase project. The policy `atlas_ai_all` on `ai.request_log` is still missing (the run was declined), so the stats page cannot record yet.

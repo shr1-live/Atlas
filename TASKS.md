@@ -1,6 +1,6 @@
 # Atlas tasks
 
-Last updated: 2026-12-14 (UI revamp, streaming, chat history, Code mode, laptop model: section "UI revamp and AI engines")
+Last updated: 2026-12-16 (v0.7.0 released: Week 5 capstone, UI revamp, streaming, chat history, Code mode, laptop model)
 Task count: see `python scripts/pipeline/queue.py status` (counted from the checkboxes; recount after every change)
 
 Format: `- [ ] ID [worker] title | needs: IDs | check: command`. Workers: `claude`, `opencode`, `owner`, `any`. Detail for every ticket: `docs/plan/05-delivery-and-qa.md` and `docs/plan/00-master-plan.md` section 6. Tick a ticket only with proof written below it.
@@ -162,3 +162,9 @@ Open:
 - [x] U-212 [claude] One-click connect to Atlas Fixer: /pair redirect with token in the fragment, Connect this laptop button, start-with-Windows installer | check: fixer test_server pair test, web pairing.test.ts; owner: run scripts/install-local.ps1 once, click Connect this laptop
 - [x] U-213 [claude] GitHub account choice when a push is refused (status, switch, use my fork), fork flag fix, read-only jobs finish as done with the report, live activity and diff, setup-local.ps1 | check: fixer test_server github test, web codejobs.test.tsx
 - [ ] U-214 [claude] Lite prompt and tools for small local models (1.5B to 3B) so repo tasks finish in minutes and do not invent answers | check: count endpoints with qwen2.5:3b matches Claude's 76
+
+## Atlas Fixer and live checks (wave/release-v0.7.0, 2026-12-16)
+- [x] FX-1 [claude] Atlas Fixer: replace `gh repo fork` with the GitHub API fork, wait until the fork is ready, show gh's real error | check: `cd fixer && python -m pytest tests -q` | proof (2026-12-16): tests/test_gh_fork.py (4 tests) and tests/test_flow.py pass (19 passed); NOT run against real GitHub (it would create a real fork)
+- [x] FX-2 [owner] Run the `atlas_ai_all` policy on `ai.request_log` in Supabase (002_ai_service_role.sql); the tool call was declined for Claude | check: query `pg_policies` for ai.request_log | proof (2026-12-16, Supabase MCP): `pg_policies` in schema ai lists atlas_ai_all on chunks, daily_counters, documents and request_log
+- [ ] FX-3 [claude] Items 3 and 4 of `docs/ISSUES-FIX-LIST.md`: code done (GSS off, ephemeral Data Protection; `dotnet test` 375 passed, 0 failed). Stays open until a Render deploy of this change shows no new `libgssapi` / Data Protection line (item 7, AI logs, is a Render-side 503) | check: Render logs after the deploy
+- [x] FX-4 [claude] Atlas Fixer: never create a TASKS.md that the repo does not have | check: `cd fixer && python -m pytest tests -q` | proof (2026-12-16): 158 passed, 3 skipped; new test `test_tasks_md_is_never_created`

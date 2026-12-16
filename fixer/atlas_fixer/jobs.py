@@ -446,7 +446,8 @@ class JobManager:
             ref = job.spec.get("task_ref") or {"kind": "none", "ref": ""}
             if update_task and ref["kind"] == "tasks_md" and not job.task_updated:
                 job.task_updated = gitops.tasks_md_update(repo, job.spec["task"], ref.get("ref", ""), None)
-                job.files = sorted(set(job.files) | {"TASKS.md"})
+                if job.task_updated:
+                    job.files = sorted(set(job.files) | {"TASKS.md"})
             if not job.committed:
                 gitops.git(["add", "--", *job.files], repo, home)
                 msg = f"Atlas Fixer: {job.spec['task'].splitlines()[0][:70]}\n\nProduced by Atlas Fixer ({job.engine_used})."
@@ -461,9 +462,8 @@ class JobManager:
                     raise gitops.GitError("no_write_access",
                                           f"GitHub is signed in as {active}, which cannot push to {slug}. Switch to an account with "
                                           f"write access (the owner is {slug.split('/')[0]}), or open the pull request from your own fork.")
-                # gh refuses --remote together with a repository argument, so only --clone=false is passed
-                gitops.gh(["repo", "fork", slug, "--clone=false"], repo, home)
-                login = gitops.gh(["api", "user", "-q", ".login"], repo, home).strip()
+                # `gh repo fork` kept failing with only its help text, so the fork goes through the GitHub API
+                login = gitops.fork_repo(slug, repo, home)
                 head = f"{login}:{job.branch}"
             gitops.git_push(slug, job.branch, repo, home, login)
             if open_pr and not job.pr_url:
