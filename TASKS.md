@@ -1,6 +1,6 @@
 # Atlas tasks
 
-Last updated: 2026-12-14 (UI revamp, streaming, chat history, Code mode, laptop model: section "UI revamp and AI engines")
+Last updated: 2026-12-16 (v0.7.0 released: Week 5 capstone, UI revamp, streaming, chat history, Code mode, laptop model)
 Task count: see `python scripts/pipeline/queue.py status` (counted from the checkboxes; recount after every change)
 
 Format: `- [ ] ID [worker] title | needs: IDs | check: command`. Workers: `claude`, `opencode`, `owner`, `any`. Detail for every ticket: `docs/plan/05-delivery-and-qa.md` and `docs/plan/00-master-plan.md` section 6. Tick a ticket only with proof written below it.
