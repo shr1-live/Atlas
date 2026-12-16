@@ -176,9 +176,15 @@ def generate(engine: OllamaEngine, system: str, prompt: str, max_tokens: int | N
 
 # ---------------------------------------------------------------- start Ollama
 def find_ollama() -> str | None:
-    exe = shutil.which("ollama")
-    if exe:
-        return exe
+    # On Windows shutil.which also looks in the current folder first, so a planted ollama.exe there would run.
+    # Search PATH only, and skip empty or relative entries (they mean "the current folder").
+    cwd = os.path.normcase(os.path.abspath(os.getcwd()))
+    for d in os.environ.get("PATH", "").split(os.pathsep):
+        if not d or not os.path.isabs(d) or os.path.normcase(os.path.abspath(d)) == cwd:
+            continue
+        exe = shutil.which("ollama", path=d)
+        if exe:
+            return exe
     local = os.environ.get("LOCALAPPDATA")
     if os.name == "nt" and local:
         p = os.path.join(local, "Programs", "Ollama", "ollama.exe")
