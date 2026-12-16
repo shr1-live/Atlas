@@ -461,9 +461,8 @@ class JobManager:
                     raise gitops.GitError("no_write_access",
                                           f"GitHub is signed in as {active}, which cannot push to {slug}. Switch to an account with "
                                           f"write access (the owner is {slug.split('/')[0]}), or open the pull request from your own fork.")
-                # gh refuses --remote together with a repository argument, so only --clone=false is passed
-                gitops.gh(["repo", "fork", slug, "--clone=false"], repo, home)
-                login = gitops.gh(["api", "user", "-q", ".login"], repo, home).strip()
+                # `gh repo fork` kept failing with only its help text, so the fork goes through the GitHub API
+                login = gitops.fork_repo(slug, repo, home)
                 head = f"{login}:{job.branch}"
             gitops.git_push(slug, job.branch, repo, home, login)
             if open_pr and not job.pr_url:

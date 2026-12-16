@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import time
 import shutil
 from pathlib import Path
 from typing import Callable
@@ -97,10 +98,40 @@ def gh(args: list[str], cwd: Path, home: Path, timeout: float = 90, stdin_text: 
         raise GitError("gh_missing", "the gh CLI is not installed")
     rc, out, to = run(["gh", *args], cwd, env, timeout, stdin_text=stdin_text)
     if rc != 0:
-        # gh prints its long help text after an error: keep the real reason (the part before "USAGE"), not the help.
-        reason = (out.split("USAGE")[0].strip() or out.strip())[-400:]
+        # gh prints its long help text after an error: keep the real reason (the part before "USAGE"), never the help.
+        text = out.strip()
+        head = text.split("USAGE")[0].strip()
+        if head:
+            reason = head[-400:]
+        elif "USAGE" in text:
+            reason = ("gh printed only its help text and no reason (a bad argument or a missing login). "
+                      f"Run `gh {' '.join(args[:2])} --help` or the same command by hand to see why")
+        else:
+            reason = text[-400:] or f"exit code {rc}, no output"
         raise GitError("gh_failed", redact(f"gh {' '.join(args[:2])} failed: {reason}"))
     return out
+
+
+def fork_repo(slug: str, cwd: Path, home: Path, tries: int = 10, wait: float = 3.0) -> str:
+    """Fork slug into the signed-in account through the GitHub API (not `gh repo fork`, whose flag handling kept
+    failing with a help text). Safe to repeat: GitHub returns the existing fork. Waits until the fork can be pushed to.
+    Returns the fork owner's login."""
+    owner, name = slug.split("/", 1)
+    out = gh(["api", "-X", "POST", f"repos/{owner}/{name}/forks", "-F", "default_branch_only=true", "-q", ".full_name"],
+             cwd, home).strip()
+    if re.fullmatch(r"[\w.-]+/[\w.-]+", out):
+        login, fork_name = out.split("/", 1)
+    else:
+        login, fork_name = gh(["api", "user", "-q", ".login"], cwd, home).strip(), name
+    for i in range(tries):
+        try:
+            gh(["api", f"repos/{login}/{fork_name}", "--silent"], cwd, home)
+            return login
+        except GitError:
+            if i == tries - 1:
+                raise GitError("fork_not_ready", f"The fork {login}/{fork_name} was created but is not ready yet. Try again in a minute.")
+            time.sleep(wait)
+    return login
 
 
 def clone(source: str, dest: Path, home: Path, base_branch: str | None, cancelled: Callable[[], bool]) -> None:
