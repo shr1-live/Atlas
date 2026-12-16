@@ -162,3 +162,8 @@ Open:
 - [x] U-212 [claude] One-click connect to Atlas Fixer: /pair redirect with token in the fragment, Connect this laptop button, start-with-Windows installer | check: fixer test_server pair test, web pairing.test.ts; owner: run scripts/install-local.ps1 once, click Connect this laptop
 - [x] U-213 [claude] GitHub account choice when a push is refused (status, switch, use my fork), fork flag fix, read-only jobs finish as done with the report, live activity and diff, setup-local.ps1 | check: fixer test_server github test, web codejobs.test.tsx
 - [ ] U-214 [claude] Lite prompt and tools for small local models (1.5B to 3B) so repo tasks finish in minutes and do not invent answers | check: count endpoints with qwen2.5:3b matches Claude's 76
+
+## Atlas Fixer and live checks (wave/release-v0.7.0, 2026-12-16)
+- [x] FX-1 [claude] Atlas Fixer: replace `gh repo fork` with the GitHub API fork, wait until the fork is ready, show gh's real error | check: `cd fixer && python -m pytest tests -q` | proof (2026-12-16): tests/test_gh_fork.py (4 tests) and tests/test_flow.py pass (19 passed); NOT run against real GitHub (it would create a real fork)
+- [ ] FX-2 [owner] Run the `atlas_ai_all` policy on `ai.request_log` in Supabase (002_ai_service_role.sql); the tool call was declined for Claude | check: query `pg_policies` for ai.request_log
+- [ ] FX-3 [claude] Items 3, 4 and 7 of `docs/ISSUES-FIX-LIST.md` (Npgsql GSS probe noise, Data Protection keys, AI logs) | check: Render logs show no new `libgssapi` error after the change
