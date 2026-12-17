@@ -7,6 +7,8 @@ Each version is a git tag on `main`: https://github.com/shr1-live/Atlas/tags
 - AI answers: when Google refuses the Gemini key (HTTP 401 or 403) Atlas now says so (the Ask page's model list and the answer caption) instead of quietly quoting the document.
 - Atlas Code: when it cannot start a run (no key, missing Ollama model, refused key) it prints the reason and what to do; before, it printed only a token count.
 - Core: the two start-up Data Protection warnings are no longer logged.
+
+## v0.9.0 - 2026-12-17 (background uploads, Atlas Code audit log and safety, Fixer honesty)
 - Atlas Code on Windows: the shell's working folder is tracked correctly (`pwd -W`), so a command no longer looks like it left the workspace.
 - Uploads: a document is indexed in the background. The web page gets an answer at once and checks the job every 1.5 s, so a big file no longer ends in a timeout (an older client still gets the one-step answer). Jobs are in memory: a restart loses a running one and the page says so.
 - Ctrl+K: type a leave sentence ("vacation next week") and choose "Draft a leave request": Atlas fills the draft box on My requests. You press Send; a manager decides.
