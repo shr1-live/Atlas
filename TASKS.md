@@ -176,3 +176,4 @@ Open:
 - [ ] ATLAS-CODE-OWNER [owner] Apply `atlas-code-changes/atlas-code.patch` on a new branch, run one real session (a key or Ollama), commit and open the PR | check: a real-model session log; PR link
 
 - [ ] FX-5 [claude] Why Atlas goes down: pre-warm at page open, AI memory limits, `scripts/live_check.py` | check: `python scripts/live_check.py` exits 0 and Render memory for the AI service stays under 450 MB after the redeploy | proof so far (2026-12-17): live_check 3 of 3 ok; web 385 passed, scripts test 5 passed; AI env set through the Render MCP
+- [ ] LC-1 [claude] Automatic live check after every merge to main (new `.github/workflows/live-check.yml` only; owner asked for it in chat, 2026-12-17) | check: the first run after merge is green in the Actions tab | proof so far: `scripts/live_check.py` 5 tests pass, run against the real site 3 of 3 ok

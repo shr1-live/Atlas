@@ -4,6 +4,7 @@ Versions follow `vMAJOR.MINOR.PATCH`. Below `v1.0.0` means working but not finis
 Each version is a git tag on `main`: https://github.com/shr1-live/Atlas/tags
 
 ## Unreleased (Atlas Code and the Ctrl+K palette, plus the fixes from `wave/release-v0.7.0`)
+- New workflow `.github/workflows/live-check.yml`: after each merge to `main`, and on weekdays at working hours, it checks the live web page, Core and AI health (`scripts/live_check.py`). A failure turns the run red and GitHub e-mails the owner. Weekday runs also wake the free servers.
 - Core: Npgsql GSS encryption is off and Data Protection is in-memory on purpose, to stop the two start-up log errors (bearer-token sign-in needs no keys).
 - Atlas Fixer: ticking a task no longer creates a `TASKS.md` in a repo that has none.
 - Atlas Fixer: opening a pull request from a fork no longer uses `gh repo fork` (it kept failing and showed only gh's help text). The fork is now made through the GitHub API, the Fixer waits until the fork can be pushed to, and any other gh failure shows its real reason.
