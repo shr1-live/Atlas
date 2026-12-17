@@ -9,7 +9,7 @@ import type { AuthClient, Session } from "./auth/client";
 import { ErrorNotice } from "./components/ErrorNotice";
 import { AppContext } from "./context";
 import { ChatProvider, clearChatStorage, useChats } from "./chat";
-import { resetCodeJobs } from "./lib/codeJobs";
+import { resetCodeJobs, useCodeTotals } from "./lib/codeJobs";
 import {
   IconCalendar,
   IconChat,
@@ -196,6 +196,7 @@ interface SidebarProps {
 
 function Sidebar({ me, narrow, theme, onTheme, onSignOut, onHide, onNewChat, closeRef }: SidebarProps) {
   const chats = useChats();
+  const totals = useCodeTotals();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const items = navFor(me);
@@ -387,6 +388,18 @@ function Sidebar({ me, narrow, theme, onTheme, onSignOut, onHide, onNewChat, clo
       </div>
 
       <div className="sb-bottom">
+        {totals.jobs > 0 && (
+          <dl className="sb-metrics" aria-label="Code jobs in this tab">
+            <div>
+              <dt>Tokens</dt>
+              <dd>{totals.tokens.toLocaleString("en")}</dd>
+            </div>
+            <div>
+              <dt>Tasks done</dt>
+              <dd>{totals.done.toLocaleString("en")}</dd>
+            </div>
+          </dl>
+        )}
         <NetBadge />
         <div className="user">
           <button
