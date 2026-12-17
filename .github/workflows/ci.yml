@@ -27,7 +27,7 @@ jobs:
             echo "found=false" >> "$GITHUB_OUTPUT"
             echo "No .claude/hooks/tests yet: skipping."
           fi
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         if: steps.has.outputs.found == 'true'
         with:
           python-version: "3.12"
@@ -51,7 +51,7 @@ jobs:
             echo "found=false" >> "$GITHUB_OUTPUT"
             echo "No ai/tests yet: skipping."
           fi
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         if: steps.has.outputs.found == 'true'
         with:
           python-version: "3.12"
@@ -143,7 +143,7 @@ jobs:
             echo "found=false" >> "$GITHUB_OUTPUT"
             echo "No scripts/docs_check.py yet: skipping."
           fi
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         if: steps.has.outputs.found == 'true'
         with:
           python-version: "3.12"
@@ -165,7 +165,7 @@ jobs:
             echo "found=false" >> "$GITHUB_OUTPUT"
             echo "No evals/run_evals.py yet: skipping."
           fi
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         if: steps.has.outputs.found == 'true'
         with:
           python-version: "3.12"

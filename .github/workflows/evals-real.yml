@@ -24,7 +24,7 @@ jobs:
             echo "found=false" >> "$GITHUB_OUTPUT"
             echo "Skipping: evals/run_evals.py missing or GEMINI_API_KEY not set."
           fi
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         if: steps.has.outputs.found == 'true'
         with:
           python-version: "3.12"
