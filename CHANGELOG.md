@@ -3,10 +3,26 @@
 Versions follow `vMAJOR.MINOR.PATCH`. Below `v1.0.0` means working but not finished.
 Each version is a git tag on `main`: https://github.com/shr1-live/Atlas/tags
 
-## Unreleased (same pull request as the v0.7.0 notes, from `wave/release-v0.7.0` into `develop01`)
+## Unreleased (Atlas Code and the Ctrl+K palette, plus the fixes from `wave/release-v0.7.0`)
 - Core: Npgsql GSS encryption is off and Data Protection is in-memory on purpose, to stop the two start-up log errors (bearer-token sign-in needs no keys).
 - Atlas Fixer: ticking a task no longer creates a `TASKS.md` in a repo that has none.
 - Atlas Fixer: opening a pull request from a fork no longer uses `gh repo fork` (it kept failing and showed only gh's help text). The fork is now made through the GitHub API, the Fixer waits until the fork can be pushed to, and any other gh failure shows its real reason.
+- Atlas Code: a coding agent that works like Claude Code, on your own computer. It plans with a task list, reads, searches, edits files, runs commands and tests, fixes what fails and checks its work. It asks before it changes anything (modes: Ask first, Accept edits, Plan only, Auto). Terminal: `python -m atlas_ai.harness`. Web: the new **Code** page (`python -m atlas_ai.harness serve`). Guide: `docs/ATLAS-CODE.md`.
+- **Do anything (Ctrl+K)**: one box, anywhere in Atlas. Type a question and it is answered from your documents; type a change and Atlas Code picks it up; type a page name and you go there. The sidebar has a "Do anything" button for it, and it works with the keyboard alone.
+- The home screen now shows what Atlas can do (documents, code, leave, team calendar), so a new person does not have to guess what to type. Only the pages your role allows are shown.
+- Atlas Code's welcome is now four plain cards (fix, build, understand, review) with an example in each, and the heading no longer scrolls out of sight when the page opens.
+- Atlas Code can read the repository with a new `Git` tool: status, diff, staged, log, show, branch, blame. It never commits, pushes or changes anything; a commit still goes through a command that asks you first.
+- Atlas Code safety fixes found in review: with ripgrep installed, a search in some folder names could show a line from a secret file; undo could put a file back in the wrong folder after the agent changed folder, and could undo your later work after a restart; searches now find files that `.gitignore` hides; `ATLAS_CODE_ROOTS` now limits reading a project as well as adding one; Stop also stops background commands.
+- Atlas Code, faster and organised by project: many projects under one home folder (`~/.atlas`, each with its own sessions and undo points), a project switcher in the Code page, live streaming of answers, read-only tools run in parallel, ripgrep search, prompt caching, a fast model for sub-agents, `/rewind` undo, and background commands (`/shells`). Guide: `docs/ATLAS-CODE.md`.
+- Voice: Read aloud and the new voice assistant pick the most natural voice the browser has (no more robotic default voice). Long answers are read in full. The Code page adds hands-free talk and an optional server neural voice.
+- Hygiene: two unused imports removed (`check_python.py` passes again); `check-context.py` no longer treats `NAME=1 python ...` commands as file paths.
+- Ask about any document, not only leave. "What is this document about?" and "Summarise ..." now give a short summary with sources instead of "Not in your documents".
+- After you upload a document in a chat, the next questions in that chat use that document. A new "Search in" box under the question picks all documents or one.
+- Documents page: "Ask about this" on every ready document.
+- Suggested questions come from your own documents (no more fixed leave questions). Wording no longer says Atlas is about leave.
+- A summary with no document named now asks "Which document do you mean?". Refusals say what to try next.
+- Local demo mode (`VITE_MOCK=1`) answers from document text on any topic; before, it only answered questions with the word "leave", "holiday" or "days".
+- API: `POST /v1/ask` takes an optional `document_id` (404 if you cannot read it) and can return reason `pick_document`.
 
 ## v0.7.0 (15 Dec 2026, `8a62416`)
 - Long documents: PDFs are read page by page; each source can show "page N"; chunks overlap by about 60 characters; PDF limit 10 MB; a document may have up to 600 passages (about 80 pages) and larger ones get a clear message. At most 2 documents are indexed at once.

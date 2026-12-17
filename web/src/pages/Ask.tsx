@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ApiError, isAbort, type AskResponse, type DocumentRecord, type DocumentUploadInput, type LlmProviderId, type LlmStatus } from "../api";
+import { navFor } from "../App";
 import { newId, useChats, type ChatDocument, type ThreadItem } from "../chat";
 import { AnswerText, markFresh, useReveal } from "../components/AnswerText";
 import { CodeJobView } from "../components/CodeJobView";
@@ -289,6 +290,43 @@ function AnswerMessage({ resp, onRegenerate }: { resp: AskResponse; onRegenerate
         )}
       </div>
     </article>
+  );
+}
+
+/**
+ * What Atlas can do, on the empty home screen. Each card goes to the page that does the job, so a
+ * new person does not have to guess what to type first.
+ */
+function QuickStart() {
+  const { me } = useApp();
+  const cards = [
+    { to: "/documents", title: "Read your documents", text: "Upload a policy or handbook, then ask about it." },
+    { to: "/code", title: "Write and fix code", text: "Atlas Code plans, edits and runs your tests." },
+    { to: "/requests", title: "Book time off", text: "Ask for leave and follow where it has got to." },
+    { to: "/calendar", title: "See who is away", text: "Your team's calendar, week by week." },
+  ];
+  const allowed = navFor(me).map((n) => n.to);
+  const shown = cards.filter((c) => allowed.includes(c.to));
+  if (shown.length === 0) return null;
+  return (
+    <section className="quickstart" aria-labelledby="quickstart-h">
+      <h2 id="quickstart-h" className="quickstart-h">
+        Or let Atlas do something for you
+      </h2>
+      <ul>
+        {shown.map((c) => (
+          <li key={c.to}>
+            <Link to={c.to} className="quickstart-card">
+              <span className="quickstart-title">{c.title}</span>
+              <span className="quickstart-text">{c.text}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+      <p className="small muted">
+        Press <kbd>Ctrl</kbd>+<kbd>K</kbd> at any time to type what you want in your own words.
+      </p>
+    </section>
   );
 }
 
@@ -661,6 +699,19 @@ export function Ask() {
     setQ("");
     void run(question);
   }
+
+  // The command palette (Ctrl+K) can send a question straight here.
+  useEffect(() => {
+    const onAsk = (e: Event) => {
+      const text = (e as CustomEvent<string>).detail;
+      if (typeof text === "string" && text.trim().length >= MIN_Q) {
+        setQError(null);
+        void run(text.trim());
+      }
+    };
+    window.addEventListener("atlas:ask", onAsk);
+    return () => window.removeEventListener("atlas:ask", onAsk);
+  });
 
   function askExample(question: string) {
     setQError(null);
@@ -1155,6 +1206,8 @@ export function Ask() {
             </ul>
           </>
         )}
+
+        {empty && !code && <QuickStart />}
       </div>
     </main>
   );

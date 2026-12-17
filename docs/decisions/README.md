@@ -81,3 +81,4 @@ One number series. Written from the decision table in `docs/plan/00-master-plan.
 | [0075](ADR-0075-request-access.md) | refines D-096 | Request access (public sign-up stays off) | Proposed (owner to confirm) |
 | [0076](ADR-0076-streaming-answers.md) | supersedes D-049 | Streaming answers, shown as unchecked until verified | Proposed (owner to confirm) |
 | [0077](ADR-0077-chat-history.md) | new | Chat history saved to the account | Proposed (owner to confirm) |
+| [0078](ADR-0078-atlas-code-harness.md) | new; limits the "no second agent loop" rule to the document service | Atlas Code, an interactive coding agent with free tool choice | Proposed (owner to confirm) |

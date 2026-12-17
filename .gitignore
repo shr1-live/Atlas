@@ -16,3 +16,5 @@ __pycache__/
 data/pg/
 data/synthetic/out/
 *.log
+.atlas/settings.local.json
+ATLAS.local.md

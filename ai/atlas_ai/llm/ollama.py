@@ -8,7 +8,6 @@ No prompt or answer text is logged. No live call in tests (a local mock server i
 from __future__ import annotations
 
 import http.client
-import ipaddress
 import json
 import logging
 import os

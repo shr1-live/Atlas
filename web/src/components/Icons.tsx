@@ -187,3 +187,32 @@ export const IconRefresh = ({ size = 18 }: P) => (
     <path d="M20 4v5h-5" />
   </svg>
 );
+export const IconCode = ({ size = 20 }: P) => (
+  <svg {...base(size)}>
+    <path d="m8 7-5 5 5 5M16 7l5 5-5 5M13.5 4l-3 16" />
+  </svg>
+);
+export const IconFolder = ({ size = 18 }: P) => (
+  <svg {...base(size)}>
+    <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+  </svg>
+);
+export const IconFile = ({ size = 18 }: P) => (
+  <svg {...base(size)}>
+    <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z" />
+    <path d="M14 3v5h5" />
+  </svg>
+);
+export const IconBranch = ({ size = 16 }: P) => (
+  <svg {...base(size)}>
+    <circle cx="6" cy="5" r="2" />
+    <circle cx="6" cy="19" r="2" />
+    <circle cx="18" cy="8" r="2" />
+    <path d="M6 7v10M18 10c0 4-6 3-11.5 7" />
+  </svg>
+);
+export const IconTerminal = ({ size = 16 }: P) => (
+  <svg {...base(size)}>
+    <path d="m4 17 6-5-6-5M12 19h8" />
+  </svg>
+);
