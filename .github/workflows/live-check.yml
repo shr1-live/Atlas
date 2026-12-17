@@ -1,0 +1,34 @@
+name: live-check
+
+# After every merge to main (once Render has had time to deploy) and on weekday working hours, check the real
+# Atlas: web page, Core and AI health. A failure turns this run red and GitHub e-mails the repository owner.
+# Needs no secrets: it only calls public health addresses.
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "30 4,6,8,10,12 * * 1-5"   # UTC; about 10:00, 12:00, 14:00, 16:00 and 18:00 in India
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-check
+  cancel-in-progress: false
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Wait for Render to deploy the merge
+        if: github.event_name == 'push'
+        run: sleep 360
+      - name: Check the live Atlas (web, Core, AI; retries cover the free-plan cold start)
+        run: python scripts/live_check.py --retries 6 --timeout 90
