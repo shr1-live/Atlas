@@ -19,6 +19,9 @@ export type PaletteAction = {
   run: () => void;
 };
 
+/** Words that make "draft a leave request" worth offering. Only an offer: nothing is sent or decided from here. */
+const LEAVE_WORDS = /\b(leave|vacation|holiday|time off|day off|days off|sick|off on|off from|pto)\b/i;
+
 export function paletteActions(opts: {
   nav: NavItem[];
   text: string;
@@ -40,6 +43,17 @@ export function paletteActions(opts: {
         window.dispatchEvent(new CustomEvent("atlas:ask", { detail: typed }));
       },
     });
+    if (LEAVE_WORDS.test(typed) && opts.nav.some((n) => n.to === "/requests"))
+      out.push({
+        id: "leave",
+        label: `Draft a leave request: “${typed}”`,
+        hint: "Atlas proposes the dates. You press Send; a manager decides",
+        icon: <IconCompose size={18} />,
+        run: () => {
+          opts.navigate("/requests");
+          setTimeout(() => window.dispatchEvent(new CustomEvent("atlas:leave-draft", { detail: typed })), 0);
+        },
+      });
     if (opts.nav.some((n) => n.to === "/code"))
       out.push({
         id: "code",
@@ -91,7 +105,7 @@ export function filterActions(actions: PaletteAction[], text: string): PaletteAc
   const words = text.trim().toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return actions;
   return actions.filter((a) => {
-    if (a.id === "ask" || a.id === "code") return true;
+    if (a.id === "ask" || a.id === "code" || a.id === "leave") return true;
     const hay = `${a.label} ${a.keywords ?? ""}`.toLowerCase();
     return words.every((w) => hay.includes(w));
   });

@@ -56,6 +56,16 @@ export function DraftWithAi({
     };
   }, []);
 
+  // Ctrl+K "Draft a leave request": put the words in the box. The person still presses the button.
+  useEffect(() => {
+    const on = (e: Event) => {
+      const t = (e as CustomEvent<string>).detail;
+      if (typeof t === "string" && t.trim()) setText(t.trim().slice(0, 500));
+    };
+    window.addEventListener("atlas:leave-draft", on);
+    return () => window.removeEventListener("atlas:leave-draft", on);
+  }, []);
+
   useEffect(() => {
     if (wait <= 0) return;
     const t = setTimeout(() => setWait((w) => Math.max(0, w - 1)), 1000);
