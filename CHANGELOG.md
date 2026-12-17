@@ -3,7 +3,9 @@
 Versions follow `vMAJOR.MINOR.PATCH`. Below `v1.0.0` means working but not finished.
 Each version is a git tag on `main`: https://github.com/shr1-live/Atlas/tags
 
-## Unreleased (Atlas Code and the Ctrl+K palette, plus the fixes from `wave/release-v0.7.0`)
+## Unreleased
+
+## v0.8.0 - 2026-12-17 (Atlas Code, Claude as the Fixer harness, the goes-down fixes)
 - Atlas Fixer, Claude as the harness: every Claude tool call now goes through `fixer/atlas_fixer/claude_guard.py` (a PreToolUse hook): never write `.git`, `.github`, `.githooks`, `.claude`, `.env`, settings or the eval baseline; never read `.env`, `*.pem`, `*.key`; stay inside the project folder. It blocks on any fault. The Atlas Code harness itself is unchanged.
 - Atlas Fixer: choose the Claude model (account default, Sonnet, Opus, Haiku) on the Code page. Fixed: on Windows the `claude.cmd` shim dropped every argument after `--append-system-prompt`, so `--model` was silently ignored; that argument is now last.
 - Atlas Fixer: a pull request and its starting branch now use `develop01` when the repository has one (feature to develop01 to main).
