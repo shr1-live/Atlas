@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 import { renderApp } from "./utils";
@@ -29,6 +29,14 @@ describe("role-based navigation", () => {
   it("an employee who opens /approvals by URL gets a not-allowed notice (the API is the real guard)", async () => {
     renderApp({ email: "sam@example.com", route: "/approvals" });
     expect(await screen.findByRole("alert")).toHaveTextContent("not allowed");
+  });
+});
+
+describe("tab title", () => {
+  it("names the current page", async () => {
+    renderApp({ email: "sam@example.com", route: "/documents" });
+    await screen.findByRole("navigation", { name: "Main" });
+    await waitFor(() => expect(document.title).toBe("Documents · Atlas"));
   });
 });
 

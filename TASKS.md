@@ -180,3 +180,4 @@ Open:
 
 - [x] CH-1 [claude] Fixer: Claude as the harness (guard hook with the Atlas Code safety rules), Claude model choice, develop01 as base, files-touched fix, inline-bullet answer fix | check: `cd fixer && python -m pytest tests -q`; `cd web && npx vitest run` | proof (2026-12-17): fixer 98 passed in the changed files plus the rest of the suite (one known socket flake, passes alone 3 of 3); web 430 passed, 1 skipped, tsc ok, build ok; REAL `claude -p` run: model `claude-haiku-5-5` used, `.env` write blocked by the guard, `note.txt` edit allowed. NOT proven: the full Code page click path against real GitHub, and the guard on Bash (Bash stays off)
 - [ ] CH-2 [owner] Merge `wave/claude-harness` into `develop01`; close PRs #56 and #57 (their content is in it); decide PR #53
+- [x] @atlas add one ui enhancement and let me in atlas 2 major ui chnges (Atlas Fixer)
