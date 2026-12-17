@@ -17,6 +17,26 @@ const BULLET = /^\s*[-*•]\s+(.*)$/;
 const NUMBERED = /^\s*(\d{1,3})[.)]\s+(.*)$/;
 const HEADING = /^\s{0,3}#{1,4}\s+(.*)$/;
 
+/**
+ * Policy documents often come out of PDFs as one line with inline bullets:
+ * "Lost or Stolen Asset • If an asset is lost ... • After checking ...".
+ * Put each inline bullet on its own line, and make a short lead-in before the first bullet a heading.
+ */
+export function splitInlineBullets(line: string): string[] {
+  const lone = BULLET.exec(line);
+  const text = lone ? lone[1] : line;
+  const parts = text.split(/\s+•\s+/);
+  if (parts.length < (lone ? 2 : 3)) return [line];     // one "•" in a sentence stays a sentence
+  const [lead, ...items] = lone ? ["", ...parts] : parts;
+  const out: string[] = [];
+  if (lead.trim()) {
+    const isTitle = lead.length <= 80 && !/[.!?:]$/.test(lead.trim()) && !HEADING.test(lead) && !NUMBERED.test(lead);
+    out.push(isTitle ? `## ${lead.trim()}` : lead.trim());
+  }
+  for (const it of items) if (it.trim()) out.push(`- ${it.trim()}`);
+  return out;
+}
+
 /** Split answer text into blocks. Exported for tests. */
 export function parseBlocks(text: string): Block[] {
   const blocks: Block[] = [];
@@ -25,7 +45,7 @@ export function parseBlocks(text: string): Block[] {
     if (para.length) blocks.push({ kind: "p", text: para.join("\n") });
     para = [];
   };
-  for (const line of text.replace(/\r\n?/g, "\n").split("\n")) {
+  for (const line of text.replace(/\r\n?/g, "\n").split("\n").flatMap(splitInlineBullets)) {
     const b = BULLET.exec(line);
     const n = NUMBERED.exec(line);
     const h = HEADING.exec(line);

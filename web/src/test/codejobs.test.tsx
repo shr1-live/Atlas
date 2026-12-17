@@ -259,6 +259,18 @@ describe("Code mode screen", () => {
     expect(within(card).getByRole("button", { name: "Discard" })).toBeEnabled();
   });
 
+  it("lets you pick the Claude model and sends it with the job", async () => {
+    configure();
+    const bodies: { engine: string; claude_model?: string | null }[] = [];
+    renderApp({ api: (b) => ({ ...b, local: { ...b.local!, startJob: (body, o) => (bodies.push(body), b.local!.startJob(body, o)) } }) });
+    await openCode();
+    // The mock laptop has no Claude, so the Claude engine option is disabled; Auto (the default) also tries Claude first.
+    await userEvent.selectOptions(screen.getByLabelText("Claude model"), "opus");
+    await fill("pick the model");
+    await screen.findByRole("article", { name: "Code job" });
+    expect(bodies[0]).toMatchObject({ engine: "auto", claude_model: "opus" });
+  });
+
   it("asks for a review of risky files before the pull request, and sends confirm_risky", async () => {
     configure();
     const bodies: unknown[] = [];
@@ -268,7 +280,8 @@ describe("Code mode screen", () => {
     const card = await screen.findByRole("article", { name: "Code job" });
     await within(card).findByRole("group", { name: "Approve the change" });
     expect(within(card).getByText(/These files decide what runs \(build and test settings\)/)).toBeInTheDocument();
-    expect(within(card).getByText("package.json", { selector: "li code" })).toBeInTheDocument();
+    // the file is listed under "Files touched" (the server's list) and again in the risky-files warning
+    expect(within(card).getAllByText("package.json", { selector: "li code" }).length).toBeGreaterThanOrEqual(1);
     const open = within(card).getByRole("button", { name: "Open pull request" });
     expect(open).toBeDisabled();
     await userEvent.click(within(card).getByLabelText("I reviewed these files"));

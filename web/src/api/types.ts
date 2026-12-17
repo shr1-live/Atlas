@@ -554,6 +554,8 @@ export interface LocalJobRequest {
   task_ref: LocalTaskRef | null;
   /** The person confirmed they trust this repository (its tests run on this laptop). */
   trust_repo?: boolean;
+  /** Which Claude model the Claude engine uses: sonnet, opus, haiku, or null for your account default. */
+  claude_model?: "sonnet" | "opus" | "haiku" | null;
 }
 /** What GET /v1/jobs/{id} says (used to finish a job when the event stream is gone). */
 export interface LocalJobInfo {

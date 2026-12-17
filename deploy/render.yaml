@@ -44,4 +44,8 @@ services:
         sync: false            # public: https://YOUR-API.onrender.com/api/v1
       - key: ATLAS_WEB_ORIGIN
         sync: false            # public: https://YOUR-WEB.vercel.app
+      - key: ATLAS_MAX_PARALLEL_INGESTS
+        value: "1"             # free plan has 512 MB and the model alone uses about 400 MB: index one upload at a time
+      - key: ATLAS_EMBED_BATCH
+        value: "16"            # smaller batches, lower memory peak
       # Optional: GEMINI_API_KEY (secret), GEMINI_MODEL

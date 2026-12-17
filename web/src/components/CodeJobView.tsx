@@ -118,6 +118,8 @@ export function CodeJobView({ jobId }: { jobId: string }) {
   if (!j) return null;
   const busy = j.status === "starting" || j.status === "running";
   const lines = j.diff ? j.diff.split("\n") : [];
+  const touched = j.approval?.files.length ? j.approval.files : j.files;   // the server's list of changed files once it is known
+  const diffFiles = lines.filter((l) => l.startsWith("diff --git")).length || touched.length || 1;
   const engineName = j.engine === "ollama" ? "Laptop (Ollama)" : j.engine === "claude" ? "Claude" : "Auto";
   return (
     <article className="msg msg-atlas code-job" aria-label="Code job" aria-busy={busy || undefined}>
@@ -175,13 +177,13 @@ export function CodeJobView({ jobId }: { jobId: string }) {
       )}
       {busy && <LiveSpeed waiting tokensPerS={j.stats?.tokens_per_s} model={j.stats?.model} engine={j.stats?.engine} />}
 
-      {j.files.length > 0 && (
+      {touched.length > 0 && (
         <section aria-labelledby={`files-${j.id}`}>
           <h3 className="job-h" id={`files-${j.id}`}>
             Files touched
           </h3>
           <ul className="job-files">
-            {j.files.map((f) => (
+            {touched.map((f) => (
               <li key={f}>
                 <code>{f}</code>
               </li>
@@ -213,7 +215,7 @@ export function CodeJobView({ jobId }: { jobId: string }) {
             Changes
           </h3>
           <p className="muted small">
-            {j.files.length || 1} file{(j.files.length || 1) === 1 ? "" : "s"} · <span className="diff-count-add">+{lines.filter((l) => l.startsWith("+") && !l.startsWith("+++")).length}</span>{" "}
+            {diffFiles} file{diffFiles === 1 ? "" : "s"} · <span className="diff-count-add">+{lines.filter((l) => l.startsWith("+") && !l.startsWith("+++")).length}</span>{" "}
             <span className="diff-count-del">−{lines.filter((l) => l.startsWith("-") && !l.startsWith("---")).length}</span>
           </p>
           <pre className="job-pre job-diff" tabIndex={0} aria-label="Diff of the changes">

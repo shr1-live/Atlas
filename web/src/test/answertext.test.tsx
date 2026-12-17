@@ -15,6 +15,25 @@ describe("AnswerText formatting", () => {
     ]);
   });
 
+  it("turns inline bullets from a flattened document into a heading and a list", () => {
+    const text =
+      "Lost or Stolen and Found Asset • If an asset is lost/stolen and is found later, the employee shall inform the asset manager. • After checking the condition, the asset manager takes charge of the laptop.";
+    expect(parseBlocks(text)).toEqual([
+      { kind: "h", text: "Lost or Stolen and Found Asset" },
+      {
+        kind: "ul",
+        items: [
+          "If an asset is lost/stolen and is found later, the employee shall inform the asset manager.",
+          "After checking the condition, the asset manager takes charge of the laptop.",
+        ],
+      },
+    ]);
+  });
+
+  it("leaves a normal sentence with no inline bullets alone", () => {
+    expect(parseBlocks("You get 25 days of leave.")).toEqual([{ kind: "p", text: "You get 25 days of leave." }]);
+  });
+
   it("renders lists, bold and code as elements, keeps citations as buttons, and never injects HTML", () => {
     render(
       <AnswerText
@@ -68,5 +87,15 @@ describe("useReveal", () => {
     markFresh("r2");
     render(<Reveal id="r2" text="Still at once." />);
     expect(screen.getByText("Still at once.")).toBeInTheDocument();
+  });
+});
+
+import { splitInlineBullets as split2 } from "../components/AnswerText";
+describe("splitInlineBullets edges", () => {
+  it("keeps a single bullet in prose and does not double a heading", () => {
+    expect(split2("Contact HR • hr@corp.com")).toEqual(["Contact HR • hr@corp.com"]);
+    expect(split2("## Title • a • b")[0]).toBe("## Title");
+    expect(split2("1. Report it • x • y")[0]).toBe("1. Report it");
+    expect(split2("• a • b • c")).toEqual(["- a", "- b", "- c"]);
   });
 });
