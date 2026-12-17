@@ -117,6 +117,12 @@ export function navFor(me: Me): NavItem[] {
   return items;
 }
 
+/** Tab title for a path: "Documents · Atlas". Unknown paths and Ask get plain "Atlas". */
+export function pageTitle(pathname: string, items: NavItem[]): string {
+  const hit = items.find((n) => n.to === pathname);
+  return hit ? `${hit.label} · Atlas` : pathname === "/ask" ? "Ask · Atlas" : "Atlas";
+}
+
 const NAV_ICON: Record<string, ReactNode> = {
   "/ask": <IconChat />,
   "/documents": <IconDoc />,
@@ -490,6 +496,10 @@ function Frame({ auth, me }: { auth: AuthClient; me: Me }) {
   const wasOpen = useRef(false);
 
   useEffect(() => setMenuOpen(false), [pathname]);
+  // The browser tab names the page, so several Atlas tabs can be told apart.
+  useEffect(() => {
+    document.title = pageTitle(pathname, navFor(me));
+  }, [pathname, me]);
   useEffect(() => {
     if (!narrow) setMenuOpen(false);
   }, [narrow]);
