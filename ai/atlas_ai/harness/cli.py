@@ -201,8 +201,23 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps({"result": res.text, "stop_reason": res.stop_reason, "turns": res.turns,
                               "session_id": res.session_id, "usage": res.usage.to_dict(), "verified": res.verified,
                               "error": res.error}, ensure_ascii=False))
+        if res.stop_reason != "end_turn" and args.output_format != "json":
+            print(failure_message(res.error), file=sys.stderr)
         return 0 if res.stop_reason == "end_turn" else 1
     return repl(agent)
+
+
+def failure_message(error: str | None) -> str:
+    """Words for a run that stopped on an error. Before, a text-mode run printed only a token count and nothing else."""
+    e = error or "the run stopped without an answer"
+    hint = ""
+    if "not found" in e and "ollama" in e.lower():
+        hint = " Install the model with `ollama pull <model>` (the name is in the message), or set ANTHROPIC_API_KEY, GEMINI_API_KEY or OPENAI_API_KEY."
+    elif "not running" in e.lower() or "connection" in e.lower() or "refused" in e.lower():
+        hint = " Start Ollama, or set ANTHROPIC_API_KEY, GEMINI_API_KEY or OPENAI_API_KEY."
+    elif "401" in e or "403" in e or "key" in e.lower():
+        hint = " The provider refused the key: check it, and that the API is enabled for it."
+    return f"Atlas Code stopped: {e}.{hint}"
 
 
 def projects_cmd(argv: list[str]) -> int:

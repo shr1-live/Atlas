@@ -392,3 +392,21 @@ def test_from_env_bad_number_error_does_not_echo_value():
     with pytest.raises(ModelError) as ei:
         GeminiModel.from_env({"GEMINI_API_KEY": KEY, "GEMINI_TIMEOUT_S": "abc" + KEY})
     assert KEY not in str(ei.value)
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_gemini_remembers_a_refused_key_until_a_call_works(status):
+    m, t, _ = gem([status, 200])
+    assert m.key_rejected is False
+    with pytest.raises(ModelError):
+        m.generate("q", prompt_version="v1")
+    assert m.key_rejected is True and len(t.calls) == 1          # no retry on 401/403
+    m.generate("q", prompt_version="v1")
+    assert m.key_rejected is False
+
+
+def test_a_429_does_not_mark_the_key_as_refused():
+    m, _, _ = gem([429, 429, 429])
+    with pytest.raises(ModelError):
+        m.generate("q", prompt_version="v1")
+    assert m.key_rejected is False

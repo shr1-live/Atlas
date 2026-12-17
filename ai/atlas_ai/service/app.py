@@ -449,7 +449,7 @@ def create_app(svc: Services) -> FastAPI:
 
     def log_answer(request: Request, question: str, out: AskOutcome) -> None:
         tried_model = (out.generator == "llm" or out.tokens_in > 0
-                       or out.fallback_reason in ("timeout", "model_error", "unverified"))
+                       or out.fallback_reason in ("timeout", "model_error", "key_rejected", "unverified"))
         request.state.log.update(
             reason=out.reason, used_model=out.generator == "llm", model_calls=1 if tried_model else 0,
             outcome="refused" if out.refused else "answered", generator=out.generator,
@@ -603,6 +603,8 @@ def create_app(svc: Services) -> FastAPI:
                         entry.update(available=False, reason="model_not_installed")
                 except Exception:   # noqa: BLE001 any probe failure means "not running"
                     entry.update(available=False, reason="not_running", models=[])
+            elif getattr(m, "key_rejected", False):
+                entry.update(available=False, reason="key_rejected")   # Google refused the key (401 or 403)
             elif getattr(m, "circuit_open", False):
                 entry.update(available=False, reason="temporarily_failing")
             out.append(entry)

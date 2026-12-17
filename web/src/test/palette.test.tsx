@@ -169,3 +169,12 @@ describe("leave action hand-off", () => {
     expect(ids("what is the expenses policy")).not.toContain("leave");
   });
 });
+
+import { generationCaption } from "../components/Speed";
+describe("answer caption when the AI key is refused", () => {
+  it("says the quote is not an AI answer and why", () => {
+    expect(generationCaption(undefined, "extractive", "key_rejected")).toContain("key was refused");
+    expect(generationCaption(undefined, "extractive", null)).toBe("Quoted from your documents · no AI");
+    expect(generationCaption(undefined, "extractive")).toBe("Quoted from your documents · no AI");
+  });
+});

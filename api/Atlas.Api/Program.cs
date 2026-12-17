@@ -42,6 +42,9 @@ builder.Services.AddDbContext<AtlasDbContext>(o =>
 // Atlas signs in with bearer tokens only (no cookies, no antiforgery), so nothing needs persisted Data Protection keys.
 // An in-memory provider says so on purpose and stops the "keys not persisted" warning on every start.
 Microsoft.AspNetCore.DataProtection.DataProtectionBuilderExtensions.UseEphemeralDataProtectionProvider(builder.Services.AddDataProtection());
+// The framework still warms up a file key ring at start and logs two "may not be persisted" warnings (seen live on 2026-12-17).
+// Nothing here is signed with those keys, so only real Data Protection errors are worth a log line.
+builder.Logging.AddFilter("Microsoft.AspNetCore.DataProtection", LogLevel.Error);
 
 builder.Services.AddAtlasAuth(builder.Configuration);
 builder.Services.Configure<AdminOptions>(builder.Configuration.GetSection(AdminOptions.Section));
