@@ -109,7 +109,7 @@ function apply(id: string, e: LocalJobEvent) {
       case "file": {
         const last = j.activity[j.activity.length - 1];
         const activity = last && last.path === e.path && last.action === e.action ? j.activity : [...j.activity, { path: e.path, action: e.action }].slice(-60);
-        return { ...j, activity, files: j.files.includes(e.path) ? j.files : [...j.files, e.path] };
+        return { ...j, activity, files: e.action !== "write" || j.files.includes(e.path) ? j.files : [...j.files, e.path] };
       }
       case "test":
         return { ...j, test: { command: e.command, passed: e.passed, output_tail: e.output_tail } };

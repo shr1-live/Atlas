@@ -71,3 +71,30 @@ def test_tasks_md_is_never_created(tmp_path):
     from atlas_fixer import gitops
     assert gitops.tasks_md_update(tmp_path, "fix", "B-1", None) is False
     assert not (tmp_path / "TASKS.md").exists()
+
+
+def test_claude_search_pattern_is_not_reported_as_a_file(tmp_path):
+    import time
+    from atlas_fixer import engines
+    from atlas_fixer.tools import Toolbox
+    events = []
+    tb = Toolbox(tmp_path, lambda k, d: None, lambda: {})
+    ctx = engines.EngineCtx(tmp_path, "t", "tree", lambda k, d: events.append((k, d)), tb,
+                            engines.Budget(10, time.monotonic() + 60), lambda: False)
+    ev = {"type": "assistant", "message": {"content": [
+        {"type": "tool_use", "name": "Grep", "input": {"pattern": "Lost or Stolen|lost or stolen"}},
+        {"type": "tool_use", "name": "Glob", "input": {"pattern": "web/**/*{hat,arkdown}*"}},
+        {"type": "tool_use", "name": "Read", "input": {"file_path": str(tmp_path / "a.txt")}},
+    ]}}
+    engines.ClaudeEngine()._map(ev, ctx, "", 0.0)
+    assert [d["path"] for k, d in events if k == "file"] == ["a.txt"]
+
+
+def test_auto_base_prefers_develop01_only_when_the_repo_has_it(demo_repo, tmp_path):
+    import subprocess
+    from atlas_fixer import gitops
+    _, repo = demo_repo
+    home = tmp_path / "home"; home.mkdir()
+    assert gitops.auto_base(str(repo), tmp_path, home) is None
+    subprocess.run(["git", "branch", "develop01"], cwd=repo, check=True)
+    assert gitops.auto_base(str(repo), tmp_path, home) == "develop01"

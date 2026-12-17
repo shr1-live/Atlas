@@ -144,6 +144,25 @@ def clone(source: str, dest: Path, home: Path, base_branch: str | None, cancelle
     git(args, dest.parent, home, timeout=300, cancelled=cancelled)
 
 
+PREFERRED_BASE = "develop01"
+
+
+def auto_base(source: str, cwd: Path, home: Path) -> str | None:
+    """The branch a job starts from and a pull request goes into when the caller named none: `develop01` if the repo has
+    it (Atlas flow is feature -> develop01 -> main), else None (the repo's default branch, as before)."""
+    try:
+        git(["ls-remote", "--exit-code", "--heads", "--", source, PREFERRED_BASE], cwd, home, timeout=60)
+        return PREFERRED_BASE
+    except GitError as e:
+        if str(e).strip().endswith("failed:"):
+            return None                                   # the branch does not exist
+        try:                                              # a network blip: try once more before falling back
+            git(["ls-remote", "--exit-code", "--heads", "--", source, PREFERRED_BASE], cwd, home, timeout=60)
+            return PREFERRED_BASE
+        except GitError:
+            return None
+
+
 def parse_github_remote(url: str) -> str | None:
     m = re.match(r"^(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)([\w.-]+)/([\w.-]+?)(?:\.git)?/?$", url.strip())
     return f"{m.group(1)}/{m.group(2)}" if m else None

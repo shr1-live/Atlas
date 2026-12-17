@@ -310,7 +310,7 @@ def test_cancel_during_review_is_honoured(tmp_path, demo_repo, monkeypatch):
     cfg = Config(home=tmp_path / "h", workdir=tmp_path / "ws", local_roots=[root.resolve()])
     mgr = JobManager(cfg)
     job = Job(spec(engine="ollama"), ("local", repo.resolve()), cfg)
-    monkeypatch.setattr(mgr, "_pick_engines", lambda c: [_WriteEngine()])
+    monkeypatch.setattr(mgr, "_pick_engines", lambda c, m=None: [_WriteEngine()])
     orig = mgr._stage_and_diff
 
     def stage_then_cancel(j):
