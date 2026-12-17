@@ -18,7 +18,7 @@ NEVER_WRITE_FILES = ("evals/baseline.json",)
 NEVER_WRITE_GLOBS = (".atlas/settings*.json", ".env", ".env.*")
 NEVER_READ_GLOBS = (".env", ".env.*", "*.pem", "*.key", "id_rsa*", "id_ed25519*", ".npmrc", ".pypirc")
 ENV_EXAMPLES = (".env.example", ".env.sample", ".env.template")
-BLOCKED_COMMANDS = (r"\bgit\b[^\n;&|]*\bpush\b", r"\bsudo\b", r"\brm\s+-\S*[rR]\S*\s+(/|~)", r"/leave/requests/[^/\s]+/(approve|reject)")
+BLOCKED_COMMANDS = (r"\bgit\b[^\n;&|]*\bpush\b", r"\bsudo\b", r"\brm\b[^\n;&|]*\s-\S*[rR]\S*[^\n;&|]*\s(/|~|\$HOME|\$\{HOME\})(\s|$|/)", r"--no-preserve-root", r"/leave/requests/[^/\s]+/(approve|reject)", r"\b(curl|wget)\b[^\n;&|]*\|\s*(ba)?sh\b")
 WRITE_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 READ_TOOLS = {"Read", "Grep", "Glob", "NotebookRead"}
 
