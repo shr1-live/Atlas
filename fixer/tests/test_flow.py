@@ -137,7 +137,7 @@ def test_failing_tests_twice_then_auto_switches_to_claude(make_api, demo_repo, f
     script.write_text(FAKE_CLAUDE)
     monkeypatch.setattr(engines.shutil, "which", lambda n, path=None: sys.executable if n in ("claude", "claude.exe") else _real_which(n, path))
     orig = engines.claude_command
-    monkeypatch.setattr(engines, "claude_command", lambda exe, prompt, model=None: [exe, str(script), *orig(exe, prompt, model)[1:]])
+    monkeypatch.setattr(engines, "claude_command", lambda exe, prompt, model=None, **kw: [exe, str(script), *orig(exe, prompt, model, **kw)[1:]])
     api = make_api(local_roots=[root.resolve()], ollama_url=fo.url)
     jid = submit(api, repo, engine="auto")
     api.wait_status(jid, {"awaiting_approval", "error"}, timeout=400)
@@ -151,7 +151,7 @@ def test_auto_uses_claude_when_ollama_down(make_api, demo_repo, tmp_path, monkey
     script.write_text(FAKE_CLAUDE)
     monkeypatch.setattr(engines.shutil, "which", lambda n, path=None: sys.executable if n in ("claude", "claude.exe") else _real_which(n, path))
     orig = engines.claude_command
-    monkeypatch.setattr(engines, "claude_command", lambda exe, prompt, model=None: [exe, str(script), *orig(exe, prompt, model)[1:]])
+    monkeypatch.setattr(engines, "claude_command", lambda exe, prompt, model=None, **kw: [exe, str(script), *orig(exe, prompt, model, **kw)[1:]])
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-should-not-be-passed-0000")
     api = make_api(local_roots=[root.resolve()], ollama_url="http://127.0.0.1:9")
     jid = submit(api, repo, engine="auto")

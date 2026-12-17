@@ -182,7 +182,10 @@ class JobManager:
                 raise ValidationError("bad_task_ref", "task_ref must be {kind: tasks_md|github_issue|none, ref: string}")
             if ref["kind"] == "github_issue" and not re.search(r"(\d+)/?$", ref.get("ref", "")):
                 raise ValidationError("bad_task_ref", "github_issue ref must be an issue number or URL")
-        return {"task": task.strip(), "engine": engine, "base_branch": base, "task_ref": ref}
+        model = body.get("claude_model")
+        if model is not None and not (isinstance(model, str) and re.fullmatch(r"(sonnet|opus|haiku|claude-[a-z0-9][a-z0-9.\-]{0,60})", model)):
+            raise ValidationError("bad_claude_model", "claude_model must be sonnet, opus, haiku or a claude-... model id")
+        return {"task": task.strip(), "engine": engine, "base_branch": base, "task_ref": ref, "claude_model": model}
 
     def submit(self, body: dict) -> Job:
         spec = self.validate_spec(body)
@@ -249,13 +252,14 @@ class JobManager:
         job.emit("error", {"code": code, "message": msg})
         job.status = "cancelled" if code == "cancelled" else "error"
 
-    def _pick_engines(self, choice: str) -> list:
+    def _pick_engines(self, choice: str, claude_model: str | None = None) -> list:
+        claude = ClaudeEngine(claude_model) if claude_model else self.claude    # the person's model choice, else the account default
         if choice == "ollama":
             return [self.ollama]
         if choice == "claude":
-            return [self.claude]
+            return [claude]
         # Auto: Claude first (fast and reliable on code), the laptop model only if Claude is unavailable or did not pass.
-        return [self.claude, self.ollama]
+        return [claude, self.ollama]
 
     def _sanitize(self, job: Job) -> None:
         """The engine or the tests may have planted hooks or edited .git/config: undo that before any later git command."""
@@ -271,6 +275,8 @@ class JobManager:
         kind, src = job.source
         source = f"https://github.com/{src}.git" if kind == "github" else str(src)
         try:
+            if not job.base_branch:
+                job.base_branch = gitops.auto_base(source, job.dir, job.home)
             gitops.clone(source, job.repo_dir, job.home, job.base_branch, job.is_cancelled)
             gitops.snapshot_git_config(job.repo_dir, job.home)
             gitops.git(["checkout", "-b", job.branch], job.repo_dir, job.home)
@@ -286,7 +292,7 @@ class JobManager:
         # edit + test loop. The step budget is per attempt per engine; the wall clock is shared.
         toolbox = Toolbox(job.repo_dir, job.emit, lambda: self._tests(job))
         deadline = time.monotonic() + cfg.max_job_seconds
-        engines = self._pick_engines(job.spec["engine"])
+        engines = self._pick_engines(job.spec["engine"], job.spec.get("claude_model"))
         feedback, fails, ok = None, 0, False
         budget_hit = ""
         report_only = False

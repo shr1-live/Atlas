@@ -340,6 +340,7 @@ export function Ask() {
   const [viaAtlas, setViaAtlas] = useState(false);
   const [repo, setRepo] = useState("");
   const [engine, setEngine] = useState<"ollama" | "claude" | "auto">("auto");
+  const [claudeModel, setClaudeModel] = useState<"" | "sonnet" | "opus" | "haiku">("");
   const [taskKind, setTaskKind] = useState<"none" | "tasks_md" | "github_issue">("none");
   const [issueNo, setIssueNo] = useState("");
   const [llm, setLlm] = useState<LlmStatus | null>(null);
@@ -664,6 +665,7 @@ export function Ask() {
         task,
         repo: clean,
         engine,
+        claude_model: engine === "ollama" || !claudeModel ? null : claudeModel,
         base_branch: null,
         trust_repo: true,
         task_ref: updateTask ? { kind: taskKind, ref: taskKind === "tasks_md" ? "TASKS.md" : issueNo.trim() } : { kind: "none", ref: "" },
@@ -1005,6 +1007,17 @@ export function Ask() {
                       <option value="auto">Auto</option>
                     </select>
                   </div>
+                  {engine !== "ollama" && (
+                    <div className="field">
+                      <label htmlFor="code-claude-model">Claude model</label>
+                      <select id="code-claude-model" value={claudeModel} onChange={(e) => setClaudeModel(e.target.value as typeof claudeModel)}>
+                        <option value="">My account default</option>
+                        <option value="sonnet">Sonnet</option>
+                        <option value="opus">Opus</option>
+                        <option value="haiku">Haiku (fastest)</option>
+                      </select>
+                    </div>
+                  )}
                   <div className="field">
                     <label htmlFor="code-task-kind">Update my task list</label>
                     <select id="code-task-kind" value={taskKind} onChange={(e) => setTaskKind(e.target.value as typeof taskKind)}>

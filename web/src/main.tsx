@@ -32,6 +32,9 @@ if (mock) {
   api = createRealApi(serviceBase(env.VITE_CORE_URL), serviceBase(env.VITE_AI_URL), async () => (await real.getSession())?.accessToken ?? null);
 }
 
+// Wake the free servers while the sign-in page is showing (a cold start takes 25-30 s); App also calls it after sign-in.
+void api.wake();
+
 // One-click connect to Atlas Fixer: pick up the token it put in the address (see lib/localAgent.ts).
 pickUpPairing();
 

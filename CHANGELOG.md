@@ -4,6 +4,12 @@ Versions follow `vMAJOR.MINOR.PATCH`. Below `v1.0.0` means working but not finis
 Each version is a git tag on `main`: https://github.com/shr1-live/Atlas/tags
 
 ## Unreleased (Atlas Code and the Ctrl+K palette, plus the fixes from `wave/release-v0.7.0`)
+- Atlas Fixer, Claude as the harness: every Claude tool call now goes through `fixer/atlas_fixer/claude_guard.py` (a PreToolUse hook): never write `.git`, `.github`, `.githooks`, `.claude`, `.env`, settings or the eval baseline; never read `.env`, `*.pem`, `*.key`; stay inside the project folder. It blocks on any fault. The Atlas Code harness itself is unchanged.
+- Atlas Fixer: choose the Claude model (account default, Sonnet, Opus, Haiku) on the Code page. Fixed: on Windows the `claude.cmd` shim dropped every argument after `--append-system-prompt`, so `--model` was silently ignored; that argument is now last.
+- Atlas Fixer: a pull request and its starting branch now use `develop01` when the repository has one (feature to develop01 to main).
+- Atlas Fixer page: "Files touched" no longer counts search patterns as files and shows the real changed files; the Changes line counts files from the diff.
+- Answers: text that a PDF flattened into one line with inline bullets ("Lost or Stolen Asset • If an asset ... • After ...") is now shown as a heading and a bullet list.
+- New workflow `.github/workflows/live-check.yml`: after each merge to `main`, and on weekdays at working hours, it checks the live web page, Core and AI health (`scripts/live_check.py`). A failure turns the run red and GitHub e-mails the owner. Weekday runs also wake the free servers.
 - Core: Npgsql GSS encryption is off and Data Protection is in-memory on purpose, to stop the two start-up log errors (bearer-token sign-in needs no keys).
 - Atlas Fixer: ticking a task no longer creates a `TASKS.md` in a repo that has none.
 - Atlas Fixer: opening a pull request from a fork no longer uses `gh repo fork` (it kept failing and showed only gh's help text). The fork is now made through the GitHub API, the Fixer waits until the fork can be pushed to, and any other gh failure shows its real reason.
