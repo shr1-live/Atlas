@@ -80,6 +80,9 @@ def normalize_candidate(raw: str) -> str | None:
         return None
     if any(cand.startswith(p) for p in COMMAND_PREFIXES):
         return None
+    # A command that starts with environment settings, e.g. `NAME=1 python -m pytest ...`.
+    if re.match(r"^[A-Za-z_][A-Za-z0-9_]*=\S*\s", cand):
+        return None
     if " " in cand and "/" not in cand and "\\" not in cand:
         return None
     # Strip markdown anchor and optional title remnants.

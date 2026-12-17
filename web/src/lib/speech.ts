@@ -4,6 +4,8 @@
  * their buttons when the browser does not offer them.
  */
 import { useSyncExternalStore } from "react";
+import { readPrefs } from "../voice/prefs";
+import { bestVoice, chunkForSpeech } from "../voice/voices";
 
 /* ---------- Dictation (speech to text) ---------- */
 
@@ -116,26 +118,47 @@ let current: { owner: string; utterance: SpeechSynthesisUtterance } | null = nul
 const listeners = new Set<() => void>();
 const notify = () => listeners.forEach((l) => l());
 
+/**
+ * The most natural voice the browser has for this language (Edge "Natural", Chrome "Google", Apple
+ * "Premium"/"Enhanced"), or the one the person picked. Null means the browser default.
+ */
+export function naturalVoice(lang: string): SpeechSynthesisVoice | null {
+  if (!canSpeak() || typeof window.speechSynthesis.getVoices !== "function") return null;
+  return bestVoice(window.speechSynthesis.getVoices(), lang, readPrefs().voiceURI);
+}
+
 /** Read text aloud for one owner (an answer id). Stops whatever was reading before. */
 export function speak(owner: string, text: string): void {
   if (!canSpeak()) return;
   const synth = window.speechSynthesis;
   current = null;
   synth.cancel();
-  const utterance = new window.SpeechSynthesisUtterance(text);
-  if (typeof navigator !== "undefined" && navigator.language) utterance.lang = navigator.language;
+  const lang = (typeof navigator !== "undefined" && navigator.language) || "en-US";
+  const voice = naturalVoice(lang);
+  const rate = readPrefs().rate;
+  // Sentence-sized parts: some browsers cut one long utterance off after about 15 seconds.
+  const parts = chunkForSpeech(text);
+  if (!parts.length) return;
+  const utterances = parts.map((part) => {
+    const u = new window.SpeechSynthesisUtterance(part);
+    u.lang = voice?.lang || lang;
+    if (voice) u.voice = voice;
+    u.rate = rate;
+    return u;
+  });
+  const last = utterances[utterances.length - 1];
   const finish = () => {
     // A cancelled older utterance can still report its end: only the current one clears the state.
-    if (current?.utterance === utterance) {
+    if (current?.utterance === last) {
       current = null;
       notify();
     }
   };
-  utterance.onend = finish;
-  utterance.onerror = finish;
-  current = { owner, utterance };
+  last.onend = finish;
+  last.onerror = finish;
+  current = { owner, utterance: last };
   notify();
-  synth.speak(utterance);
+  utterances.forEach((u) => synth.speak(u));
 }
 
 /** Stop reading. With an owner, only stops if that owner is the one reading. */

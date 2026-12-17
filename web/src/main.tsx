@@ -11,6 +11,8 @@ import { createMockAuth, createSupabaseAuth, type AuthClient } from "./auth/clie
 import { serviceBase } from "./lib/baseUrl";
 import { pickUpPairing } from "./lib/localAgent";
 import { AppErrorBoundary, initMonitoring } from "./lib/monitoring";
+import { createRealCodeClient } from "./code/client";
+import { createMockCodeClient } from "./code/mock";
 
 const env = import.meta.env;
 const mock = env.VITE_MOCK === "1" || env.MODE === "mock";
@@ -37,7 +39,7 @@ createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <AppErrorBoundary>
       <BrowserRouter>
-        <App auth={auth} api={api} mock={mock} />
+        <App auth={auth} api={api} mock={mock} code={mock ? createMockCodeClient() : createRealCodeClient(env.VITE_CODE_URL)} />
       </BrowserRouter>
     </AppErrorBoundary>
   </StrictMode>,

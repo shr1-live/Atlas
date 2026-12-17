@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { SettingsDialog } from "./components/Settings";
 import { NetBadge } from "./components/NetBadge";
+import { Palette } from "./components/Palette";
 import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import type { Api, Me } from "./api";
 import type { AuthClient, Session } from "./auth/client";
@@ -12,6 +13,7 @@ import { resetCodeJobs } from "./lib/codeJobs";
 import {
   IconCalendar,
   IconChat,
+  IconCode,
   IconCheck,
   IconClose,
   IconCompose,
@@ -33,6 +35,12 @@ import { AuditLog } from "./pages/AuditLog";
 import { AiStatsPage } from "./pages/AiStats";
 import { Approvals } from "./pages/Approvals";
 import { Ask } from "./pages/Ask";
+import { CodeContext } from "./code/context";
+import { createMockCodeClient } from "./code/mock";
+import type { CodeClient } from "./code/types";
+
+// The Code page loads only when opened, so the rest of Atlas starts faster.
+const Code = lazy(() => import("./pages/Code").then((m) => ({ default: m.Code })));
 import { Documents } from "./pages/Documents";
 import { MyRequests } from "./pages/MyRequests";
 import { TeamCalendarPage } from "./pages/TeamCalendar";
@@ -44,6 +52,8 @@ export interface AppProps {
   auth: AuthClient;
   api: Api;
   mock?: boolean;
+  /** Atlas Code (the interactive coding agent). Defaults to the in-browser demo client. */
+  code?: CodeClient;
 }
 
 type ThemeChoice = "system" | "light" | "dark";
@@ -93,6 +103,7 @@ export interface NavItem {
 export function navFor(me: Me): NavItem[] {
   const items: NavItem[] = [
     { to: "/documents", label: "Documents", group: "main" },
+    { to: "/code", label: "Code", group: "main" },
     { to: "/requests", label: "My requests", group: "leave" },
     { to: "/calendar", label: "Team calendar", group: "leave" },
   ];
@@ -109,6 +120,7 @@ export function navFor(me: Me): NavItem[] {
 const NAV_ICON: Record<string, ReactNode> = {
   "/ask": <IconChat />,
   "/documents": <IconDoc />,
+  "/code": <IconCode />,
   "/requests": <IconList />,
   "/calendar": <IconCalendar />,
   "/approvals": <IconCheck />,
@@ -251,6 +263,15 @@ function Sidebar({ me, narrow, theme, onTheme, onSignOut, onHide, onNewChat, clo
       <button type="button" className="sb-item sb-new" onClick={onNewChat}>
         <IconCompose />
         <span>New chat</span>
+      </button>
+      <button
+        type="button"
+        className="sb-item sb-do"
+        onClick={() => window.dispatchEvent(new CustomEvent("atlas:open-palette"))}
+      >
+        <IconSearch size={20} />
+        <span>Do anything</span>
+        <kbd className="sb-kbd">Ctrl K</kbd>
       </button>
 
       {chats.chats.length > 0 && (
@@ -554,6 +575,16 @@ function Frame({ auth, me }: { auth: AuthClient; me: Me }) {
             </button>
           </div>
         )}
+        <Palette
+          nav={navFor(me)}
+          theme={theme === "dark" ? "dark" : "light"}
+          onTheme={() => {
+            const next: ThemeChoice = theme === "dark" ? "light" : "dark";
+            setTheme(next);
+            applyTheme(next);
+          }}
+          onNewChat={newChat}
+        />
         {narrow && menuOpen && <div className="scrim" aria-hidden="true" onClick={() => setMenuOpen(false)} />}
         <aside id="sidebar" className="sidebar" aria-label="Sidebar" hidden={sidebarHidden}>
           <Sidebar
@@ -577,6 +608,20 @@ function Frame({ auth, me }: { auth: AuthClient; me: Me }) {
             <Route path="/calendar" element={<TeamCalendarPage />} />
             <Route path="/approvals" element={<Approvals />} />
             <Route path="/documents" element={<Documents />} />
+            <Route
+              path="/code"
+              element={
+                <Suspense
+                  fallback={
+                    <main id="main" className="center" aria-busy="true">
+                      <p role="status">Loading Atlas Code</p>
+                    </main>
+                  }
+                >
+                  <Code />
+                </Suspense>
+              }
+            />
             <Route path="/admin/setup" element={<Setup />} />
             <Route path="/admin/users" element={<AdminUsers />} />
             <Route path="/admin/audit" element={<AuditLog />} />
@@ -589,7 +634,8 @@ function Frame({ auth, me }: { auth: AuthClient; me: Me }) {
   );
 }
 
-export function App({ auth, api, mock }: AppProps) {
+export function App({ auth, api, mock, code }: AppProps) {
+  const [codeClient] = useState<CodeClient>(() => code ?? createMockCodeClient());
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   const { pathname } = useLocation();
 
@@ -619,5 +665,9 @@ export function App({ auth, api, mock }: AppProps) {
         <Route path="*" element={<SignIn auth={auth} mock={mock} />} />
       </Routes>
     );
-  return <Shell auth={auth} api={api} session={session} />;
+  return (
+    <CodeContext.Provider value={codeClient}>
+      <Shell auth={auth} api={api} session={session} />
+    </CodeContext.Provider>
+  );
 }

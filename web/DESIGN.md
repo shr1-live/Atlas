@@ -116,3 +116,25 @@ Inter, bundled with the app through `@fontsource/inter` (400, 500, 600). No remo
 ## Model menu: laptop model
 
 The "Laptop model (Ollama)" entry comes from the local agent's health, not the hosted status. A disabled entry names what is missing in plain words (local agent, Ollama not installed, not running, no model). When Ollama is installed but not running, a "Start Ollama" link button sits beside the menu and shows "Starting Ollama…" in a polite status line. Streamed laptop text stays grey until it passes the server's checks in the browser; if it fails, the quoted answer is shown with a quiet note.
+
+## Atlas Code page
+
+- Layout: a header (workspace, branch, model, mode picker), one 860 px transcript column, a floating composer, and a 320 px side panel (Tasks, Files, Changes). On screens narrower than 1100 px the panel is an overlay that starts closed, with its own close button. On phones the composer sticks to the bottom.
+- One new accent, `--agent` (warm terracotta, #A84C2A light / #E8916B dark), is used only for the agent: the ✻ mark, the dot before each reply, the "working" line, the task in progress. Terminal and diff colours are tokens too (`--term-*`, `--diff-*`). Diff lines always keep their `+` / `-` and carry a hidden "Added:" / "Removed:" word for screen readers.
+- Tool calls are one line each (a status dot, a verb such as Read, Update or Run, and the argument), with the result below them, like Claude Code's ⏺ and ⎿ lines. A status is always said in words as well (hidden text "Status: Done", "Waiting for you", "Not allowed").
+- Permission prompts sit in place, on a `--warning-soft` card. Focus moves to "Allow once". The buttons say what they do: "Allow once", "Always allow <rule>", "No, tell Atlas what to do".
+- Modes are coloured only as a hint (the composer edge is amber in Auto and blue in Plan); the mode name is always written in the pill and in the help line.
+- Voice: the microphone button pulses while it listens. The speaker menu is a `<details>` popover: read aloud, hands-free, voice (natural voices first, marked "natural"), speed, test.
+- Agent replies go through `components/Markdown.tsx`, which builds React elements only and never HTML strings.
+
+## Do anything (the command palette)
+
+- One dialog, opened with `Ctrl+K` or the sidebar's "Do anything" button: a single input, a list of actions, and a footer naming the keys. It is a `role="dialog"` with a `combobox` input and a `listbox` of options; `aria-activedescendant` follows the arrow keys, so a screen reader reads the highlighted action.
+- The first two actions are what to do with the sentence you typed (ask your documents, or code it). The rest are pages and everyday actions. Typing filters the pages but never hides those first two.
+- Clicking the scrim or pressing Escape closes it and gives focus back to whatever had it.
+- Movement is a 120 ms slide, skipped under `prefers-reduced-motion`.
+
+## Home screen: what Atlas can do
+
+- Under the ask box, four plain cards (documents, code, leave, team calendar) say what Atlas can do, in words a new person understands. Only the pages that person's role allows are shown.
+- Atlas Code's welcome uses the same shape: four cards (fix, build, understand, review), each with two example tasks as chips. With nothing said yet the page stays at the top, so the heading is in view.

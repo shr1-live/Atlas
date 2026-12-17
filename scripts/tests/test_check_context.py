@@ -44,6 +44,15 @@ def test_ignores_urls_and_commands(tmp_path):
     assert mod.main([str(tmp_path)]) == 0
 
 
+def test_ignores_commands_that_start_with_env_settings(tmp_path):
+    mod = load_module()
+    write(tmp_path / "CLAUDE.md", "Run `PYTHONNOUSERSITE=1 python -I -m pytest fixer/tests -q` but see `docs/missing.md`.\n")
+    write(tmp_path / "docs/context/repo-map.md", "# ok\n")
+    assert mod.main([str(tmp_path)]) == 1  # the real path is still checked
+    write(tmp_path / "docs/missing.md", "# ok\n")
+    assert mod.main([str(tmp_path)]) == 0
+
+
 def test_checks_docs_context_files(tmp_path, capsys):
     mod = load_module()
     write(tmp_path / "CLAUDE.md", "# ok\n")

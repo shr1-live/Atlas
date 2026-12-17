@@ -207,7 +207,7 @@ describe("CSP", () => {
     expect(csp).toContain("script-src 'self';");
   });
 
-  it("allows Atlas Fixer on this computer only: the two exact loopback origins, no wildcard, no other http", () => {
+  it("allows Atlas Fixer and Atlas Code on this computer only: exact loopback origins, no wildcard, no other http", () => {
     const csp: string = JSON.parse(vercelRaw).headers[0].headers.find(
       (h: { key: string }) => h.key === "Content-Security-Policy",
     ).value;
@@ -215,7 +215,12 @@ describe("CSP", () => {
     const entries = connect.split(" ");
     expect(entries).toContain("http://127.0.0.1:8787");
     expect(entries).toContain("http://localhost:8787");
-    expect(entries.filter((e) => e.startsWith("http:"))).toEqual(["http://127.0.0.1:8787", "http://localhost:8787"]);
+    expect(entries.filter((e) => e.startsWith("http:"))).toEqual([
+      "http://127.0.0.1:8787",
+      "http://localhost:8787",
+      "http://127.0.0.1:8765",
+      "http://localhost:8765",
+    ]);
     expect(entries).not.toContain("*");
     expect(entries).not.toContain("http:");
   });
