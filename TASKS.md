@@ -180,3 +180,13 @@ Open:
 
 - [x] CH-1 [claude] Fixer: Claude as the harness (guard hook with the Atlas Code safety rules), Claude model choice, develop01 as base, files-touched fix, inline-bullet answer fix | check: `cd fixer && python -m pytest tests -q`; `cd web && npx vitest run` | proof (2026-12-17): fixer 98 passed in the changed files plus the rest of the suite (one known socket flake, passes alone 3 of 3); web 430 passed, 1 skipped, tsc ok, build ok; REAL `claude -p` run: model `claude-haiku-5-5` used, `.env` write blocked by the guard, `note.txt` edit allowed. NOT proven: the full Code page click path against real GitHub, and the guard on Bash (Bash stays off)
 - [ ] CH-2 [owner] Merge `wave/claude-harness` into `develop01`; close PRs #56 and #57 (their content is in it); decide PR #53
+
+## Phase 2: Atlas as a complete assistant (like Claude), secure by design
+
+- [x] P2-0 [claude] Fixer honesty (found in PR #60): a PR opened with no test run says `NOT RUN`, and TASKS.md is never ticked without a passing test run (an untested task is added as open, marked NOT tested) | check: `cd fixer && python -m pytest tests/test_honest_tasks.py -q` | proof (2026-12-17): 3 passed, flow and gh_fork 25 passed
+- [ ] P2-1 [claude] One assistant box that can do anything it is allowed to: answer from documents, run a code job, draft a leave request, summarise, look things up; it picks a tool, shows the plan, and asks before any change
+- [ ] P2-2 [claude] Pick the model per request (Claude, Gemini, local) with the cost and "no AI" label always shown; the same choice for answers and for code
+- [ ] P2-3 [claude] Security: tool allow-list per role, an audit log of every tool call, prompt-injection tests on uploaded documents, rate limits per user, and a guard self-test before every Claude run (fail closed if the hook cannot start)
+- [ ] P2-4 [claude] Guard hardening from the review: Bash rules that survive `bash -c`, `;` chains and `$HOME`; tests for symlink and Windows path escapes
+- [ ] P2-5 [claude] Background indexing so an upload returns at once (4 uploads took 10 to 81 s)
+- [ ] P2-6 [owner] Fixer must run from the current code (PR #60 went to `main` because the running Fixer was an old checkout); restart it from `develop01`

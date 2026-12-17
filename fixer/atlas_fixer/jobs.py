@@ -451,7 +451,7 @@ class JobManager:
             self._sanitize(job)
             ref = job.spec.get("task_ref") or {"kind": "none", "ref": ""}
             if update_task and ref["kind"] == "tasks_md" and not job.task_updated:
-                job.task_updated = gitops.tasks_md_update(repo, job.spec["task"], ref.get("ref", ""), None)
+                job.task_updated = gitops.tasks_md_update(repo, job.spec["task"], ref.get("ref", ""), None, tested=bool((job.test_result or {}).get("ran") and (job.test_result or {}).get("passed")))
                 if job.task_updated:
                     job.files = sorted(set(job.files) | {"TASKS.md"})
             if not job.committed:
@@ -478,7 +478,7 @@ class JobManager:
                 body = (f"Produced by **Atlas Fixer** with the `{job.engine_used}` engine. A human approved this push.\n\n"
                         f"Task (text from the requester):\n{_fenced(job.spec['task'][:1000])}\n\n"
                         f"Test command: `{_plain(str(tr.get('command', 'n/a')))}`\n"
-                        f"Test result: {'passed' if tr.get('passed') else 'FAILED or not run'}\n\n"
+                        f"Test result: {('passed' if tr.get('passed') else 'FAILED') if tr.get('ran') else 'NOT RUN (no test command was found, so nothing here is verified)'}\n\n"
                         f"Engine summary (untrusted text):\n{_fenced(job.summary[:1000])}\n")
                 out = gitops.gh(["pr", "create", "--repo", slug, "--head", head, "--base", base,
                                  "--title", f"Atlas Fixer: {_plain(job.spec['task'].splitlines()[0][:70])}", "--body-file", "-"],
