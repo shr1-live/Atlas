@@ -24,6 +24,6 @@ Tests use fakes (model, store, JWKS). A fake run proves the code, not model qual
 - Only synthetic text goes to Gemini or Claude. No keys in files; they come from env vars. `/v1/ask` and `/v1/ask/stream` share one code path (`AskPipeline.events`): change it there, never in one route only.
 
 ## Do NOT
-- Do not add a second agent loop, free tool choice, or "just call approve for the demo".
+- Do not add a second agent loop, free tool choice, or "just call approve for the demo" to the document service (`agent`, `leave`, `service`). The one exception is the separate coding agent in `atlas_ai/harness/` (ADR-0078, `docs/ATLAS-CODE.md`): the owner asked for free tool choice there. It must never import from `service`, `agent` or `leave`, and its never-do actions are settings (`.atlas/settings.json`, `blockedCommands`), not code. Tests: `python -m pytest ai/tests/test_harness_*.py -q`.
 - Do not edit a prompt version in place. Do not write "passes" without a run.
 - Do not log an AI failure only in chat: add a row to `docs/AI-DEVELOPMENT.md` the same day.

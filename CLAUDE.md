@@ -22,7 +22,7 @@ This file names only files that exist today. When a command or folder is added, 
 Code and tests pass locally (exact counts), docs updated, reviewers run, ticket ticked with proof, `TASKS.md` count line recounted. A ticket with SQL also needs the live run and the deploy check from rule 11.
 
 ## Layout
-`api/` .NET core API, `ai/` Python AI service, `web/` React + Vite, `contracts/`, `evals/`, `scripts/` (`seed.py`, `e2e_local.py` local wiring check, `tests/`), `notebooks/`, `docs/`. Synthetic seed output is written by `scripts/seed.py` into a git-ignored `data/` folder that exists only after a seed run. Details: master plan section 4.
+`api/` .NET core API, `ai/` Python AI service (and `ai/atlas_ai/harness/`, Atlas Code, the interactive coding agent: `docs/ATLAS-CODE.md`, ADR-0078), `web/` React + Vite, `contracts/`, `evals/`, `scripts/` (`seed.py`, `e2e_local.py` local wiring check, `tests/`), `notebooks/`, `docs/`, `.atlas/settings.json` (Atlas Code project rules). Synthetic seed output is written by `scripts/seed.py` into a git-ignored `data/` folder that exists only after a seed run. Details: master plan section 4.
 
 ## Continuous work (two workers)
 `scripts/pipeline/` holds the ticket queue and the worker loop. Claude and OpenCode take different tickets in parallel, each in its own git worktree. Workers stop at owner gates (`@owner` tickets, merges, secrets). See `docs/PIPELINE.md`.

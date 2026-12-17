@@ -8,6 +8,7 @@ const SHELL_STOPS = (links: string[]): Stop[] => [
   { role: "link", name: "Skip to content" },
   { role: "button", name: "Hide sidebar" },
   { role: "button", name: "New chat" },
+  { role: "button", name: /Do anything/ },
   ...links.map((n) => ({ role: "link", name: n })),
   { role: "button", name: /: settings$/ },
   { role: "button", name: "Sign out" },
@@ -22,7 +23,7 @@ interface PageCase {
   first: Stop[]; // first controls inside the page, after the shell
 }
 
-const EMPLOYEE_LINKS = ["Documents", "My requests", "Team calendar"];
+const EMPLOYEE_LINKS = ["Documents", "Code", "My requests", "Team calendar"];
 const cases: PageCase[] = [
   {
     label: "Ask",

@@ -27,7 +27,7 @@ from .auth import AccessRecord, Authenticator, FakeUserAccess, JwksKeyFetcher, U
 from .config import Settings
 from .core_access import CoreUserAccess
 from .seed import load_seed
-from ..llm import ClaudeModel, GeminiModel, Model, ModelError, OllamaModel
+from ..llm import ClaudeModel, GeminiModel, Model, OllamaModel
 from .limits import DailyCounter, InMemoryDailyCounter
 from .stats import MemoryStatsLog, PgStatsLog
 from .store import InMemoryStore, KnowledgeStore
