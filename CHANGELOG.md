@@ -4,6 +4,9 @@ Versions follow `vMAJOR.MINOR.PATCH`. Below `v1.0.0` means working but not finis
 Each version is a git tag on `main`: https://github.com/shr1-live/Atlas/tags
 
 ## Unreleased
+- Atlas Code: an audit log of every tool call (`$ATLAS_HOME/audit/<date>.jsonl`: time, session, tool, outcome, permission key, argument hash). No file contents, command output or secrets are stored; a fault in the log never stops a run.
+- Atlas Fixer: the Claude guard is self-tested before every Claude job and the job stops if it cannot start; Bash rules also catch `bash -c`, chains, `$HOME` and `curl | sh`.
+- Atlas Fixer: a pull request with no test run says NOT RUN, and TASKS.md is never ticked without a passing run.
 
 ## v0.8.0 - 2026-12-17 (Atlas Code, Claude as the Fixer harness, the goes-down fixes)
 - Atlas Fixer, Claude as the harness: every Claude tool call now goes through `fixer/atlas_fixer/claude_guard.py` (a PreToolUse hook): never write `.git`, `.github`, `.githooks`, `.claude`, `.env`, settings or the eval baseline; never read `.env`, `*.pem`, `*.key`; stay inside the project folder. It blocks on any fault. The Atlas Code harness itself is unchanged.
