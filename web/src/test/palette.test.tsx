@@ -124,3 +124,48 @@ describe("the empty home screen shows what Atlas can do", () => {
     expect(titles.join(" ")).toMatch(/Book time off/);
   });
 });
+
+describe("leave action in the palette", () => {
+  const withLeave = [...NAV, { to: "/requests", label: "My requests", group: "leave" as const }];
+  const mk = (text: string, nav = withLeave) =>
+    paletteActions({ nav, text, theme: "light", navigate: () => undefined, onTheme: () => undefined, onNewChat: () => undefined });
+
+  it("is offered for leave words and only when the person has the requests page", () => {
+    expect(mk("I need leave next Monday").some((a) => a.id === "leave")).toBe(true);
+    expect(mk("take a day off on Friday").some((a) => a.id === "leave")).toBe(true);
+    expect(mk("what is the expenses policy").some((a) => a.id === "leave")).toBe(false);
+    expect(mk("I need leave next Monday", NAV).some((a) => a.id === "leave")).toBe(false);
+  });
+
+  it("only offers a draft: it goes to the requests page and sends the words, nothing is sent", async () => {
+    const go: string[] = [];
+    const seen: string[] = [];
+    const on = (e: Event) => seen.push((e as CustomEvent<string>).detail);
+    window.addEventListener("atlas:leave-draft", on);
+    const a = paletteActions({ nav: withLeave, text: "vacation 5 days", theme: "light", navigate: (t) => go.push(t), onTheme: () => undefined, onNewChat: () => undefined }).find((x) => x.id === "leave")!;
+    a.run();
+    await new Promise((r) => setTimeout(r, 10));
+    window.removeEventListener("atlas:leave-draft", on);
+    expect(go).toEqual(["/requests"]);
+    expect(seen).toEqual(["vacation 5 days"]);
+  });
+});
+
+describe("leave action hand-off", () => {
+  it("stores the words so the requests page can read them even if it was not open yet", () => {
+    sessionStorage.removeItem("atlas:leave-draft");
+    const nav = [{ to: "/requests", label: "My requests", group: "leave" as const }];
+    const a = paletteActions({ nav, text: "sick leave tomorrow", theme: "light", navigate: () => undefined, onTheme: () => undefined, onNewChat: () => undefined })
+      .find((x) => x.id === "leave")!;
+    a.run();
+    expect(sessionStorage.getItem("atlas:leave-draft")).toBe("sick leave tomorrow");
+    sessionStorage.removeItem("atlas:leave-draft");
+  });
+
+  it("is only an offer for odd wording too: it never sends, so a false match costs one click", () => {
+    const nav = [{ to: "/requests", label: "My requests", group: "leave" as const }];
+    const ids = (t: string) => paletteActions({ nav, text: t, theme: "light", navigate: () => undefined, onTheme: () => undefined, onNewChat: () => undefined }).map((x) => x.id);
+    expect(ids("who is on holiday")).toContain("leave");
+    expect(ids("what is the expenses policy")).not.toContain("leave");
+  });
+});

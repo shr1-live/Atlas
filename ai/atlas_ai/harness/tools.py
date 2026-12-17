@@ -110,6 +110,13 @@ class Tool:
         return ToolSpec(self.name, self.description, self.input_schema)
 
 
+def _native_path(p: str) -> str:
+    """Git Bash prints the working folder as /d/Users/x; on Windows that must become D:/Users/x, or every command
+    looks like it left the workspace (a spurious note, and the folder is reset after each command)."""
+    m = re.match(r"^/([A-Za-z])(/.*)?$", p) if os.name == "nt" else None
+    return f"{m.group(1).upper()}:{m.group(2) or '/'}" if m else p
+
+
 def _obj(props: dict, required: list[str]) -> dict:
     return {"type": "object", "properties": props, "required": required, "additionalProperties": False}
 
@@ -584,7 +591,7 @@ def _bash(ctx: ToolContext, a: dict) -> ToolOutput:
     script = cmd
     if is_posix:
         # Keep the working folder between calls, like a terminal (and never outside the workspace).
-        script = f"{cmd}\n__rc=$?; echo; echo \"{_CWD_MARK}$(pwd)\"; exit $__rc"
+        script = f"{cmd}\n__rc=$?; echo; echo \"{_CWD_MARK}$(pwd -W 2>/dev/null || pwd)\"; exit $__rc"
     env = dict(ctx.env)
     env.setdefault("ATLAS_AGENT", "1")
     env["GIT_TERMINAL_PROMPT"] = "0"
@@ -639,7 +646,7 @@ def _bash(ctx: ToolContext, a: dict) -> ToolOutput:
     code = proc.returncode if proc.returncode is not None else -1
     if is_posix and _CWD_MARK in out:
         out, _, tail = out.rpartition(_CWD_MARK)
-        new_cwd = Path(tail.strip().splitlines()[0]) if tail.strip() else None
+        new_cwd = Path(_native_path(tail.strip().splitlines()[0])) if tail.strip() else None
         out = out.rstrip("\n")
         if new_cwd:
             try:

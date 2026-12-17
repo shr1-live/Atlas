@@ -326,6 +326,17 @@ def create_app(svc: Services) -> FastAPI:
 
     # At most a few documents are indexed at once: embedding is slow on a free CPU and each one holds a worker thread.
     ingest_gate = threading.BoundedSemaphore(s.max_parallel_ingests)
+    upload_jobs: dict[str, dict] = {}
+
+    def _prune_jobs() -> None:
+        now = time.time()
+        for k in [k for k, j in upload_jobs.items() if now - j.get("finished", j["started"]) > 900]:
+            upload_jobs.pop(k, None)
+        while len(upload_jobs) > 100:                      # a hard cap: drop the oldest FINISHED job, never a running one
+            done = next((k for k, j in upload_jobs.items() if j["status"] != "processing"), None)
+            if done is None:
+                break
+            upload_jobs.pop(done, None)
 
     def caller_of(request: Request) -> Caller:
         ip = client_ip(request)
@@ -729,16 +740,74 @@ def create_app(svc: Services) -> FastAPI:
             svc.store.add(rec)  # clean text only; the raw file is dropped here
             return rec, reasons, status
 
+        def result_of(rec, reasons, status) -> dict:
+            return {"id": rec.id, "title": rec.title, "chunks": rec.chunk_count, "status": status,
+                    # which scanner rule fired is for admins only (it would be a guide for rewording around it)
+                    "flag_reasons": reasons if c.is_admin else [],
+                    "warning": "Flagged for review: excluded from answers until cleared."
+                    if reasons else None}
+
+        if str(form.get("async") or "") == "1":
+            # Indexing a big file takes up to a minute on the free plan. The caller gets 202 at once and polls
+            # GET /v1/documents/jobs/{job_id}. Jobs live in memory (one instance); a restart loses a running one,
+            # and the caller then sees "unknown job" and can upload again.
+            if not ingest_gate.acquire(blocking=False):
+                raise ApiError(429, "busy", "Atlas is indexing other documents. Try again in a minute.",
+                               headers={"Retry-After": "30"})
+            job_id = uuid.uuid4().hex
+            job = {"owner": c.user_id, "status": "processing", "started": time.time()}
+            rid = request.state.request_id
+
+            def background():
+                try:
+                    rec, reasons, status = _index()
+                    job["result"] = result_of(rec, reasons, status)
+                    job.update(status="done", finished=time.time())
+                    try:                                    # the document is stored: a failing audit write must not turn it into "failed"
+                        svc.audit.write(actor=c.user_id, action="document.upload", document_id=rec.id,
+                                        request_id=rid, detail=",".join(reasons) or None)
+                    except Exception:  # noqa: BLE001
+                        log.exception("audit write failed after a background upload")
+                except ApiError as e:
+                    job.update(status="failed", error={"code": e.code, "message": e.message}, finished=time.time())
+                except Exception:  # noqa: BLE001  never leave a job "processing" forever
+                    log.exception("background indexing failed")
+                    job.update(status="failed", finished=time.time(),
+                               error={"code": "indexing_failed", "message": "Atlas could not index this file."})
+                finally:
+                    ingest_gate.release()
+
+            try:
+                _prune_jobs()
+                upload_jobs[job_id] = job
+                threading.Thread(target=background, daemon=True, name=f"ingest-{job_id[:6]}").start()
+            except Exception:  # noqa: BLE001  the thread never started: give the slot back
+                upload_jobs.pop(job_id, None)
+                ingest_gate.release()
+                raise ApiError(503, "busy", "Atlas could not start indexing. Try again in a minute.",
+                               headers={"Retry-After": "30"})
+            request.state.log["outcome"] = "accepted"
+            return JSONResponse({"job_id": job_id, "status": "processing"}, status_code=202)
+
         rec, reasons, status = await run_in_threadpool(work)
         svc.audit.write(actor=c.user_id, action="document.upload", document_id=rec.id,
                         request_id=request.state.request_id,
                         detail=",".join(reasons) or None)
         request.state.log["outcome"] = "flagged" if reasons else "created"
-        return {"id": rec.id, "title": rec.title, "chunks": rec.chunk_count, "status": status,
-                # which scanner rule fired is for admins only (it would be a guide for rewording around it)
-                "flag_reasons": reasons if c.is_admin else [],
-                "warning": "Flagged for review: excluded from answers until cleared."
-                if reasons else None}
+        return result_of(rec, reasons, status)
+
+    @app.get("/v1/documents/jobs/{job_id}")
+    def upload_job(job_id: str, c: Caller = Depends(caller_of)):
+        limited(c, "document_jobs", 240)                   # its own bucket: polling every 1.5 s must not starve the list
+        job = upload_jobs.get(job_id)
+        if job is None or job["owner"] != c.user_id:      # someone else's job looks the same as no job
+            raise ApiError(404, "not_found", "No such upload.")
+        out = {"status": job["status"]}
+        if job["status"] == "done":
+            out["result"] = job["result"]
+        elif job["status"] == "failed":
+            out["error"] = job["error"]
+        return out
 
     @app.get("/v1/documents/{doc_id}")
     def open_document(doc_id: str, c: Caller = Depends(caller_of)):

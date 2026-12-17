@@ -3,7 +3,17 @@
 Versions follow `vMAJOR.MINOR.PATCH`. Below `v1.0.0` means working but not finished.
 Each version is a git tag on `main`: https://github.com/shr1-live/Atlas/tags
 
-## Unreleased (Atlas Code and the Ctrl+K palette, plus the fixes from `wave/release-v0.7.0`)
+## Unreleased
+- Atlas Code on Windows: the shell's working folder is tracked correctly (`pwd -W`), so a command no longer looks like it left the workspace.
+- Uploads: a document is indexed in the background. The web page gets an answer at once and checks the job every 1.5 s, so a big file no longer ends in a timeout (an older client still gets the one-step answer). Jobs are in memory: a restart loses a running one and the page says so.
+- Ctrl+K: type a leave sentence ("vacation next week") and choose "Draft a leave request": Atlas fills the draft box on My requests. You press Send; a manager decides.
+- Quality: `scripts/mutation_check.py` breaks one operator at a time and counts what the tests catch; `limits.py` went from 26 of 34 to 33 of 33.
+- Atlas Code: tests that a file telling the agent to run a command, edit `.git` or read `.env` is denied.
+- Atlas Code: an audit log of every tool call (`$ATLAS_HOME/audit/<date>.jsonl`: time, session, tool, outcome, permission key, argument hash). No file contents, command output or secrets are stored; a fault in the log never stops a run.
+- Atlas Fixer: the Claude guard is self-tested before every Claude job and the job stops if it cannot start; Bash rules also catch `bash -c`, chains, `$HOME` and `curl | sh`.
+- Atlas Fixer: a pull request with no test run says NOT RUN, and TASKS.md is never ticked without a passing run.
+
+## v0.8.0 - 2026-12-17 (Atlas Code, Claude as the Fixer harness, the goes-down fixes)
 - Atlas Fixer, Claude as the harness: every Claude tool call now goes through `fixer/atlas_fixer/claude_guard.py` (a PreToolUse hook): never write `.git`, `.github`, `.githooks`, `.claude`, `.env`, settings or the eval baseline; never read `.env`, `*.pem`, `*.key`; stay inside the project folder. It blocks on any fault. The Atlas Code harness itself is unchanged.
 - Atlas Fixer: choose the Claude model (account default, Sonnet, Opus, Haiku) on the Code page. Fixed: on Windows the `claude.cmd` shim dropped every argument after `--append-system-prompt`, so `--model` was silently ignored; that argument is now last.
 - Atlas Fixer: a pull request and its starting branch now use `develop01` when the repository has one (feature to develop01 to main).

@@ -341,6 +341,18 @@ def write_guard_settings(folder: Path) -> str:
     return str(path).replace("\\", "/")
 
 
+def guard_selftest() -> bool:
+    """Run the guard once with a call it must block. Claude Code lets a call through when a hook cannot even start
+    (a stale Python path, a missing file), so the Fixer refuses to run Claude unless this returns True."""
+    guard = str(Path(__file__).with_name("claude_guard.py"))
+    bad = json.dumps({"tool_name": "Write", "tool_input": {"file_path": ".env"}, "cwd": os.getcwd()})
+    try:
+        r = subprocess.run([sys.executable, guard], input=bad, capture_output=True, text=True, timeout=20)
+    except Exception:
+        return False
+    return r.returncode == 2
+
+
 def claude_command(exe: str, prompt: str, model: str | None = None, via_stdin: bool = False, settings_path: str | None = None) -> list[str]:
     """The `claude -p` command line. Keep --append-system-prompt LAST: its value has line breaks, and through the Windows
     claude.cmd shim every argument after it is dropped (a --model or --settings placed after it silently did nothing)."""
@@ -384,6 +396,8 @@ class ClaudeEngine:
         exe = resolve_claude()
         if not exe:
             raise EngineUnavailable("claude CLI not found")
+        if not guard_selftest():
+            raise EngineUnavailable("the safety guard for Claude did not start, so Claude was not run (fail closed)")
         via_stdin = uses_shim(exe)
         prompt = build_user_prompt(ctx)
         cmd = claude_command(exe, prompt, self.model, settings_path=write_guard_settings(ctx.root.parent), **({"via_stdin": True} if via_stdin else {}))

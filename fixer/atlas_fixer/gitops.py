@@ -178,10 +178,10 @@ def git_push(slug: str, branch: str, cwd: Path, home: Path, owner_login: str | N
          "push", "--", url, f"HEAD:refs/heads/{branch}"], cwd, home, timeout=180, env=push_env())
 
 
-def tasks_md_update(root: Path, task: str, ref: str, pr_url: str | None) -> bool:
+def tasks_md_update(root: Path, task: str, ref: str, pr_url: str | None, tested: bool = True) -> bool:
     """Tick a matching '- [ ]' line (ref text or id) in TASKS.md, else append a done line. Keeps CRLF. Returns True if changed; False (and no file) when the repo has no TASKS.md."""
     f = safe_path(root, "TASKS.md", for_write=True)
-    suffix = f" (Atlas Fixer{', ' + pr_url if pr_url else ''})"
+    suffix = f" (Atlas Fixer{', ' + pr_url if pr_url else ''}{'' if tested else ', NOT tested: no passing test run, needs a human check'})"
     line = task.strip().splitlines()[0][:120]
     if not f.exists():          # never invent a TASKS.md: a task that says "change only X" must not add files
         return False
@@ -192,13 +192,13 @@ def tasks_md_update(root: Path, task: str, ref: str, pr_url: str | None) -> bool
     key = (ref or "").strip().lower()
     for i, l in enumerate(lines):
         if key and re.match(r"^\s*[-*] \[ \]", l) and key in l.lower():
-            lines[i] = l.replace("[ ]", "[x]", 1) + suffix
+            lines[i] = (l.replace("[ ]", "[x]", 1) if tested else l) + suffix       # never tick without a passing test run
             with open(f, "w", encoding="utf-8", newline="") as fh:
                 fh.write(eol.join(lines))
             return True
     sep = "" if text.endswith("\n") else eol
     with open(f, "w", encoding="utf-8", newline="") as fh:
-        fh.write(text + sep + f"- [x] {line}{suffix}{eol}")
+        fh.write(text + sep + f"- [{'x' if tested else ' '}] {line}{suffix}{eol}")
     return True
 
 

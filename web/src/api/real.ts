@@ -166,7 +166,36 @@ export function createRealApi(
       form.append("department", input.department);
       form.append("title", input.title ?? "");
       form.append("visibility", input.visibility ?? "department");
-      return ai<DocumentUploadResult>("POST", "/v1/documents", { form, signal: o?.signal });
+      form.append("async", "1"); // index in the background: the answer is a job to poll, not a minute-long wait
+      return ai<DocumentUploadResult | { job_id: string }>("POST", "/v1/documents", { form, signal: o?.signal }).then(
+        async (first) => {
+          if (!("job_id" in first)) return first; // an older server answered in one go
+          const deadline = Date.now() + 5 * 60_000;
+          for (;;) {
+            if (o?.signal?.aborted) throw new ApiError({ status: 0, code: "aborted", message: "Upload cancelled." });
+            await new Promise((r) => setTimeout(r, 1500));
+            const job = await ai<{ status: string; result?: DocumentUploadResult; error?: { code: string; message: string } }>(
+              "GET",
+              `/v1/documents/jobs/${encodeURIComponent(first.job_id)}`,
+              { signal: o?.signal },
+            ).catch(async (e: unknown) => {
+              if (e instanceof ApiError && e.status === 429) {
+                // too many calls just now: the job is still running, so wait as asked and look again
+                await new Promise((r) => setTimeout(r, Math.min((e.retryAfter ?? 5) * 1000, 30_000)));
+                return { status: "processing" } as { status: string; result?: DocumentUploadResult; error?: { code: string; message: string } };
+              }
+              if (e instanceof ApiError && e.status === 404)
+                throw new ApiError({ status: 404, code: "upload_lost", message: "Atlas restarted while indexing. Please upload the file again." });
+              throw e;
+            });
+            if (job.status === "done" && job.result) return job.result;
+            if (job.status === "failed")
+              throw new ApiError({ status: 422, code: job.error?.code ?? "indexing_failed", message: job.error?.message ?? "Atlas could not index this file." });
+            if (Date.now() > deadline)
+              throw new ApiError({ status: 504, code: "timeout", message: "Indexing is taking too long. Check the Documents list in a minute." });
+          }
+        },
+      );
     },
     deleteDocument: (id, o) => ai("DELETE", `/v1/documents/${encodeURIComponent(id)}`, o),
     adminStats: (days, o) => ai("GET", `/v1/admin/stats?days=${encodeURIComponent(String(days))}`, o),
