@@ -4,6 +4,10 @@ Versions follow `vMAJOR.MINOR.PATCH`. Below `v1.0.0` means working but not finis
 Each version is a git tag on `main`: https://github.com/shr1-live/Atlas/tags
 
 ## Unreleased
+- Uploads: a document is indexed in the background. The web page gets an answer at once and checks the job every 1.5 s, so a big file no longer ends in a timeout (an older client still gets the one-step answer). Jobs are in memory: a restart loses a running one and the page says so.
+- Ctrl+K: type a leave sentence ("vacation next week") and choose "Draft a leave request": Atlas fills the draft box on My requests. You press Send; a manager decides.
+- Quality: `scripts/mutation_check.py` breaks one operator at a time and counts what the tests catch; `limits.py` went from 26 of 34 to 33 of 33.
+- Atlas Code: tests that a file telling the agent to run a command, edit `.git` or read `.env` is denied.
 - Atlas Code: an audit log of every tool call (`$ATLAS_HOME/audit/<date>.jsonl`: time, session, tool, outcome, permission key, argument hash). No file contents, command output or secrets are stored; a fault in the log never stops a run.
 - Atlas Fixer: the Claude guard is self-tested before every Claude job and the job stops if it cannot start; Bash rules also catch `bash -c`, chains, `$HOME` and `curl | sh`.
 - Atlas Fixer: a pull request with no test run says NOT RUN, and TASKS.md is never ticked without a passing run.
