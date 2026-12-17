@@ -194,3 +194,4 @@ Open:
 - [x] P2-8 [claude] Mutation check (mutmut does not run on Windows): `scripts/mutation_check.py`; `limits.py` 34 mutants, 26 killed at first, 8 alive; added `test_limits_mutation_gaps.py`; now 33 of 33 killed, result in `evals/results/mutation-limits.md`
 - [ ] P2-9 [claude] Still open from the topic audit: real reranker, request traces, Playwright config, manager pending toggle (ADR-0044), skill `add-safe-tool` (needs the `.claude/` unlock)
 - [ ] P2-10 [owner] Real Gemini numbers: run `python evals/run_evals.py --real-model` where `GEMINI_API_KEY` is an environment variable; rollback and restore drills; a red CI run; mentor review; recording
+- [x] @atlas add token total task  done metric  in left side bar  show mw (Atlas Fixer)

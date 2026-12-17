@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, createMockApi, type Api, type LlmStatus, type LocalAgentApi, type LocalJobEvent } from "../api";
 import { saveBody, type Chat } from "../chat";
-import { approveCodeJob, getCodeJob, resetCodeJobs, retryCodeJob, startCodeJob, stopCodeJob, timing } from "../lib/codeJobs";
+import { approveCodeJob, getCodeJob, getCodeTotals, resetCodeJobs, retryCodeJob, startCodeJob, stopCodeJob, timing } from "../lib/codeJobs";
 import { saveLocalConfig } from "../lib/localAgent";
 import { useLocalAgent } from "../lib/useLocalAgent";
 import { renderApp } from "./utils";
@@ -111,6 +111,38 @@ describe("Code job: lost stream", () => {
     expect(getCodeJob(id)?.error?.message).toMatch(/I reviewed these files/);
     await approveCodeJob(api, id, true, true);
     expect(getCodeJob(id)?.error?.message).toMatch(/cannot be approved right now/);
+  });
+});
+
+describe("Code job: sidebar totals", () => {
+  it("sums tokens over all jobs and counts only finished ones as done", async () => {
+    expect(getCodeTotals()).toEqual({ jobs: 0, done: 0, tokens: 0 });
+    const finished = startCodeJob(
+      apiWith({
+        startJob: async () => ({ id: "r1" }),
+        streamEvents: async (_i, on) => {
+          on({ type: "stats", tokens: 10, tokens_per_s: 1 });
+          on({ type: "stats", tokens: 30, tokens_per_s: 1 }); // the last count per job wins
+          on({ type: "done", branch: "b", pr_url: null, task_updated: false, summary: "s" });
+        },
+      }),
+      REQ,
+      opts(),
+    );
+    const failed = startCodeJob(
+      apiWith({
+        startJob: async () => ({ id: "r2" }),
+        streamEvents: async (_i, on) => {
+          on({ type: "stats", tokens: 5, tokens_per_s: 1 });
+          on({ type: "error", code: "boom", message: "It broke." });
+        },
+      }),
+      REQ,
+      opts(),
+    );
+    await waitFor(() => expect(getCodeJob(finished)?.status).toBe("done"));
+    await waitFor(() => expect(getCodeJob(failed)?.status).toBe("failed"));
+    expect(getCodeTotals()).toEqual({ jobs: 2, done: 1, tokens: 35 });
   });
 });
 

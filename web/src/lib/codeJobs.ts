@@ -50,11 +50,39 @@ const MAX_RECONNECTS = 5;
 const TERMINAL: JobStatus[] = ["done", "failed", "stopped", "discarded"];
 const isTerminal = (s: JobStatus) => TERMINAL.includes(s);
 const listeners = new Set<() => void>();
-const emit = () => listeners.forEach((l) => l());
+let version = 0;
+const emit = () => {
+  version++;
+  listeners.forEach((l) => l());
+};
 const subscribe = (l: () => void) => {
   listeners.add(l);
   return () => void listeners.delete(l);
 };
+
+export interface CodeTotals {
+  /** Jobs seen in this tab (any state). */
+  jobs: number;
+  /** Jobs that finished (status "done"). */
+  done: number;
+  /** Tokens the model wrote, summed over every job (last reported count per job). */
+  tokens: number;
+}
+let totalsCache: { v: number; t: CodeTotals } = { v: -1, t: { jobs: 0, done: 0, tokens: 0 } };
+/** Same object until something changes, as useSyncExternalStore requires. */
+export function getCodeTotals(): CodeTotals {
+  if (totalsCache.v !== version) {
+    let done = 0;
+    let tokens = 0;
+    for (const j of jobs.values()) {
+      if (j.status === "done") done++;
+      tokens += j.stats?.tokens ?? 0;
+    }
+    totalsCache = { v: version, t: { jobs: jobs.size, done, tokens } };
+  }
+  return totalsCache.t;
+}
+export const useCodeTotals = (): CodeTotals => useSyncExternalStore(subscribe, getCodeTotals, getCodeTotals);
 
 export const useCodeJob = (id: string): CodeJob | undefined =>
   useSyncExternalStore(subscribe, () => jobs.get(id), () => jobs.get(id));

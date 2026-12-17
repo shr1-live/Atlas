@@ -213,6 +213,10 @@ main.center { max-width: 480px; text-align: center; padding-top: var(--s-12); }
 @media (hover: none) { .sb-chat-actions { position: static; transform: none; display: flex; background: none; padding: 0; } .sb-chat-actions .icon-btn { width: var(--target); height: var(--target); } }
 .sb-rename { width: 100%; min-height: 40px; padding: 0 var(--s-3); font-size: var(--fs-label); border-radius: var(--r-md); }
 .sb-bottom { padding-top: var(--s-2); border-top: 1px solid var(--border); }
+.sb-metrics { display: flex; gap: var(--s-4); margin: 0 0 var(--s-2); padding: 0 var(--s-3); font-size: var(--fs-caption); color: var(--text-3); }
+.sb-metrics div { display: flex; flex-direction: column; }
+.sb-metrics dt { order: 2; }
+.sb-metrics dd { order: 1; margin: 0; font-weight: var(--fw-title); font-variant-numeric: tabular-nums; }
 .user { display: flex; align-items: center; gap: var(--s-2); min-width: 0; padding: var(--s-1) 0 0 var(--s-1); }
 .user .user-text { flex: 1 1 auto; }
 .user .icon-btn { color: var(--text-2); }
@@ -832,6 +836,10 @@ main.center { max-width: 480px; text-align: center; padding-top: var(--s-12); }
 @media (hover: none) { .sb-chat-actions { position: static; transform: none; display: flex; background: none; padding: 0; } .sb-chat-actions .icon-btn { width: var(--target); height: var(--target); } }
 .sb-rename { width: 100%; min-height: 40px; padding: 0 var(--s-3); font-size: var(--fs-label); border-radius: var(--r-md); }
 .sb-bottom { padding-top: var(--s-2); border-top: 1px solid var(--border); }
+.sb-metrics { display: flex; gap: var(--s-4); margin: 0 0 var(--s-2); padding: 0 var(--s-3); font-size: var(--fs-caption); color: var(--text-3); }
+.sb-metrics div { display: flex; flex-direction: column; }
+.sb-metrics dt { order: 2; }
+.sb-metrics dd { order: 1; margin: 0; font-weight: var(--fw-title); font-variant-numeric: tabular-nums; }
 .user { display: flex; align-items: center; gap: var(--s-2); min-width: 0; padding: var(--s-1) 0 0 var(--s-1); }
 .user .user-text { flex: 1 1 auto; }
 .user .icon-btn { color: var(--text-2); }
