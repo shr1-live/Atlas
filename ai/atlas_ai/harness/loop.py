@@ -26,6 +26,7 @@ from .memory import load_memory
 from .permissions import EDIT_TOOLS, PermissionPolicy, always_rule
 from .prompts import COMPACT_PROMPT, PROMPT_VERSION, SUBAGENT_PROMPT, build_system_prompt
 from .providers import Provider, ProviderError
+from . import audit
 from .session import SessionStore, new_session_id
 from .settings import Settings, load_settings
 from .tools import READ_ONLY_SUBAGENT_TOOLS, Tool, ToolContext, ToolOutput, build_tools, run_tool
@@ -334,9 +335,11 @@ class Agent:
         tid, name, args = use.get("id") or ("tu_" + secrets.token_hex(4)), use.get("name", ""), use.get("input") or {}
         tool = self.tools.get(name)
         summary = tool.summary(args) if tool else ""
+        audit_key: list = [None]
         self.emit(EV_TOOL_USE, id=tid, name=name, input=args, summary=summary)
 
         def finish(out: ToolOutput) -> dict:
+            audit.record(self.session_id, self.workspace, name, audit_key[0], args, audit.outcome_of(out.is_error, out.meta), self.env)
             self.emit(EV_TOOL_RESULT, id=tid, name=name, content=out.content[:20_000], is_error=out.is_error,
                       meta=out.meta)
             return tool_result_block(tid, out.content, out.is_error)
@@ -346,6 +349,7 @@ class Agent:
         if tool is None:
             return finish(ToolOutput(f"Unknown tool {name!r}. Available: {', '.join(self.tools)}", is_error=True))
         key = tool.key(self.ctx, args) if isinstance(args, dict) else None
+        audit_key[0] = key
         decision = self.policy.check(name, key, read_only=tool.read_only)
         if decision.behavior == "ask":
             answer = self._ask(tid, name, args, key, summary, decision.reason)
