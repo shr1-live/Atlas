@@ -20,7 +20,17 @@ _KEYLIKE = re.compile(r"\b(sk-[A-Za-z0-9_-]{8,}|AIza[0-9A-Za-z_-]{10,}|gh[pousr]
 _BEARER = re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{6,}")
 
 
+_ENVSECRET = re.compile(r"(?i)\b\w*(key|secret|token|pass\w*|pwd)\w*\s*[=:]\s*\S+")
+_FLAGSECRET = re.compile(r"(?i)(--?(password|passwd|pass|token|secret|api-?key|pw))(\s+|=)\S+")
+_URLCRED = re.compile(r"://[^/\s:@]+:[^/\s@]+@")
+_SHORTP = re.compile(r"\s-p\S+")          # mysql -pSecret
+
+
 def redact(text: str) -> str:
+    text = _URLCRED.sub("://[redacted]@", text)
+    text = _FLAGSECRET.sub(lambda m: m.group(1) + " [redacted]", text)
+    text = _SHORTP.sub(" -p[redacted]", text)
+    text = _ENVSECRET.sub("[redacted]", text)
     text = _BEARER.sub(lambda m: m.group(1) + " [redacted]", text)
     return _KEYLIKE.sub("[redacted]", _SECRET.sub(lambda m: m.group(1) + "=[redacted]", text))
 

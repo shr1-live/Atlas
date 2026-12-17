@@ -4,6 +4,7 @@ Versions follow `vMAJOR.MINOR.PATCH`. Below `v1.0.0` means working but not finis
 Each version is a git tag on `main`: https://github.com/shr1-live/Atlas/tags
 
 ## Unreleased
+- Atlas Code on Windows: the shell's working folder is tracked correctly (`pwd -W`), so a command no longer looks like it left the workspace.
 - Uploads: a document is indexed in the background. The web page gets an answer at once and checks the job every 1.5 s, so a big file no longer ends in a timeout (an older client still gets the one-step answer). Jobs are in memory: a restart loses a running one and the page says so.
 - Ctrl+K: type a leave sentence ("vacation next week") and choose "Draft a leave request": Atlas fills the draft box on My requests. You press Send; a manager decides.
 - Quality: `scripts/mutation_check.py` breaks one operator at a time and counts what the tests catch; `limits.py` went from 26 of 34 to 33 of 33.

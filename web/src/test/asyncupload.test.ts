@@ -47,3 +47,25 @@ describe("background upload", () => {
     await a2;
   });
 });
+
+describe("background upload under rate limits", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("waits and keeps polling when a poll gets 429, instead of failing the upload", async () => {
+    vi.useFakeTimers();
+    let polls = 0;
+    const f = vi.fn(async (_u: string | URL | Request, init?: RequestInit) => {
+      if (init?.method === "POST") return json(202, { job_id: "j3", status: "processing" });
+      polls += 1;
+      if (polls === 1) return new Response(JSON.stringify({ error: { code: "rate_limited", message: "slow", request_id: "r" } }),
+        { status: 429, headers: { "content-type": "application/json", "retry-after": "2" } });
+      return json(200, { status: "done", result: { id: "d9", title: "T", chunks: 1, status: "ready", flag_reasons: [], warning: null } });
+    });
+    const api = createRealApi("https://core.test", "https://ai.test", async () => "jwt", f as unknown as typeof fetch);
+    const p = api.ai.uploadDocument({ file: new File(["x"], "a.txt"), department: "it" });
+    const check = expect(p).resolves.toMatchObject({ id: "d9" });
+    await vi.advanceTimersByTimeAsync(10_000);
+    await check;
+    expect(polls).toBe(2);
+  });
+});

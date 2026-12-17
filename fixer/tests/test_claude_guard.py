@@ -117,3 +117,12 @@ def test_guard_selftest_passes_and_fails_closed(monkeypatch):
     assert engines.guard_selftest() is True
     monkeypatch.setattr(engines.sys, "executable", "Z:/no/such/python.exe")
     assert engines.guard_selftest() is False
+
+
+def test_rm_rules_keep_blocking_root_and_home_globs(tmp_path):
+    from atlas_fixer.claude_guard import check
+    c = str(tmp_path)
+    for cmd in ("rm -rf /*", "rm -rf ~*", 'rm -rf "/"', "rm -rf -- /*", "rm -rf /home", "rm -rf $HOME/x"):
+        assert check("Bash", {"command": cmd}, c), cmd
+    for cmd in ("rm -rf build/", "rm -rf ./dist", "rm file.txt"):
+        assert check("Bash", {"command": cmd}, c) is None, cmd

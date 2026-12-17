@@ -20,6 +20,7 @@ export type PaletteAction = {
 };
 
 /** Words that make "draft a leave request" worth offering. Only an offer: nothing is sent or decided from here. */
+export const LEAVE_DRAFT_KEY = "atlas:leave-draft";
 const LEAVE_WORDS = /\b(leave|vacation|holiday|time off|day off|days off|sick|off on|off from|pto)\b/i;
 
 export function paletteActions(opts: {
@@ -50,6 +51,11 @@ export function paletteActions(opts: {
         hint: "Atlas proposes the dates. You press Send; a manager decides",
         icon: <IconCompose size={18} />,
         run: () => {
+          try {
+            sessionStorage.setItem(LEAVE_DRAFT_KEY, typed.slice(0, 500));   // the page may not be mounted yet: it reads this on mount
+          } catch {
+            /* storage can be blocked; the event below still reaches a page that is already open */
+          }
           opts.navigate("/requests");
           setTimeout(() => window.dispatchEvent(new CustomEvent("atlas:leave-draft", { detail: typed })), 0);
         },

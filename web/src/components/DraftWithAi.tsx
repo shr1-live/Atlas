@@ -62,6 +62,15 @@ export function DraftWithAi({
       const t = (e as CustomEvent<string>).detail;
       if (typeof t === "string" && t.trim()) setText(t.trim().slice(0, 500));
     };
+    try {
+      const stored = sessionStorage.getItem("atlas:leave-draft");
+      if (stored) {
+        sessionStorage.removeItem("atlas:leave-draft");
+        setText(stored.trim().slice(0, 500));
+      }
+    } catch {
+      /* storage can be blocked */
+    }
     window.addEventListener("atlas:leave-draft", on);
     return () => window.removeEventListener("atlas:leave-draft", on);
   }, []);

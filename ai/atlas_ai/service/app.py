@@ -332,8 +332,11 @@ def create_app(svc: Services) -> FastAPI:
         now = time.time()
         for k in [k for k, j in upload_jobs.items() if now - j.get("finished", j["started"]) > 900]:
             upload_jobs.pop(k, None)
-        while len(upload_jobs) > 100:                      # a hard cap: drop the oldest
-            upload_jobs.pop(next(iter(upload_jobs)), None)
+        while len(upload_jobs) > 100:                      # a hard cap: drop the oldest FINISHED job, never a running one
+            done = next((k for k, j in upload_jobs.items() if j["status"] != "processing"), None)
+            if done is None:
+                break
+            upload_jobs.pop(done, None)
 
     def caller_of(request: Request) -> Caller:
         ip = client_ip(request)
@@ -752,26 +755,37 @@ def create_app(svc: Services) -> FastAPI:
                 raise ApiError(429, "busy", "Atlas is indexing other documents. Try again in a minute.",
                                headers={"Retry-After": "30"})
             job_id = uuid.uuid4().hex
-            _prune_jobs()
-            upload_jobs[job_id] = {"owner": c.user_id, "status": "processing", "started": time.time()}
+            job = {"owner": c.user_id, "status": "processing", "started": time.time()}
             rid = request.state.request_id
 
             def background():
                 try:
                     rec, reasons, status = _index()
-                    svc.audit.write(actor=c.user_id, action="document.upload", document_id=rec.id,
-                                    request_id=rid, detail=",".join(reasons) or None)
-                    upload_jobs[job_id].update(status="done", result=result_of(rec, reasons, status), finished=time.time())
+                    job["result"] = result_of(rec, reasons, status)
+                    job.update(status="done", finished=time.time())
+                    try:                                    # the document is stored: a failing audit write must not turn it into "failed"
+                        svc.audit.write(actor=c.user_id, action="document.upload", document_id=rec.id,
+                                        request_id=rid, detail=",".join(reasons) or None)
+                    except Exception:  # noqa: BLE001
+                        log.exception("audit write failed after a background upload")
                 except ApiError as e:
-                    upload_jobs[job_id].update(status="failed", error={"code": e.code, "message": e.message}, finished=time.time())
+                    job.update(status="failed", error={"code": e.code, "message": e.message}, finished=time.time())
                 except Exception:  # noqa: BLE001  never leave a job "processing" forever
                     log.exception("background indexing failed")
-                    upload_jobs[job_id].update(status="failed", finished=time.time(),
-                                               error={"code": "indexing_failed", "message": "Atlas could not index this file."})
+                    job.update(status="failed", finished=time.time(),
+                               error={"code": "indexing_failed", "message": "Atlas could not index this file."})
                 finally:
                     ingest_gate.release()
 
-            threading.Thread(target=background, daemon=True, name=f"ingest-{job_id[:6]}").start()
+            try:
+                _prune_jobs()
+                upload_jobs[job_id] = job
+                threading.Thread(target=background, daemon=True, name=f"ingest-{job_id[:6]}").start()
+            except Exception:  # noqa: BLE001  the thread never started: give the slot back
+                upload_jobs.pop(job_id, None)
+                ingest_gate.release()
+                raise ApiError(503, "busy", "Atlas could not start indexing. Try again in a minute.",
+                               headers={"Retry-After": "30"})
             request.state.log["outcome"] = "accepted"
             return JSONResponse({"job_id": job_id, "status": "processing"}, status_code=202)
 
@@ -784,7 +798,7 @@ def create_app(svc: Services) -> FastAPI:
 
     @app.get("/v1/documents/jobs/{job_id}")
     def upload_job(job_id: str, c: Caller = Depends(caller_of)):
-        limited(c, "documents", s.documents_per_minute)
+        limited(c, "document_jobs", 240)                   # its own bucket: polling every 1.5 s must not starve the list
         job = upload_jobs.get(job_id)
         if job is None or job["owner"] != c.user_id:      # someone else's job looks the same as no job
             raise ApiError(404, "not_found", "No such upload.")

@@ -31,16 +31,19 @@ def mutants(src: str):
                 yield n, line, line[:i] + new + line[i + len(old):]
 
 
-def run_tests(test: str, cwd: Path) -> bool:
+def run_tests(test: str, cwd: Path) -> bool | None:
+    """True: tests pass. False: a test failed (mutant killed). None: pytest could not even collect (a syntax error in the mutant): not counted."""
     r = subprocess.run([sys.executable, "-m", "pytest", *test.split(","), "-x", "-q", "-p", "no:cacheprovider"], cwd=cwd,
                        capture_output=True, text=True, timeout=300, env={**__import__("os").environ, "PYTHONNOUSERSITE": "1"})
+    if r.returncode in (2, 3, 4):
+        return None
     return r.returncode == 0
 
 
 def main() -> int:
     target, test = Path(sys.argv[1]).resolve(), sys.argv[2]
     out = Path(sys.argv[3]) if len(sys.argv) > 3 else None
-    original = target.read_text(encoding="utf-8")
+    original = target.read_bytes().decode("utf-8")      # bytes: keep CRLF so the restore is exact
     nl = "\r\n" if "\r\n" in original else "\n"
     src = original.replace("\r\n", "\n")
     test = ",".join(str(Path(t).resolve()) for t in test.split(","))     # several test files: comma separated
@@ -53,17 +56,19 @@ def main() -> int:
     try:
         for n, old, new in mutants(src):
             mutated = lines[:n - 1] + [new] + lines[n:]
-            target.write_text(nl.join(mutated), encoding="utf-8", newline="")
+            target.write_bytes(nl.join(mutated).encode("utf-8"))
             try:
                 ok = run_tests(test, cwd)
             except subprocess.TimeoutExpired:
                 ok = False                                                   # a hang counts as caught
+            if ok is None:
+                continue                                                      # an invalid mutant is neither killed nor alive
             if ok:
                 survived.append((n, old.strip(), new.strip()))
             else:
                 killed += 1
     finally:
-        target.write_text(original, encoding="utf-8", newline="")
+        target.write_bytes(original.encode("utf-8"))
     total = killed + len(survived)
     lines_out = [f"# Mutation check: {target.name}", "", f"Tests: `{test}`. Mutants: {total}. Killed: {killed}. Survived: {len(survived)}. "
                  f"Score: {killed * 100 // max(total, 1)}%.", "", "| Line | Original | Mutant (not caught) |", "|---|---|---|"]

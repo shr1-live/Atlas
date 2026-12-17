@@ -178,7 +178,12 @@ export function createRealApi(
               "GET",
               `/v1/documents/jobs/${encodeURIComponent(first.job_id)}`,
               { signal: o?.signal },
-            ).catch((e: unknown) => {
+            ).catch(async (e: unknown) => {
+              if (e instanceof ApiError && e.status === 429) {
+                // too many calls just now: the job is still running, so wait as asked and look again
+                await new Promise((r) => setTimeout(r, Math.min((e.retryAfter ?? 5) * 1000, 30_000)));
+                return { status: "processing" } as { status: string; result?: DocumentUploadResult; error?: { code: string; message: string } };
+              }
               if (e instanceof ApiError && e.status === 404)
                 throw new ApiError({ status: 404, code: "upload_lost", message: "Atlas restarted while indexing. Please upload the file again." });
               throw e;
