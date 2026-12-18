@@ -4,26 +4,6 @@ import { renderApp } from "./utils";
 
 // Found in the W5 real-browser pass: after a keyboard press the pressed button disappeared and focus fell back to the page top.
 describe("focus stays with the person after a keyboard action", () => {
-  it("Approvals: Reject moves focus to the reason box, Back returns it to Reject", async () => {
-    renderApp({ email: "priya@example.com", route: "/approvals" });
-    await screen.findByText("Sam Lee");
-    const reject = screen.getAllByRole("button", { name: "Reject" })[0];
-    reject.focus();
-    await userEvent.keyboard("{Enter}");
-    const box = await screen.findByLabelText("Reason for rejecting (required)");
-    expect(box).toHaveFocus();
-    await userEvent.click(screen.getByRole("button", { name: "Back" }));
-    expect(screen.getAllByRole("button", { name: "Reject" })[0]).toHaveFocus();
-  });
-
-  it("Approvals: after Approve the focus is on the confirmation message", async () => {
-    renderApp({ email: "priya@example.com", route: "/approvals" });
-    await screen.findByText("Sam Lee");
-    await userEvent.click(screen.getAllByRole("button", { name: "Approve" })[0]);
-    const note = await screen.findByText(/^Approved /);
-    expect(note).toHaveFocus();
-  });
-
   it("Request access: after sending, focus moves to the confirmation", async () => {
     renderApp({ email: null, route: "/request-access" });
     await userEvent.type(await screen.findByLabelText("Work email"), "a@example.com");

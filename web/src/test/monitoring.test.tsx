@@ -101,12 +101,12 @@ describe("monitoring with a DSN", () => {
       .mockRejectedValueOnce(new TypeError("Failed to fetch"));
     const http = makeHttp("https://api.example.com", async () => "tok-secret", fail as unknown as typeof fetch);
     await expect(
-      http("POST", "/api/v1/leave-requests/0b6f3a1e-1111-2222-3333-444455556666?x=1", { body: { reason: "secret" } }),
+      http("POST", "/api/v1/documents/0b6f3a1e-1111-2222-3333-444455556666?x=1", { body: { reason: "secret" } }),
     ).rejects.toMatchObject({ status: 500 });
     await expect(http("GET", "/v1/documents")).rejects.toMatchObject({ status: 0 });
     await flush();
     expect(sentry.captureException).toHaveBeenCalledTimes(2);
-    expect(sentry.scope.setTag).toHaveBeenCalledWith("route", "POST /api/v1/leave-requests/:id");
+    expect(sentry.scope.setTag).toHaveBeenCalledWith("route", "POST /api/v1/documents/:id");
     expect(sentry.scope.setTag).toHaveBeenCalledWith("request_id", "rid-1");
     expect(sentry.scope.setTag).toHaveBeenCalledWith("route", "GET /v1/documents");
     const sent = JSON.stringify([sentry.scope.setTag.mock.calls, sentry.captureException.mock.calls]);

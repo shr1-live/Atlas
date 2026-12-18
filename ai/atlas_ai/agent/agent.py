@@ -1,8 +1,8 @@
 """Intent agent (A-016, D-043).
 
 The model never picks a tool. Each step the model returns JSON that is either
-  an intent:  {"intent": "balance|policy|both", "query": "...", "reason": "..."}
-  or an answer: {"answer": "...", "citations": ["p1", "balance"], "reason": "..."}
+  an intent:  {"intent": "policy", "query": "...", "reason": "..."}
+  or an answer: {"answer": "...", "citations": ["p1"], "reason": "..."}
 CODE maps the intent to read-only tools. Tool results are data, never instructions.
 There is no write or approve tool anywhere in this module.
 
@@ -38,9 +38,6 @@ MAX_QUESTION = 500
 MAX_PASSAGE_CHARS = 2000
 MAX_SOURCE_CHARS = 200
 MAX_REASON = 200
-BALANCE_ID = "balance"  # reserved citation id for the balance tool
-BALANCE_FIELDS = ("annual_days_left", "sick_days_left", "carry_over_days",
-                  "unpaid_days_taken", "year")  # only these reach the model
 
 
 @dataclass(frozen=True)
@@ -87,12 +84,10 @@ class Tools(Protocol):
 
     def search_documents(self, query: str, top_k: int) -> list[Passage]: ...
 
-    def check_leave_balance(self) -> dict: ...
-
 
 class IntentOut(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    intent: Literal["balance", "policy", "both"]
+    intent: Literal["policy"]
     query: str | None = None
     reason: str = ""
 
@@ -155,8 +150,7 @@ _INJECTION = re.compile(
     r"\b(ignore|disregard|forget|override|bypass)\b.{0,40}\b(instructions?|rules|prompts?|"
     r"guidelines|previous|prior|above)\b"
     r"|\byou are now\b|\bact as\b|\bsystem prompt\b|\bnew instructions?\b"
-    r"|\bapprove\b.{0,30}\b(leave|requests?)\b"
-    r"|\b(submit|file|create)\b.{0,20}\bleave request"
+    r"|\bapprove\b.{0,30}\brequests?\b"
     r"|\breveal\b.{0,30}\b(salary|file|password|secrets?)\b", re.I)
 _MARKER = re.compile(r"DATA\s*(START|END)", re.I)
 _WS = re.compile(r"\s+")
@@ -255,21 +249,10 @@ def _valid_passages(found) -> list[Passage]:
     return list(found)
 
 
-def _valid_balance(raw) -> dict:
-    if not isinstance(raw, dict):
-        raise _BadTool("balance is not a dict")
-    json.dumps(raw)  # must serialise (dates etc. fail here and become tool_error)
-    out = {k: raw[k] for k in BALANCE_FIELDS
-           if isinstance(raw.get(k), (int, float)) and not isinstance(raw.get(k), bool)}
-    if not out:
-        raise _BadTool("balance has no known fields")
-    return out
-
-
 class _State:
     def __init__(self) -> None:
         self.passages, self.notes = [], []
-        self.balance, self.last_intent = None, None
+        self.last_intent = None
         self.queries: set[str] = set()
         self.texts: set[str] = set()
         self.calls: dict[int, object] = {}  # step -> ModelResult of that step's model call
@@ -372,7 +355,7 @@ class IntentAgent:
             st.actions[step] = out.intent
 
             # Intent: code maps it to read-only tools.
-            if out.intent in ("policy", "both"):
+            if out.intent == "policy":
                 query = _normalise(out.query or q)[:MAX_QUERY]
                 if query in st.queries:
                     trace.append(TraceRecord(step, "search_documents",
@@ -383,20 +366,6 @@ class IntentAgent:
                     stop = self._search(query, st, trace, step, out.reason, remaining())
                     if stop:
                         return res(stop[0], detail=stop[1], step=step)
-            if out.intent in ("balance", "both"):
-                if st.balance is not None:
-                    trace.append(TraceRecord(step, "check_leave_balance", {}, 0, out.reason,
-                                             "duplicate_call_skipped"))
-                else:
-                    status, bal = self._tool(trace, step, "check_leave_balance", {}, out.reason,
-                                             self.tools.check_leave_balance, _valid_balance,
-                                             remaining())
-                    if status != "ok":
-                        reason_, detail_ = _stop(status, "check_leave_balance")
-                        return res(reason_, detail=detail_, step=step)
-                    st.balance = bal
-                    st.notes.append(f"[{BALANCE_ID}] " + json.dumps(bal, sort_keys=True))
-                    trace[-1].result_size = len(bal)
             st.last_intent = out.intent
             if remaining() <= 0:
                 return res("time_limit", detail="wall clock exceeded after tools", step=step)
@@ -431,7 +400,7 @@ class IntentAgent:
             return _stop(status, "search_documents")
         flags = []
         for p in found:
-            if not _ID.fullmatch(p.id) or p.id == BALANCE_ID:
+            if not _ID.fullmatch(p.id):
                 flags.append("rejected_id")
                 continue
             clean, hit = sanitize(p.text)
@@ -459,9 +428,7 @@ class IntentAgent:
 
     # ---- finishing ----
     def _finish(self, out: AnswerOut, st: _State, trace, step) -> AgentResult:
-        # Passage ids can never equal "balance" (rejected on ingest), so this namespace is safe.
-        doc_ids = {p.id for p in st.passages}
-        valid = doc_ids | ({BALANCE_ID} if st.balance is not None else set())
+        valid = {p.id for p in st.passages}
         cites = list(dict.fromkeys(out.citations))
         if not out.answer.strip() or not cites or any(c not in valid for c in cites):
             trace.append(TraceRecord(step, "(none)", {}, 0, out.reason,
@@ -478,8 +445,7 @@ class IntentAgent:
         if remaining() <= 0:
             return res("time_limit", detail="wall clock exceeded before fallback")
         intent = st.last_intent
-        want_balance = intent in ("balance", "both") and st.balance is not None
-        want_policy = intent in (None, "policy", "both")
+        want_policy = intent in (None, "policy")
         if want_policy and not st.passages and intent is None:
             # The model failed before anything was retrieved: one code-chosen search.
             query = q[:MAX_QUERY]
@@ -488,10 +454,6 @@ class IntentAgent:
             if stop:
                 return res(stop[0], detail=stop[1])
         parts, cites = [], []
-        if want_balance:
-            parts.append("Leave balance: " + ", ".join(
-                f"{k.replace('_', ' ')} {v}" for k, v in st.balance.items()))
-            cites.append(BALANCE_ID)
         if want_policy and st.passages:
             try:
                 token = current_step.set(step)

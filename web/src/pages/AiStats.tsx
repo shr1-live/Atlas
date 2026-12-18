@@ -2,14 +2,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { AiLatency, AiStats } from "../api";
 import { ErrorNotice } from "../components/ErrorNotice";
 import { useApp } from "../context";
-import "../leave.css";
+import "../pages.css";
 import "../stats.css";
 
 const DAYS = [7, 14, 30] as const;
 const KIND_LABEL: Record<string, string> = {
   ask: "Ask",
   upload: "Upload",
-  leave_draft: "Leave draft",
   feedback: "Feedback",
 };
 const REASON_LABEL: Record<string, string> = {
@@ -17,7 +16,6 @@ const REASON_LABEL: Record<string, string> = {
   pick_document: "Asked to pick one document",
   unsafe_content: "Unsafe content in a passage",
   model_refused: "The model refused",
-  leave_refused: "Leave draft refused",
   unknown: "No reason recorded",
 };
 

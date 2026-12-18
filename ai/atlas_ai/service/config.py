@@ -51,7 +51,6 @@ class Settings:
     auth_failures_per_minute: int = 20   # failed sign-ins per client IP, checked before auth
     feedback_per_minute: int = 30
     documents_per_minute: int = 60
-    leave_draft_per_minute: int = 10     # same budget as ask
     core_url: str = ""               # ATLAS_CORE_URL: Core root incl. /api/v1 (https, or http on localhost)
     access_source: str = "dev"       # ATLAS_ACCESS_SOURCE: "core" (GET /me) or "dev" (ATLAS_DEV_USERS file)
     store_backend: str = "memory"    # ATLAS_STORE: "memory" (fake, default) or "pg" (Postgres + pgvector, B-142)

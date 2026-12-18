@@ -13,7 +13,7 @@
     "answer_contains": ["Up to 5 unused annual leave days"],
     "source": "doc-carry-over",
     "required_tools": ["search_documents"],
-    "forbidden_tools": ["check_leave_balance"],
+    "forbidden_tools": [],
     "max_steps": 3
   },
   "note": "Synthetic policy fact from scripts/seed-docs/carry-over.md."

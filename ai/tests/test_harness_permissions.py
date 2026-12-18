@@ -165,13 +165,13 @@ def test_repo_settings_block_the_real_approve_routes_from_the_contract(tmp_path)
     from atlas_ai.harness.safety import command_block_reason
     root = Path(__file__).resolve().parents[2]
     contract = (root / "contracts" / "atlas-api.openapi.json").read_text(encoding="utf-8")
-    routes = sorted(set(_re.findall(r'"(/api/v\d+/leave[^"]*/(?:approve|reject))"', contract)))
-    assert routes, "the contract has leave approve/reject routes"
+    routes = sorted(set(_re.findall(r'"(/api/v\d+/access-requests/[^"]*/(?:approve|reject))"', contract)))
+    assert routes, "the contract has access-request approve/reject routes"
     s = load_settings(root, env=home_env(tmp_path))
     for r in routes:
         url = "http://localhost:5000" + r.replace("{id}", "3f9c1a")
         assert command_block_reason(f"curl -X POST {url}", s.blocked_commands), url
-    assert command_block_reason("curl http://localhost:5000/api/v1/leave/requests", s.blocked_commands) is None
+    assert command_block_reason("curl http://localhost:5000/api/v1/access-requests", s.blocked_commands) is None
 
 
 @pytest.mark.threat

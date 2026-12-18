@@ -440,8 +440,8 @@ class AskPipeline:
             except CallTimeout:
                 out.fallback = "timeout"
                 return
-            except ModelError:
-                out.fallback = "model_error"
+            except ModelError as e:
+                out.fallback = "key_rejected" if e.status in (401, 403) else "model_error"
                 return
             self._judge(out, res, passages)
             return
@@ -479,8 +479,8 @@ class AskPipeline:
                     tokens = pieces if by_piece else max(1, chars // 4)
                     tps = round(tokens / (now - t_first), 1) if now - t_first > 0.05 else None
                     yield AskEvent("stats", {"tokens": tokens, "tokens_per_s": tps})
-        except Exception:   # a broken connection mid-stream may not arrive as ModelError: still fall back to the quoted answer
-            out.fallback = "model_error"
+        except Exception as e:   # a broken connection mid-stream may not arrive as ModelError: still fall back to the quoted answer
+            out.fallback = "key_rejected" if getattr(e, "status", None) in (401, 403) else "model_error"
         finally:
             gen.close()   # stops the model call (closes its HTTP stream) when we leave early
         if res is not None:

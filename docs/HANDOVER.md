@@ -9,8 +9,8 @@ For the person who runs Atlas after the build. Plain steps first; the long proce
 | Part | Where it runs | Address |
 |---|---|---|
 | Web app | Vercel | https://atlas-wheat-eta.vercel.app |
-| Core API (people, leave, approvals, setup, audit) | Render | https://atlas-d2ir.onrender.com |
-| AI service (upload, ask, leave draft, AI stats) | Render | https://atlas-ai-vjt0.onrender.com |
+| Core API (people, invites, setup, audit) | Render | https://atlas-d2ir.onrender.com |
+| AI service (upload, ask, AI stats) | Render | https://atlas-ai-vjt0.onrender.com |
 | Database and sign-in | Supabase | one project; `core` and `ai` schemas |
 | Code | GitHub | https://github.com/shr1-live/Atlas |
 
@@ -20,9 +20,9 @@ All are on free plans. Render services sleep after 15 minutes without traffic, s
 
 | Role | Can |
 |---|---|
-| Employee | Add documents to their own department, ask, request leave, see own requests and the team calendar |
+| Employee | Add documents to their own department, ask, keep chat history, give feedback |
 | Manager | Also approve or reject direct reports' requests (never their own) |
-| Admin | Also invite people, edit setup (company, departments, leave types, holidays), read the audit log, export it as CSV, read the AI quality page |
+| Admin | Also invite people, edit setup (company, departments), read the audit log, export it as CSV, read the AI quality page |
 
 Roles and departments live in the database. Nobody can change their own role.
 
@@ -45,12 +45,11 @@ Roles and departments live in the database. Nobody can change their own role.
 | Answers quote a passage instead of writing one | No Gemini key is set on the AI service | Set `GEMINI_API_KEY` on Render (owner step). Nothing else changes. |
 | An upload is refused | Too big, too many chunks, no readable text (a scanned PDF), or a limit: 5 uploads a minute and 20 documents per person | Read the message on screen; scanned PDFs need text first |
 | A person cannot sign in | No invite, or the invite expired | Admin, **Users**, create a new invite |
-| Leave request cannot be approved | You are not the requester's manager, or it is your own request | An admin may decide only when the person has no manager |
 
 ## Security rules to keep
 
 - Keys and passwords live only in the host dashboards (Render, Vercel, Supabase). Never put one in the repository or in a chat.
-- The AI service has no route that creates, approves or rejects leave. Keep it that way; a CI test checks it.
+- The AI service has no route that creates, approves or rejects anything. Keep it that way; a CI test checks it.
 - Only synthetic or approved text should be sent to a model. The free Gemini tier may be used by Google.
 - If a key leaks, rotate it in the host and redeploy. Steps: [RUNBOOK.md](RUNBOOK.md), "Key and incident notes".
 
@@ -70,7 +69,6 @@ Roles and departments live in the database. Nobody can change their own role.
 | Stats before the database log | The AI quality page says whether its numbers survive a restart (it shows its source). |
 | No rollback or restore drill | See above. |
 | No Playwright suite in CI | Browser checks were run by hand; unit and accessibility tests run in CI. |
-| Calendar shows approved leave only | The manager "Show pending" switch is not built (ADR-0044 needs a decision). |
 
 ## Support path
 

@@ -5,7 +5,7 @@ import { acceptLink } from "./AcceptInvite";
 import { AccessRequests } from "./AccessRequests";
 import { useApp } from "../context";
 import { formatDate } from "../lib/format";
-import "../leave.css";
+import "../pages.css";
 
 export const MAX_EXPIRY_DAYS = 30;
 const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

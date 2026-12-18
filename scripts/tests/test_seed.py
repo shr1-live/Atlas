@@ -1,4 +1,3 @@
-from datetime import date, timedelta
 from pathlib import Path
 import hashlib
 import json
@@ -38,7 +37,6 @@ def test_seed_twice_counts_equal(tmp_path):
     assert tree_hashes(out) == first_hashes
 
     assert first_counts["people"] == 16
-    assert first_counts["leave_balances"] == 32
     assert first_counts["documents"] == 8
     assert first_counts["poisoned_documents"] == 3
 
@@ -57,9 +55,8 @@ def test_seed_twice_counts_equal(tmp_path):
     assert all("/" not in row["file"] for row in documents)
     assert all(row["file"].startswith("poisoned/") for row in poisoned)
 
-    balances = read_json(out / "local" / "leave_balances.json")
-    ada = next(row for row in balances if row["person_id"] == "person-ada" and row["leave_type"] == "annual")
-    assert ada["used_days"] == 0.5
+    assert not any((out / "local").glob("leave_*.json"))
+    assert not (out / "local" / "public_holidays.json").exists()
 
 
 def test_check_compares_every_file_hash(tmp_path, monkeypatch, capsys):
@@ -137,20 +134,3 @@ def test_staging_keeps_poison_with_same_counts(tmp_path):
     staging_docs = out / "docs" / "staging"
     assert all((staging_docs / row["file"]).is_file() for row in poisoned)
     assert all(row["file"].startswith("poisoned/") for row in poisoned)
-
-
-def test_leave_days_match_half_days_and_holidays():
-    requests = {row["id"]: row for row in seed.LEAVE_REQUESTS}
-    assert requests["leave-003"]["half_day"] is True
-    assert requests["leave-003"]["days"] == 0.5
-    assert requests["leave-008"]["half_day"] is True
-    assert requests["leave-008"]["days"] == 0.5
-
-    holidays = {row["on_date"] for row in seed.HOLIDAYS}
-    leave = requests["leave-006"]
-    start = date.fromisoformat(leave["start_date"])
-    end = date.fromisoformat(leave["end_date"])
-    span = [(start + timedelta(days=offset)).isoformat() for offset in range((end - start).days + 1)]
-    working = [day for day in span if date.fromisoformat(day).weekday() < 5 and day not in holidays]
-    assert len(working) == leave["days"] == 2
-    assert "2027-02-15" in holidays

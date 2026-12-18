@@ -24,8 +24,9 @@ export function LiveSpeed({ tokensPerS, model, engine, waiting }: { tokensPerS: 
 }
 
 /** What a finished answer says about who wrote it and how fast. Null when the server sent nothing. */
-export function generationCaption(g: Generation | undefined, generator: "llm" | "extractive"): string | null {
-  if (generator === "extractive" || g?.provider === "extractive") return "Quoted from your documents · no AI";
+export function generationCaption(g: Generation | undefined, generator: "llm" | "extractive", fallbackReason?: string | null): string | null {
+  if (generator === "extractive" || g?.provider === "extractive")
+    return fallbackReason === "key_rejected" ? "Quoted from your documents · no AI (the AI key was refused; tell an admin)" : "Quoted from your documents · no AI";
   if (!g) return null;
   const parts: string[] = [LONG[g.provider] ?? g.provider];
   if (g.model) parts.push(g.model);

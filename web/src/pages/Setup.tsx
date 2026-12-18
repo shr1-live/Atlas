@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import type { Api, LeaveType, SetupDepartment, SetupHoliday, SetupOverview } from "../api";
+import type { Api, SetupDepartment, SetupOverview } from "../api";
 import { ErrorNotice } from "../components/ErrorNotice";
 import { useApp } from "../context";
-import { formatDate, formatDays } from "../lib/format";
 import "../setup.css";
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -243,440 +242,8 @@ function DepartmentsCard({ data, api, reload }: CardProps) {
   );
 }
 
-/* ===== Leave types ===== */
-function parseMaxDays(raw: string): number | null {
-  const n = Number(raw);
-  return raw.trim() !== "" && Number.isInteger(n) && n >= 1 && n <= 60 ? n : null;
-}
-
-function LeaveTypeFields({
-  prefix,
-  name,
-  setName,
-  max,
-  setMax,
-  approval,
-  setApproval,
-  errs,
-}: {
-  prefix: string;
-  name: string;
-  setName: (v: string) => void;
-  max: string;
-  setMax: (v: string) => void;
-  approval: boolean;
-  setApproval: (v: boolean) => void;
-  errs: { name?: string; max?: string };
-}) {
-  return (
-    <>
-      <div className="field">
-        <label htmlFor={`${prefix}-name`}>Name</label>
-        <input
-          id={`${prefix}-name`}
-          value={name}
-          maxLength={60}
-          onChange={(e) => setName(e.target.value)}
-          aria-invalid={errs.name ? true : undefined}
-          aria-describedby={errs.name ? `${prefix}-name-err` : undefined}
-        />
-        {errs.name && (
-          <span id={`${prefix}-name-err`} className="field-error" role="alert">
-            {errs.name}
-          </span>
-        )}
-      </div>
-      <div className="field field-narrow">
-        <label htmlFor={`${prefix}-max`}>Most days in one request</label>
-        <input
-          id={`${prefix}-max`}
-          type="number"
-          inputMode="numeric"
-          min={1}
-          max={60}
-          step={1}
-          value={max}
-          onChange={(e) => setMax(e.target.value)}
-          aria-invalid={errs.max ? true : undefined}
-          aria-describedby={errs.max ? `${prefix}-max-err` : `${prefix}-max-hint`}
-        />
-        {errs.max ? (
-          <span id={`${prefix}-max-err`} className="field-error" role="alert">
-            {errs.max}
-          </span>
-        ) : (
-          <span id={`${prefix}-max-hint`} className="muted small">
-            1 to 60
-          </span>
-        )}
-      </div>
-      <label className="setup-check-field" htmlFor={`${prefix}-approval`}>
-        <input
-          id={`${prefix}-approval`}
-          type="checkbox"
-          checked={approval}
-          onChange={(e) => setApproval(e.target.checked)}
-        />
-        Needs a manager's approval
-      </label>
-    </>
-  );
-}
-
-function validateType(name: string, max: string): { name?: string; max?: string } {
-  const errs: { name?: string; max?: string } = {};
-  const n = name.trim();
-  if (n.length < 1 || n.length > 60) errs.name = "Give a name of 1 to 60 characters.";
-  if (parseMaxDays(max) === null) errs.max = "Give a whole number of days from 1 to 60.";
-  return errs;
-}
-
-function LeaveTypesCard({ data, api, reload }: CardProps) {
-  const [name, setName] = useState("");
-  const [max, setMax] = useState("20");
-  const [approval, setApproval] = useState(true);
-  const [errs, setErrs] = useState<{ name?: string; max?: string }>({});
-  const [editing, setEditing] = useState<string | null>(null);
-  const [eName, setEName] = useState("");
-  const [eMax, setEMax] = useState("");
-  const [eApproval, setEApproval] = useState(true);
-  const [eErrs, setEErrs] = useState<{ name?: string; max?: string }>({});
-  const { busy, run, feedback } = useAction(reload);
-  const lastEdit = useRef<string | null>(null);
-
-  useEffect(() => {
-    if (editing) {
-      lastEdit.current = editing;
-      document.getElementById(`lt-edit-${editing}-name`)?.focus();
-    } else if (lastEdit.current) {
-      document.getElementById(`lt-edit-btn-${lastEdit.current}`)?.focus();
-      lastEdit.current = null;
-    }
-  }, [editing]);
-
-  async function add(e: FormEvent) {
-    e.preventDefault();
-    const v = validateType(name, max);
-    setErrs(v);
-    if (Object.keys(v).length > 0) return;
-    const ok = await run("add", async () => {
-      const t = await api.core.setup.createLeaveType({
-        name: name.trim(),
-        max_days_per_request: parseMaxDays(max) as number,
-        needs_approval: approval,
-      });
-      return `Added the ${t.name} leave type.`;
-    });
-    if (ok) {
-      setName("");
-      setMax("20");
-      setApproval(true);
-    }
-  }
-
-  async function save(e: FormEvent, t: LeaveType) {
-    e.preventDefault();
-    const v = validateType(eName, eMax);
-    setEErrs(v);
-    if (Object.keys(v).length > 0) return;
-    const ok = await run(t.id, async () => {
-      const out = await api.core.setup.updateLeaveType(t.id, {
-        name: eName.trim(),
-        max_days_per_request: parseMaxDays(eMax) as number,
-        needs_approval: eApproval,
-      });
-      return `Saved ${out.name}.`;
-    });
-    if (ok) setEditing(null);
-  }
-
-  return (
-    <Card
-      id="setup-leave-types"
-      title="Leave types"
-      intro="The kinds of leave people can ask for. Leave types cannot be deleted, but you can change them."
-    >
-      {data.leave_types.length === 0 ? (
-        <p className="setup-empty">No leave types yet. Add the first one below, for example Annual leave.</p>
-      ) : (
-        <ul className="setup-list" aria-label="Leave types">
-          {data.leave_types.map((t) => (
-            <li key={t.id} className="setup-item">
-              {editing === t.id ? (
-                <form className="setup-form" onSubmit={(e) => void save(e, t)} noValidate aria-label={`Change ${t.name}`}>
-                  <LeaveTypeFields
-                    prefix={`lt-edit-${t.id}`}
-                    name={eName}
-                    setName={setEName}
-                    max={eMax}
-                    setMax={setEMax}
-                    approval={eApproval}
-                    setApproval={setEApproval}
-                    errs={eErrs}
-                  />
-                  <div className="setup-actions">
-                    <button type="submit" className="btn btn-primary" disabled={busy !== null}>
-                      {busy === t.id ? "Saving" : "Save"}
-                    </button>
-                    <button type="button" className="btn" onClick={() => setEditing(null)}>
-                      Cancel
-                    </button>
-                  </div>
-                </form>
-              ) : (
-                <>
-                  <div>
-                    <h3>{t.name}</h3>
-                    <p className="muted small">
-                      {t.max_days_per_request ? `Up to ${formatDays(t.max_days_per_request)} in one request` : "No limit per request"}
-                      {". "}
-                      {t.needs_approval ? "Needs a manager's approval." : "No approval needed."}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    id={`lt-edit-btn-${t.id}`}
-                    className="btn btn-small"
-                    aria-label={`Change ${t.name}`}
-                    disabled={busy !== null}
-                    onClick={() => {
-                      setEditing(t.id);
-                      setEName(t.name);
-                      setEMax(t.max_days_per_request ? String(t.max_days_per_request) : "");
-                      setEApproval(t.needs_approval);
-                      setEErrs({});
-                    }}
-                  >
-                    Change
-                  </button>
-                </>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-      <h3 className="setup-sub">Add a leave type</h3>
-      <form className="setup-form" onSubmit={(e) => void add(e)} noValidate aria-label="Add a leave type">
-        <LeaveTypeFields
-          prefix="lt-new"
-          name={name}
-          setName={setName}
-          max={max}
-          setMax={setMax}
-          approval={approval}
-          setApproval={setApproval}
-          errs={errs}
-        />
-        <button type="submit" className="btn btn-primary" disabled={busy !== null}>
-          {busy === "add" ? "Adding" : "Add leave type"}
-        </button>
-      </form>
-      {feedback}
-    </Card>
-  );
-}
-
-/* ===== Yearly allowance ===== */
-function AllowanceRow({ t, data, api, reload }: CardProps & { t: LeaveType }) {
-  const [days, setDays] = useState(t.code === "annual" ? "25" : "10");
-  const [err, setErr] = useState<string | null>(null);
-  const { busy, run, feedback } = useAction(reload);
-  const a = data.allowance.find((x) => x.leave_type_id === t.id);
-  const total = a ? a.people_with_balance + a.people_without_balance : data.people.active;
-  const id = `allow-${t.id}`;
-
-  async function give(e: FormEvent) {
-    e.preventDefault();
-    const n = Number(days);
-    if (days.trim() === "" || !Number.isFinite(n) || n < 0 || n > 365 || !Number.isInteger(n * 2))
-      return setErr("Give 0 to 365 days, in steps of half a day.");
-    setErr(null);
-    const year = data.year;
-    await run("give", async () => {
-      const r = await api.core.setup.applyAllowance({ leave_type_id: t.id, year, entitled_days: n });
-      return (
-        `${plural(r.created, "person", "people")} got ${formatDays(n)} of ${t.name} for ${year}. ` +
-        `${plural(r.skipped, "person", "people")} already had a balance and ${r.skipped === 1 ? "was" : "were"} not changed.`
-      );
-    });
-  }
-
-  return (
-    <li className="setup-item">
-      <div>
-        <h3>{t.name}</h3>
-        <p className="muted small">
-          {a
-            ? a.people_without_balance === 0
-              ? `Everyone (${plural(total, "person", "people")}) has a balance for ${data.year}.`
-              : `${a.people_with_balance} of ${plural(total, "person", "people")} have a balance for ${data.year}. ${a.people_without_balance} still need one.`
-            : `No numbers for ${data.year} yet.`}
-        </p>
-      </div>
-      <form className="setup-form" onSubmit={(e) => void give(e)} noValidate aria-label={`Yearly allowance for ${t.name}`}>
-        <div className="field field-narrow">
-          <label htmlFor={`${id}-days`}>Days for each person</label>
-          <input
-            id={`${id}-days`}
-            type="number"
-            inputMode="decimal"
-            min={0}
-            max={365}
-            step={0.5}
-            value={days}
-            onChange={(e) => setDays(e.target.value)}
-            aria-invalid={err ? true : undefined}
-            aria-describedby={err ? `${id}-err` : undefined}
-          />
-          {err && (
-            <span id={`${id}-err`} className="field-error" role="alert">
-              {err}
-            </span>
-          )}
-        </div>
-        <button
-          type="submit"
-          className="btn btn-primary"
-          disabled={busy !== null}
-          aria-label={`Give to everyone without one: ${t.name}`}
-        >
-          {busy ? "Giving" : "Give to everyone without one"}
-        </button>
-      </form>
-      <div className="setup-feedback">{feedback}</div>
-    </li>
-  );
-}
-
-function AllowanceCard(props: CardProps) {
-  const { data } = props;
-  return (
-    <Card
-      id="setup-allowance"
-      title={`Yearly allowance for ${data.year}`}
-      intro="Give each person their leave days for the year. This only adds a balance for people who have none for that leave type and year. It never changes a balance someone already has."
-    >
-      {data.leave_types.length === 0 ? (
-        <p className="setup-empty">Add a leave type first. Then you can give everyone their days.</p>
-      ) : (
-        <ul className="setup-list" aria-label="Yearly allowance">
-          {data.leave_types.map((t) => (
-            <AllowanceRow key={t.id} t={t} {...props} />
-          ))}
-        </ul>
-      )}
-    </Card>
-  );
-}
-
-/* ===== Holidays ===== */
-function HolidaysCard({ data, api, reload }: CardProps) {
-  const [date, setDate] = useState("");
-  const [name, setName] = useState("");
-  const [errs, setErrs] = useState<{ date?: string; name?: string }>({});
-  const { busy, run, feedback } = useAction(reload);
-
-  async function add(e: FormEvent) {
-    e.preventDefault();
-    const v: { date?: string; name?: string } = {};
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) v.date = "Choose a date.";
-    const n = name.trim();
-    if (n.length < 1 || n.length > 80) v.name = "Give a holiday name of 1 to 80 characters.";
-    setErrs(v);
-    if (Object.keys(v).length > 0) return;
-    const ok = await run("add", async () => {
-      const h = await api.core.setup.addHoliday(date, n);
-      return `Added ${h.name} on ${formatDate(h.date)}.`;
-    });
-    if (ok) {
-      setDate("");
-      setName("");
-    }
-  }
-
-  async function remove(h: SetupHoliday) {
-    if (!window.confirm(`Remove ${h.name} on ${formatDate(h.date)}? People will need a leave day for it again.`)) return;
-    await run(h.date, async () => {
-      await api.core.setup.removeHoliday(h.date);
-      return `Removed ${h.name} on ${formatDate(h.date)}.`;
-    });
-  }
-
-  return (
-    <Card
-      id="setup-holidays"
-      title={`Holidays in ${data.year}`}
-      intro="Public holidays are not counted as leave days."
-    >
-      {data.holidays.length === 0 ? (
-        <p className="setup-empty">No holidays for {data.year} yet. Add them below.</p>
-      ) : (
-        <ul className="setup-list" aria-label={`Holidays in ${data.year}`}>
-          {data.holidays.map((h) => (
-            <li key={h.date} className="setup-item">
-              <div>
-                <h3>{h.name}</h3>
-                <p className="muted small">{formatDate(h.date)}</p>
-              </div>
-              <button
-                type="button"
-                className="btn btn-small btn-danger"
-                disabled={busy !== null}
-                aria-label={`Remove ${h.name} on ${formatDate(h.date)}`}
-                onClick={() => void remove(h)}
-              >
-                {busy === h.date ? "Removing" : "Remove"}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      <h3 className="setup-sub">Add a holiday</h3>
-      <form className="setup-form" onSubmit={(e) => void add(e)} noValidate aria-label="Add a holiday">
-        <div className="field field-narrow">
-          <label htmlFor="hol-date">Date</label>
-          <input
-            id="hol-date"
-            type="date"
-            value={date}
-            onChange={(e) => setDate(e.target.value)}
-            aria-invalid={errs.date ? true : undefined}
-            aria-describedby={errs.date ? "hol-date-err" : undefined}
-          />
-          {errs.date && (
-            <span id="hol-date-err" className="field-error" role="alert">
-              {errs.date}
-            </span>
-          )}
-        </div>
-        <div className="field">
-          <label htmlFor="hol-name">Holiday name</label>
-          <input
-            id="hol-name"
-            value={name}
-            maxLength={80}
-            onChange={(e) => setName(e.target.value)}
-            aria-invalid={errs.name ? true : undefined}
-            aria-describedby={errs.name ? "hol-name-err" : undefined}
-          />
-          {errs.name && (
-            <span id="hol-name-err" className="field-error" role="alert">
-              {errs.name}
-            </span>
-          )}
-        </div>
-        <button type="submit" className="btn btn-primary" disabled={busy !== null}>
-          {busy === "add" ? "Adding" : "Add holiday"}
-        </button>
-      </form>
-      {feedback}
-    </Card>
-  );
-}
-
 /* ===== Checklist ===== */
 export function checklist(d: SetupOverview): { id: string; label: string; done: boolean; detail: string }[] {
-  const missing = d.allowance.reduce((n, a) => n + a.people_without_balance, 0);
   return [
     {
       id: "setup-company",
@@ -690,48 +257,14 @@ export function checklist(d: SetupOverview): { id: string; label: string; done: 
       done: d.departments.length > 0,
       detail: d.departments.length > 0 ? `${plural(d.departments.length, "department", "departments")}.` : "Add at least one.",
     },
-    {
-      id: "setup-leave-types",
-      label: "Leave types added",
-      done: d.leave_types.length > 0,
-      detail: d.leave_types.length > 0 ? `${plural(d.leave_types.length, "leave type", "leave types")}.` : "Add at least one.",
-    },
-    {
-      id: "setup-allowance",
-      label: `Yearly allowance given to everyone for ${d.year}`,
-      done: d.leave_types.length > 0 && missing === 0,
-      detail:
-        d.leave_types.length === 0
-          ? "Add a leave type first."
-          : missing === 0
-            ? "Everyone has a balance for every leave type."
-            : `${plural(missing, "balance is", "balances are")} missing.`,
-    },
-    {
-      id: "setup-holidays",
-      label: `Holidays added for ${d.year}`,
-      done: d.holidays.length > 0,
-      detail: d.holidays.length > 0 ? `${plural(d.holidays.length, "holiday", "holidays")}.` : "None yet.",
-    },
-    {
-      id: "setup-people",
-      label: "People have a manager",
-      done: d.people.without_manager === 0,
-      detail:
-        d.people.without_manager === 0
-          ? "Everyone has a manager."
-          : `${plural(d.people.without_manager, "person has", "people have")} no manager. Set managers on the Users page; the most senior people may have none.`,
-    },
   ];
 }
 
 export function Setup() {
   const { api, me } = useApp();
-  const thisYear = new Date().getUTCFullYear();
-  const [year, setYear] = useState(thisYear);
   const [data, setData] = useState<SetupOverview | null>(null);
   const [loadError, setLoadError] = useState<unknown>(null);
-  const [loading, setLoading] = useState(false);
+  const [, setLoading] = useState(false);
 
   const latest = useRef(0);
   const load = useCallback(async () => {
@@ -740,14 +273,14 @@ export function Setup() {
     setLoadError(null);
     setLoading(true);
     try {
-      const d = await api.core.setup.overview(year);
+      const d = await api.core.setup.overview();
       if (token === latest.current) setData(d);
     } catch (e) {
       if (token === latest.current) setLoadError(e);
     } finally {
       if (token === latest.current) setLoading(false);
     }
-  }, [api, me.role, year]);
+  }, [api, me.role]);
 
   useEffect(() => {
     void load();
@@ -778,19 +311,6 @@ export function Setup() {
         </p>
       </div>
 
-      <div className="setup-year">
-        <div className="field">
-          <label htmlFor="setup-year">Year</label>
-          <select id="setup-year" value={year} onChange={(e) => setYear(Number(e.target.value))}>
-            <option value={thisYear}>{thisYear} (this year)</option>
-            <option value={thisYear + 1}>{thisYear + 1} (next year)</option>
-          </select>
-        </div>
-        <p className="muted small setup-busy" role="status">
-          {loading && data ? "Loading" : ""}
-        </p>
-      </div>
-
       {loadError !== null && <ErrorNotice error={loadError} onRetry={() => void load()} />}
       {!data && !loadError && (
         <div>
@@ -809,11 +329,7 @@ export function Setup() {
             <ul className="setup-check" aria-label="Setup checklist">
               {items.map((i) => (
                 <li key={i.id}>
-                  {i.id === "setup-people" ? (
-                    <span className="setup-check-label">{i.label}</span>
-                  ) : (
-                    <a href={`#${i.id}`}>{i.label}</a>
-                  )}
+                  <a href={`#${i.id}`}>{i.label}</a>
                   <span className={`chip ${i.done ? "setup-chip-done" : "setup-chip-todo"}`}>
                     {i.done ? "Done" : "Needs attention"}
                   </span>
@@ -824,9 +340,6 @@ export function Setup() {
           </section>
           <CompanyCard {...props} />
           <DepartmentsCard {...props} />
-          <LeaveTypesCard {...props} />
-          <AllowanceCard {...props} />
-          <HolidaysCard {...props} />
         </>
       )}
     </main>

@@ -7,7 +7,6 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi.testclient import TestClient
 
-from atlas_ai.leave import CoreTransientError, LeaveConfig
 from atlas_ai.llm import FakeModel
 from atlas_ai.llm.base import ModelError
 from atlas_ai.service import Services, create_app
@@ -15,7 +14,6 @@ from atlas_ai.service.auth import Authenticator
 from atlas_ai.service.core_access import CoreUserAccess
 from atlas_ai.service.stats import MemoryStatsLog, PgStatsLog
 from atlas_ai.service.store import InMemoryStore
-from test_leave_draft_route import FakeCore, TEXT, TODAY
 from test_service_support import (ISS, AUD, ORIGIN, LEAVE_Q, Settings, StaticKeyFetcher, env,  # noqa: F401
                                   make_env)
 
@@ -42,7 +40,7 @@ def test_stats_days_must_be_1_to_30(env, days):
 def test_empty_stats_have_the_full_shape(env):
     b = stats(env).json()
     assert b["source"] == "memory" and b["retention_days"] == 30 and b["days"] == 7
-    assert b["totals"] == {"ask": 0, "upload": 0, "leave_draft": 0, "feedback": 0}
+    assert b["totals"] == {"ask": 0, "upload": 0, "feedback": 0}
     assert (b["answered"], b["refused"], b["errors"]) == (0, 0, 0)
     assert b["refusals_by_reason"] == [] and b["latency_ms"]["ask"]["p95"] == 0
     assert b["model_use"] == {"calls_today": 0, "daily_cap_per_user": 3, "model_enabled": False}
@@ -203,16 +201,6 @@ def test_embedder_or_store_failure_on_upload_is_a_clean_500_and_leaves_no_docume
     assert e.upload("a.md", b"Parking is free for staff on level two.", title="Parking", department="it",
                     visibility="org").status_code == 201   # the service recovers
     assert stats(e).json()["errors"] == 1
-
-
-def test_core_down_during_leave_draft_is_a_clean_503():
-    log = []
-    e = make_env(leave_core=lambda tok: FakeCore(tok, log, CoreTransientError(SECRET)),
-                 leave_today=lambda: TODAY, leave_config=LeaveConfig(backoff_seconds=0.0))
-    r = e.client.post("/v1/leave/draft", json={"text": TEXT}, headers=e.h("u-eng"))
-    _assert_clean(r, 503, "core_unavailable")
-    b = stats(e).json()
-    assert b["totals"]["leave_draft"] == 1 and b["errors"] == 1
 
 
 def test_core_down_during_the_access_lookup_is_a_clean_503_and_admin_stats_stay_closed():

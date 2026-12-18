@@ -50,7 +50,7 @@ const EXAMPLE_GROUPS: { title: string; hint: string; examples: string[] }[] = [
   {
     title: "Understand the code",
     hint: "Reading only: nothing is changed",
-    examples: ["Explain how this project is laid out", "Where is leave approval decided?"],
+    examples: ["Explain how this project is laid out", "Where are the tests for search?"],
   },
   {
     title: "Review",

@@ -174,121 +174,6 @@ public class RoleTests(AtlasFactory f) : IClassFixture<AtlasFactory>
     }
 }
 
-public class LeaveTests(AtlasFactory f) : IClassFixture<AtlasFactory>
-{
-    [Fact]
-    public async Task Balance_is_the_callers_own()
-    {
-        var rows = await f.ClientFor(Ids.Eva).GetFromJsonAsync<JsonElement>("/api/v1/leave/balance?year=2027");
-        Assert.Equal(2, rows.GetArrayLength());
-        var annual = rows.EnumerateArray().Single(r => r.GetProperty("leave_type").GetString() == "annual");
-        Assert.Equal(25m, annual.GetProperty("entitled_days").GetDecimal());
-        Assert.Equal(3m, annual.GetProperty("used_days").GetDecimal());
-        Assert.Equal(0m, annual.GetProperty("pending_days").GetDecimal());
-        Assert.Equal(22m, annual.GetProperty("available_days").GetDecimal());
-    }
-
-    [Fact]
-    public async Task Another_persons_id_in_the_query_is_ignored()
-    {
-        var own = await f.ClientFor(Ids.Eva).GetStringAsync("/api/v1/leave/balance?year=2027");
-        var spoof = await f.ClientFor(Ids.Eva).GetStringAsync($"/api/v1/leave/balance?year=2027&user_id={Ids.Ada}");
-        Assert.Equal(own, spoof);
-        var ada = await f.ClientFor(Ids.Ada).GetStringAsync("/api/v1/leave/balance?year=2027");
-        Assert.NotEqual(ada, spoof); // Ada used 0.5 annual days, Eva 3
-    }
-
-    [Fact]
-    public async Task Pending_days_come_from_the_seeded_pending_requests()
-    {
-        var rows = await f.ClientFor(Ids.Omar).GetFromJsonAsync<JsonElement>("/api/v1/leave/balance?year=2027");
-        var annual = rows.EnumerateArray().Single(r => r.GetProperty("leave_type").GetString() == "annual");
-        Assert.Equal(2m, annual.GetProperty("pending_days").GetDecimal());
-        Assert.Equal(annual.GetProperty("entitled_days").GetDecimal() - 2m, annual.GetProperty("available_days").GetDecimal());
-    }
-
-    [Fact]
-    public async Task Balance_for_a_year_without_data_is_empty()
-    {
-        var rows = await f.ClientFor(Ids.Eva).GetFromJsonAsync<JsonElement>("/api/v1/leave/balance?year=2030");
-        Assert.Equal(0, rows.GetArrayLength());
-    }
-
-    [Fact]
-    public async Task Balance_with_a_silly_year_is_400() =>
-        Assert.Equal(HttpStatusCode.BadRequest, (await f.ClientFor(Ids.Eva).GetAsync("/api/v1/leave/balance?year=1999")).StatusCode);
-
-    [Fact]
-    public async Task Leave_types_lists_annual_and_sick()
-    {
-        var rows = await f.ClientFor(Ids.Eva).GetFromJsonAsync<JsonElement>("/api/v1/leave/types");
-        Assert.Equal(new[] { "annual", "sick" }, rows.EnumerateArray().Select(r => r.GetProperty("code").GetString()!).ToArray());
-        Assert.True(rows[0].GetProperty("needs_approval").GetBoolean());
-    }
-
-    [Fact]
-    public async Task Working_days_skip_weekends_and_public_holidays()
-    {
-        // Tue 12 Jan to Wed 20 Jan 2027: 7 weekdays, minus Founders Day (Mon 18 Jan); 16 and 17 are the weekend.
-        var r = await f.ClientFor(Ids.Eva).GetFromJsonAsync<JsonElement>("/api/v1/leave/working-days?start_date=2027-01-12&end_date=2027-01-20");
-        Assert.Equal(6, r.GetProperty("working_days").GetInt32());
-        Assert.Equal("Founders Day", r.GetProperty("excluded_holidays")[0].GetProperty("name").GetString());
-    }
-
-    [Fact]
-    public async Task Working_days_of_a_weekend_is_zero()
-    {
-        var r = await f.ClientFor(Ids.Eva).GetFromJsonAsync<JsonElement>("/api/v1/leave/working-days?start_date=2027-01-16&end_date=2027-01-17");
-        Assert.Equal(0, r.GetProperty("working_days").GetInt32());
-    }
-
-    [Theory]
-    [InlineData("start_date=2027-01-20&end_date=2027-01-12")]
-    [InlineData("start_date=nonsense&end_date=2027-01-12")]
-    [InlineData("end_date=2027-01-12")]
-    [InlineData("start_date=2027-01-01&end_date=2029-01-01")]
-    public async Task Working_days_with_bad_dates_is_400(string query)
-    {
-        var r = await f.ClientFor(Ids.Eva).GetAsync("/api/v1/leave/working-days?" + query);
-        Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
-        var err = JsonDocument.Parse(await r.Content.ReadAsStringAsync()).RootElement.GetProperty("error");
-        Assert.Equal("bad_dates", err.GetProperty("code").GetString());
-    }
-
-    [Fact]
-    public async Task Holidays_for_a_year()
-    {
-        var rows = await f.ClientFor(Ids.Eva).GetFromJsonAsync<JsonElement>("/api/v1/holidays?year=2027");
-        Assert.Equal(6, rows.GetArrayLength());
-        Assert.Equal("2027-01-01", rows[0].GetProperty("on_date").GetString());
-        Assert.Equal("national", rows[0].GetProperty("region").GetString());
-    }
-
-    [Fact]
-    public async Task Holidays_need_a_token() =>
-        Assert.Equal(HttpStatusCode.Unauthorized, (await f.CreateClient().GetAsync("/api/v1/holidays?year=2027")).StatusCode);
-
-    [Fact]
-    public void Working_days_unit_weekend_only() =>
-        Assert.Equal(0, WorkingDays.Count(new(2027, 1, 16), new(2027, 1, 17), new HashSet<DateOnly>()));
-
-    [Fact]
-    public void Working_days_unit_holiday_on_a_weekday() =>
-        Assert.Equal(0, WorkingDays.Count(new(2027, 1, 18), new(2027, 1, 18), new HashSet<DateOnly> { new(2027, 1, 18) }));
-
-    [Fact]
-    public void Working_days_unit_full_week() =>
-        Assert.Equal(5, WorkingDays.Count(new(2027, 1, 11), new(2027, 1, 17), new HashSet<DateOnly>()));
-
-    [Fact]
-    public void Working_days_unit_holiday_on_a_weekend_changes_nothing() =>
-        Assert.Equal(5, WorkingDays.Count(new(2027, 1, 11), new(2027, 1, 17), new HashSet<DateOnly> { new(2027, 1, 16) }));
-
-    [Fact]
-    public void Working_days_unit_rejects_reversed_range() =>
-        Assert.Throws<ArgumentException>(() => WorkingDays.Count(new(2027, 1, 2), new(2027, 1, 1), new HashSet<DateOnly>()));
-}
-
 public class PlatformTests(AtlasFactory f) : IClassFixture<AtlasFactory>
 {
     [Fact]
@@ -332,7 +217,7 @@ public class PlatformTests(AtlasFactory f) : IClassFixture<AtlasFactory>
     [Fact]
     public async Task Api_responses_carry_security_headers()
     {
-        var r = await f.ClientFor(Ids.Eva).GetAsync("/api/v1/leave/types");
+        var r = await f.ClientFor(Ids.Eva).GetAsync("/api/v1/me");
         Assert.Equal("nosniff", r.Headers.GetValues("X-Content-Type-Options").Single());
         Assert.Equal("no-referrer", r.Headers.GetValues("Referrer-Policy").Single());
         Assert.Contains("no-store", r.Headers.CacheControl!.ToString());
@@ -361,9 +246,8 @@ public class SeederTests(AtlasFactory f) : IClassFixture<AtlasFactory>
         var counts = await f.WithDb(async db => new[]
         {
             await db.Orgs.CountAsync(), await db.Departments.CountAsync(), await db.Users.CountAsync(),
-            await db.LeaveTypes.CountAsync(), await db.LeaveBalances.CountAsync(), await db.Holidays.CountAsync(),
         });
-        Assert.Equal([1, 3, 16, 2, 32, 6], counts);
+        Assert.Equal([1, 3, 16], counts);
     }
 
     [Fact]
@@ -372,7 +256,6 @@ public class SeederTests(AtlasFactory f) : IClassFixture<AtlasFactory>
         var before = await f.WithDb(db => db.Users.CountAsync());
         await f.WithDb(async db => { await new Seeder(db).RunAsync(); return 0; });
         Assert.Equal(before, await f.WithDb(db => db.Users.CountAsync()));
-        Assert.Equal(32, await f.WithDb(db => db.LeaveBalances.CountAsync()));
     }
 
     [Fact]

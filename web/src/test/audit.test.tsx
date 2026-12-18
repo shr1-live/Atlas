@@ -34,9 +34,9 @@ describe("Audit log page", () => {
     const list = await screen.findByRole("list", { name: "Audit entries" });
     const items = within(list).getAllByRole("listitem");
     expect(items).toHaveLength(5);
-    expect(items[0]).toHaveTextContent("approved a leave request");
+    expect(items[0]).toHaveTextContent("uploaded a document");
     expect(items[0]).toHaveTextContent("3 Dec 2026, 14:05 UTC");
-    expect(items[3]).toHaveTextContent("tried to reject a leave request");
+    expect(items[3]).toHaveTextContent("tried to upload a document");
     expect(within(items[3]).getByText("Refused")).toBeInTheDocument();
     // No form controls other than the filter: the page is read only.
     expect(screen.queryByRole("button", { name: /approve|reject|delete/i })).toBeNull();
@@ -92,8 +92,8 @@ describe("Audit log page", () => {
 
   it("pages with Show older entries", async () => {
     const row = (id: number) => ({
-      id, at: "2026-12-03T10:00:00Z", actor_id: null, actor_kind: "system", action: "leave.create",
-      entity_type: "leave_request", entity_id: `e${id}`, request_id: null,
+      id, at: "2026-12-03T10:00:00Z", actor_id: null, actor_kind: "system", action: "document.upload",
+      entity_type: "document", entity_id: `e${id}`, request_id: null,
     });
     renderApp({
       ...admin,
@@ -114,8 +114,8 @@ describe("Audit log page", () => {
 
 describe("audit helpers", () => {
   it("describes known and unknown actions", () => {
-    expect(describeAction("leave.approve")).toEqual({ text: "approved a leave request", refused: false });
-    expect(describeAction("leave.approve_refused")).toEqual({ text: "tried to approve a leave request", refused: true });
+    expect(describeAction("document.upload")).toEqual({ text: "uploaded a document", refused: false });
+    expect(describeAction("document.upload_refused")).toEqual({ text: "tried to upload a document", refused: true });
     expect(describeAction("x.y")).toEqual({ text: "did x.y", refused: false });
   });
   it("formats time in UTC and keeps bad input as is", () => {

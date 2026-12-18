@@ -13,24 +13,24 @@ const CTX: AskContext = {
   system: "sys",
   prompt: "the prompt",
   sources: [
-    { n: 1, document_id: "d1", title: "Leave policy", excerpt: "You get 25 days of leave.", similarity: 0.9 },
-    { n: 2, document_id: "d1", title: "Leave policy", excerpt: "Sick leave needs a note.", similarity: 0.8 },
+    { n: 1, document_id: "d1", title: "Travel policy", excerpt: "Hotels are capped at 150 euros a night.", similarity: 0.9 },
+    { n: 2, document_id: "d1", title: "Travel policy", excerpt: "Receipts are needed within 90 days.", similarity: 0.8 },
   ],
   passages: [
-    { n: 1, text: "You get 25 days of leave." },
-    { n: 2, text: "Sick leave needs a note." },
+    { n: 1, text: "Hotels are capped at 150 euros a night." },
+    { n: 2, text: "Receipts are needed within 90 days." },
   ],
   max_chars: 1000,
 };
 const QUOTED: AskResponse = {
   request_id: "ext-1",
-  answer: "You get 25 days of leave. [1]",
+  answer: "Hotels are capped at 150 euros a night. [1]",
   refused: false,
   reason: null,
   cited: 1,
   generator: "extractive",
   fallback_reason: null,
-  sources: [{ n: 1, document_id: "d1", title: "Leave policy", excerpt: "You get 25 days of leave.", similarity: 0.9 }],
+  sources: [{ n: 1, document_id: "d1", title: "Travel policy", excerpt: "Hotels are capped at 150 euros a night.", similarity: 0.9 }],
 };
 const health = (ollama: Partial<LocalHealth["engines"][number]>): LocalHealth => ({
   ok: true,
@@ -53,7 +53,7 @@ function setup(o: Setup = {}) {
   const ask = o.ask ?? vi.fn().mockResolvedValue(QUOTED);
   const feedback = o.feedback ?? vi.fn().mockResolvedValue(undefined);
   const generate = vi.fn(async (_b: unknown, onEvent: (e: LocalGenEvent) => void, c?: { signal?: AbortSignal }) => {
-    await (o.gen ?? (async (emit) => emit(DONE("You get 25 days [1]."))))(onEvent, c?.signal);
+    await (o.gen ?? (async (emit) => emit(DONE("Hotels are capped at 150 euros [1]."))))(onEvent, c?.signal);
   });
   const ollamaStart = vi.fn(o.start ?? (async () => ({ available: true, models: ["m"], started: true, hint: null })));
   const askContext = vi.fn(async () => CTX);
@@ -182,10 +182,10 @@ describe("Laptop answer flow", () => {
     let release!: () => void;
     const a = setup({
       gen: async (emit) => {
-        emit({ type: "token", text: "You get 25 days " });
+        emit({ type: "token", text: "Hotels are capped at 150 euros " });
         emit({ type: "stats", tokens: 5, tokens_per_s: 41.6, model: "qwen2.5:7b-instruct" });
         await new Promise<void>((r) => (release = r));
-        emit(DONE("You get 25 days [1]."));
+        emit(DONE("Hotels are capped at 150 euros [1]."));
       },
     });
     await choose();
@@ -194,7 +194,7 @@ describe("Laptop answer flow", () => {
     expect(screen.getByText("Checking the sources…")).toBeInTheDocument();
     await act(async () => release());
     const art = await screen.findByRole("article", { name: "Atlas answer" });
-    expect(art).toHaveTextContent("You get 25 days");
+    expect(art).toHaveTextContent("Hotels are capped at 150 euros");
     expect(await screen.findByText("Laptop (Ollama) · qwen2.5:7b-instruct · 42 tokens/s · 2.0 s")).toBeInTheDocument();
     expect(a.ask).not.toHaveBeenCalled();
     expect(a.generate.mock.calls[0][0]).toEqual({ system: "sys", prompt: "the prompt", max_tokens: null });
@@ -209,7 +209,7 @@ describe("Laptop answer flow", () => {
     expect(screen.getByText(/Quoted word for word/)).toBeInTheDocument();
   };
   it("falls back to quotes when a citation is missing", async () => {
-    const a = setup({ gen: async (emit) => emit(DONE("You get plenty of leave.")) });
+    const a = setup({ gen: async (emit) => emit(DONE("You get plenty of hotel budget.")) });
     await choose();
     await askIt();
     await fellBack(a);

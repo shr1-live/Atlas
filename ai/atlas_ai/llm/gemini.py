@@ -127,6 +127,9 @@ class GeminiModel:
         self._br_n, self._br_cool = breaker_failures, breaker_cooldown_s
         self._br_fails, self._br_open_until = 0, 0.0
         self._br_lock = threading.Lock()
+        # True after Google answered 401 or 403 (the key is wrong, restricted, or the API is not enabled for it);
+        # cleared by the next good call. The status route shows it, so "quoted, no AI" is explained instead of silent.
+        self.key_rejected = False
         self._transport, self._timeout, self._retries = transport, timeout_s, retries
         self._stream_transport = stream_transport
         self._backoff, self._sleep, self._clock = backoff_s, sleep, clock
@@ -139,11 +142,14 @@ class GeminiModel:
         try:
             res = self._generate(prompt, prompt_version, deadline)
         except ModelError as e:
+            if e.status in (401, 403):
+                self.key_rejected = True
             # Our own deadline running out and a 4xx (our request) are not provider health.
             if (getattr(e, "reason", "") != "deadline"
                     and not (e.status and 400 <= e.status < 500 and e.status != 429)):
                 self._breaker_record(False)
             raise
+        self.key_rejected = False
         self._breaker_record(True)
         return res
 
@@ -166,10 +172,13 @@ class GeminiModel:
             for item in inner:
                 yield item
         except ModelError as e:
+            if e.status in (401, 403):
+                self.key_rejected = True
             self._health_failure(e)
             raise
         finally:
             inner.close()   # an early close by the consumer reaches the HTTP stream at once
+        self.key_rejected = False
         self._breaker_record(True)
 
     def _stream(self, prompt: str, prompt_version: str, deadline: float | None) -> Iterator[str | ModelResult]:

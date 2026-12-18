@@ -2,8 +2,8 @@
   "permissions": {
     "blockedCommands": [
       {
-        "pattern": "/leave[-/_]?requests?/[^/\\s'\"]+/(approve|reject)",
-        "reason": "Example project rule: in Atlas only a person approves or rejects leave (CLAUDE.md rule 6)"
+        "pattern": "/access-requests/[^/\\s'\"]+/(approve|reject)",
+        "reason": "Example project rule: in Atlas only a person approves or rejects an access request (CLAUDE.md rule 6)"
       }
     ],
     "deny": ["Bash(git push:*)", "Bash(gh pr merge:*)"],

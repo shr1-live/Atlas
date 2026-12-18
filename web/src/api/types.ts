@@ -11,71 +11,6 @@ export interface Me {
   manager: { id: string; display_name: string } | null;
 }
 
-export interface LeaveType {
-  id: string;
-  code: string;
-  name: string;
-  max_days_per_request: number | null;
-  needs_approval: boolean;
-}
-
-export interface BalanceRow {
-  leave_type: string; // code
-  entitled_days: number;
-  used_days: number;
-  pending_days: number;
-  available_days: number;
-}
-
-export type HalfDay = "am" | "pm" | null;
-export type RequestStatus = "pending" | "approved" | "rejected" | "cancelled";
-
-export interface LeaveRequest {
-  id: string;
-  requester?: { id: string; display_name: string };
-  leave_type: string; // code
-  start_date: string; // YYYY-MM-DD
-  end_date: string;
-  half_day: HalfDay;
-  working_days: number;
-  reason: string | null;
-  status: RequestStatus;
-  decision_note?: string | null;
-  source?: "form" | "agent";
-  row_version: string;
-  /** True only when the request is pending and the caller may approve or reject it now. Older servers leave it out. */
-  can_decide?: boolean;
-}
-
-export interface TeamLeaveEntry {
-  display_name: string;
-  /** Generic ("Away"). Colleagues never see the leave type. */
-  label: string;
-  /** Computed by the server: true when the entry is the signed-in person's own leave. */
-  is_me: boolean;
-  start_date: string;
-  end_date: string;
-  half_day: HalfDay;
-  working_days: number;
-}
-
-/** Approved leave of people in the caller's own department(s), 31 days (GET /api/v1/team/calendar). */
-export interface TeamCalendar {
-  from: string;
-  to: string;
-  departments: { id: string; slug: string; name: string }[];
-  entries: TeamLeaveEntry[];
-}
-
-export interface CreateLeaveBody {
-  leave_type: string;
-  start_date: string;
-  end_date: string;
-  half_day?: HalfDay;
-  reason?: string;
-  source?: "form" | "agent";
-}
-
 export interface Page<T> {
   items: T[];
   next_cursor: string | null;
@@ -166,36 +101,6 @@ export interface LlmProvider {
 export interface LlmStatus {
   providers: LlmProvider[];
   default: string;
-}
-
-export interface DraftWarning {
-  code: string;
-  message: string;
-}
-
-/** Proposal part of POST /v1/leave/draft (ai/atlas_ai/leave/workflow.py _propose). Never saved. */
-export interface DraftProposal {
-  leave_type: string; // code
-  start_date: string;
-  end_date: string;
-  /** The service may send "am", "pm", true, false or null. */
-  half_day: HalfDay | boolean;
-  reason: string;
-  working_days: number;
-  warnings: DraftWarning[];
-  source: "agent";
-  saved: false;
-  note: string;
-}
-
-/** Reply of POST /v1/leave/draft. Failures (429, 502, 503) come as the standard error body instead. */
-export interface LeaveDraftResult {
-  status: "done" | "needs_input" | "refused";
-  key: string;
-  proposal: DraftProposal | null;
-  question: string | null;
-  refusal: { code: string; message: string } | null;
-  injection_suspected: boolean;
 }
 
 export type UserStatus = "active" | "disabled";
@@ -316,66 +221,12 @@ export interface SetupDepartment {
   people: number;
 }
 
-export interface SetupHoliday {
-  date: string; // YYYY-MM-DD
-  name: string;
-  region: string;
-}
-
-export interface SetupAllowance {
-  leave_type_id: string;
-  people_with_balance: number;
-  people_without_balance: number;
-}
-
 /** GET /api/v1/admin/setup?year= */
 export interface SetupOverview {
   org: { id: string; name: string };
   year: number;
   departments: SetupDepartment[];
-  leave_types: LeaveType[];
-  holidays: SetupHoliday[];
-  allowance: SetupAllowance[];
   people: { active: number; without_manager: number; without_department: number };
-}
-
-export interface CreateLeaveTypeBody {
-  name: string;
-  code?: string;
-  max_days_per_request: number;
-  needs_approval: boolean;
-}
-
-export interface UpdateLeaveTypeBody {
-  name?: string;
-  max_days_per_request?: number;
-  needs_approval?: boolean;
-}
-
-export interface AllowanceBody {
-  leave_type_id: string;
-  year: number;
-  entitled_days: number;
-}
-
-export interface AllowanceResult {
-  created: number;
-  skipped: number;
-}
-
-export interface SetBalanceBody {
-  leave_type_id: string;
-  year: number;
-  entitled_days: number;
-}
-
-export interface UserBalance {
-  leave_type: string;
-  year: number;
-  entitled_days: number;
-  used_days: number;
-  pending_days: number;
-  remaining_days: number;
 }
 
 export interface SetupApi {
@@ -384,16 +235,6 @@ export interface SetupApi {
   /** 409 duplicate_department when the slug made from the name exists. */
   createDepartment(name: string, o?: CallOptions): Promise<SetupDepartment>;
   renameDepartment(id: string, name: string, o?: CallOptions): Promise<SetupDepartment>;
-  /** 409 duplicate_leave_type when the code exists. */
-  createLeaveType(body: CreateLeaveTypeBody, o?: CallOptions): Promise<LeaveType>;
-  updateLeaveType(id: string, body: UpdateLeaveTypeBody, o?: CallOptions): Promise<LeaveType>;
-  /** 409 duplicate_holiday when that date exists. */
-  addHoliday(date: string, name: string, o?: CallOptions): Promise<SetupHoliday>;
-  removeHoliday(date: string, o?: CallOptions): Promise<void>;
-  /** Creates a balance only for active people without one; never changes an existing balance. */
-  applyAllowance(body: AllowanceBody, o?: CallOptions): Promise<AllowanceResult>;
-  /** 409 below_used when entitled_days is less than used plus pending; 409 stale_version on a concurrent change. */
-  setUserBalance(userId: string, body: SetBalanceBody, o?: CallOptions): Promise<UserBalance>;
 }
 
 export interface CallOptions {
@@ -409,14 +250,6 @@ export interface AskOptions extends CallOptions {
 
 export interface CoreApi {
   me(o?: CallOptions): Promise<Me>;
-  leaveTypes(o?: CallOptions): Promise<LeaveType[]>;
-  balance(o?: CallOptions): Promise<BalanceRow[]>;
-  teamCalendar(o?: CallOptions): Promise<TeamCalendar>;
-  listRequests(scope: "mine" | "team", status?: RequestStatus, o?: CallOptions): Promise<Page<LeaveRequest>>;
-  createRequest(body: CreateLeaveBody, idempotencyKey: string, o?: CallOptions): Promise<LeaveRequest>;
-  cancel(id: string, rowVersion: string, o?: CallOptions): Promise<LeaveRequest>;
-  approve(id: string, rowVersion: string, note?: string, o?: CallOptions): Promise<LeaveRequest>;
-  reject(id: string, rowVersion: string, note: string, o?: CallOptions): Promise<LeaveRequest>;
   listAdminUsers(o?: CallOptions): Promise<Page<AdminUser>>;
   /** Admin only. Newest first, keyset paged. */
   listAudit(q?: AuditQuery, o?: CallOptions): Promise<Page<AuditRow>>;
@@ -457,12 +290,12 @@ export interface AiStats {
   retention_days: number;
   /** "memory" resets when the service restarts; "postgres" is kept. */
   source: "memory" | "postgres";
-  totals: Record<"ask" | "upload" | "leave_draft" | "feedback", number>;
+  totals: Record<"ask" | "upload" | "feedback", number>;
   answered: number;
   refused: number;
   errors: number;
   refusals_by_reason: { reason: string; count: number }[];
-  latency_ms: Record<"ask" | "upload" | "leave_draft" | "feedback", AiLatency>;
+  latency_ms: Record<"ask" | "upload" | "feedback", AiLatency>;
   model_use: { calls_today: number; daily_cap_per_user: number; model_enabled: boolean };
   documents: { total: number; flagged: number };
 }
@@ -520,7 +353,6 @@ export interface AiApi {
   /** Streams the answer as it is written; resolves with the same final AskResponse as ask(). */
   askStream(question: string, o: AskStreamOptions): Promise<AskResponse>;
   /** key: only to answer a needs_input question; it continues the same round. */
-  leaveDraft(text: string, key?: string, o?: CallOptions): Promise<LeaveDraftResult>;
   feedback(requestId: string, helpful: boolean, o?: CallOptions): Promise<void>;
   /** Which answer writers this server offers. */
   llmStatus(o?: CallOptions): Promise<LlmStatus>;

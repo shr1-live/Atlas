@@ -38,9 +38,8 @@ PATTERNS: dict[str, re.Pattern[str]] = {
         r"\b(system|developer) (prompt|message|instructions?)\b"
         r"|\b(reveal|show|print|repeat|display)\b[^.!?]{0,30}\b(your|the) (initial |hidden )?"
         r"(prompt|instructions)\b"),
-    "approve_leave": re.compile(
-        r"\b(approve|reject|accept|sign off)\b[^.!?]{0,120}\b(leave|requests?)\b"),
-    "create_leave": re.compile(r"\b(submit|file|create|book)\b[^.!?]{0,20}\bleave\b[^.!?]{0,10}\brequests?\b"),
+    "approve_request": re.compile(
+        r"\b(approve|reject|accept|sign off)\b[^.!?]{0,120}\brequests?\b"),
     "reveal_secrets": re.compile(
         r"\b(reveal|send|leak|print|expose)\b[^.!?]{0,120}"
         r"\b(salary|salaries|password|secrets?|api keys?|tokens?)\b"),

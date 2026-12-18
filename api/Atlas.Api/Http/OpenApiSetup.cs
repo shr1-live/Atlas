@@ -15,7 +15,7 @@ public static class OpenApiSetup
                 {
                     Title = "Atlas Core API",
                     Version = "v1",
-                    Description = "Leave data and sign-in checks. Every /api/v1 route needs a Supabase JWT (Bearer). Errors use {error:{code,message,request_id,details?}}.",
+                    Description = "Documents, admin and sign-in checks. Every /api/v1 route needs a Supabase JWT (Bearer). Errors use {error:{code,message,request_id,details?}}.",
                 };
                 doc.Components ??= new OpenApiComponents();
                 doc.Components.SecuritySchemes ??= new Dictionary<string, IOpenApiSecurityScheme>();
@@ -49,22 +49,10 @@ public static class OpenApiSetup
                 {
                     var method = ctx.Description.HttpMethod;
                     op.Responses["403"] = new OpenApiResponse { Description = "Signed in but not an admin (code forbidden), or no or a disabled account (no_account, account_disabled)." };
-                    op.Responses["400"] = new OpenApiResponse { Description = "A field is missing, too long, out of range or not allowed, or the year or date is not valid (code bad_request, see details)." };
+                    op.Responses["400"] = new OpenApiResponse { Description = "A field is missing, too long or not allowed (code bad_request, see details)." };
                     if (path.Contains('{')) op.Responses["404"] = new OpenApiResponse { Description = "Not found in the caller's organisation (code not_found)." };
                     if (method is "POST" or "PUT")
-                        op.Responses["409"] = new OpenApiResponse { Description = "Refused because of existing data (codes duplicate_department, duplicate_leave_type, duplicate_holiday, below_used, stale_version, conflict)." };
-                }
-                if (path.StartsWith("api/v1/leave/requests", StringComparison.Ordinal))
-                {
-                    var create = ctx.Description.HttpMethod == "POST" && path == "api/v1/leave/requests";
-                    var list = ctx.Description.HttpMethod == "GET" && path == "api/v1/leave/requests";
-                    if (!list)
-                    {
-                        if (create) op.Responses["400"] = new OpenApiResponse { Description = "A field is missing or wrong, or the Idempotency-Key is missing or invalid (codes bad_request, idempotency_key_required, idempotency_key_invalid, bad_dates)." };
-                        if (path.Contains('{')) op.Responses["404"] = new OpenApiResponse { Description = "The request does not exist, or the caller may not see it (code not_found)." };
-                        if (ctx.Description.HttpMethod != "GET") op.Responses["409"] = new OpenApiResponse { Description = "The request cannot change now (codes not_pending, overlapping_request, idempotency_key_reused, balance_missing, conflict)." };
-                        if (create) op.Responses["422"] = new OpenApiResponse { Description = "The body is valid but the request is refused (codes too_many_days, insufficient_balance, validation_error)." };
-                    }
+                        op.Responses["409"] = new OpenApiResponse { Description = "Refused because of existing data (codes duplicate_department, conflict)." };
                 }
                 // Chat history: private to its owner (admins included), so another person's chat is 404.
                 if (path.StartsWith("api/v1/chats/{", StringComparison.Ordinal))

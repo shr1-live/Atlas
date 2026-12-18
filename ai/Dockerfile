@@ -24,7 +24,7 @@ WORKDIR /app
 RUN useradd --system --uid 10001 --no-create-home atlas
 COPY --from=build /opt/venv /opt/venv
 COPY --from=build /opt/models /opt/models
-# The atlas_ai package (service imports agent, leave, llm too). vector_lab, tests and requirements extras are not copied.
+# The atlas_ai package (service imports agent, llm too). vector_lab, tests and requirements extras are not copied.
 COPY atlas_ai/ /app/atlas_ai/
 RUN chown -R atlas /opt/models
 USER atlas

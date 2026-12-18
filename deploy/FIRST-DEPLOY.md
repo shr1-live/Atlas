@@ -28,7 +28,7 @@ set ConnectionStrings__Core=<owner connection string>
 dotnet run --project api/Atlas.Api -- migrate
 ```
 
-Expected output: `migrations applied`. The migrations create the `core` schema, the roles `atlas_core` and `atlas_ai` (both NOLOGIN) and their grants. Migrations are additive (RUNBOOK, rollback section). Take a `pg_dump` first if the database has data.
+Expected output: `migrations applied`. The migrations create the `core` schema, the roles `atlas_core` and `atlas_ai` (both NOLOGIN) and their grants. Migrations are additive, except `RemoveLeave` (20261218103748), which DROPS the old leave tables and their data: deploy the new API and web first, take a `pg_dump`, and run `migrate` last. Merging does not apply it (RUNBOOK, rollback section). Take a `pg_dump` first if the database has data.
 
 Optional, synthetic data: `dotnet run --project api/Atlas.Api -- seed` (uses `ATLAS_SEED_AUTH_IDS` and `ATLAS_SEED_DIR`, see ENVIRONMENT.md).
 
@@ -55,7 +55,7 @@ The AI service runs no database set-up on start (since the review fixes, `ATLAS_
 
 UNVERIFIED on Supabase: the pooler, the pgvector version (0.8 or newer uses `relaxed_order`, older versions fall back to an exact scan), and whether the extension can be created from the SQL editor. If a step fails, report the error to Claude. Do not give `atlas_ai_svc` any right on `core` to make it work.
 
-Check after the first deploy: as `atlas_ai_svc`, `select * from core.invites` and `select * from core.leave_requests` must say permission denied.
+Check after the first deploy: as `atlas_ai_svc`, `select * from core.invites` and `select * from core.chats` must say permission denied.
 
 ## 5. Create the Render services
 

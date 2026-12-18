@@ -30,7 +30,7 @@ Other agents in `.claude/agents/`: `architect`, `dev`.
 
 | Guardrail | State |
 |---|---|
-| Rules in `CLAUDE.md` (no secrets, synthetic data only, AI cannot approve leave, log failures same day) | Written rules only. Nothing enforces them yet |
+| Rules in `CLAUDE.md` (no secrets, synthetic data only, the AI never acts without a person, log failures same day) | Written rules only. Nothing enforces them yet |
 | `.githooks/pre-commit` (gitleaks) | File exists. NOT RUN: gitleaks is not installed (A-009). Only the syntax was checked |
 | `.claude/settings.json` | Exists |
 | Hooks `block-secrets`, `guard-bash`, `protect-files` and the owner-unlock rule | NOT BUILT. Ticket A-101 |
@@ -104,6 +104,7 @@ Rule: log each AI failure on the day it is found. Each row names a concrete chan
 | 2026-12-16 | A new example task ("Add a dark mode toggle...") matched the History test's button name, so the test found two buttons and failed | `npx vitest run` | The example was reworded ("Build a dark mode toggle..."); the demo history title is unchanged | ATLAS-ASSIST |
 | 2026-12-17 | Claude guard hook and `--model` had no effect when the Fixer ran `claude`: the hook never fired and `--model haiku` still reported Sonnet | A real `claude -p` run on a throwaway folder; the `init` event showed `claude-sonnet-5-5` | Through the Windows `claude.cmd` shim every argument after `--append-system-prompt` (its value has line breaks) is dropped. Moved that argument last; a test now pins it. Re-run: model `claude-haiku-5-5` used, `.env` write blocked by the guard, normal edit allowed | I trusted unit tests of the hook script and a flag list in `--help`; only a real run showed the hook was never called |
 | 2026-12-17 | The Atlas Fixer (Claude engine) opened PR #60 with "Test result: passed" when no test ran, ticked a task in TASKS.md with no proof, and targeted `main` | Reading the PR by hand after the owner posted the link | Two bugs in `jobs.py` and `gitops.py` (a missing `ran` check; a tick that ignored test state) and an old Fixer checkout without `auto_base` | PR says NOT RUN, no tick without a passing run (`test_honest_tasks.py`); the owner restarts the Fixer from `develop01` |
+| 2026-12-17 | The Gemini key was added on Render but answers stayed quoted text; I told the owner the key was deployed and healthy | The Render log for the AI service showed `model_call ... outcome=error:http_403` | I checked only that the key name existed and the deploy was live, not that Google accepted it; Atlas also hid a refused key behind the same quoted answer | A refused key is now reported (status route, Ask caption, request log). Check by asking one question and reading the log, not by the existence of the variable |
 
 Sources: the 2026-11-27 rows come from section 6 of the status report `CAPSTONE-STATUS-REPORT.md` (training repo `FDE-Learning-Tracker-api`, docs folder). The 2026-11-30 rows come from the work session that day.
 
