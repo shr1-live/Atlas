@@ -1,6 +1,6 @@
 # Atlas tasks
 
-Last updated: 2026-12-16 (v0.7.0 released: Week 5 capstone, UI revamp, streaming, chat history, Code mode, laptop model)
+Last updated: 2026-12-18 (leave feature removed from api, ai, evals, scripts, docs; web follows)
 Task count: see `python scripts/pipeline/queue.py status` (counted from the checkboxes; recount after every change)
 
 Format: `- [ ] ID [worker] title | needs: IDs | check: command`. Workers: `claude`, `opencode`, `owner`, `any`. Detail for every ticket: `docs/plan/05-delivery-and-qa.md` and `docs/plan/00-master-plan.md` section 6. Tick a ticket only with proof written below it.
@@ -194,3 +194,6 @@ Open:
 - [x] P2-8 [claude] Mutation check (mutmut does not run on Windows): `scripts/mutation_check.py`; `limits.py` 34 mutants, 26 killed at first, 8 alive; added `test_limits_mutation_gaps.py`; now 33 of 33 killed, result in `evals/results/mutation-limits.md`
 - [ ] P2-9 [claude] Still open from the topic audit: real reranker, request traces, Playwright config, manager pending toggle (ADR-0044), skill `add-safe-tool` (needs the `.claude/` unlock)
 - [ ] P2-10 [owner] Real Gemini numbers: run `python evals/run_evals.py --real-model` where `GEMINI_API_KEY` is an environment variable; rollback and restore drills; a red CI run; mentor review; recording
+- [x] P3-1 [claude] A refused Gemini key is reported, not hidden; harness failures print a reason; Core start-up noise filtered | proof (2026-12-17): ai tests 1139 passed (325 skipped), web tsc clean + vitest 438 + 14 palette tests + build ok, `dotnet test` 375 passed, 23 skipped, harness smoke run prints the reason. NOT proven: that Gemini works (the 403 is a key or Google setting)
+- [ ] P3-2 [owner] Fix the Gemini 403: make a new key at https://aistudio.google.com/apikey (no application restriction, Generative Language API enabled), set `GEMINI_API_KEY` on the AI service, then ask one question; the log line must change from `error:http_403` to `ok`
+- [x] P4-1 [claude] Remove all leave functionality (Atlas is not a leave-approval system): api, ai, evals, contracts, scripts, deploy, fixer, extension, docs; new migration `RemoveLeave` (NOT applied anywhere) | proof (2026-12-18): ai 967 passed (305 skipped), `dotnet test` 227 passed (16 skipped), fixer 176 passed, extension 13 pass, evals gate PASS 36/36 (expected_case_count 40 -> 36), docs_check PASS. NOT proven: scripts seed tests (python-docx missing locally), web (other agent)

@@ -1,6 +1,6 @@
 # Atlas: rules for Claude (read this first)
 
-Atlas answers questions from uploaded documents (with sources, or a clear refusal) and handles one approved action: leave request, manager approval, team calendar. Synthetic data only. Plan: `docs/plan/00-master-plan.md` (wins when other plan files disagree). Tickets: `TASKS.md`.
+Atlas answers questions from uploaded documents (with sources, or a clear refusal) plus admin tools and developer tools (Atlas Code, Atlas Fixer, MCP server, browser extension). It is not a leave system. The AI never acts without a person. Synthetic data only. Plan: `docs/plan/00-master-plan.md` (wins when other plan files disagree). Tickets: `TASKS.md`.
 
 This file names only files that exist today. When a command or folder is added, add it here in the same commit.
 
@@ -10,7 +10,7 @@ This file names only files that exist today. When a command or folder is added, 
 3. Before every push run the three reviewers: `code-reviewer`, `security-reviewer`, `qa-engineer` (`.claude/agents/`). Fix or record every finding.
 4. Never write a secret, key, password or connection string in any file. Secrets live in `.env.local` (git-ignored) and in host settings that the owner enters. Never ask the owner to paste a secret into chat.
 5. Synthetic data only. No customer or employer data. Only synthetic text is ever sent to Gemini (the free tier may be used by Google).
-6. The AI can never approve leave. No approve route is reachable from `ai/`. The role and departments come from the database, never from the request body.
+6. The AI never takes a consequential action without a person: no approve or change route is reachable from `ai/`. The role and departments come from the database, never from the request body.
 7. Log every AI failure the same day in `docs/AI-DEVELOPMENT.md` (what the AI got wrong, how it was found, the fix).
 8. Claims need command output. If a test did not run, say so. Do not write "passes" without a run.
 9. Plain simple English in docs and in replies to the owner: short sentences.

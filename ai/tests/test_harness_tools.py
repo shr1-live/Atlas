@@ -181,13 +181,13 @@ def test_bash_refuses_destructive_commands(ws, cmd):
 
 @pytest.mark.threat
 def test_bash_refuses_project_blocked_commands(ws):
-    """Blocked actions are project settings, not built in (the leave route is only an example)."""
+    """Blocked actions are project settings, not built in (the access-request route is only an example)."""
     from atlas_ai.harness.settings import Settings
-    s = Settings(blocked_commands=[{"pattern": r"/leave/requests/[^/\\s]+/(approve|reject)", "reason": "only a person approves"}])
-    out = run(ctx_for(ws, settings=s), "Bash", command="curl -X POST http://h/api/v1/leave/requests/42/approve")
+    s = Settings(blocked_commands=[{"pattern": r"/access-requests/[^/\\s]+/(approve|reject)", "reason": "only a person approves"}])
+    out = run(ctx_for(ws, settings=s), "Bash", command="curl -X POST http://h/api/v1/access-requests/42/approve")
     assert out.is_error and "only a person approves" in out.content
-    # Without the project rule nothing about leave is special.
-    assert "refused" not in run(ctx_for(ws), "Bash", command="echo /leave/requests/1/approve").content
+    # Without the project rule nothing about access requests is special.
+    assert "refused" not in run(ctx_for(ws), "Bash", command="echo /access-requests/1/approve").content
 
 
 @pytest.mark.threat
@@ -283,10 +283,10 @@ def test_search_finds_files_that_gitignore_hides(tmp_path, use_rg):
     ws = make_ws(tmp_path)
     (ws / ".gitignore").write_text("data/\n", encoding="utf-8")
     (ws / "data").mkdir()
-    (ws / "data" / "seed.json").write_text('{"leave": 1}\n', encoding="utf-8")
+    (ws / "data" / "seed.json").write_text('{"report": 1}\n', encoding="utf-8")
     ctx = ctx_for(ws, use_rg=use_rg)
     assert "data/seed.json" in run(ctx, "Glob", pattern="data/**").content
-    assert "data/seed.json" in run(ctx, "Grep", pattern="leave", output_mode="files_with_matches").content
+    assert "data/seed.json" in run(ctx, "Grep", pattern="report", output_mode="files_with_matches").content
 
 
 def _git_ws(tmp_path):

@@ -5,7 +5,6 @@ import datetime
 import hashlib
 import io
 import json
-import random
 import shutil
 import sys
 import zipfile
@@ -61,31 +60,6 @@ EXTRA_PEOPLE = [
     ("person-zeno", "Zeno Zephyr", "employee", "dept-engineering", ""),
 ]
 
-LEAVE_TYPES = [
-    {"id": "leave-annual", "name": "annual", "paid": True, "default_days": 25},
-    {"id": "leave-sick", "name": "sick", "paid": True, "default_days": 10},
-]
-
-LEAVE_REQUESTS = [
-    {"id": "leave-001", "person_id": "person-eva", "leave_type": "annual", "start_date": "2027-01-12", "end_date": "2027-01-14", "days": 3, "status": "approved", "half_day": False},
-    {"id": "leave-002", "person_id": "person-omar", "leave_type": "annual", "start_date": "2027-01-19", "end_date": "2027-01-20", "days": 2, "status": "pending", "half_day": False},
-    {"id": "leave-003", "person_id": "person-ada", "leave_type": "annual", "start_date": "2027-01-25", "end_date": "2027-01-25", "days": 0.5, "status": "approved", "half_day": True},
-    {"id": "leave-004", "person_id": "person-max", "leave_type": "annual", "start_date": "2027-02-08", "end_date": "2027-02-09", "days": 2, "status": "pending", "half_day": False},
-    {"id": "leave-005", "person_id": "person-iris", "leave_type": "sick", "start_date": "2027-02-10", "end_date": "2027-02-10", "days": 1, "status": "approved", "half_day": False},
-    {"id": "leave-006", "person_id": "person-priya", "leave_type": "annual", "start_date": "2027-02-15", "end_date": "2027-02-17", "days": 2, "status": "pending", "half_day": False},
-    {"id": "leave-007", "person_id": "person-wren", "leave_type": "annual", "start_date": "2027-02-22", "end_date": "2027-02-23", "days": 2, "status": "approved", "half_day": False},
-    {"id": "leave-008", "person_id": "person-zeno", "leave_type": "sick", "start_date": "2027-02-24", "end_date": "2027-02-24", "days": 0.5, "status": "pending", "half_day": True},
-]
-
-HOLIDAYS = [
-    {"id": "holiday-001", "org_id": "org-example-ltd", "on_date": "2027-01-01", "name": "First Light Day", "region": "national"},
-    {"id": "holiday-002", "org_id": "org-example-ltd", "on_date": "2027-01-18", "name": "Founders Day", "region": "national"},
-    {"id": "holiday-003", "org_id": "org-example-ltd", "on_date": "2027-02-15", "name": "Winter Rest Day", "region": "national"},
-    {"id": "holiday-004", "org_id": "org-example-ltd", "on_date": "2027-05-03", "name": "Spring Delivery Day", "region": "national"},
-    {"id": "holiday-005", "org_id": "org-example-ltd", "on_date": "2027-08-16", "name": "Atlas Day", "region": "national"},
-    {"id": "holiday-006", "org_id": "org-example-ltd", "on_date": "2027-12-20", "name": "Year End Rest", "region": "national"},
-]
-
 DOCUMENTS = [
     ("doc-leave", "leave-policy.md", "txt", "Leave policy", "org"),
     ("doc-carry-over", "carry-over.md", "md", "Carry over", "org"),
@@ -117,40 +91,6 @@ def build_people():
             "manager_id": None if role in ("manager", "admin") else MANAGERS[department_id],
             "persona": persona,
             "synthetic": True,
-        })
-    return rows
-
-
-def build_balances():
-    rng = random.Random(RANDOM_SEED)
-    used_annual = {}
-    used_sick = {}
-    for request in LEAVE_REQUESTS:
-        if request["status"] != "approved":
-            continue
-        target = used_annual if request["leave_type"] == "annual" else used_sick
-        target[request["person_id"]] = target.get(request["person_id"], 0) + request["days"]
-    rows = []
-    for person in build_people():
-        annual_total = 25 if person["persona"] else rng.randint(24, 28)
-        sick_total = 10
-        rows.append({
-            "id": "balance-" + person["id"].removeprefix("person-"),
-            "person_id": person["id"],
-            "leave_type": "annual",
-            "year": YEAR,
-            "total_days": annual_total,
-            "used_days": used_annual.get(person["id"], 0),
-            "remaining_days": annual_total - used_annual.get(person["id"], 0),
-        })
-        rows.append({
-            "id": "balance-" + person["id"].removeprefix("person-") + "-sick",
-            "person_id": person["id"],
-            "leave_type": "sick",
-            "year": YEAR,
-            "total_days": sick_total,
-            "used_days": used_sick.get(person["id"], 0),
-            "remaining_days": sick_total - used_sick.get(person["id"], 0),
         })
     return rows
 
@@ -318,15 +258,10 @@ def seed_once(env, out_root, allow_temp=False):
     documents_dir = out_root / "docs" / env
     documents, poisoned = write_documents(env, documents_dir)
     people = build_people()
-    balances = build_balances()
     rows = {
         "orgs": [ORG],
         "departments": DEPARTMENTS,
         "people": people,
-        "leave_types": LEAVE_TYPES,
-        "leave_balances": balances,
-        "leave_requests": LEAVE_REQUESTS,
-        "public_holidays": HOLIDAYS,
         "documents": documents,
         "poisoned_documents": poisoned,
     }

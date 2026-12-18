@@ -3,7 +3,7 @@ import type { AccessRequestItem, DepartmentRef, InviteCreated, Role } from "../a
 import { ErrorNotice } from "../components/ErrorNotice";
 import { useApp } from "../context";
 import { formatDate } from "../lib/format";
-import "../leave.css";
+import "../pages.css";
 
 const ROLES: Role[] = ["employee", "manager", "admin"];
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);

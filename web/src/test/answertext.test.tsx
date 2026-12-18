@@ -2,7 +2,7 @@ import { act, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AnswerText, markFresh, parseBlocks, useReveal } from "../components/AnswerText";
 
-const SOURCES = [{ n: 1, document_id: "d1", title: "Leave policy", excerpt: "x", similarity: null }];
+const SOURCES = [{ n: 1, document_id: "d1", title: "Travel policy", excerpt: "x", similarity: null }];
 
 describe("AnswerText formatting", () => {
   it("splits paragraphs, bullet and numbered lists and headings", () => {
@@ -31,22 +31,22 @@ describe("AnswerText formatting", () => {
   });
 
   it("leaves a normal sentence with no inline bullets alone", () => {
-    expect(parseBlocks("You get 25 days of leave.")).toEqual([{ kind: "p", text: "You get 25 days of leave." }]);
+    expect(parseBlocks("Hotels are capped at 150 euros a night.")).toEqual([{ kind: "p", text: "Hotels are capped at 150 euros a night." }]);
   });
 
   it("renders lists, bold and code as elements, keeps citations as buttons, and never injects HTML", () => {
     render(
       <AnswerText
-        text={"You get **25 days** [1].\n\n- Use `leave` form\n- <img src=x onerror=alert(1)>"}
+        text={"You get **150 euros** [1].\n\n- Use `receipt` form\n- <img src=x onerror=alert(1)>"}
         sources={SOURCES}
         onOpen={() => {}}
         openN={null}
       />,
     );
-    expect(screen.getByText("25 days").tagName).toBe("STRONG");
-    expect(screen.getByText("leave").tagName).toBe("CODE");
+    expect(screen.getByText("150 euros").tagName).toBe("STRONG");
+    expect(screen.getByText("receipt").tagName).toBe("CODE");
     expect(screen.getAllByRole("listitem")).toHaveLength(2);
-    expect(screen.getByRole("button", { name: "Source 1: Leave policy" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Source 1: Travel policy" })).toBeInTheDocument();
     expect(document.querySelector("img")).toBeNull();
     expect(screen.getByText("<img src=x onerror=alert(1)>")).toBeInTheDocument();
   });

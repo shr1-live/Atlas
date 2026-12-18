@@ -47,7 +47,7 @@ describe("Documents", () => {
   it("lists title, department, status and size", async () => {
     renderApp({ email: "admin@example.com", route: "/documents" });
     const list = await screen.findByRole("list", { name: "Documents" });
-    expect(within(list).getByText("Leave policy 2026")).toBeInTheDocument();
+    expect(within(list).getByText("Travel and expenses policy 2026")).toBeInTheDocument();
     expect(within(list).getByText("people")).toBeInTheDocument();
     expect(within(list).getAllByText("Status: Ready")).toHaveLength(2);
     expect(within(list).getByText("8.0 KB")).toBeInTheDocument();
@@ -59,7 +59,7 @@ describe("Documents", () => {
     renderApp({ email: "sam@example.com", route: "/documents" });
     const list = await screen.findByRole("list", { name: "Documents" });
     expect(screen.getByRole("heading", { name: "Documents you can read" })).toBeInTheDocument();
-    expect(within(list).getByText("Leave policy 2026")).toBeInTheDocument(); // company-wide
+    expect(within(list).getByText("Travel and expenses policy 2026")).toBeInTheDocument(); // company-wide
     expect(within(list).getByText("Expenses guide")).toBeInTheDocument(); // own department
     expect(within(list).getByText("Contractor handbook")).toBeInTheDocument(); // company-wide
     expect(within(list).queryByRole("button", { name: /^Remove/ })).not.toBeInTheDocument();
@@ -109,18 +109,18 @@ describe("Documents", () => {
     const upload = vi.fn();
     renderApp({ email: "admin@example.com", route: "/documents", api: (b) => spyAi(b, "uploadDocument", upload) });
     await screen.findByRole("list", { name: "Documents" });
-    await userEvent.upload(await screen.findByLabelText("File"), file("rules.txt", "Holiday rules."));
+    await userEvent.upload(await screen.findByLabelText("File"), file("rules.txt", "Parking rules."));
     await userEvent.selectOptions(screen.getByLabelText("Department"), "legal");
-    await userEvent.type(screen.getByLabelText("Title (optional)"), "Holiday rules");
+    await userEvent.type(screen.getByLabelText("Title (optional)"), "Parking rules");
     await userEvent.click(screen.getByRole("button", { name: "Upload document" }));
-    expect(await screen.findByText(/Uploaded Holiday rules/)).toBeInTheDocument();
+    expect(await screen.findByText(/Uploaded Parking rules/)).toBeInTheDocument();
     expect(upload).toHaveBeenCalledTimes(1);
     expect(upload.mock.calls[0][0]).toMatchObject({
       department: "legal",
-      title: "Holiday rules",
+      title: "Parking rules",
     });
     const list = await screen.findByRole("list", { name: "Documents" });
-    expect(within(list).getByText("Holiday rules")).toBeInTheDocument();
+    expect(within(list).getByText("Parking rules")).toBeInTheDocument();
   });
 
   it("refuses a file with the wrong extension before calling the client", async () => {
@@ -157,11 +157,11 @@ describe("Documents", () => {
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     renderApp({ email: "admin@example.com", route: "/documents", api: (b) => spyAi(b, "deleteDocument", remove) });
     await screen.findByRole("list", { name: "Documents" });
-    await userEvent.click(screen.getByRole("button", { name: "Remove Leave policy 2026" }));
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Leave policy 2026"));
+    await userEvent.click(screen.getByRole("button", { name: "Remove Travel and expenses policy 2026" }));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Travel and expenses policy 2026"));
     await waitFor(() => expect(remove).toHaveBeenCalledWith("doc-1"));
     await waitFor(() =>
-      expect(within(screen.getByRole("list", { name: "Documents" })).queryByText("Leave policy 2026")).not.toBeInTheDocument(),
+      expect(within(screen.getByRole("list", { name: "Documents" })).queryByText("Travel and expenses policy 2026")).not.toBeInTheDocument(),
     );
   });
 
@@ -170,9 +170,9 @@ describe("Documents", () => {
     vi.spyOn(window, "confirm").mockReturnValue(false);
     renderApp({ email: "admin@example.com", route: "/documents", api: (b) => spyAi(b, "deleteDocument", remove) });
     const list = await screen.findByRole("list", { name: "Documents" });
-    await userEvent.click(within(list).getByRole("button", { name: "Remove Leave policy 2026" }));
+    await userEvent.click(within(list).getByRole("button", { name: "Remove Travel and expenses policy 2026" }));
     expect(remove).not.toHaveBeenCalled();
-    expect(within(list).getByText("Leave policy 2026")).toBeInTheDocument();
+    expect(within(list).getByText("Travel and expenses policy 2026")).toBeInTheDocument();
   });
 
   it("shows help text built from the allowed types and size", async () => {
@@ -183,7 +183,7 @@ describe("Documents", () => {
   it("shows the chosen file name and size, and a clear error for a bad file at once", async () => {
     renderApp({ email: "admin@example.com", route: "/documents" });
     const input = await screen.findByLabelText("File");
-    await userEvent.upload(input, file("rules.txt", "Holiday rules."));
+    await userEvent.upload(input, file("rules.txt", "Parking rules."));
     expect(screen.getByText(/Chosen file: rules\.txt \(14 B\)/)).toBeInTheDocument();
     await userEvent.upload(input, file("notes.exe"), { applyAccept: false });
     expect(screen.getByText("Choose a .txt, .md, .pdf or .docx file.")).toBeInTheDocument();
@@ -208,7 +208,7 @@ describe("Documents", () => {
     expect(screen.getByText("Showing 1 of 3")).toBeInTheDocument();
     const list = screen.getByRole("list", { name: "Documents" });
     expect(within(list).getByText("Contractor handbook")).toBeInTheDocument();
-    expect(within(list).queryByText("Leave policy 2026")).not.toBeInTheDocument();
+    expect(within(list).queryByText("Travel and expenses policy 2026")).not.toBeInTheDocument();
     await userEvent.clear(screen.getByLabelText("Search documents"));
     await userEvent.type(screen.getByLabelText("Search documents"), "zzz");
     expect(screen.getByText("Showing 0 of 3")).toBeInTheDocument();

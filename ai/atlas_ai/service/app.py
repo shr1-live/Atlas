@@ -1,9 +1,8 @@
 """FastAPI app factory. All collaborators are injected so tests use fakes (no DB, no keys).
 
 Routes (master plan 4.3): health, ask, documents (list, upload, open, delete, flag/clear),
-feedback, and one leave DRAFT route (POST /v1/leave/draft: a proposal only, saved is always false).
-There is no route that creates, approves or rejects leave; the draft route reaches Core with the
-caller's own token on three read-only GET routes and nothing else.
+feedback, stats, model picker and status.
+There is no route that approves, rejects or changes anything on its own: the AI only answers.
 """
 from __future__ import annotations
 
@@ -16,7 +15,6 @@ import re
 import time
 import uuid
 from dataclasses import dataclass, field
-from datetime import date
 from typing import AsyncIterator, Callable
 
 from fastapi import Depends, FastAPI, Request
@@ -27,10 +25,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.cors import CORSMiddleware
 
-from ..leave import CoreClient, HttpCoreClient, LeaveConfig, LeaveWorkflow, MemoryStore
-from ..leave.rule_model import RuleFormModel
 from ..llm import Model
-from .ask import AskOutcome, AskPipeline, _provider_of, spends_daily_cap
+from .ask import AskOutcome, AskPipeline, _provider_of
 from .auth import Authenticator, Caller
 from .chunking import chunk_pages
 from .config import Settings
@@ -74,10 +70,6 @@ class Services:
     feedback: FeedbackStore = field(default_factory=FeedbackStore)
     ready_check: Callable[[], dict] = lambda: {"db": "fake"}
     auth_failures: FailureLimiter | None = None  # built from settings when not given
-    # Leave draft: token -> read-only Core client. Built from settings.core_url when not given.
-    leave_core: Callable[[str], CoreClient] | None = None
-    leave_today: Callable[[], date] = date.today
-    leave_config: LeaveConfig = field(default_factory=LeaveConfig)
 
 
 class _BodyTooLarge(Exception):
@@ -222,31 +214,6 @@ class ContextBody(BaseModel):
 
 CONTEXT_MAX_CHARS = 4000        # longest laptop answer the browser accepts (about 512 tokens plus margin)
 CONTEXT_GENERATOR = "ollama-local"
-
-
-class LeaveDraftBody(BaseModel):
-    # Unknown fields (a role, a user id, a status) are ignored, never used.
-    text: str = Field(min_length=2, max_length=500)
-    key: str | None = Field(default=None, pattern=r"^[A-Za-z0-9-]{8,64}$")  # to continue a "needs_input" round
-
-
-class _BoundedStore(MemoryStore):
-    """Checkpoints in memory, oldest dropped past `max_keys` (a local stand-in for a database table)."""
-
-    def __init__(self, max_keys: int = 500) -> None:
-        super().__init__()
-        self._max = max_keys
-        self._lock = threading.Lock()  # request threads save and evict at the same time
-
-    def load(self, key: str) -> dict | None:
-        with self._lock:
-            return super().load(key)
-
-    def save(self, key: str, state: dict) -> None:
-        with self._lock:
-            super().save(key, state)
-            while len(self._d) > self._max:
-                self._d.pop(next(iter(self._d)))
 
 
 class FeedbackBody(BaseModel):
@@ -449,7 +416,7 @@ def create_app(svc: Services) -> FastAPI:
 
     def log_answer(request: Request, question: str, out: AskOutcome) -> None:
         tried_model = (out.generator == "llm" or out.tokens_in > 0
-                       or out.fallback_reason in ("timeout", "model_error", "unverified"))
+                       or out.fallback_reason in ("timeout", "model_error", "key_rejected", "unverified"))
         request.state.log.update(
             reason=out.reason, used_model=out.generator == "llm", model_calls=1 if tried_model else 0,
             outcome="refused" if out.refused else "answered", generator=out.generator,
@@ -603,48 +570,12 @@ def create_app(svc: Services) -> FastAPI:
                         entry.update(available=False, reason="model_not_installed")
                 except Exception:   # noqa: BLE001 any probe failure means "not running"
                     entry.update(available=False, reason="not_running", models=[])
+            elif getattr(m, "key_rejected", False):
+                entry.update(available=False, reason="key_rejected")   # Google refused the key (401 or 403)
             elif getattr(m, "circuit_open", False):
                 entry.update(available=False, reason="temporarily_failing")
             out.append(entry)
         return {"providers": out, "default": default_id or "extractive"}
-
-    # ---------- leave draft (a proposal only; nothing is saved, approved or rejected) ----------
-    leave_store = _BoundedStore()
-    core_factory = svc.leave_core
-    if core_factory is None and s.core_url:
-        core_factory = lambda token: HttpCoreClient(s.core_url, token)  # noqa: E731
-
-    @app.post("/v1/leave/draft")
-    def leave_draft(body: LeaveDraftBody, request: Request, c: Caller = Depends(caller_of)):
-        # The caller's own token goes to Core's GET routes only (so Core decides what this person may
-        # see). The role and departments here come from Core's /me, never from the body.
-        limited(c, "leave_draft", s.leave_draft_per_minute)
-        if core_factory is None:
-            raise ApiError(503, "core_not_configured", "The leave draft is not available here.")
-        token = (request.headers.get("authorization") or "")[7:].strip()
-        model = svc.model if svc.model is not None and (not spends_daily_cap(svc.model) or svc.daily.try_take(
-            f"leave_draft:{c.user_id}", s.daily_model_answers)) else RuleFormModel()
-        request.state.log.update(used_model=model is svc.model and svc.model is not None,
-                                 model_calls=1 if model is svc.model and svc.model is not None else 0)
-        key = body.key or uuid.uuid4().hex
-        wf = LeaveWorkflow(model, core_factory(token), leave_store, config=svc.leave_config,
-                           today=svc.leave_today)
-        st = wf.run(f"{c.user_id}:{key}", body.text)
-        request.state.log["outcome"] = st["status"]
-        if st["status"] == "refused":
-            request.state.log["reason"] = "leave_refused"
-        if st["status"] == "error":
-            err = st.get("error") or {}
-            status = 503 if err.get("code") in ("core_unavailable", "deadline") else 502
-            raise ApiError(status, err.get("code", "core_error"),
-                           err.get("message", "Core did not answer. Try again."),
-                           details={"key": key})
-        proposal = st.get("proposal")
-        if proposal is not None:
-            proposal = {**proposal, "saved": False}
-        return {"status": st["status"], "key": key, "proposal": proposal,
-                "question": st.get("question"), "refusal": st.get("refusal"),
-                "injection_suspected": bool(st.get("injection_suspected"))}
 
     # ---------- documents ----------
     @app.get("/v1/documents")

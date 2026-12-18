@@ -123,7 +123,7 @@ public class HttpLimitsTests
         using var f = new AtlasFactory();
         var c = With(f, new() { ["Limits:MaxBodyBytes"] = "1000" }).For(f, Ids.Eva);
         var body = new StringContent(new string('a', 1001), Encoding.UTF8, "application/json");
-        await AssertError(await c.PostAsync("/api/v1/leave/requests", body), HttpStatusCode.RequestEntityTooLarge, "too_large");
+        await AssertError(await c.PostAsync("/api/v1/admin/departments", body), HttpStatusCode.RequestEntityTooLarge, "too_large");
     }
 
     [Fact]
@@ -131,7 +131,7 @@ public class HttpLimitsTests
     {
         using var f = new AtlasFactory();
         var c = With(f, new() { ["Limits:MaxBodyBytes"] = "1000" }).For(f, Ids.Eva);
-        var r = await c.PostAsync("/api/v1/leave/requests", new StringContent("{}", Encoding.UTF8, "application/json"));
+        var r = await c.PostAsync("/api/v1/admin/departments", new StringContent("{}", Encoding.UTF8, "application/json"));
         Assert.NotEqual(HttpStatusCode.RequestEntityTooLarge, r.StatusCode);
     }
 
@@ -141,7 +141,7 @@ public class HttpLimitsTests
         using var f = new AtlasFactory();
         var c = f.ClientFor(Ids.Eva);
         var big = new StringContent(new string('a', 1024 * 1024 + 1), Encoding.UTF8, "application/json");
-        await AssertError(await c.PostAsync("/api/v1/leave/requests", big), HttpStatusCode.RequestEntityTooLarge, "too_large");
+        await AssertError(await c.PostAsync("/api/v1/admin/departments", big), HttpStatusCode.RequestEntityTooLarge, "too_large");
     }
 
     // Chunked bodies (no Content-Length). Kestrel enforces the cap while the body is read (IHttpMaxRequestBodySizeFeature,
@@ -155,7 +155,7 @@ public class HttpLimitsTests
     {
         var content = new StreamContent(new NonSeekable(Encoding.UTF8.GetBytes("{\"x\":\"" + new string('a', bytes) + "\"}")));
         content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
-        var req = new HttpRequestMessage(HttpMethod.Post, "/api/v1/leave/requests") { Content = content };
+        var req = new HttpRequestMessage(HttpMethod.Post, "/api/v1/admin/departments") { Content = content };
         req.Headers.TransferEncodingChunked = true;
         Assert.Null(content.Headers.ContentLength);
         return req;

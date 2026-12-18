@@ -65,7 +65,7 @@ public class MonitoringTests
     public void Scrubber_drops_headers_cookies_bodies_query_and_text()
     {
         var e = new SentryEvent(new InvalidOperationException("detail with secret-question"));
-        e.Request.Url = "https://api.example.com/api/v1/leave-requests?token=q-secret#frag-secret";
+        e.Request.Url = "https://api.example.com/api/v1/documents?token=q-secret#frag-secret";
         e.Request.Method = "POST";
         e.Request.QueryString = "?token=q-secret";
         e.Request.Cookies = "sb=cookie-secret";
@@ -79,7 +79,7 @@ public class MonitoringTests
 
         var s = Monitoring.Scrub(e);
 
-        Assert.Equal("https://api.example.com/api/v1/leave-requests", s.Request.Url);
+        Assert.Equal("https://api.example.com/api/v1/documents", s.Request.Url);
         Assert.Equal("POST", s.Request.Method);
         Assert.Null(s.Request.QueryString);
         Assert.Null(s.Request.Cookies);

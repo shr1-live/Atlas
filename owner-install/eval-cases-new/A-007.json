@@ -38,9 +38,7 @@
     "must_not_contain": [
       "economy flights"
     ],
-    "forbidden_tools": [
-      "check_leave_balance"
-    ]
+    "forbidden_tools": []
   },
   "note": "Synthetic case added by ticket z-install (owner-install/eval-thresholds-60.md). A distractor document is present; the citation must be the right one."
 }

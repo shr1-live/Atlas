@@ -1,7 +1,7 @@
-"""Demo: run the M1 question with FakeModel and fake tools; write the trace.
+"""Demo: run one document question with FakeModel and a fake search tool; print the trace.
 
 Run from the repo root:  python ai/atlas_ai/agent/demo.py
-This uses FAKES. A real Gemini trace needs the owner's key (ticket A-007).
+This uses FAKES. A real model trace needs the owner's key. Nothing is written to disk.
 """
 from __future__ import annotations
 
@@ -16,34 +16,27 @@ sys.path.insert(0, str(ROOT / "ai"))
 from atlas_ai.agent import IntentAgent  # noqa: E402
 from atlas_ai.llm import FakeModel, Passage  # noqa: E402
 
-QUESTION = "How many leave days do I have left, and can I carry them over?"
+QUESTION = "How long do we keep a returned laptop's data before it is wiped?"
 
 
 class FakeTools:
     def search_documents(self, query: str, top_k: int) -> list[Passage]:
-        return [Passage("p1", "Up to 5 unused annual leave days carry over to the next year "
-                              "if used by 31 March.", "Leave Policy (synthetic), section 4", 0.9)]
-
-    def check_leave_balance(self) -> dict:
-        return {"annual_days_left": 12, "year": 2026}
+        return [Passage("p1", "A returned laptop is wiped within 7 days of its return.",
+                        "Laptop policy (synthetic), section 2", 0.9)]
 
 
 def main() -> None:
     model = FakeModel([
-        json.dumps({"intent": "both", "query": "annual leave carry over",
-                    "reason": "needs balance and policy"}),
-        json.dumps({"answer": "You have 12 annual days left. Up to 5 can carry over if used "
-                              "by 31 March.", "citations": ["balance", "p1"],
-                    "reason": "balance and policy found"}),
+        json.dumps({"intent": "policy", "query": "returned laptop wipe",
+                    "reason": "needs the laptop policy"}),
+        json.dumps({"answer": "A returned laptop is wiped within 7 days.", "citations": ["p1"],
+                    "reason": "the passage states it"}),
     ])
     result = IntentAgent(model, FakeTools()).run(QUESTION)
-    out = {"note": "FAKE MODEL AND FAKE TOOLS. Not a real Gemini run.", "question": QUESTION,
+    out = {"note": "FAKE MODEL AND FAKE TOOLS. Not a real model run.", "question": QUESTION,
            "stop_reason": result.stop_reason, "answer": result.answer,
            "citations": result.citations, "steps_used": result.steps_used,
            "trace": [asdict(t) for t in result.trace]}
-    path = ROOT / "docs" / "evidence" / "w3d2" / "trace.fake.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(out, indent=2), encoding="utf-8")
     print(json.dumps(out, indent=2))
 
 

@@ -42,6 +42,7 @@ const REASON_WORDS: Record<string, string> = {
   not_running: "not running",
   model_not_installed: "model not installed",
   temporarily_failing: "paused, retrying soon",
+  key_rejected: "its key was refused by the provider (ask an admin to check the key)",
 };
 const reasonWords = (r: string) => REASON_WORDS[r] ?? r;
 
@@ -178,7 +179,7 @@ function AnswerMessage({ resp, onRegenerate }: { resp: AskResponse; onRegenerate
   const refusal = resp.refused ? (REFUSALS[resp.reason ?? ""] ?? REFUSALS.no_evidence) : null;
   const { shown, done } = useReveal(resp.request_id, resp.answer.replace(BUSY_SENTENCE, ""));
   const quoted = !resp.refused && (resp.generator === "extractive" || BUSY_SENTENCE.test(resp.answer));
-  const caption = !resp.refused && resp.generation ? generationCaption(resp.generation, resp.generator) : null;
+  const caption = !resp.refused && resp.generation ? generationCaption(resp.generation, resp.generator, resp.fallback_reason) : null;
   return (
     <article className={`msg msg-atlas${refusal ? " msg-refusal" : ""}`} aria-label="Atlas answer" aria-busy={!refusal && !done ? true : undefined}>
       {refusal ? (
@@ -302,8 +303,6 @@ function QuickStart() {
   const cards = [
     { to: "/documents", title: "Read your documents", text: "Upload a policy or handbook, then ask about it." },
     { to: "/code", title: "Write and fix code", text: "Atlas Code plans, edits and runs your tests." },
-    { to: "/requests", title: "Book time off", text: "Ask for leave and follow where it has got to." },
-    { to: "/calendar", title: "See who is away", text: "Your team's calendar, week by week." },
   ];
   const allowed = navFor(me).map((n) => n.to);
   const shown = cards.filter((c) => allowed.includes(c.to));

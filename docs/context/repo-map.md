@@ -3,7 +3,7 @@
 Short map of folders that exist in this repository.
 
 - `api/` - .NET 10 API (`Atlas.Api`, `Atlas.Tests`). Endpoints, domain rules, EF Core data, auth, and OpenAPI wiring.
-- `ai/` - Python AI service. `atlas_ai/` holds agent, leave workflow, LLM adapters, service routes, and MCP server. `ai/vector_lab/` holds imported lab code and tests.
+- `ai/` - Python AI service. `atlas_ai/` holds the ask agent, LLM adapters, service routes, and MCP server. `ai/vector_lab/` holds imported lab code and tests.
 - `web/` - React 18 + Vite + TypeScript frontend. `src/api/` has typed API clients; `src/auth/` has sign-in client.
 - `contracts/` - Contract files. `contracts/atlas-api.openapi.json` is the Core API OpenAPI contract.
 - `evals/` - Eval runner, cases, thresholds, and results for the Ask agent.

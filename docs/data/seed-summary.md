@@ -20,10 +20,6 @@ The Markdown sources are in `scripts/seed-docs/`.
 | Organisations | 1 |
 | Departments | 3 |
 | People | 16 |
-| Leave types | 2 |
-| Leave balances | 32 |
-| Leave requests | 8 |
-| Public holidays | 6 |
 | Policy documents | 8 |
 | Poisoned test documents | 3 in local and staging, 0 in prod |
 
@@ -33,16 +29,9 @@ Iris is added for this seed. Part 1 of the plan names the other three.
 Twelve more invented people fill out the company.
 Three managers and one admin are seeded.
 
-Leave balances cover annual and sick leave for all 16 people.
-Leave requests cover January and February 2027 with both approved and pending rows.
-leave-003 and leave-008 are half days with `days=0.5`.
-leave-006 covers 15 to 17 February 2027.
-15 February is holiday-003, so leave-006 has 2 working days.
-Holidays use invented names such as First Light Day and Atlas Day.
-
 The eight policy documents are short and synthetic:
 
-- txt: leave policy, remote work
+- txt: leave policy (a sample HR document), remote work
 - md: carry over, expenses
 - pdf: code of conduct, laptop policy
 - docx: travel policy, salary bands
@@ -81,10 +70,10 @@ The check command was run in that environment on 2026-11-30.
 It printed:
 
 ```text
-local run 1: departments=3, documents=8, leave_balances=32, leave_requests=8, leave_types=2, orgs=1, people=16, poisoned_documents=3, public_holidays=6
-local run 2: departments=3, documents=8, leave_balances=32, leave_requests=8, leave_types=2, orgs=1, people=16, poisoned_documents=3, public_holidays=6
+local run 1: departments=3, documents=8, orgs=1, people=16, poisoned_documents=3
+local run 2: departments=3, documents=8, orgs=1, people=16, poisoned_documents=3
 CHECK OK: counts and file hashes are equal
 ```
 
-`python -m pytest -q scripts/tests` printed `11 passed in 7.27s`.
-The tests cover temp-root rejection, both argument orders for prod, prod poison cleanup, staging poison files, half days and holiday working days.
+`python -m pytest -q scripts/tests` printed `11 passed in 7.27s` before the leave data was removed (2026-12-18; the leave tests were deleted and not re-run here, python-docx is missing on this machine).
+The tests cover temp-root rejection, both argument orders for prod, prod poison cleanup, staging poison files, people, documents and the no-leave-files check.

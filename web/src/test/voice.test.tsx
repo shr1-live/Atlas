@@ -7,14 +7,14 @@ import { renderApp } from "./utils";
 
 const ANSWER: AskResponse = {
   request_id: "req-voice",
-  answer: "You get **25 days** of leave [1].\n- Ask your manager first [1, 2].",
+  answer: "You get **150 euros** a night [1].\n- Ask your manager first [1, 2].",
   refused: false,
   reason: null,
   cited: 1,
   generator: "llm",
   fallback_reason: null,
   sources: [
-    { n: 1, document_id: "d1", title: "Leave policy 2026", excerpt: "25 days of paid annual leave.", similarity: 0.8 },
+    { n: 1, document_id: "d1", title: "Travel and expenses policy 2026", excerpt: "Hotels are capped at 150 euros a night.", similarity: 0.8 },
   ],
 };
 
@@ -74,7 +74,7 @@ describe("Dictation", () => {
     setRecognition(true);
     renderApp();
     const box = await screen.findByLabelText("Ask about your documents");
-    await userEvent.type(box, "Leave:");
+    await userEvent.type(box, "Hotel:");
     const mic = screen.getByRole("button", { name: "Dictate" });
     expect(mic).toHaveAttribute("aria-pressed", "false");
     await userEvent.click(mic);
@@ -87,9 +87,9 @@ describe("Dictation", () => {
     expect(stop).toHaveAttribute("aria-pressed", "true");
 
     rec.hear({ text: "how many", final: false });
-    expect(box).toHaveValue("Leave: how many");
+    expect(box).toHaveValue("Hotel: how many");
     rec.hear({ text: "how many days", final: true });
-    expect(box).toHaveValue("Leave: how many days");
+    expect(box).toHaveValue("Hotel: how many days");
 
     await userEvent.click(stop);
     expect(rec.stop).toHaveBeenCalled();
@@ -123,7 +123,7 @@ describe("Dictation", () => {
 describe("Read aloud", () => {
   async function ask(resp: AskResponse) {
     renderApp({ api: (b) => ({ ...b, ai: { ...b.ai, ask: async () => resp } }) });
-    await userEvent.type(await screen.findByLabelText("Ask about your documents"), "How many days of leave?");
+    await userEvent.type(await screen.findByLabelText("Ask about your documents"), "What is the hotel limit?");
     await userEvent.click(screen.getByRole("button", { name: "Ask" }));
   }
 
@@ -136,7 +136,7 @@ describe("Read aloud", () => {
 
     expect(synth.speak).toHaveBeenCalledTimes(1);
     const said = (synth.speak.mock.calls[0][0] as FakeUtterance).text;
-    expect(said).toBe("You get 25 days of leave. Ask your manager first.");
+    expect(said).toBe("You get 150 euros a night. Ask your manager first.");
     const stop = screen.getByRole("button", { name: "Stop reading" });
     expect(stop).toHaveAttribute("aria-pressed", "true");
 
@@ -170,6 +170,6 @@ describe("Read aloud", () => {
 
 describe("cleanForSpeech", () => {
   it("removes citations, bold marks, bullets and headings", () => {
-    expect(cleanForSpeech("## Leave\n* **Paid** leave [2]\n1. First [1-3]")).toBe("Leave. Paid leave. 1. First.");
+    expect(cleanForSpeech("## Hotel\n* **Paid** hotel [2]\n1. First [1-3]")).toBe("Hotel. Paid hotel. 1. First.");
   });
 });

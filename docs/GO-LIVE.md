@@ -73,7 +73,7 @@ Limit: a free project pauses after about a week without activity (UNVERIFIED). O
 
 ### 1.4 Run the core migrations, as the owner (5 min)
 
-This must come **first**: it creates schema `core` and the roles `atlas_core` and `atlas_ai` that the AI SQL below expects. Six migrations run in this order: `InitialCore`, `CoreAccessControl`, `LeaveRequests`, `AdminInvites`, `AdminInvitesHardening`, `AccessRequests` (the AccessRequests one is the latest, 2026-12-04).
+This must come **first**: it creates schema `core` and the roles `atlas_core` and `atlas_ai` that the AI SQL below expects. The migrations run in this order: `InitialCore`, `CoreAccessControl`, `LeaveRequests`, `AdminInvites`, `AdminInvitesHardening`, `AccessRequests`, `Chats`, `RemoveLeave`. `RemoveLeave` (2026-12-18) drops the old leave tables (`leave_requests`, `leave_balances`, `leave_types`, `holidays`, `idempotency`, `outbox`) and destroys their data. It has NOT been applied to the live database. `migrate` applies every pending migration, so on the live database run it only after you decide to drop the leave tables (owner decision). A fresh database gets them created and dropped again, which is harmless.
 
 PowerShell, from the repo root (the variable lives only in this window):
 
@@ -113,7 +113,7 @@ alter role atlas_ai_svc  login password 'TYPE-ANOTHER-NEW-PASSWORD';
 ```sql
 set role atlas_ai_svc;
 select * from core.invites;        -- must say: permission denied
-select * from core.leave_requests; -- must say: permission denied
+select * from core.chats;          -- must say: permission denied
 reset role;
 ```
 

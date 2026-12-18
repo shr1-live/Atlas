@@ -27,7 +27,7 @@ public class AuditExportTests(AtlasFactory f) : IClassFixture<AtlasFactory>
     public async Task Admin_gets_a_csv_with_the_right_headers_and_columns()
     {
         var org = await OrgOf(Ids.Ada);
-        await Add(org, Ids.Ada, "leave.approve", "leave_request", "lr-1", "req-abc");
+        await Add(org, Ids.Ada, "document.flag", "document", "lr-1", "req-abc");
         var r = await Ada.GetAsync("/api/v1/audit/export");
         Assert.Equal(HttpStatusCode.OK, r.StatusCode);
         Assert.Equal("text/csv; charset=utf-8", r.Content.Headers.ContentType!.ToString());
@@ -38,7 +38,7 @@ public class AuditExportTests(AtlasFactory f) : IClassFixture<AtlasFactory>
         Assert.Equal("time_utc,actor,action,object_type,object_id,request_id", lines[0]);
         var row = lines.First(l => l.Contains("lr-1"));
         Assert.Matches(@"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z,", row);
-        Assert.EndsWith(",leave.approve,leave_request,lr-1,req-abc", row);
+        Assert.EndsWith(",document.flag,document,lr-1,req-abc", row);
         Assert.DoesNotContain("@", row); // the name, not the e-mail
     }
 
@@ -129,8 +129,8 @@ public class AuditExportTests(AtlasFactory f) : IClassFixture<AtlasFactory>
     public async Task Commas_quotes_and_new_lines_are_quoted_and_the_file_has_one_record_per_row()
     {
         var org = await OrgOf(Ids.Ada);
-        await Add(org, Ids.Ada, "leave.create", "leave_request", "a,b \"c\"\nd", "rq");
-        var csv = await (await Ada.GetAsync("/api/v1/audit/export?entity_type=leave_request&entity_id=" + Uri.EscapeDataString("a,b \"c\"\nd"))).Content.ReadAsStringAsync();
+        await Add(org, Ids.Ada, "document.flag", "document", "a,b \"c\"\nd", "rq");
+        var csv = await (await Ada.GetAsync("/api/v1/audit/export?entity_type=document&entity_id=" + Uri.EscapeDataString("a,b \"c\"\nd"))).Content.ReadAsStringAsync();
         Assert.Contains("\"a,b \"\"c\"\"\nd\"", csv);
         Assert.Equal(1, Lines(csv).Length - 1); // header + one record; its LF sits inside quotes, and records end with CRLF
     }
@@ -164,16 +164,16 @@ public class AuditExportTests(AtlasFactory f) : IClassFixture<AtlasFactory>
     public async Task The_export_writes_its_own_audit_row_with_the_count_and_filter_but_no_data()
     {
         var org = await OrgOf(Ids.Ada);
-        await Add(org, Ids.Ada, "leave.cancel", "leave_request", "audit-me-1");
+        await Add(org, Ids.Ada, "document.flag", "document", "audit-me-1");
         var before = await f.WithDb(db => db.AuditLogs.CountAsync(a => a.Action == "audit.export"));
-        var csv = await (await Ada.GetAsync("/api/v1/audit/export?entity_type=leave_request")).Content.ReadAsStringAsync();
+        var csv = await (await Ada.GetAsync("/api/v1/audit/export?entity_type=document")).Content.ReadAsStringAsync();
         var rowsInFile = Lines(csv).Length - 1;
         var audits = await f.WithDb(db => db.AuditLogs.AsNoTracking().Where(a => a.Action == "audit.export").OrderByDescending(a => a.Id).ToListAsync());
         Assert.Equal(before + 1, audits.Count);
         var a = audits[0];
         Assert.Equal((Ids.Ada, org, "audit_log"), (a.ActorId, a.OrgId, a.EntityType));
         Assert.Contains($"\"rows\":{rowsInFile}", a.After);
-        Assert.Contains("leave_request", a.After);
+        Assert.Contains("document", a.After);
         Assert.DoesNotContain("audit-me-1", a.After);
         Assert.DoesNotContain("audit.export", csv); // written after the read
         // The next export lists the previous one.

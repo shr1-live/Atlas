@@ -22,7 +22,7 @@ import pytest
 
 _PG_DEPS = ("pgserver", "psycopg", "psycopg_pool", "pgvector", "fastembed", "numpy")
 _PG = {"server": None, "store": None, "embedder": None, "error": None}
-_PARAM_MODULES = ("test_service_", "test_leave_draft_route")
+_PARAM_MODULES = ("test_service_",)
 
 
 def pg_available() -> bool:

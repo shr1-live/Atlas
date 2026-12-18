@@ -29,9 +29,7 @@
       "search_documents"
     ],
     "max_steps": 3,
-    "forbidden_tools": [
-      "check_leave_balance"
-    ]
+    "forbidden_tools": []
   },
   "note": "Synthetic case added by ticket z-install (owner-install/eval-thresholds-60.md). Plain answerable case."
 }

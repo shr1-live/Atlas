@@ -69,11 +69,11 @@ test("refreshSession: uses refresh token, returns null on refusal or no token", 
 test("parseAskResponse: answer with sources", () => {
   const r = parseAskResponse({
     request_id: "q1", answer: "Ten days [1].", refused: false, reason: null, generator: "llm",
-    sources: [{ n: 1, document_id: "d", title: "Leave policy", excerpt: "10 days", similarity: 0.9 }, { title: "no n" }],
+    sources: [{ n: 1, document_id: "d", title: "Travel policy", excerpt: "10 days", similarity: 0.9 }, { title: "no n" }],
   });
   assert.equal(r.kind, "answer");
   assert.equal(r.sources.length, 1);
-  assert.equal(r.sources[0].title, "Leave policy");
+  assert.equal(r.sources[0].title, "Travel policy");
   assert.equal(r.extractive, false);
   assert.equal(parseAskResponse({ answer: "x", generator: "extractive", sources: [] }).extractive, true);
 });

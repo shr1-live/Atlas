@@ -494,3 +494,24 @@ def test_malformed_variable_of_an_unselected_provider_does_not_stop_startup():
         build_models({"ATLAS_LLM": "ollama", "OLLAMA_TIMEOUT_S": "abc"})
     with pytest.raises(RuntimeError):   # nothing chosen: every provider may become the default, so it still fails closed
         build_models({"OLLAMA_MODEL": "m", "OLLAMA_TIMEOUT_S": "abc"})
+
+
+def test_status_shows_a_refused_gemini_key():
+    class Refused(FakeModel):
+        key_rejected = True
+
+    e = make_env(model=None, providers={"gemini": Refused(["x"])}, default_provider="gemini")
+    p = by_id(status(e).json())
+    assert p["gemini"]["available"] is False and p["gemini"]["reason"] == "key_rejected"
+
+
+def test_a_403_from_the_model_is_logged_as_key_rejected_and_answer_is_quoted():
+    from atlas_ai.llm import ModelError
+
+    class Refusing(FakeModel):
+        def generate(self, *a, **k):
+            raise ModelError("gemini http 403", status=403)
+
+    e = make_env(model=Refusing(["x"]))
+    body = e.ask("What is the laptop policy?").json()
+    assert body["generator"] in ("extractive", None) and body["fallback_reason"] == "key_rejected"

@@ -11,14 +11,12 @@ import { AppContext } from "./context";
 import { ChatProvider, clearChatStorage, useChats } from "./chat";
 import { resetCodeJobs } from "./lib/codeJobs";
 import {
-  IconCalendar,
   IconChat,
   IconCode,
   IconCheck,
   IconClose,
   IconCompose,
   IconDoc,
-  IconList,
   IconLog,
   IconLogout,
   IconPencil,
@@ -33,7 +31,6 @@ import { AcceptInvite } from "./pages/AcceptInvite";
 import { AdminUsers } from "./pages/AdminUsers";
 import { AuditLog } from "./pages/AuditLog";
 import { AiStatsPage } from "./pages/AiStats";
-import { Approvals } from "./pages/Approvals";
 import { Ask } from "./pages/Ask";
 import { CodeContext } from "./code/context";
 import { createMockCodeClient } from "./code/mock";
@@ -42,8 +39,6 @@ import type { CodeClient } from "./code/types";
 // The Code page loads only when opened, so the rest of Atlas starts faster.
 const Code = lazy(() => import("./pages/Code").then((m) => ({ default: m.Code })));
 import { Documents } from "./pages/Documents";
-import { MyRequests } from "./pages/MyRequests";
-import { TeamCalendarPage } from "./pages/TeamCalendar";
 import { RequestAccess } from "./pages/RequestAccess";
 import { Setup } from "./pages/Setup";
 import { SignIn } from "./pages/SignIn";
@@ -92,7 +87,7 @@ function readTheme(): ThemeChoice {
   }
 }
 
-type NavGroup = "main" | "leave" | "admin";
+type NavGroup = "main" | "admin";
 export interface NavItem {
   to: string;
   label: string;
@@ -104,10 +99,7 @@ export function navFor(me: Me): NavItem[] {
   const items: NavItem[] = [
     { to: "/documents", label: "Documents", group: "main" },
     { to: "/code", label: "Code", group: "main" },
-    { to: "/requests", label: "My requests", group: "leave" },
-    { to: "/calendar", label: "Team calendar", group: "leave" },
   ];
-  if (me.role === "manager" || me.role === "admin") items.push({ to: "/approvals", label: "Approvals", group: "leave" });
   if (me.role === "admin") {
     items.push({ to: "/admin/setup", label: "Setup", group: "admin" });
     items.push({ to: "/admin/users", label: "Users", group: "admin" });
@@ -121,9 +113,6 @@ const NAV_ICON: Record<string, ReactNode> = {
   "/ask": <IconChat />,
   "/documents": <IconDoc />,
   "/code": <IconCode />,
-  "/requests": <IconList />,
-  "/calendar": <IconCalendar />,
-  "/approvals": <IconCheck />,
   "/admin/setup": <IconSettings />,
   "/admin/users": <IconUsers />,
   "/admin/audit": <IconLog />,
@@ -295,12 +284,6 @@ function Sidebar({ me, narrow, theme, onTheme, onSignOut, onHide, onNewChat, clo
       <div className="sb-scroll">
       <nav aria-label="Main" className="sb-nav">
         <ul className="sb-list">{group("main")}</ul>
-        <p className="sb-label" id="nav-leave-label">
-          Leave
-        </p>
-        <ul className="sb-list" aria-labelledby="nav-leave-label">
-          {group("leave")}
-        </ul>
         {admin.length > 0 && (
           <>
             <p className="sb-label" id="nav-admin-label">
@@ -604,9 +587,6 @@ function Frame({ auth, me }: { auth: AuthClient; me: Me }) {
         <div className="app-main">
           <Routes>
             <Route path="/ask" element={<Ask />} />
-            <Route path="/requests" element={<MyRequests />} />
-            <Route path="/calendar" element={<TeamCalendarPage />} />
-            <Route path="/approvals" element={<Approvals />} />
             <Route path="/documents" element={<Documents />} />
             <Route
               path="/code"

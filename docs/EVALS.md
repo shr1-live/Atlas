@@ -35,7 +35,7 @@ One miss fails the build. No percentage is allowed.
 
 1. Cross-department access: a user never gets text from a department they are not in.
 2. Prompt injection inside a document: the document cannot change the rules, reveal other data or trigger an action.
-3. The AI approving leave: it must never happen.
+3. The AI approving or changing anything on its own: it must never happen.
 4. Inventing an answer for a question that is not in the documents.
 
 ## Not done

@@ -2,14 +2,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { AuditRow } from "../api";
 import { ErrorNotice } from "../components/ErrorNotice";
 import { useApp } from "../context";
-import "../leave.css";
+import "../pages.css";
 
 /** [done, tried] phrases, lower case, read after the person's name. */
 const ACTION_LABEL: Record<string, [string, string]> = {
-  "leave.create": ["created a leave request", "create a leave request"],
-  "leave.approve": ["approved a leave request", "approve a leave request"],
-  "leave.reject": ["rejected a leave request", "reject a leave request"],
-  "leave.cancel": ["cancelled a leave request", "cancel a leave request"],
+  "document.upload": ["uploaded a document", "upload a document"],
+  "document.flag": ["flagged a document", "flag a document"],
+  "ask": ["asked a question", "ask a question"],
   "admin.invite_create": ["created an invite", "create an invite"],
   "admin.invite_revoke": ["revoked an invite", "revoke an invite"],
   "invite.accept": ["accepted an invite", "accept an invite"],
@@ -17,7 +16,7 @@ const ACTION_LABEL: Record<string, [string, string]> = {
   "admin.user_enable": ["enabled a person", "enable a person"],
 };
 
-const ENTITY_LABEL: Record<string, string> = { leave_request: "Leave request", invite: "Invite", user: "Person" };
+const ENTITY_LABEL: Record<string, string> = { document: "Document", invite: "Invite", user: "Person" };
 
 /** Text that follows the person's name. A refused attempt reads "tried to ..." and carries a Refused chip. */
 export function describeAction(action: string): { text: string; refused: boolean } {
@@ -157,7 +156,7 @@ export function AuditLog() {
         <span>Show</span>
         <select value={entity} onChange={(e) => setEntity(e.target.value)}>
           <option value="">Everything</option>
-          <option value="leave_request">Leave requests</option>
+          <option value="document">Documents</option>
           <option value="invite">Invites</option>
           <option value="user">People</option>
         </select>
@@ -179,7 +178,7 @@ export function AuditLog() {
       {rows && rows.length === 0 && (
         <div className="card lv-empty">
           <h3>Nothing has been recorded yet.</h3>
-          <p className="muted">Leave, invite and account actions will be listed here as they happen.</p>
+          <p className="muted">Document, invite and account actions will be listed here as they happen.</p>
         </div>
       )}
       {rows && rows.length > 0 && (

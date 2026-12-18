@@ -325,13 +325,13 @@ describe("Model picker, token speed and generation caption", () => {
   };
   const ANSWER: AskResponse = {
     request_id: "r1",
-    answer: "You get 25 days [1].",
+    answer: "Hotels are capped at 150 euros [1].",
     refused: false,
     reason: null,
     cited: 1,
     generator: "llm",
     fallback_reason: null,
-    sources: [{ n: 1, document_id: "d1", title: "Leave policy", excerpt: "25 days.", similarity: 0.9 }],
+    sources: [{ n: 1, document_id: "d1", title: "Travel policy", excerpt: "150 euros.", similarity: 0.9 }],
     generation: { provider: "ollama", model: "qwen2.5", tokens_out: 80, tokens_per_s: 38.4, seconds: 6.2 },
   };
 
@@ -397,7 +397,7 @@ describe("Model picker, token speed and generation caption", () => {
 
   it("says plainly when an answer was quoted with no AI", async () => {
     renderApp();
-    await userEvent.type(await screen.findByLabelText("Ask about your documents"), "Leave days in 2026?");
+    await userEvent.type(await screen.findByLabelText("Ask about your documents"), "What is the hotel limit per night?");
     await userEvent.click(screen.getByRole("button", { name: "Ask" }));
     await screen.findByRole("article", { name: "Atlas answer" });
     expect(await screen.findByText("Quoted from your documents · no AI")).toBeInTheDocument();

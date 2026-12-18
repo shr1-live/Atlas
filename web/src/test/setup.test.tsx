@@ -1,10 +1,8 @@
-import { fireEvent, screen, within } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 import { ApiError } from "../api";
 import { renderApp } from "./utils";
-
-const YEAR = new Date().getUTCFullYear();
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -37,13 +35,7 @@ describe("Setup page", () => {
     await openSetup();
     expect(checkItem("Company named")).toHaveTextContent("Done");
     expect(checkItem("Departments added")).toHaveTextContent("Done");
-    expect(checkItem("Leave types added")).toHaveTextContent("Done");
-    expect(checkItem(`Holidays added for ${YEAR}`)).toHaveTextContent("Done");
-    // The admin has no balance yet, and two people have no manager in the demo data.
-    expect(checkItem(`Yearly allowance given to everyone for ${YEAR}`)).toHaveTextContent("Needs attention");
-    expect(checkItem("People have a manager")).toHaveTextContent("Needs attention");
-    expect(checkItem("People have a manager")).toHaveTextContent("2 people have no manager");
-    expect(screen.getByText("2 steps need attention.")).toBeInTheDocument();
+    expect(screen.getByText("Everything is set up.")).toBeInTheDocument();
   });
 
   it("adds a department and shows it with its people count", async () => {
@@ -79,59 +71,6 @@ describe("Setup page", () => {
     await userEvent.type(input, "Legal and Compliance");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText("Renamed Legal to Legal and Compliance.")).toBeInTheDocument();
-  });
-
-  it("adds a leave type and shows a duplicate code with its heading", async () => {
-    await openSetup();
-    const form = screen.getByRole("form", { name: "Add a leave type" });
-    await userEvent.type(within(form).getByLabelText("Name"), "Parental leave");
-    await userEvent.click(within(form).getByRole("button", { name: "Add leave type" }));
-    expect(await screen.findByText("Added the Parental leave leave type.")).toBeInTheDocument();
-    await userEvent.type(within(form).getByLabelText("Name"), "Annual");
-    await userEvent.click(within(form).getByRole("button", { name: "Add leave type" }));
-    expect(await screen.findByText("This leave type already exists")).toBeInTheDocument();
-  });
-
-  it("gives the yearly allowance and says how many were created and skipped", async () => {
-    await openSetup();
-    await userEvent.click(screen.getByRole("button", { name: "Give to everyone without one: Annual leave" }));
-    expect(
-      await screen.findByText(
-        `1 person got 25 days of Annual leave for ${YEAR}. 3 people already had a balance and were not changed.`,
-      ),
-    ).toBeInTheDocument();
-    expect(screen.getByText(/It never changes a balance someone already has/)).toBeInTheDocument();
-  });
-
-  it("adds a holiday and removes one after confirming", async () => {
-    await openSetup();
-    fireEvent.change(screen.getByLabelText("Date"), { target: { value: `${YEAR}-06-01` } });
-    await userEvent.type(screen.getByLabelText("Holiday name"), "Founders Day");
-    await userEvent.click(screen.getByRole("button", { name: "Add holiday" }));
-    expect(await screen.findByText(`Added Founders Day on 1 Jun ${YEAR}.`)).toBeInTheDocument();
-    const list = screen.getByRole("list", { name: `Holidays in ${YEAR}` });
-    expect(within(list).getByText("Founders Day")).toBeInTheDocument();
-
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
-    await userEvent.click(screen.getByRole("button", { name: `Remove Christmas Day on 25 Dec ${YEAR}` }));
-    expect(confirm).toHaveBeenCalled();
-    expect(await screen.findByText(`Removed Christmas Day on 25 Dec ${YEAR}.`)).toBeInTheDocument();
-    expect(within(screen.getByRole("list", { name: `Holidays in ${YEAR}` })).queryByText("Christmas Day")).toBeNull();
-  });
-
-  it("keeps a holiday when the confirm is cancelled", async () => {
-    await openSetup();
-    vi.spyOn(window, "confirm").mockReturnValue(false);
-    await userEvent.click(screen.getByRole("button", { name: `Remove Christmas Day on 25 Dec ${YEAR}` }));
-    expect(within(screen.getByRole("list", { name: `Holidays in ${YEAR}` })).getByText("Christmas Day")).toBeInTheDocument();
-  });
-
-  it("shows a duplicate holiday with its heading", async () => {
-    await openSetup();
-    fireEvent.change(screen.getByLabelText("Date"), { target: { value: `${YEAR}-12-25` } });
-    await userEvent.type(screen.getByLabelText("Holiday name"), "Second Christmas");
-    await userEvent.click(screen.getByRole("button", { name: "Add holiday" }));
-    expect(await screen.findByText("There is already a holiday on this date")).toBeInTheDocument();
   });
 
   it("shows a load error with Try again", async () => {

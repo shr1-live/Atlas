@@ -1,13 +1,9 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import os
 import sys
-from typing import Annotated, Any, NoReturn, Protocol
-from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode, urlparse
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from typing import Annotated, Any, Protocol
 
 import anyio.to_thread
 from mcp.server.fastmcp import FastMCP
@@ -18,10 +14,7 @@ from pydantic import BaseModel, Field, StringConstraints
 TOOL_TIMEOUT_SECONDS = 10.0
 MAX_QUERY_LENGTH = 500
 SERVER_NAME = "atlas-tools"
-CORE_ROUTES: tuple[str, ...] = ("/leave/balance", "/team/calendar")
-DEMO_ENVIRONMENTS = frozenset({"local", "test", "development"})
 FORBIDDEN_ENVIRONMENTS = frozenset({"production", "prod"})
-LOCAL_HTTP_HOSTS = frozenset({"localhost", "127.0.0.1"})
 READ_ONLY = ToolAnnotations(
     readOnlyHint=True,
     destructiveHint=False,
@@ -43,18 +36,8 @@ class ServerConfigurationError(Exception):
     pass
 
 
-class CoreClientError(Exception):
-    pass
-
-
 class SearchBackend(Protocol):
     def search(self, query: str, top_k: int) -> list[dict[str, Any]]: ...
-
-
-class CoreClient(Protocol):
-    def get_leave_balance(self, user_token: str, year: int | None = None) -> list[dict[str, Any]]: ...
-
-    def get_team_calendar(self, user_token: str) -> dict[str, Any]: ...
 
 
 class SearchHit(BaseModel):
@@ -69,40 +52,6 @@ class SearchResult(BaseModel):
     query: str
     top_k: int
     results: list[SearchHit]
-
-
-BALANCE_FIELDS = ("leave_type", "entitled_days", "used_days", "pending_days", "available_days")
-
-
-class LeaveBalanceRow(BaseModel):
-    # Only these five fields reach the model; any other field Core adds is dropped (extra="ignore").
-    leave_type: str
-    entitled_days: float
-    used_days: float
-    pending_days: float
-    available_days: float
-
-
-class LeaveBalanceResult(BaseModel):
-    # Core's real reply is a list with one row per leave type (GET /api/v1/leave/balance).
-    balances: list[LeaveBalanceRow]
-
-
-class TeamLeaveEntry(BaseModel):
-    display_name: str
-    label: str  # generic ("Away"); colleagues never see the leave type
-    is_me: bool
-    start_date: str
-    end_date: str
-    half_day: str | None = None
-    working_days: float
-
-
-class TeamCalendarResult(BaseModel):
-    # Core already limits this to approved leave in the caller's own departments; the tool adds no scope of its own.
-    window_start: str
-    window_end: str
-    entries: list[TeamLeaveEntry]
 
 
 class VectorLabSearchAdapter:
@@ -123,99 +72,13 @@ class VectorLabSearchAdapter:
         ]
 
 
-class _RefuseRedirects(HTTPRedirectHandler):
-    def redirect_request(
-        self,
-        req: Request,
-        fp: Any,
-        code: int,
-        msg: str,
-        headers: Any,
-        newurl: str,
-    ) -> NoReturn:
-        raise URLError("redirect refused")
-
-
-class HttpCoreClient:
-    def __init__(self, base_url: str, timeout_seconds: float = TOOL_TIMEOUT_SECONDS) -> None:
-        parsed = urlparse(base_url)
-        if not parsed.hostname or not (
-            parsed.scheme == "https"
-            or (parsed.scheme == "http" and parsed.hostname in LOCAL_HTTP_HOSTS)
-        ):
-            raise ServerConfigurationError(
-                "ATLAS_CORE_URL must use https; http is allowed only for localhost or 127.0.0.1"
-            )
-        self._base_url = base_url.rstrip("/")
-        self._timeout_seconds = _effective_timeout(timeout_seconds)
-        self._opener = build_opener(_RefuseRedirects())
-
-    def get_leave_balance(self, user_token: str, year: int | None = None) -> list[dict[str, Any]]:
-        # No year: Core answers for the current year. The year is a plain integer, never user text.
-        payload = self._get(CORE_ROUTES[0], user_token, {"year": year} if year is not None else None)
-        if not isinstance(payload, list) or not all(isinstance(row, dict) for row in payload):
-            raise CoreClientError("Core API returned an invalid response")
-        return payload
-
-    def get_team_calendar(self, user_token: str) -> dict[str, Any]:
-        payload = self._get(CORE_ROUTES[1], user_token)
-        if not isinstance(payload, dict):
-            raise CoreClientError("Core API returned an invalid response")
-        return payload
-
-    def _get(self, route: str, user_token: str, query: dict[str, int] | None = None) -> Any:
-        request = Request(
-            f"{self._base_url}{route}" + (f"?{urlencode(query)}" if query else ""),
-            headers={"Authorization": f"Bearer {user_token}"},
-            method="GET",
-        )
-        try:
-            with self._opener.open(request, timeout=self._timeout_seconds) as response:
-                payload = json.load(response)
-        except (HTTPError, URLError, TimeoutError, OSError, ValueError):
-            raise CoreClientError("Core API unavailable") from None
-        return payload
-
-
 def _effective_timeout(timeout_seconds: float) -> float:
     return min(timeout_seconds, TOOL_TIMEOUT_SECONDS)
 
 
-def _normalized_environment(environment: str | None) -> str:
-    return (environment or "").strip().lower()
-
-
 def _check_environment(environment: str | None) -> None:
-    if _normalized_environment(environment) in FORBIDDEN_ENVIRONMENTS:
+    if (environment or "").strip().lower() in FORBIDDEN_ENVIRONMENTS:
         raise ServerConfigurationError("Atlas MCP server refuses to start with ATLAS_ENV=production")
-
-
-def _caller_token(environment: str | None) -> str:
-    token = os.environ.get("ATLAS_MCP_USER_TOKEN", "").strip()
-    if token:
-        return token
-    user_id = os.environ.get("ATLAS_MCP_USER_ID", "").strip()
-    if not user_id:
-        raise ServerConfigurationError("No caller identity configured")
-    normalized = _normalized_environment(environment)
-    process_env = _normalized_environment(os.environ.get("ATLAS_ENV"))
-    if process_env in FORBIDDEN_ENVIRONMENTS or (normalized and normalized not in DEMO_ENVIRONMENTS):
-        raise ServerConfigurationError(
-            "ATLAS_MCP_USER_ID is demo-only; set ATLAS_ENV to local, test or development"
-        )
-    return user_id
-
-
-async def _call_core(core_client: CoreClient, user_token: str, method: str = "get_leave_balance", *args: Any) -> Any:
-    try:
-        return await anyio.to_thread.run_sync(
-            getattr(core_client, method),
-            user_token,
-            *args,
-            abandon_on_cancel=True,
-        )
-    except TimeoutError:
-        raise CoreClientError("Core API unavailable") from None
 
 
 def default_search_backend() -> VectorLabSearchAdapter:
@@ -227,22 +90,13 @@ def default_search_backend() -> VectorLabSearchAdapter:
     return VectorLabSearchAdapter(VectorLab(url, owner="atlas"))
 
 
-def default_core_client() -> HttpCoreClient:
-    base_url = os.environ.get("ATLAS_CORE_URL", "").strip()
-    if not base_url:
-        raise ServerConfigurationError("Set ATLAS_CORE_URL to start the Core client")
-    return HttpCoreClient(base_url)
-
-
 def create_server(
     search_backend: SearchBackend,
-    core_client: CoreClient,
     *,
     timeout_seconds: float = TOOL_TIMEOUT_SECONDS,
     environment: str | None = None,
 ) -> FastMCP:
-    resolved_environment = os.environ.get("ATLAS_ENV") if environment is None else environment
-    _check_environment(resolved_environment)
+    _check_environment(os.environ.get("ATLAS_ENV") if environment is None else environment)
     effective_timeout = _effective_timeout(timeout_seconds)
     server = FastMCP(SERVER_NAME, instructions="Read-only Atlas tools for synthetic data.")
 
@@ -265,58 +119,6 @@ def create_server(
         except Exception:
             raise ToolError("search_documents failed: backend returned invalid data") from None
 
-    @server.tool(name="check_leave_balance", annotations=READ_ONLY, structured_output=True)
-    async def check_leave_balance(
-        year: Annotated[int | None, Field(strict=True, ge=2000, le=2100)] = None,
-    ) -> LeaveBalanceResult:
-        try:
-            token = _caller_token(resolved_environment)
-        except ServerConfigurationError as exc:
-            raise ToolError(str(exc)) from None
-        try:
-            balance = await asyncio.wait_for(
-                _call_core(core_client, token, "get_leave_balance", *(() if year is None else (year,))),
-                timeout=effective_timeout,
-            )
-        except TimeoutError:
-            raise ToolError(f"check_leave_balance timed out after {effective_timeout:g} seconds") from None
-        except CoreClientError as exc:
-            raise ToolError(f"check_leave_balance failed: {exc}") from None
-        except Exception:
-            raise ToolError("check_leave_balance failed: Core API unavailable") from None
-        try:
-            if not isinstance(balance, list):
-                raise ValueError("balance reply is not a list")
-            return LeaveBalanceResult(balances=[LeaveBalanceRow(**row) for row in balance])
-        except Exception:
-            raise ToolError("check_leave_balance failed: Core API returned invalid data") from None
-
-    @server.tool(name="list_team_calendar", annotations=READ_ONLY, structured_output=True)
-    async def list_team_calendar() -> TeamCalendarResult:
-        try:
-            token = _caller_token(resolved_environment)
-        except ServerConfigurationError as exc:
-            raise ToolError(str(exc)) from None
-        try:
-            calendar = await asyncio.wait_for(
-                _call_core(core_client, token, "get_team_calendar"),
-                timeout=effective_timeout,
-            )
-        except TimeoutError:
-            raise ToolError(f"list_team_calendar timed out after {effective_timeout:g} seconds") from None
-        except CoreClientError as exc:
-            raise ToolError(f"list_team_calendar failed: {exc}") from None
-        except Exception:
-            raise ToolError("list_team_calendar failed: Core API unavailable") from None
-        try:
-            return TeamCalendarResult(
-                window_start=calendar["from"],
-                window_end=calendar["to"],
-                entries=[TeamLeaveEntry(**entry) for entry in calendar["entries"]],
-            )
-        except Exception:
-            raise ToolError("list_team_calendar failed: Core API returned invalid data") from None
-
     return server
 
 
@@ -327,7 +129,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     try:
         _check_environment(os.environ.get("ATLAS_ENV"))
-        server = create_server(default_search_backend(), default_core_client())
+        server = create_server(default_search_backend())
     except ServerConfigurationError as exc:
         print(str(exc), file=sys.stderr)
         return 2

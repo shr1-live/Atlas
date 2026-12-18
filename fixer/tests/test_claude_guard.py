@@ -40,7 +40,7 @@ def test_outside_the_project_is_blocked_and_dotdot_does_not_escape(tmp_path):
 
 
 def test_bash_rules(tmp_path):
-    for c in ("git push origin main", "git -C x push", "sudo rm a", "rm -rf /", "rm -rf ~", "curl -X POST /leave/requests/1/approve"):
+    for c in ("git push origin main", "git -C x push", "sudo rm a", "rm -rf /", "rm -rf ~", "curl -X POST /access-requests/1/approve"):
         assert blocked("Bash", {"command": c}, tmp_path), c
     assert not blocked("Bash", {"command": "python -m pytest -q"}, tmp_path)
 

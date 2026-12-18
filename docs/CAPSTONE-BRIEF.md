@@ -8,19 +8,19 @@ Status: the capstone is built and live. The mentor review (A-057) has not happen
 
 ## 1. Problem and outcome
 
-People lose time searching policy files and asking HR the same questions, and general AI tools guess. Atlas answers only from the documents a person is allowed to see, shows the source of every answer, and says so when the documents do not answer. It also handles leave: the AI may draft a request, but only a person sends it and only a manager approves it.
+People lose time searching policy files and asking HR the same questions, and general AI tools guess. Atlas answers only from the documents a person is allowed to see, shows the source of every answer, and says so when the documents do not answer. It also gives admins the tools to run it (documents, department access, invites, audit) and gives developers Atlas Code, Atlas Fixer, an MCP server and a browser extension. The AI never takes a consequential action without a person's approval.
 
-Business outcome: fewer repeat questions to HR, and no leave decision made by a machine. Details: [PRODUCT.md](PRODUCT.md), [PROPOSAL.md](PROPOSAL.md).
+Business outcome: fewer repeat questions to HR, and no decision made by a machine. Details: [PRODUCT.md](PRODUCT.md), [PROPOSAL.md](PROPOSAL.md).
 
 ## 2. Users and main workflows
 
 | User | Main workflows |
 |---|---|
-| Employee | Attach a document and ask, read a cited answer, ask for leave in plain words, see own requests and balance, see the team calendar |
-| Manager | All of the above, plus approve or reject a direct report's request with a reason (never their own) |
-| Admin | Invite people, set up the company, departments, leave types and holidays, manage documents, read the audit log and the AI quality page |
+| Employee | Attach a document and ask, read a cited answer, open the cited passage, keep chat history, give feedback |
+| Manager | The same as an employee (the role exists; it has no special feature today) |
+| Admin | Invite people, set up the company and departments, manage documents, approve access requests, read the audit log and the AI quality page |
 
-Stories US-01 to US-22 are in [PRODUCT.md](PRODUCT.md). Simulated personas: [evidence/w5d1.md](evidence/w5d1.md).
+Stories are in [PRODUCT.md](PRODUCT.md). Simulated personas: [evidence/w5d1.md](evidence/w5d1.md).
 
 ## 3. Constraints
 
@@ -29,7 +29,7 @@ Stories US-01 to US-22 are in [PRODUCT.md](PRODUCT.md). Simulated personas: [evi
 | Technical | Free tiers only (Vercel, Render, Supabase). Render sleeps after 15 minutes idle and has 512 MB of memory. Supabase free is 500 MB, shared with other apps. |
 | Business | No real company data. Only synthetic text goes to a model. |
 | Operational | The owner merges. Changes go feature branch, then `develop01`, then `main`, and each `main` merge is tagged. |
-| Security | Roles and departments come from the database, never from the request. The department filter is inside the SQL. The AI service has no route that approves or creates leave. |
+| Security | Roles and departments come from the database, never from the request. The department filter is inside the SQL. The AI service has no route that approves or changes anything. |
 
 ## 4. Acceptance criteria and measured results
 
@@ -41,8 +41,8 @@ Measured on 2026-12-14 unless a date is given. "Not measured" means nobody has r
 |---|---|---|
 | Ask returns an answer with sources, or a clear refusal | Met on the live site (10 Dec browser run: answer in 4 s, refusal for an out-of-document question) | the showcase demo video (`docs/showcase`, branch `wave/showcase`), [evidence/w5-browser-4.md](evidence/w5-browser-4.md) |
 | A person sees only documents of their own department | Met: the filter is in the SQL; 404 for other departments | `ai/tests/test_store_pg.py`, threat suite |
-| AI cannot create, approve or reject leave | Met: no such route in `ai/`, tested in CI | [evidence/threat-suite.md](evidence/threat-suite.md) |
-| Manager approves with a reason; never own request; every decision audited | Met | `api/Atlas.Tests/LeaveRequestTests.cs`, [evidence/w3d4.md](evidence/w3d4.md) |
+| The AI cannot approve or change anything | Met: no such route in `ai/`, tested in CI | [evidence/threat-suite.md](evidence/threat-suite.md) |
+| Admin actions (invite, role change, access request decision) are audited | Met | `api/Atlas.Tests/AdminTests.cs`, `api/Atlas.Tests/AccessRequestTests.cs` |
 | Audit log can be exported safely | Built on this branch (W5C-3); see the hardening page for the result | [evidence/w5-hardening.md](evidence/w5-hardening.md) |
 
 ### Non-functional
@@ -68,7 +68,7 @@ The architecture, data model and flows: [ARCHITECTURE.md](ARCHITECTURE.md) secti
 | RAG over fine-tuning or a long context | Answers cite the passage; new documents work at once; no training | Quality depends on the retrieval and the chunking |
 | Quote the passage by default, Gemini optional | Free, predictable, no hallucination | Answers are less fluent without a model key |
 | pgvector inside the same Postgres | One database, one backup, the department filter in the same SQL | Shares the free storage and memory limits |
-| Fixed 4-step leave workflow in plain Python | Easy to test, the AI cannot wander | Less flexible than an agent framework |
+| Fixed intent-to-tool mapping in plain Python (the model never picks a tool) | Easy to test, the AI cannot wander | Less flexible than an agent framework |
 | Two services (.NET core, Python AI) | The core rules stay in a typed, tested API; the AI part uses Python's tools | Two deploys and a health dependency |
 
 ## 6. Risks
