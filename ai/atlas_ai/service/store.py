@@ -44,6 +44,7 @@ class DocRecord:
     created_at: str = ""
     org_id: str = DEFAULT_ORG_ID
     pages: list[int | None] = field(default_factory=list)   # page number per passage (pdf only); empty or None = no page
+    external_id: str | None = None   # an app's own id for the document (Atlas serves many apps, P5); unique per org_id
 
     def page_of(self, i: int) -> int | None:
         return self.pages[i] if 0 <= i < len(self.pages) else None
@@ -71,10 +72,18 @@ def visible_to(doc: DocRecord, scope: AccessScope) -> bool:
 class KnowledgeStore(Protocol):
     def add(self, doc: DocRecord) -> None: ...
     def get(self, doc_id: str) -> DocRecord | None: ...
-    def list_all(self) -> list[DocRecord]: ...
-    def count_docs(self) -> tuple[int, int]: ...
+    def list_all(self, org_id: str | None = None) -> list[DocRecord]: ...
+    def count_docs(self, org_id: str | None = None) -> tuple[int, int]: ...
     def delete(self, doc_id: str) -> bool: ...
-    def find_sha(self, sha256: str) -> DocRecord | None: ...
+    def find_sha(self, sha256: str, org_id: str | None = None) -> DocRecord | None: ...
+    def find_external(self, org_id: str, external_id: str) -> DocRecord | None: ...
+    def org_counts(self) -> dict[str, int]:
+        """Documents per org_id (an app's documents are counted under its tenant id)."""
+        ...
+
+    def delete_org(self, org_id: str) -> int:
+        """Remove every document (and its chunks) of one org_id. Returns how many."""
+        ...
     def set_status(self, doc_id: str, status: str, reasons: list[str]) -> None: ...
     def readable_titles(self, scope: AccessScope) -> list[tuple[str, str]]:
         """(id, title) of every document the scope may read. Titles only: no passages are loaded."""
@@ -111,18 +120,36 @@ class InMemoryStore:
     def get(self, doc_id: str) -> DocRecord | None:
         return self._docs.get(doc_id)
 
-    def count_docs(self) -> tuple[int, int]:
-        """(all documents, flagged documents)."""
-        return len(self._docs), sum(1 for d in self._docs.values() if d.status == "flagged")
+    def count_docs(self, org_id: str | None = None) -> tuple[int, int]:
+        """(all documents, flagged documents), of one org_id when given."""
+        docs = [d for d in self._docs.values() if org_id is None or d.org_id == org_id]
+        return len(docs), sum(1 for d in docs if d.status == "flagged")
 
-    def list_all(self) -> list[DocRecord]:
-        return sorted(self._docs.values(), key=lambda d: (d.created_at, d.title))
+    def list_all(self, org_id: str | None = None) -> list[DocRecord]:
+        return sorted((d for d in self._docs.values() if org_id is None or d.org_id == org_id),
+                      key=lambda d: (d.created_at, d.title))
+
+    def find_external(self, org_id: str, external_id: str) -> DocRecord | None:
+        return next((d for d in self._docs.values() if d.org_id == org_id and d.external_id == external_id), None)
+
+    def org_counts(self) -> dict[str, int]:
+        out: dict[str, int] = {}
+        for d in self._docs.values():
+            out[d.org_id] = out.get(d.org_id, 0) + 1
+        return out
+
+    def delete_org(self, org_id: str) -> int:
+        gone = [k for k, d in self._docs.items() if d.org_id == org_id]
+        for k in gone:
+            del self._docs[k]
+        return len(gone)
 
     def delete(self, doc_id: str) -> bool:
         return self._docs.pop(doc_id, None) is not None
 
-    def find_sha(self, sha256: str) -> DocRecord | None:
-        return next((d for d in self._docs.values() if d.sha256 == sha256), None)
+    def find_sha(self, sha256: str, org_id: str | None = None) -> DocRecord | None:
+        return next((d for d in self._docs.values()
+                     if d.sha256 == sha256 and (org_id is None or d.org_id == org_id)), None)
 
     def set_status(self, doc_id: str, status: str, reasons: list[str]) -> None:
         d = self._docs[doc_id]
@@ -150,10 +177,11 @@ class InMemoryStore:
 def new_record(title: str, department: str, visibility: str, passages: list[str], *,
                sha256: str, filename: str, mime: str, uploaded_by: str,
                status: str = "ready", reasons: list[str] | None = None,
-               org_id: str = DEFAULT_ORG_ID, pages: list[int | None] | None = None) -> DocRecord:
+               org_id: str = DEFAULT_ORG_ID, pages: list[int | None] | None = None,
+               external_id: str | None = None) -> DocRecord:
     return DocRecord(str(uuid.uuid4()), title, department, visibility, status, list(reasons or []),
                      sha256, filename, mime, uploaded_by, passages,
-                     datetime.now(timezone.utc).isoformat(), org_id, list(pages or []))
+                     datetime.now(timezone.utc).isoformat(), org_id, list(pages or []), external_id)
 
 
 def vector_lab_filter(scope: AccessScope) -> dict:

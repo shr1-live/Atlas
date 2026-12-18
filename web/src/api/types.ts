@@ -346,6 +346,47 @@ export interface AskContextReady {
 }
 export type AskContext = AskContextReady | (Omit<AskResponse, "answer" | "generator"> & { refused: true; answer: string | null; generator: "llm" | "extractive" | null });
 
+// ---- Registered apps (other dashboards that use the Atlas assistant) ----
+
+export interface RegisteredApp {
+  id: string;
+  name: string;
+  origins: string[];
+  daily_questions: number;
+  max_documents: number;
+  max_bytes: number;
+  enabled: boolean;
+  created_at: string;
+  /** A short fingerprint of the public key. The private key is never stored by Atlas. */
+  key_fingerprint: string;
+  documents: number;
+  questions_today: number;
+}
+export interface AppCreateInput {
+  name: string;
+  id?: string;
+  origins: string[];
+  daily_questions?: number;
+  max_documents?: number;
+}
+export interface AppSnippet {
+  widget_html: string;
+  env_names: string[];
+}
+export interface AppCreated {
+  app: RegisteredApp;
+  /** Shown once. Hold it in component state only. */
+  private_key_pem: string;
+  snippet: AppSnippet;
+}
+export interface AppUpdateInput {
+  enabled?: boolean;
+  origins?: string[];
+  daily_questions?: number;
+  max_documents?: number;
+  name?: string;
+}
+
 export interface AiApi {
   /** Retrieval for the laptop model: a refusal shaped like AskResponse, or the prompt and passages to verify against. */
   askContext(question: string, o?: { documentId?: string; signal?: AbortSignal }): Promise<AskContext>;
@@ -361,6 +402,14 @@ export interface AiApi {
   deleteDocument(id: string, o?: CallOptions): Promise<void>;
   /** Admin only. days: 1 to 30. */
   adminStats(days: number, o?: CallOptions): Promise<AiStats>;
+  /** Admin only: apps registered to use Atlas. */
+  listApps(o?: CallOptions): Promise<RegisteredApp[]>;
+  createApp(input: AppCreateInput, o?: CallOptions): Promise<AppCreated>;
+  /** The new private key comes back once. */
+  rotateAppKey(id: string, o?: CallOptions): Promise<{ private_key_pem: string }>;
+  updateApp(id: string, patch: AppUpdateInput, o?: CallOptions): Promise<RegisteredApp>;
+  /** Also deletes the app's documents. */
+  deleteApp(id: string, o?: CallOptions): Promise<void>;
 }
 
 // ---- Atlas Fixer: a local agent on the person's laptop (not the Atlas servers, not the Atlas login) ----

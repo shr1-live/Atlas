@@ -53,6 +53,11 @@ class InMemoryDailyCounter:
             self._used[k] = self._used.get(k, 0) + 1
             return True
 
+    def used(self, key: str) -> int:
+        """Units taken today for key (read only; the admin list shows it)."""
+        with self._lock:
+            return self._used.get((self._today(), key), 0)
+
 
 class FailureLimiter:
     """Counts failed attempts per key (for example a client IP). `blocked` is checked BEFORE the

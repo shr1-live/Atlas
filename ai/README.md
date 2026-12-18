@@ -37,6 +37,7 @@ To run the tests also install `ai/requirements-test.txt` (pytest and `pgserver`,
 | `ATLAS_AGENT_TIME_LIMIT_S` | `30` | Agent wall-clock limit in seconds. Whole number from 1 to 300. Same function. A bad value uses 30 and logs one warning. |
 | `ATLAS_STORE` | `memory` | `memory` (fake, default) or `pg` (Postgres and pgvector). |
 | `ATLAS_DB_URL` | (host settings only) | Connection string of the LIMITED login role `atlas_ai_svc`, never the owner. Only with `ATLAS_STORE=pg`. |
+| `ATLAS_PUBLIC_URL` | empty | This service's public https address (http only on localhost), put into the `<atlas-assist>` snippet that the admin gets when an app is registered. Empty: the address of the request is used. |
 | `ATLAS_ORG_ID` | `single-org` | The one organisation this service serves. Core's `GET /me` has no organisation id yet, so the service is single-organisation: every caller and document gets this value, and the store checks it in the access clause (a second organisation needs the scope to carry its own id). |
 | `ATLAS_APPLY_SCHEMA` | unset | `1` runs `001_ai_schema.sql` at start. Local scratch databases only; it needs the owner role. |
 | `ATLAS_SEED` | unset | `1` seeds an empty real database once. |
@@ -51,6 +52,7 @@ The service runs no DDL. Before the first start with `ATLAS_STORE=pg`, the datab
 2. Run `ai/atlas_ai/service/sql/002_ai_service_role.sql`. It creates the LOGIN role `atlas_ai_svc` (member of `atlas_ai`, no superuser, no BYPASSRLS), gives it rights on schema `ai` only, takes every right on schema `core` away, and adds the row level security policies.
 3. Type the password outside the repository: `alter role atlas_ai_svc password '...';`.
 4. Put the connection string of `atlas_ai_svc` into `ATLAS_DB_URL` in the host settings. It must NOT be the owner role: the owner can read `core.invites` and the token hashes.
+5. Run `ai/atlas_ai/service/sql/003_assist_tenants.sql` once more (idempotent) to let other apps use Atlas as their assistant: it creates `ai.tenants` and the column `ai.documents.external_id` (see `docs/ASSIST-PLATFORM.md`). Until it is run, uploads work as before and the app routes answer 503 `assist_not_ready`.
 
 If the schema is missing the service stops with a message that names step 1. Test: `test_the_limited_service_role_has_no_right_on_core_tables`.
 

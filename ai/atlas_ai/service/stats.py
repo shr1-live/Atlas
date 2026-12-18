@@ -20,7 +20,7 @@ log = logging.getLogger("atlas_ai.stats")
 RETENTION_DAYS = 30
 KINDS = ("ask", "upload", "feedback")
 ROUTE_KIND = {("POST", "/v1/ask"): "ask", ("POST", "/v1/documents"): "upload",
-              ("POST", "/v1/feedback"): "feedback"}
+              ("POST", "/v1/feedback"): "feedback", ("POST", "/v1/assist/ask"): "ask"}
 _PRUNE_EVERY_S = 3600.0
 _MAX_MEMORY_ROWS = 50_000
 
