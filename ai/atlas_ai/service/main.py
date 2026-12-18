@@ -31,6 +31,7 @@ from ..llm import ClaudeModel, GeminiModel, Model, OllamaModel
 from .limits import DailyCounter, InMemoryDailyCounter
 from .stats import MemoryStatsLog, PgStatsLog
 from .store import InMemoryStore, KnowledgeStore
+from .tenants import CachedTenants, InMemoryTenantStore
 
 
 def build_access(s: Settings, dev_users_path: str | None) -> UserAccess:
@@ -106,6 +107,14 @@ def build_stats_log(s: Settings, store):
     return MemoryStatsLog()
 
 
+def build_tenants(s: Settings, store) -> CachedTenants:
+    """The registry of apps that use Atlas: ai.tenants in Postgres (sql/003), else the in-memory fake (resets on restart)."""
+    if s.store_backend == "pg":
+        from .tenants import PgTenantStore
+        return CachedTenants(PgTenantStore(store.pool))
+    return CachedTenants(InMemoryTenantStore())
+
+
 def create_app_from_env():
     monitoring.init_from_env()   # error tracking only when SENTRY_DSN is set; nothing happens without it
     s = Settings.from_env()
@@ -118,7 +127,7 @@ def create_app_from_env():
         load_seed(store, org_id=s.org_id)
     models, default_provider = build_models()
     svc = Services(settings=s, auth=Authenticator(JwksKeyFetcher(s.jwks_url), access,
-                                                  s.jwt_issuer, s.jwt_audience), store=store, daily=daily, stats_log=build_stats_log(s, store),
+                                                  s.jwt_issuer, s.jwt_audience), store=store, daily=daily, stats_log=build_stats_log(s, store), tenants=build_tenants(s, store),
                    model=models.get(default_provider) if default_provider else None,  # None: extractive
                    providers=models, default_provider=default_provider,
                    ready_check=(lambda: {"db": "ok" if store.ping() else "down"})

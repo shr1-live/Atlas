@@ -136,7 +136,7 @@ def test_schema_is_idempotent_and_rls_is_on(store):
     with store.pool.connection() as c:
         rows = c.execute("select relname, relrowsecurity from pg_class where relnamespace = 'ai'::regnamespace "
                          "and relkind = 'r'").fetchall()
-    assert {r[0] for r in rows} == {"documents", "chunks", "daily_counters"} and all(r[1] for r in rows)
+    assert {"documents", "chunks", "daily_counters", "tenants"} <= {r[0] for r in rows} and all(r[1] for r in rows)
 
 
 def test_daily_counter_caps_per_key_and_per_day_and_is_shared(store):

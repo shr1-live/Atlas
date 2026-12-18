@@ -21,6 +21,19 @@ def _number(name: str, raw, kind, low, high):
     return value
 
 
+def _public_url(raw: str) -> str:
+    """The public address for snippets: https, or http on localhost. Anything else stops start-up (it would end up in a page)."""
+    raw = raw.strip().rstrip("/")
+    if not raw:
+        return ""
+    from urllib.parse import urlsplit
+    u = urlsplit(raw)
+    local = (u.hostname or "") in ("localhost", "127.0.0.1")
+    if not u.hostname or u.path or u.query or u.fragment or u.username or not (u.scheme == "https" or (u.scheme == "http" and local)):
+        raise RuntimeError("ATLAS_PUBLIC_URL must be an https address (or http on localhost) without a path.")
+    return raw
+
+
 @dataclass(frozen=True)
 class Settings:
     jwt_issuer: str = "https://example.supabase.co/auth/v1"
@@ -56,6 +69,7 @@ class Settings:
     store_backend: str = "memory"    # ATLAS_STORE: "memory" (fake, default) or "pg" (Postgres + pgvector, B-142)
     db_url: str = field(default="", repr=False)   # ATLAS_DB_URL, from env only; never printed
     org_id: str = "single-org"       # ATLAS_ORG_ID: the one organisation this service serves (Core's /me has no org id yet)
+    public_url: str = ""             # ATLAS_PUBLIC_URL: this service's public address, used in the snippet for a new app (https, or http on localhost)
 
     @staticmethod
     def from_env() -> "Settings":
@@ -91,6 +105,7 @@ class Settings:
             store_backend=backend,
             db_url=db_url,
             org_id=e.get("ATLAS_ORG_ID", "").strip() or d.org_id,
+            public_url=_public_url(e.get("ATLAS_PUBLIC_URL", "")),
             core_url=core_url,
             access_source=source,
             jwt_issuer=issuer,

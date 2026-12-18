@@ -1,0 +1,7 @@
+{
+  "name": "atlas-assist-widget",
+  "private": true,
+  "type": "module",
+  "description": "The <atlas-assist> custom element. No build, no dependencies. Test: node --test test/*.test.mjs",
+  "scripts": { "test": "node --test test/*.test.mjs" }
+}
