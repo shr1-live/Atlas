@@ -1,0 +1,37 @@
+/* Apps page. Tokens only (styles.css). */
+.apps-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-3); }
+.apps-head h1 { margin: 0; }
+.app-narrow { max-width: 320px; }
+.app-result { border-color: var(--accent); }
+.app-key, .app-code { font-family: var(--font-mono); font-size: var(--fs-sm); line-height: 1.5; width: 100%; box-sizing: border-box; overflow-wrap: anywhere; word-break: break-all; }
+.app-code { margin: 0; padding: var(--s-3) var(--s-4); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-sm); white-space: pre-wrap; max-width: 100%; }
+.app-env { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-2); }
+.app-env li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); min-width: 0; }
+.app-env code { overflow-wrap: anywhere; }
+.app-advanced > summary { cursor: pointer; font-weight: var(--fw-control); margin-bottom: var(--s-3); min-height: 24px; }
+.app-confirm-body { padding: var(--s-4) var(--s-5) var(--s-5); overflow-y: auto; }
+.modal-small { width: min(460px, 100%); }
+.apps-table-wrap { max-width: 100%; }
+.apps-table { width: 100%; border-collapse: collapse; }
+.apps-table th, .apps-table td { text-align: left; vertical-align: top; padding: var(--s-3) var(--s-2); border-bottom: 1px solid var(--border); font-weight: var(--fw-control); overflow-wrap: anywhere; }
+.apps-table thead th { color: var(--text-2); font-size: var(--fs-sm); white-space: nowrap; }
+.apps-table td.num, .apps-table td[data-label="Key"], .apps-table td[data-label="Status"] { white-space: nowrap; }
+.apps-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.apps-name { display: block; font-weight: var(--fw-title); }
+.apps-id { display: block; color: var(--text-2); font-size: var(--fs-caption); }
+.apps-origins { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-1); }
+.apps-actions { margin-top: 0; }
+@media (max-width: 1279px) {
+  .apps-table, .apps-table tbody, .apps-table tr, .apps-table th, .apps-table td { display: block; }
+  .apps-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .apps-table tbody { display: grid; gap: var(--s-3); grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); }
+  .apps-table tr { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: var(--s-4); }
+  .apps-table th, .apps-table td { border: 0; padding: var(--s-1) 0; text-align: left; }
+  .apps-table td[data-label]::before { content: attr(data-label); display: block; font-size: var(--fs-caption); color: var(--text-2); }
+  .apps-table .num { text-align: left; }
+  .apps-table td[data-label="Actions"] { padding-top: var(--s-3); }
+}
+@media (min-width: 1280px) {
+  .apps-table th[scope="row"] { min-width: 7.5rem; }
+  .apps-table td[data-label="Allowed websites"] { min-width: 13rem; overflow-wrap: break-word; }
+}
