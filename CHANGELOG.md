@@ -4,6 +4,9 @@ Versions follow `vMAJOR.MINOR.PATCH`. Below `v1.0.0` means working but not finis
 Each version is a git tag on `main`: https://github.com/shr1-live/Atlas/tags
 
 ## Unreleased
+- Docs: CLAUDE.md rules 12 to 16 (use your tools, analyse first, test with real inputs, durable integrations, watch long-running work) and the branch flow (feature, develop01, main).
+
+## v0.10.0 (2026-12-18)
 - New: Atlas serves many apps. An admin registers an app (name, web origins, quotas) and gets a one-time private key and a ready snippet; the app signs short RS256 tokens with the user's labels; Atlas filters documents by those labels inside the database query and keeps each app's documents apart (`docs/ASSIST-PLATFORM.md`). New routes `/v1/admin/apps*`, `/v1/assist/ask`, `PUT` and `DELETE /v1/assist/documents/{external_id}`, `/v1/assist/health`; CORS per app origin; per-app quotas (questions per day, documents, bytes). The service's own admin routes no longer list or change an app's documents.
 - New: the `<atlas-assist>` widget (`widget/`, no build), served at `GET /widget/atlas-assist.js`.
 - Database: new `ai/atlas_ai/service/sql/003_assist_tenants.sql` (`ai.tenants`, `ai.documents.external_id`). NOT run on the live database yet; uploads keep working without it and the app routes answer 503 until it is run. New env `ATLAS_PUBLIC_URL`.
