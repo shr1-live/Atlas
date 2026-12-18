@@ -832,8 +832,8 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
           app: { ...app, origins: [...app.origins] },
           private_key_pem: demoKey(),
           snippet: {
-            widget_html: `<script src="https://atlas.example.com/widget.js" data-app="${id}" async></script>`,
-            env_names: ["ATLAS_APP_ID", "ATLAS_APP_PRIVATE_KEY", "ATLAS_URL"],
+            widget_html: `<script type="module" src="https://atlas.example.com/widget/atlas-assist.js"></script>\n<atlas-assist api-url="https://atlas.example.com" token-url="/atlas/token" title="Ask ${name.replace(/[^A-Za-z0-9 ]/g, "")}"></atlas-assist>`,
+            env_names: ["ATLAS_ASSIST_APP_ID", "ATLAS_ASSIST_PRIVATE_KEY", "ATLAS_ASSIST_URL"],
           },
         };
       },
