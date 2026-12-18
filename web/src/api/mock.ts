@@ -4,6 +4,7 @@ import { createMockLocalAgent } from "./mockLocal";
 import { DOCUMENT_EXTENSIONS, MAX_DOCUMENT_BYTES, MAX_PDF_BYTES } from "./types";
 import type {
   AiStats,
+  RegisteredApp,
   AskContext,
   AccessRequestItem,
   AskStreamOptions,
@@ -416,6 +417,43 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
     request_id: `req-${5 - i}`,
   }));
 
+  const apps: RegisteredApp[] = [
+    {
+      id: "hr-portal",
+      name: "HR portal",
+      origins: ["https://hr.example.com"],
+      daily_questions: 200,
+      max_documents: 50,
+      max_bytes: 50 * 1024 * 1024,
+      enabled: true,
+      created_at: "2026-12-01T09:00:00Z",
+      key_fingerprint: "a1b2c3d4e5f6",
+      documents: 4,
+      questions_today: 37,
+    },
+    {
+      id: "ops-wiki",
+      name: "Ops wiki",
+      origins: ["https://wiki.example.com", "http://localhost:5173"],
+      daily_questions: 100,
+      max_documents: 50,
+      max_bytes: 50 * 1024 * 1024,
+      enabled: false,
+      created_at: "2026-12-05T09:00:00Z",
+      key_fingerprint: "0f9e8d7c6b5a",
+      documents: 12,
+      questions_today: 0,
+    },
+  ];
+  const appSlug = (s: string) =>
+    s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+  const fakeFingerprint = (seed: string) => {
+    let h = 0;
+    for (const c of seed) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+    return h.toString(16).padStart(8, "0") + "c0de";
+  };
+  const demoKey = () =>
+    "-----BEGIN PRIVATE KEY-----\nDEMO ONLY - NOT A REAL KEY\nThis is fake demo text. Real keys come from the real server.\n-----END PRIVATE KEY-----\n";
   const requireAdmin = () => {
     if (me().role !== "admin")
       throw new ApiError({ status: 403, code: "forbidden", message: "Only an admin can do this." });
@@ -760,6 +798,68 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
       },
       uploadDocument,
       deleteDocument,
+      listApps: async (o) => {
+        await wait(delayMs / 2, o?.signal);
+        requireAdmin();
+        return apps.map((a) => ({ ...a, origins: [...a.origins] }));
+      },
+      createApp: async (input, o) => {
+        await wait(delayMs, o?.signal);
+        requireAdmin();
+        const name = input.name.trim();
+        const id = (input.id ?? appSlug(name)).trim();
+        if (!name || !/^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/.test(id))
+          throw new ApiError({ status: 400, code: "validation_error", message: "Give the app a name and a short id of letters, numbers and dashes." });
+        if (!input.origins?.length || input.origins.some((u) => !/^https:\/\/[^/\s]+$|^http:\/\/localhost(:\d+)?$/.test(u)))
+          throw new ApiError({ status: 400, code: "validation_error", message: "Each website must start with https:// and have no path." });
+        if (apps.some((a) => a.id === id))
+          throw new ApiError({ status: 409, code: "app_exists", message: "An app with this id already exists. Choose another id." });
+        const app: RegisteredApp = {
+          id,
+          name,
+          origins: [...input.origins],
+          daily_questions: input.daily_questions ?? 200,
+          max_documents: input.max_documents ?? 50,
+          max_bytes: 50 * 1024 * 1024,
+          enabled: true,
+          created_at: new Date().toISOString(),
+          key_fingerprint: fakeFingerprint(id),
+          documents: 0,
+          questions_today: 0,
+        };
+        apps.push(app);
+        return {
+          app: { ...app, origins: [...app.origins] },
+          private_key_pem: demoKey(),
+          snippet: {
+            widget_html: `<script src="https://atlas.example.com/widget.js" data-app="${id}" async></script>`,
+            env_names: ["ATLAS_APP_ID", "ATLAS_APP_PRIVATE_KEY", "ATLAS_URL"],
+          },
+        };
+      },
+      rotateAppKey: async (id, o) => {
+        await wait(delayMs, o?.signal);
+        requireAdmin();
+        const a = apps.find((x) => x.id === id);
+        if (!a) throw new ApiError({ status: 404, code: "not_found", message: "App not found." });
+        a.key_fingerprint = fakeFingerprint(id + Date.now());
+        return { private_key_pem: demoKey() };
+      },
+      updateApp: async (id, patch, o) => {
+        await wait(delayMs / 2, o?.signal);
+        requireAdmin();
+        const a = apps.find((x) => x.id === id);
+        if (!a) throw new ApiError({ status: 404, code: "not_found", message: "App not found." });
+        Object.assign(a, patch);
+        return { ...a, origins: [...a.origins] };
+      },
+      deleteApp: async (id, o) => {
+        await wait(delayMs / 2, o?.signal);
+        requireAdmin();
+        const i = apps.findIndex((x) => x.id === id);
+        if (i < 0) throw new ApiError({ status: 404, code: "not_found", message: "App not found." });
+        apps.splice(i, 1);
+      },
       adminStats: async (days, o) => {
         await wait(delayMs / 2, o?.signal);
         if (me().role !== "admin") {

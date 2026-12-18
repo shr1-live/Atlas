@@ -216,3 +216,11 @@ export const IconTerminal = ({ size = 16 }: P) => (
     <path d="m4 17 6-5-6-5M12 19h8" />
   </svg>
 );
+export const IconApps = ({ size = 20 }: P) => (
+  <svg {...base(size)}>
+    <rect x="3" y="3" width="7" height="7" rx="1.5" />
+    <rect x="14" y="3" width="7" height="7" rx="1.5" />
+    <rect x="3" y="14" width="7" height="7" rx="1.5" />
+    <path d="M17.5 14v7M14 17.5h7" />
+  </svg>
+);

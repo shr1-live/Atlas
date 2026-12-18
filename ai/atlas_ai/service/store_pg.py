@@ -39,6 +39,7 @@ log = logging.getLogger("atlas.store")
 
 SQL_FILE = Path(__file__).with_name("sql") / "001_ai_schema.sql"
 ROLE_SQL_FILE = Path(__file__).with_name("sql") / "002_ai_service_role.sql"
+TENANTS_SQL_FILE = Path(__file__).with_name("sql") / "003_assist_tenants.sql"   # P5: app registry + documents.external_id
 # Unicode letters and digits (not only a-z): a word like "zuerich" or "cafe" with accents must reach the keyword query.
 _WORD = re.compile(r"[^\W_]+(?:,[0-9]{3})*")
 _RRF_K = 60
@@ -67,6 +68,7 @@ def apply_schema(url: str) -> None:
     with psycopg.connect(url, autocommit=True) as c:
         c.execute("create extension if not exists vector")  # the type must exist before register_vector
         c.execute(SQL_FILE.read_text(encoding="utf-8"))
+        c.execute(TENANTS_SQL_FILE.read_text(encoding="utf-8"))
 
 
 def schema_ready(url: str) -> bool:
@@ -113,7 +115,13 @@ class PgStore:
         self._ef = int(ef_search)
         self.pool = make_pool(url)
         self._warned_model = False
+        self.has_external = self._column_exists("external_id")   # 003 not run yet: uploads keep working, apps do not
         self.pgvector_version, self.scan_mode = self._detect_scan_mode()
+
+    def _column_exists(self, column: str) -> bool:
+        with self.pool.connection() as c:
+            return c.execute("select exists (select 1 from information_schema.columns where table_schema = 'ai' "
+                             "and table_name = 'documents' and column_name = %s)", (column,)).fetchone()[0]
 
     def _detect_scan_mode(self) -> tuple[str, str]:
         with self.pool.connection() as c:
@@ -150,18 +158,33 @@ class PgStore:
             texts = doc.passages[lo:lo + batch]
             for j, (t, v) in enumerate(zip(texts, self.emb.embed_documents(texts)), start=lo):
                 rows.append((doc.id, j + 1, t, self.model, np.array(v, dtype=np.float32), doc.page_of(j)))
+        if doc.external_id is not None and not self.has_external:
+            raise RuntimeError("ai.documents.external_id is missing: run sql/003_assist_tenants.sql.")
         with self.pool.connection() as c, c.transaction():
-            c.execute(
-                """insert into ai.documents (id, org_id, title, department, visibility, status, flag_reasons,
-                       sha256, filename, mime, uploaded_by, created_at)
-                   values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
-                   on conflict (id) do update set org_id = excluded.org_id, title = excluded.title,
-                       department = excluded.department,
-                       visibility = excluded.visibility, status = excluded.status,
-                       flag_reasons = excluded.flag_reasons, sha256 = excluded.sha256,
-                       filename = excluded.filename, mime = excluded.mime""",
-                (doc.id, doc.org_id, doc.title, doc.department, doc.visibility, doc.status, list(doc.flag_reasons),
-                 doc.sha256, doc.filename, doc.mime, doc.uploaded_by, created))
+            if self.has_external:
+                c.execute(
+                    """insert into ai.documents (id, org_id, title, department, visibility, status, flag_reasons,
+                           sha256, filename, mime, uploaded_by, created_at, external_id)
+                       values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                       on conflict (id) do update set org_id = excluded.org_id, title = excluded.title,
+                           department = excluded.department,
+                           visibility = excluded.visibility, status = excluded.status,
+                           flag_reasons = excluded.flag_reasons, sha256 = excluded.sha256,
+                           filename = excluded.filename, mime = excluded.mime, external_id = excluded.external_id""",
+                    (doc.id, doc.org_id, doc.title, doc.department, doc.visibility, doc.status, list(doc.flag_reasons),
+                     doc.sha256, doc.filename, doc.mime, doc.uploaded_by, created, doc.external_id))
+            else:
+                c.execute(
+                    """insert into ai.documents (id, org_id, title, department, visibility, status, flag_reasons,
+                           sha256, filename, mime, uploaded_by, created_at)
+                       values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                       on conflict (id) do update set org_id = excluded.org_id, title = excluded.title,
+                           department = excluded.department,
+                           visibility = excluded.visibility, status = excluded.status,
+                           flag_reasons = excluded.flag_reasons, sha256 = excluded.sha256,
+                           filename = excluded.filename, mime = excluded.mime""",
+                    (doc.id, doc.org_id, doc.title, doc.department, doc.visibility, doc.status, list(doc.flag_reasons),
+                     doc.sha256, doc.filename, doc.mime, doc.uploaded_by, created))
             c.execute("delete from ai.chunks where document_id = %s", (doc.id,))   # re-add replaces
             for lo in range(0, len(rows), batch):
                 with c.cursor() as cur:
@@ -180,8 +203,10 @@ class PgStore:
             raise KeyError(doc_id)   # same as InMemoryStore
 
     # ---- reads ----
-    _COLS = ("id, title, department, visibility, status, flag_reasons, sha256, filename, mime, "
-             "uploaded_by, created_at, org_id")
+    @property
+    def _COLS(self) -> str:
+        return ("id, title, department, visibility, status, flag_reasons, sha256, filename, mime, "
+                "uploaded_by, created_at, org_id" + (", external_id" if self.has_external else ", null"))
 
     def _records(self, c, where: str, params: tuple) -> list[DocRecord]:
         rows = c.execute(f"select {self._COLS} from ai.documents where {where} order by created_at, title",
@@ -191,7 +216,7 @@ class PgStore:
             parts = c.execute("select content, page from ai.chunks where document_id = %s order by part",
                               (r[0],)).fetchall()
             out.append(DocRecord(str(r[0]), r[1], r[2], r[3], r[4], list(r[5]), r[6], r[7], r[8], r[9],
-                                 [p[0] for p in parts], r[10].isoformat(), r[11], [p[1] for p in parts]))
+                                 [p[0] for p in parts], r[10].isoformat(), r[11], [p[1] for p in parts], r[12]))
         return out
 
     def get(self, doc_id: str) -> DocRecord | None:
@@ -199,19 +224,35 @@ class PgStore:
             recs = self._records(c, "id = %s", (doc_id,))
         return recs[0] if recs else None
 
-    def count_docs(self) -> tuple[int, int]:
+    def count_docs(self, org_id: str | None = None) -> tuple[int, int]:
         with self.pool.connection() as c:
-            row = c.execute("select count(*), count(*) filter (where status = 'flagged') from ai.documents").fetchone()
+            row = c.execute("select count(*), count(*) filter (where status = 'flagged') from ai.documents "
+                            "where (%s::text is null or org_id = %s)", (org_id, org_id)).fetchone()
         return int(row[0]), int(row[1])
 
-    def list_all(self) -> list[DocRecord]:
+    def list_all(self, org_id: str | None = None) -> list[DocRecord]:
         with self.pool.connection() as c:
-            return self._records(c, "true", ())
+            return self._records(c, "(%s::text is null or org_id = %s)", (org_id, org_id))
 
-    def find_sha(self, sha256: str) -> DocRecord | None:
+    def find_sha(self, sha256: str, org_id: str | None = None) -> DocRecord | None:
         with self.pool.connection() as c:
-            recs = self._records(c, "sha256 = %s", (sha256,))
+            recs = self._records(c, "sha256 = %s and (%s::text is null or org_id = %s)", (sha256, org_id, org_id))
         return recs[0] if recs else None
+
+    def find_external(self, org_id: str, external_id: str) -> DocRecord | None:
+        if not self.has_external:
+            return None
+        with self.pool.connection() as c:
+            recs = self._records(c, "org_id = %s and external_id = %s", (org_id, external_id))
+        return recs[0] if recs else None
+
+    def org_counts(self) -> dict[str, int]:
+        with self.pool.connection() as c:
+            return {r[0]: int(r[1]) for r in c.execute("select org_id, count(*) from ai.documents group by org_id").fetchall()}
+
+    def delete_org(self, org_id: str) -> int:
+        with self.pool.connection() as c:
+            return c.execute("delete from ai.documents where org_id = %s", (org_id,)).rowcount
 
     def readable_titles(self, scope: AccessScope) -> list[tuple[str, str]]:
         """(id, title) the scope may read: the access rule in the WHERE clause, no chunks loaded."""
@@ -309,6 +350,12 @@ class PgDailyCounter:
                    where ai.daily_counters.used < %s
                    returning used""", (self._today(), key, cap)).fetchone()
         return row is not None
+
+    def used(self, key: str) -> int:
+        with self.pool.connection() as c:
+            row = c.execute("select used from ai.daily_counters where day = %s and key = %s",
+                            (self._today(), key)).fetchone()
+        return int(row[0]) if row else 0
 
     def prune(self, keep_days: int = 7) -> int:
         """Delete counter rows older than `keep_days` days (UTC). Returns how many rows were removed."""

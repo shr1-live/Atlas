@@ -37,6 +37,9 @@ class Caller:
     user_id: str
     role: str
     departments: tuple[str, ...]
+    # Set only for an app caller (Atlas serves many apps): the tenant id, which is the org_id of its documents.
+    # None means the service's own organisation (Settings.org_id). Never read from a request body.
+    org_id: str | None = None
 
     @property
     def is_admin(self) -> bool:

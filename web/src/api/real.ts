@@ -136,6 +136,11 @@ export function createRealApi(
     },
     deleteDocument: (id, o) => ai("DELETE", `/v1/documents/${encodeURIComponent(id)}`, o),
     adminStats: (days, o) => ai("GET", `/v1/admin/stats?days=${encodeURIComponent(String(days))}`, o),
+    listApps: (o) => ai("GET", "/v1/admin/apps", o),
+    createApp: (body, o) => ai("POST", "/v1/admin/apps", { body, ...o }),
+    rotateAppKey: (id, o) => ai("POST", `/v1/admin/apps/${encodeURIComponent(id)}/rotate-key`, o),
+    updateApp: (id, body, o) => ai("PATCH", `/v1/admin/apps/${encodeURIComponent(id)}`, { body, ...o }),
+    deleteApp: (id, o) => ai("DELETE", `/v1/admin/apps/${encodeURIComponent(id)}`, o),
   };
 
   const ping = async (base: string, path: string) => {

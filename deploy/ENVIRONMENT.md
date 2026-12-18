@@ -38,6 +38,7 @@ Every value below is a placeholder. Real secrets are typed by the owner into the
 | `ATLAS_ENV` | `production` | no | render.yaml. `production` makes a missing `ATLAS_WEB_ORIGIN` a start-up error. |
 | `ATLAS_STORE` | `pg` | no | render.yaml. `memory` (default) is a fake store: do not use it hosted. |
 | `ATLAS_DB_URL` | `postgresql://atlas_ai_svc.<project-ref>:<password>@<pooler-host>:5432/postgres?sslmode=require` | **yes** | Render. Use the limited `atlas_ai_svc` login (created by `ai/atlas_ai/service/sql/002_ai_service_role.sql`), never the owner login. |
+| `ATLAS_PUBLIC_URL` | `https://<your-ai>.onrender.com` | no | Render. The AI service's own public address, shown in the widget snippet for a newly registered app. https only (http on localhost). Empty: the request address is used. |
 | `ATLAS_WEB_ORIGIN` | `https://<your-web>.vercel.app` | no | Render. Must not be empty or `*` in production. |
 | `ATLAS_CORE_URL` | `https://<your-api>.onrender.com/api/v1` | no | Render. https only (http is allowed on localhost). Setting it makes `ATLAS_ACCESS_SOURCE` default to `core`. |
 | `ATLAS_ACCESS_SOURCE` | `core` | no | render.yaml. `dev` reads a local test-user file: never hosted. |

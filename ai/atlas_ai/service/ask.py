@@ -291,7 +291,7 @@ class AskPipeline:
         `_events` (answers) and `context()` (laptop answers) both use it. No model is called here."""
         t0 = time.perf_counter() if t0 is None else t0
         # The filter comes from the caller's DB-view fields only (never from the request).
-        scope = AccessScope(caller.departments, self._s.org_id)
+        scope = AccessScope(caller.departments, caller.org_id or self._s.org_id)   # an app caller carries its tenant id
         if document is not None and not visible_to(document, scope):
             return _Plan(early=AskOutcome(answer=None, refused=True, reason="no_evidence", generator=None,
                                           fallback_reason=None))

@@ -27,6 +27,7 @@ from starlette.middleware.cors import CORSMiddleware
 
 from ..llm import Model
 from .ask import AskOutcome, AskPipeline, _provider_of
+from . import assist
 from .auth import Authenticator, Caller
 from .chunking import chunk_pages
 from .config import Settings
@@ -37,6 +38,7 @@ from .limits import (DailyCounter, FailureLimiter, InMemoryDailyCounter, InMemor
                      RateLimiter)
 from .logs import AuditLog, FeedbackStore, RequestLog
 from .stats import MemoryStatsLog, StatsLog, kind_of
+from .tenants import CachedTenants, InMemoryTenantStore
 from . import monitoring
 from .store import AccessScope, DocRecord, KnowledgeStore, new_record, visible_to
 
@@ -70,6 +72,8 @@ class Services:
     feedback: FeedbackStore = field(default_factory=FeedbackStore)
     ready_check: Callable[[], dict] = lambda: {"db": "fake"}
     auth_failures: FailureLimiter | None = None  # built from settings when not given
+    # The apps that use Atlas as their assistant (P5). The fake in memory by default; Postgres (ai.tenants) in production.
+    tenants: CachedTenants = field(default_factory=lambda: CachedTenants(InMemoryTenantStore()))
 
 
 class _BodyTooLarge(Exception):
@@ -103,7 +107,11 @@ class _Middleware:
         state["log"] = {"client_request_id": client_rid}
         s = self.svc.settings
         upload = scope["method"] == "POST" and scope["path"] == "/v1/documents"
-        limit = s.max_body_bytes if upload else s.max_json_body_bytes
+        # An app uploads a document as JSON text: it may be as large as a file (the tenant's own cap is checked in the route).
+        app_doc = scope["method"] == "PUT" and scope["path"].startswith("/v1/assist/documents/")
+        # the large limit only for a request that carries a bearer header of sane size (the body is read before the token is checked)
+        authed = headers.get("authorization", "").lower().startswith("bearer ") and len(headers.get("authorization", "")) <= 4200
+        limit = s.max_body_bytes if upload else (s.max_file_bytes + 65_536 if app_doc and authed else s.max_json_body_bytes)
         info = {"status": 0, "started": False}
 
         async def send_wrapped(msg):
@@ -113,6 +121,11 @@ class _Middleware:
                       if k.lower() not in {h.encode() for h in SECURITY_HEADERS}
                       and k.lower() not in (b"x-request-id", b"x-client-request-id")]
                 hs += [(k.encode(), v.encode()) for k, v in SECURITY_HEADERS.items()]
+                if scope["path"] == "/widget/atlas-assist.js":
+                    # a public static script: a short cache is fine, and any page may load it
+                    hs = [(k, v) for k, v in hs if k != b"cache-control"] + [
+                        (b"cache-control", b"public, max-age=300"), (b"cross-origin-resource-policy", b"cross-origin"),
+                        (b"access-control-allow-origin", b"*")]   # a module script is fetched in CORS mode; no credentials are sent
                 if any(k.lower() == b"content-type" and v.startswith(b"text/event-stream")
                        for k, v in msg.get("headers", [])):
                     # An answer stream: still never stored, and proxies must not hold it back.
@@ -582,7 +595,7 @@ def create_app(svc: Services) -> FastAPI:
     def list_documents(c: Caller = Depends(caller_of)):
         limited(c, "documents", s.documents_per_minute)
         scope = AccessScope(c.departments, s.org_id)
-        docs = svc.store.list_all()
+        docs = svc.store.list_all(s.org_id)          # an app's documents (another org_id) are never listed here
         if not c.is_admin:
             docs = [d for d in docs if visible_to(d, scope)]
         return [_public(d, c.is_admin, c.user_id) for d in docs]
@@ -625,13 +638,13 @@ def create_app(svc: Services) -> FastAPI:
             limited(c, "uploads", NON_ADMIN_UPLOADS_PER_MINUTE)
         sha = hashlib.sha256(data).hexdigest()
         if c.is_admin:
-            if await run_in_threadpool(svc.store.find_sha, sha) is not None:   # a database call: keep it off the event loop
+            if await run_in_threadpool(svc.store.find_sha, sha, s.org_id) is not None:   # a database call: keep it off the event loop
                 raise ApiError(409, "duplicate_document", "This file is already uploaded.")
         else:
             scope = AccessScope(c.departments, s.org_id)
 
             def check_own():
-                docs = svc.store.list_all()
+                docs = svc.store.list_all(s.org_id)
                 # Only ready uploads count: a flagged one is hidden from its uploader and cannot be removed by them.
                 owned = sum(1 for d in docs if d.uploaded_by == c.user_id and d.status == "ready")
                 # A duplicate is reported only when the copy is one this person can see or uploaded,
@@ -744,7 +757,7 @@ def create_app(svc: Services) -> FastAPI:
     def open_document(doc_id: str, c: Caller = Depends(caller_of)):
         limited(c, "documents", s.documents_per_minute)
         d = svc.store.get(_doc_id(doc_id))
-        if d is None or (not c.is_admin and not visible_to(d, AccessScope(c.departments, s.org_id))):
+        if d is None or d.org_id != s.org_id or (not c.is_admin and not visible_to(d, AccessScope(c.departments, s.org_id))):
             raise ApiError(404, "not_found", "Document not found.")
         out = _public(d, c.is_admin, c.user_id)
         out["passages"] = [{"n": i, "text": t} for i, t in enumerate(d.passages, start=1)]
@@ -754,9 +767,11 @@ def create_app(svc: Services) -> FastAPI:
     def delete_document(doc_id: str, request: Request, c: Caller = Depends(caller_of)):
         limited(c, "documents", s.documents_per_minute)
         did = _doc_id(doc_id)
+        d = svc.store.get(did)
+        if d is not None and d.org_id != s.org_id:    # an app's document: only its own app can remove it
+            raise ApiError(404, "not_found", "Document not found.")
         if not c.is_admin:
             # A non-admin may remove only what they uploaded; anything else looks like it does not exist.
-            d = svc.store.get(did)
             # a flagged upload stays until an admin has looked at it
             if d is None or d.uploaded_by != c.user_id or d.status != "ready":
                 raise ApiError(404, "not_found", "Document not found.")
@@ -772,7 +787,7 @@ def create_app(svc: Services) -> FastAPI:
         limited(c, "documents", s.documents_per_minute)
         did = _doc_id(doc_id)
         d = svc.store.get(did)
-        if d is None:
+        if d is None or d.org_id != s.org_id:
             raise ApiError(404, "not_found", "Document not found.")
         if body.action == "flag":
             svc.store.set_status(did, "flagged", sorted({*d.flag_reasons, "manual"}))
@@ -789,7 +804,7 @@ def create_app(svc: Services) -> FastAPI:
             raise ApiError(422, "validation_error", "days must be from 1 to 30.")
         limited(c, "admin_stats", s.documents_per_minute)
         out = svc.stats_log.summary(days)
-        total, flagged = svc.store.count_docs()   # two numbers from SQL, not every document and chunk
+        total, flagged = svc.store.count_docs(s.org_id)   # two numbers from SQL, not every document and chunk
         out["documents"] = {"total": total, "flagged": flagged}
         out["model_use"] = {"calls_today": out.pop("model_calls_today"),
                             "daily_cap_per_user": s.daily_model_answers,
@@ -806,6 +821,17 @@ def create_app(svc: Services) -> FastAPI:
         svc.feedback.put(c.user_id, body.request_id, body.helpful)
         return Response(status_code=204)
 
+    # ---------- apps that use Atlas (P5): /v1/admin/apps, /v1/assist/*, /widget ----------
+    assist.install(app, svc, admin_of=admin_of, caller_ip=client_ip, failures=failures, limited=limited,
+                   pipeline=pipeline, choice=(default_model, default_id), log_answer=log_answer, ingest_gate=ingest_gate)
+
+    @app.get("/widget/atlas-assist.js")
+    def widget_script():
+        data = assist.widget_bytes()
+        if data is None:
+            raise ApiError(404, "not_found", "Not found.")
+        return Response(data, media_type="text/javascript; charset=utf-8")
+
     # ---------- middleware (last added = outermost) ----------
     app.add_middleware(_Middleware, svc=svc)
     app.add_middleware(
@@ -813,4 +839,5 @@ def create_app(svc: Services) -> FastAPI:
         allow_methods=["GET", "POST", "PATCH", "DELETE"],
         allow_headers=["Authorization", "Content-Type", "X-Request-Id"],
         expose_headers=["X-Request-Id", "X-Client-Request-Id", "Retry-After"], max_age=600)
+    app.add_middleware(assist.AssistCors, tenants=svc.tenants)   # outermost: /v1/assist/* answers per tenant origin
     return app

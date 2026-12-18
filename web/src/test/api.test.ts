@@ -187,3 +187,67 @@ describe("helpers", () => {
     expect(safeHttpsUrl("javascript:alert(1)")).toBeNull();
   });
 });
+
+describe("registered apps API (real client)", () => {
+  const app = {
+    id: "hr-portal",
+    name: "HR portal",
+    origins: ["https://hr.example.com"],
+    daily_questions: 200,
+    max_documents: 50,
+    max_bytes: 1,
+    enabled: true,
+    created_at: "2026-12-01T00:00:00Z",
+    key_fingerprint: "abc",
+    documents: 0,
+    questions_today: 0,
+  };
+  function setup(res: Response) {
+    const f = vi.fn(async () => res);
+    const api = createRealApi("https://core.example.com", "https://ai.example.com", async () => "tok", f as unknown as typeof fetch);
+    return { f, api };
+  }
+  const call = (f: ReturnType<typeof vi.fn>) => {
+    const [url, init] = f.mock.calls[0] as unknown as [string, RequestInit];
+    return { url, init };
+  };
+
+  it("lists apps from the AI service", async () => {
+    const { f, api } = setup(json(200, [app]));
+    expect(await api.ai.listApps()).toEqual([app]);
+    const { url, init } = call(f);
+    expect(url).toBe("https://ai.example.com/v1/admin/apps");
+    expect(init.method).toBe("GET");
+    expect((init.headers as Record<string, string>).Authorization).toBe("Bearer tok");
+  });
+
+  it("creates an app with a JSON body and returns the key once", async () => {
+    const body = { app, private_key_pem: "KEY", snippet: { widget_html: "<script></script>", env_names: ["A"] } };
+    const { f, api } = setup(json(201, body));
+    const made = await api.ai.createApp({ name: "HR portal", id: "hr-portal", origins: ["https://hr.example.com"], daily_questions: 200 });
+    expect(made.private_key_pem).toBe("KEY");
+    const { url, init } = call(f);
+    expect([url, init.method]).toEqual(["https://ai.example.com/v1/admin/apps", "POST"]);
+    expect(JSON.parse(init.body as string)).toEqual({ name: "HR portal", id: "hr-portal", origins: ["https://hr.example.com"], daily_questions: 200 });
+  });
+
+  it("rotates, patches and deletes with the id encoded in the path", async () => {
+    let r = setup(json(200, { private_key_pem: "K2" }));
+    expect(await r.api.ai.rotateAppKey("a b")).toEqual({ private_key_pem: "K2" });
+    expect(call(r.f)).toMatchObject({ url: "https://ai.example.com/v1/admin/apps/a%20b/rotate-key", init: { method: "POST" } });
+
+    r = setup(json(200, app));
+    await r.api.ai.updateApp("hr-portal", { enabled: false });
+    expect(call(r.f).init.method).toBe("PATCH");
+    expect(JSON.parse(call(r.f).init.body as string)).toEqual({ enabled: false });
+
+    r = setup(new Response(null, { status: 204 }));
+    expect(await r.api.ai.deleteApp("hr-portal")).toBeUndefined();
+    expect(call(r.f)).toMatchObject({ url: "https://ai.example.com/v1/admin/apps/hr-portal", init: { method: "DELETE" } });
+  });
+
+  it("turns a 409 into an ApiError without leaking a body", async () => {
+    const { api } = setup(json(409, { error: { code: "app_exists", message: "An app with this id already exists." } }));
+    await expect(api.ai.createApp({ name: "x", origins: ["https://x.example.com"] })).rejects.toMatchObject({ status: 409, code: "app_exists" });
+  });
+});

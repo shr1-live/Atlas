@@ -13,6 +13,7 @@ import { resetCodeJobs } from "./lib/codeJobs";
 import {
   IconChat,
   IconCode,
+  IconApps,
   IconCheck,
   IconClose,
   IconCompose,
@@ -31,6 +32,7 @@ import { AcceptInvite } from "./pages/AcceptInvite";
 import { AdminUsers } from "./pages/AdminUsers";
 import { AuditLog } from "./pages/AuditLog";
 import { AiStatsPage } from "./pages/AiStats";
+import { AppsPage } from "./pages/Apps";
 import { Ask } from "./pages/Ask";
 import { CodeContext } from "./code/context";
 import { createMockCodeClient } from "./code/mock";
@@ -105,6 +107,7 @@ export function navFor(me: Me): NavItem[] {
     items.push({ to: "/admin/users", label: "Users", group: "admin" });
     items.push({ to: "/admin/audit", label: "Audit log", group: "admin" });
     items.push({ to: "/admin/stats", label: "AI quality", group: "admin" });
+    items.push({ to: "/apps", label: "Apps", group: "admin" });
   }
   return items;
 }
@@ -117,6 +120,7 @@ const NAV_ICON: Record<string, ReactNode> = {
   "/admin/users": <IconUsers />,
   "/admin/audit": <IconLog />,
   "/admin/stats": <IconCheck />,
+  "/apps": <IconApps />,
 };
 
 const NARROW = "(max-width: 760px)";
@@ -606,6 +610,7 @@ function Frame({ auth, me }: { auth: AuthClient; me: Me }) {
             <Route path="/admin/users" element={<AdminUsers />} />
             <Route path="/admin/audit" element={<AuditLog />} />
             <Route path="/admin/stats" element={<AiStatsPage />} />
+            <Route path="/apps" element={<AppsPage />} />
             <Route path="*" element={<Navigate to="/ask" replace />} />
           </Routes>
         </div>

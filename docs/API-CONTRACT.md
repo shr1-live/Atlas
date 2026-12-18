@@ -91,6 +91,26 @@ Notes:
 - No real model call (Gemini or Claude) is part of any route in a recorded run. `create_app_from_env()` chooses the model from env (`ATLAS_LLM=claude|gemini|none`; unset means Claude when `ANTHROPIC_API_KEY` is set, else Gemini when `GEMINI_API_KEY` is set, else none). `ClaudeModel` (default `claude-haiku-5-5`) is tested with a mock HTTP transport and `GeminiModel` with a fake transport, never called for real; without a key `generator` is the extractive passage.
 - The MCP server (`ai/atlas_ai/mcp_server.py`, stdio only, not HTTP) is described in `docs/mcp.md`: one tool, `search_documents`, read-only.
 
+### Apps that use Atlas as their assistant (P5, additive)
+
+Full description: `docs/ASSIST-PLATFORM.md`. The Core OpenAPI file (`contracts/atlas-api.openapi.json`) describes Core only and is drift-tested by the .NET tests, so these AI service routes are listed here, not there.
+
+| Method | Path | Auth | What it does | Errors besides the common ones |
+|---|---|---|---|---|
+| GET | `/v1/admin/apps` | admin (Supabase) | `[{id, name, origins, daily_questions, max_documents, max_bytes, enabled, created_at, key_fingerprint, documents, questions_today}]` | 403 `forbidden`, 503 `assist_not_ready` (003 not run) |
+| GET | `/v1/admin/apps/{id}` | admin | One app | 404 `not_found` |
+| POST | `/v1/admin/apps` | admin | `{name, id?, origins[], daily_questions?, max_documents?, max_bytes?}`. 201 `{app, private_key_pem, snippet:{widget_html, env_names}}`; the private key is shown once and never stored | 409 `duplicate_app`, 400 `reserved_id`, 422 |
+| POST | `/v1/admin/apps/{id}/rotate-key` | admin | `{private_key_pem, key_fingerprint}`; the old key stops at once | 404 |
+| PATCH | `/v1/admin/apps/{id}` | admin | `{enabled?, origins?, daily_questions?, max_documents?, max_bytes?, name?}` | 404, 422 |
+| DELETE | `/v1/admin/apps/{id}` | admin | 204; removes the app and its documents | 404 |
+| GET | `/v1/assist/health` | none | `{ok: true}` | none |
+| POST | `/v1/assist/ask` | app token, scope `ask` | `{question, document_id?}`; the same reply as `/v1/ask` | 401, 403 `forbidden` / `app_disabled` / `origin_not_allowed`, 404, 429 `rate_limited` / `quota_exceeded` |
+| PUT | `/v1/assist/documents/{external_id}` | app token, scope `ingest` | `{title, text, visibility: "tenant"\|"label", label?}`; upsert; `{id, external_id, status, chunks}` | 413 `file_too_large` / `too_many_documents` / `too_many_chunks`, 422, 429 `busy` |
+| DELETE | `/v1/assist/documents/{external_id}` | app token, scope `ingest` | 204, also when missing | 401, 403 |
+| GET | `/widget/atlas-assist.js` | none | The `<atlas-assist>` widget (`text/javascript`, cached 5 minutes) | none |
+
+App token: RS256 JWT, `iss` = app id, `aud` = `atlas-assist`, `sub`, `iat`, `exp` (at most 10 minutes ahead), `labels` (up to 50 of `[a-z0-9_-]{1,40}`), `scope`. CORS on `/v1/assist/*` is per app origin (never `*`).
+
 ## Open gaps
 
 - The AI service has no OpenAPI file and no drift test of its own; this page is checked by reading the code.
