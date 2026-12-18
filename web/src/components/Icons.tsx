@@ -224,3 +224,10 @@ export const IconApps = ({ size = 20 }: P) => (
     <path d="M17.5 14v7M14 17.5h7" />
   </svg>
 );
+export const IconMore = ({ size = 18 }: P) => (
+  <svg {...base(size)}>
+    <circle cx="5" cy="12" r="1.2" />
+    <circle cx="12" cy="12" r="1.2" />
+    <circle cx="19" cy="12" r="1.2" />
+  </svg>
+);
