@@ -98,3 +98,18 @@ test("answer text is never parsed as HTML; only https links become links", () =>
   assert.equal(links[0].attrs.href, "https://docs.example.com/p");
   assert.equal(links[0].attrs.rel, "noopener noreferrer");
 });
+
+test("TokenSource with a provider uses it, not fetch, and refreshes near expiry", async () => {
+  let calls = 0, t = 1000;
+  const fetchFn = async () => { throw new Error("fetch must not be used"); };
+  const src = new TokenSource("/x", fetchFn, () => t, async () => ({ token: "tok" + ++calls, expiresAt: t + 300 }));
+  assert.equal(await src.get(), "tok1");
+  assert.equal(await src.get(), "tok1");   // cached
+  t += 280;                                 // inside the 30 s refresh margin
+  assert.equal(await src.get(), "tok2");
+});
+
+test("TokenSource: a failing provider is an auth error, not a crash", async () => {
+  const src = new TokenSource("/x", async () => null, () => 0, async () => { throw new Error("no session"); });
+  await assert.rejects(() => src.get(), (e) => e instanceof AssistError && e.kind === "auth");
+});

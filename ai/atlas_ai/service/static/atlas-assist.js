@@ -43,20 +43,30 @@ export function parseSuggestions(raw) {
 
 /** Gets a token from the host app and keeps it until shortly before it expires. */
 export class TokenSource {
-  constructor(tokenUrl, fetchFn, now = () => Date.now() / 1000) {
+  constructor(tokenUrl, fetchFn, now = () => Date.now() / 1000, provider = null) {
     this.url = tokenUrl;
     this.fetch = fetchFn;
     this.now = now;
     this.cached = null;
+    this.provider = provider; // optional async () => {token, expiresAt}; for apps whose sign-in is a header, not a cookie
   }
   clear() {
     this.cached = null;
   }
   async get() {
     if (this.cached && this.cached.expiresAt - this.now() > REFRESH_MARGIN_S) return this.cached.token;
-    const res = await this.fetch(this.url, { credentials: "include", headers: { Accept: "application/json" } });
-    if (!res.ok) throw new AssistError("auth", res.status);
-    const body = await res.json();
+    let body;
+    if (this.provider) {
+      try {
+        body = await this.provider();
+      } catch {
+        throw new AssistError("auth", 0);
+      }
+    } else {
+      const res = await this.fetch(this.url, { credentials: "include", headers: { Accept: "application/json" } });
+      if (!res.ok) throw new AssistError("auth", res.status);
+      body = await res.json();
+    }
     if (!body || typeof body.token !== "string" || !body.token) throw new AssistError("auth", 0);
     const exp = Number(body.expiresAt);
     this.cached = { token: body.token, expiresAt: Number.isFinite(exp) ? exp : this.now() + 60 };
@@ -220,7 +230,20 @@ export class AtlasAssist extends Base {
     };
     const title = (this.getAttribute("title") || "Ask Atlas").slice(0, 80);
     this.apiUrl = (this.getAttribute("api-url") || "").replace(/\/+$/, "");
-    this.tokens = new TokenSource(this.getAttribute("token-url") || "/atlas/token", (...a) => fetch(...a));
+    // tokenProvider (property, async function) wins over token-url; a plain token attribute or property is used until it expires.
+    const provider = async () => {
+      if (typeof this.tokenProvider === "function") return this.tokenProvider();
+      const t = this.token || this.getAttribute("token");
+      if (t) return { token: String(t), expiresAt: Date.now() / 1000 + 60 };
+      throw new Error("no token source");
+    };
+    const viaProvider = () => typeof this.tokenProvider === "function" || !!(this.token || this.getAttribute("token"));
+    this.tokens = new TokenSource(this.getAttribute("token-url") || "/atlas/token", (...a) => fetch(...a), undefined, null);
+    const urlGet = this.tokens.get.bind(this.tokens);
+    this.tokens.get = async () => {
+      this.tokens.provider = viaProvider() ? provider : null;
+      return urlGet();
+    };
     this.fab = h("button", { class: "fab", type: "button", "aria-label": title, "aria-haspopup": "dialog", "aria-expanded": "false" }, "?");
     this.panel = h("div", { class: "panel", role: "dialog", "aria-modal": "true", "aria-labelledby": "t", hidden: "" });
     const head = h("header");
@@ -251,6 +274,8 @@ export class AtlasAssist extends Base {
     this.panel.addEventListener("keydown", (e) => {
       if (e.key === "Tab") this.trap(e, root);
     });
+    // A host app can open the panel with a question: this.dispatchEvent(new CustomEvent("atlas-assist:open", {detail: {question}}))
+    this.addEventListener("atlas-assist:open", (e) => this.open(e.detail || {}));
     // Escape closes the panel wherever the focus is (also after a click on the answer text)
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape" && !this.panel.hidden) this.close();
@@ -272,9 +297,12 @@ export class AtlasAssist extends Base {
     }
   }
 
-  open() {
+  /** open() or open({question}): the question is put in the box for the person to read and send. */
+  open(opts) {
     this.panel.hidden = false;
     this.fab.setAttribute("aria-expanded", "true");
+    const q = opts && typeof opts.question === "string" ? opts.question.slice(0, 500) : "";
+    if (q) this.input.value = q;
     this.input.focus();
   }
 

@@ -15,6 +15,8 @@ The admin page gives you this snippet when you register the app.
 | Attribute | Meaning |
 |---|---|
 | `api-url` | Address of the Atlas AI service (https). |
+| `tokenProvider` (JS property) | An async function returning `{token, expiresAt}`. Use it when your app signs users in with a header (for example a bearer token) and a plain cookie request to `token-url` would not work. Wins over `token-url`. A fixed `token` attribute or property also works for short demos. |
+| `open({question})` (method) and the `atlas-assist:open` event | Open the panel with a question already in the box (the person reads it and sends it). |
 | `token-url` | An endpoint of **your** app that returns `{"token": "...", "expiresAt": <unix seconds>}` for the signed-in user. Your server signs the token with the private key from Atlas (`docs/ASSIST-PLATFORM.md`). Sent with cookies. |
 | `title` | Panel title and button label. |
 | `suggestions` | Optional. `a\|b\|c` or a JSON array. Up to 6 buttons. |
