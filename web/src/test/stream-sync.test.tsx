@@ -8,13 +8,13 @@ import { renderApp } from "./utils";
 
 const ANSWER: AskResponse = {
   request_id: "req-s1",
-  answer: "You get 25 days of leave [1].",
+  answer: "Hotels are capped at 150 euros a night [1].",
   refused: false,
   reason: null,
   cited: 1,
   generator: "llm",
   fallback_reason: null,
-  sources: [{ n: 1, document_id: "d1", title: "Leave policy 2026", excerpt: "25 days of paid annual leave.", similarity: 0.8 }],
+  sources: [{ n: 1, document_id: "d1", title: "Travel and expenses policy 2026", excerpt: "Hotels are capped at 150 euros a night.", similarity: 0.8 }],
 };
 
 describe("Streaming answers", () => {
@@ -41,7 +41,7 @@ describe("Streaming answers", () => {
     expect(screen.queryByRole("article", { name: "Atlas answer" })).toBeNull();
     finish();
     const answer = await screen.findByRole("article", { name: "Atlas answer" });
-    expect(within(answer).getByRole("button", { name: "Source 1: Leave policy 2026" })).toBeInTheDocument();
+    expect(within(answer).getByRole("button", { name: "Source 1: Travel and expenses policy 2026" })).toBeInTheDocument();
   });
 
   it("drops streamed text that failed the check and shows only the checked result", async () => {
@@ -57,7 +57,7 @@ describe("Streaming answers", () => {
             o.onEvent({ type: "reset" });
             o.onEvent({ type: "delta", text: "Quoted: 25 days" });
             await gate;
-            return { ...ANSWER, answer: "Quoted: 25 days of paid annual leave [1].", generator: "extractive" };
+            return { ...ANSWER, answer: "Quoted: hotels are capped at 150 euros a night [1].", generator: "extractive" };
           },
         },
       }),
@@ -123,10 +123,10 @@ describe("Chat history on your account", () => {
     expect(await screen.findByText("Asked on my phone", { selector: ".bubble" })).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "New chat" }));
-    await userEvent.type(screen.getByLabelText("Ask about your documents"), "Leave days in 2026?");
+    await userEvent.type(screen.getByLabelText("Ask about your documents"), "Hotel limit in 2026?");
     await userEvent.click(screen.getByRole("button", { name: "Ask" }));
     await screen.findByRole("article", { name: "Atlas answer" });
-    await waitFor(async () => expect((await api.core.chats.list()).map((c) => c.title)).toContain("Leave days in 2026?"), {
+    await waitFor(async () => expect((await api.core.chats.list()).map((c) => c.title)).toContain("Hotel limit in 2026?"), {
       timeout: 4000,
     });
     expect(base).toBeDefined();

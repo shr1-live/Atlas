@@ -44,7 +44,7 @@ describe("error body handling", () => {
 });
 
 describe("typed client", () => {
-  it("sends the Bearer token to both services and the Idempotency-Key on create", async () => {
+  it("sends the Bearer token to both services", async () => {
     const fetchMock = vi.fn().mockImplementation(async () => json(201, { id: "r9" }));
     const api = createRealApi(
       "https://core.example.com/",
@@ -52,12 +52,11 @@ describe("typed client", () => {
       async () => "tok",
       fetchMock as unknown as typeof fetch,
     );
-    await api.core.createRequest({ leave_type: "annual", start_date: "2099-01-01", end_date: "2099-01-02" }, "key-12345678");
+    await api.core.listAudit({});
     await api.ai.ask("hello there");
     const [coreUrl, coreInit] = fetchMock.mock.calls[0];
-    expect(coreUrl).toBe("https://core.example.com/api/v1/leave/requests");
+    expect(coreUrl).toBe("https://core.example.com/api/v1/audit?limit=25");
     expect(coreInit.headers.Authorization).toBe("Bearer tok");
-    expect(coreInit.headers["Idempotency-Key"]).toBe("key-12345678");
     const [aiUrl, aiInit] = fetchMock.mock.calls[1];
     expect(aiUrl).toBe("https://ai.example.com/v1/ask");
     expect(aiInit.headers.Authorization).toBe("Bearer tok");
@@ -88,60 +87,11 @@ describe("typed client", () => {
     expect(fetchMock.mock.calls[3][1].method).toBe("POST");
   });
 
-  // A-025/A-026: the Core DTO (contracts/atlas-api.openapi.json, LeaveRequestDto, RejectBody) has user_id, user_name,
-  // updated_at and a reject body named "reason". The pages use requester, row_version and send a note.
-  const dto = {
-    id: "r1", user_id: "u1", user_name: "Sam Lee", leave_type: "annual", start_date: "2099-01-05", end_date: "2099-01-06",
-    half_day: null, working_days: 2, reason: null, status: "pending", source: "web", approver_id: null, decided_at: null,
-    decision_note: null, created_at: "2099-01-01T08:00:00+00:00", updated_at: "2099-01-01T09:00:00+00:00",
-  };
-
   it("asks Core for the audit log with the filter, cursor and limit", async () => {
     const fetchMock = vi.fn().mockImplementation(async () => json(200, { items: [], next_cursor: null }));
     const api = createRealApi("https://c.example.com", "https://a.example.com", async () => "tok", fetchMock as unknown as typeof fetch);
     await api.core.listAudit({ entity_type: "invite", cursor: "abc" });
     expect(fetchMock.mock.calls[0][0]).toBe("https://c.example.com/api/v1/audit?entity_type=invite&cursor=abc&limit=25");
-  });
-
-  it("sends the reject note as reason, which is the name Core's RejectBody reads", async () => {
-    const fetchMock = vi.fn().mockImplementation(async () => json(200, { ...dto, status: "rejected" }));
-    const api = createRealApi("https://c.example.com", "https://a.example.com", async () => "tok", fetchMock as unknown as typeof fetch);
-    await api.core.reject("r1", "v1", "Release week, please move it");
-    const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("https://c.example.com/api/v1/leave/requests/r1/reject");
-    expect(JSON.parse(init.body as string).reason).toBe("Release week, please move it");
-  });
-
-  it("maps the Core request DTO to the shape the pages read (requester name, row_version, source)", async () => {
-    const fetchMock = vi.fn().mockImplementation(async () => json(200, { items: [dto], next_cursor: null }));
-    const api = createRealApi("https://c.example.com", "https://a.example.com", async () => "tok", fetchMock as unknown as typeof fetch);
-    const page = await api.core.listRequests("team", "pending");
-    expect(page.items[0].requester).toEqual({ id: "u1", display_name: "Sam Lee" });
-    expect(page.items[0].row_version).toBe("2099-01-01T09:00:00+00:00");
-    expect(page.items[0].source).toBe("form");
-    expect(page.next_cursor).toBeNull();
-    const fetchMock2 = vi.fn().mockImplementation(async () => json(200, { ...dto, status: "approved" }));
-    const api2 = createRealApi("https://c.example.com", "https://a.example.com", async () => "tok", fetchMock2 as unknown as typeof fetch);
-    expect((await api2.core.approve("r1", "v1")).requester?.display_name).toBe("Sam Lee");
-  });
-
-  it("approve sends only row_version, never a note (Core has no approve body)", async () => {
-    const fetchMock = vi.fn().mockImplementation(async () => json(200, { ...dto, status: "approved" }));
-    const api = createRealApi("https://c.example.com", "https://a.example.com", async () => "tok", fetchMock as unknown as typeof fetch);
-    await api.core.approve("r1", "v1", "looks fine");
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe("https://c.example.com/api/v1/leave/requests/r1/approve");
-    expect(JSON.parse(String(init.body))).toEqual({ row_version: "v1" });
-  });
-
-  it("sends source web for a form request and agent for a drafted one (Core accepts only web and agent)", async () => {
-    const fetchMock = vi.fn().mockImplementation(async () => json(201, dto));
-    const api = createRealApi("https://c.example.com", "https://a.example.com", async () => "tok", fetchMock as unknown as typeof fetch);
-    const body = { leave_type: "annual", start_date: "2099-01-05", end_date: "2099-01-06" };
-    await api.core.createRequest({ ...body, source: "form" }, "key-12345678");
-    await api.core.createRequest({ ...body, source: "agent" }, "key-12345679");
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body as string).source).toBe("web");
-    expect(JSON.parse(fetchMock.mock.calls[1][1].body as string).source).toBe("agent");
   });
 
   it("uses multipart for document upload and passes through document routes", async () => {
@@ -221,20 +171,11 @@ describe("mock mode", () => {
 
     const admin = createMockApi(() => "admin@example.com", 0);
     const docs = await admin.ai.listDocuments();
-    expect(docs.map((d) => d.title)).toContain("Leave policy 2026");
+    expect(docs.map((d) => d.title)).toContain("Travel and expenses policy 2026");
     const created = await admin.ai.uploadDocument(upload);
     expect(created.status).toBe("ready");
     await admin.ai.deleteDocument(created.id);
     expect((await admin.ai.listDocuments()).some((d) => d.id === created.id)).toBe(false);
-  });
-
-  it("is idempotent on create and blocks an employee from the team list", async () => {
-    const api = createMockApi(() => "sam@example.com", 0);
-    const body = { leave_type: "annual", start_date: "2099-02-02", end_date: "2099-02-03" };
-    const a = await api.core.createRequest(body, "same-key-1");
-    const b = await api.core.createRequest(body, "same-key-1");
-    expect(b.id).toBe(a.id);
-    await expect(api.core.listRequests("team")).rejects.toMatchObject({ status: 403 });
   });
 });
 

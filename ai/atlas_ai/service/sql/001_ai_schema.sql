@@ -51,6 +51,7 @@ create table if not exists ai.daily_counters (
 create table if not exists ai.request_log (
   id          bigint generated always as identity primary key,
   at          timestamptz not null default now(),
+  -- 'leave_draft' stays allowed only so old rows stay valid; the feature is removed.
   kind        text not null check (kind in ('ask', 'upload', 'leave_draft', 'feedback')),
   outcome     text not null,
   reason      text,

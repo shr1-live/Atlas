@@ -6,42 +6,42 @@ import { renderApp } from "./utils";
 
 const ANSWER: AskResponse = {
   request_id: "req-1",
-  answer: "You get 25 days of leave [1].",
+  answer: "Hotels are capped at 150 euros a night [1].",
   refused: false,
   reason: null,
   cited: 1,
   generator: "llm",
   fallback_reason: null,
   sources: [
-    { n: 1, document_id: "d1", title: "Leave policy 2026", excerpt: "25 days of paid annual leave.", similarity: 0.8 },
+    { n: 1, document_id: "d1", title: "Travel and expenses policy 2026", excerpt: "Hotels are capped at 150 euros a night.", similarity: 0.8 },
   ],
 };
 
 describe("Ask", () => {
   it("shows an answer with a citation that opens the passage", async () => {
     renderApp({ api: (b) => ({ ...b, ai: { ...b.ai, ask: async () => ANSWER } }) });
-    await userEvent.type(await screen.findByLabelText("Ask about your documents"), "How many days of leave?");
+    await userEvent.type(await screen.findByLabelText("Ask about your documents"), "What is the hotel limit?");
     await userEvent.click(screen.getByRole("button", { name: "Ask" }));
-    const cite = await screen.findByRole("button", { name: "Source 1: Leave policy 2026" });
-    expect(screen.queryByText("25 days of paid annual leave.")).not.toBeInTheDocument();
+    const cite = await screen.findByRole("button", { name: "Source 1: Travel and expenses policy 2026" });
+    expect(screen.queryByText("Hotels are capped at 150 euros a night.")).not.toBeInTheDocument();
     await userEvent.click(cite);
-    expect(screen.getByText("25 days of paid annual leave.")).toBeInTheDocument();
+    expect(screen.getByText("Hotels are capped at 150 euros a night.")).toBeInTheDocument();
   });
 
   it("shows the page of a PDF passage only when the source has a page", async () => {
     const withPage: AskResponse = { ...ANSWER, sources: [{ ...ANSWER.sources[0], page: 7 }] };
     const { unmount } = renderApp({ api: (b) => ({ ...b, ai: { ...b.ai, ask: async () => withPage } }) });
-    await userEvent.type(await screen.findByLabelText("Ask about your documents"), "How many days of leave?");
+    await userEvent.type(await screen.findByLabelText("Ask about your documents"), "What is the hotel limit?");
     await userEvent.click(screen.getByRole("button", { name: "Ask" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Source 1: Leave policy 2026" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Source 1: Travel and expenses policy 2026" }));
     expect(screen.getByText(/page 7/)).toBeInTheDocument();
     unmount();
 
     renderApp({ api: (b) => ({ ...b, ai: { ...b.ai, ask: async () => ANSWER } }) });
-    await userEvent.type(await screen.findByLabelText("Ask about your documents"), "How many days of leave?");
+    await userEvent.type(await screen.findByLabelText("Ask about your documents"), "What is the hotel limit?");
     await userEvent.click(screen.getByRole("button", { name: "Ask" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Source 1: Leave policy 2026" }));
-    expect(screen.getByText("25 days of paid annual leave.")).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Source 1: Travel and expenses policy 2026" }));
+    expect(screen.getByText("Hotels are capped at 150 euros a night.")).toBeInTheDocument();
     expect(screen.queryByText(/page \d/)).not.toBeInTheDocument();
   });
 
@@ -108,7 +108,7 @@ describe("Ask", () => {
     await userEvent.type(await screen.findByLabelText("Ask about your documents"), "How many days?");
     await userEvent.click(screen.getByRole("button", { name: "Ask" }));
     await userEvent.click(await screen.findByRole("button", { name: "Copy answer" }));
-    expect(writeText).toHaveBeenCalledWith(expect.stringContaining("Sources:\n[1] Leave policy 2026"));
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining("Sources:\n[1] Travel and expenses policy 2026"));
     expect(await screen.findByText("Copied to the clipboard.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Copied" }));
     expect(await screen.findByText("Could not copy. Select the text instead.")).toBeInTheDocument();
@@ -117,17 +117,17 @@ describe("Ask", () => {
   it("keeps chats in Recent: New chat clears the view and a Recent item reopens it", async () => {
     sessionStorage.clear();
     renderApp({ api: (b) => ({ ...b, ai: { ...b.ai, ask: async () => ANSWER } }) });
-    await userEvent.type(await screen.findByLabelText("Ask about your documents"), "Leave days in 2026?");
+    await userEvent.type(await screen.findByLabelText("Ask about your documents"), "Hotel limit in 2026?");
     await userEvent.click(screen.getByRole("button", { name: "Ask" }));
-    await screen.findByRole("button", { name: "Source 1: Leave policy 2026" });
+    await screen.findByRole("button", { name: "Source 1: Travel and expenses policy 2026" });
     const recent = screen.getByRole("list", { name: "Recent" });
-    expect(within(recent).getByRole("button", { name: "Leave days in 2026?" })).toBeInTheDocument();
+    expect(within(recent).getByRole("button", { name: "Hotel limit in 2026?" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "New chat" }));
     expect(await screen.findByRole("heading", { name: "What do you want to know?" })).toBeInTheDocument();
     expect(screen.getByLabelText("Ask about your documents")).toHaveFocus();
-    await userEvent.click(within(recent).getByRole("button", { name: "Leave days in 2026?" }));
-    expect(await screen.findByRole("button", { name: "Source 1: Leave policy 2026" })).toBeInTheDocument();
-    expect(sessionStorage.getItem("atlas-chats:u-sam")).toContain("Leave days in 2026?");
+    await userEvent.click(within(recent).getByRole("button", { name: "Hotel limit in 2026?" }));
+    expect(await screen.findByRole("button", { name: "Source 1: Travel and expenses policy 2026" })).toBeInTheDocument();
+    expect(sessionStorage.getItem("atlas-chats:u-sam")).toContain("Hotel limit in 2026?");
   });
 
   it("forgets the chats kept for the tab on sign-out", async () => {
@@ -184,18 +184,18 @@ describe("Message actions like ChatGPT", () => {
   it("regenerates the latest answer in place and lets you edit a question", async () => {
     const ask = vi.fn();
     renderApp({ api: (b) => ({ ...b, ai: { ...b.ai, ask: async (q, o) => (ask(q), b.ai.ask(q, o)) } }) });
-    await userEvent.type(await screen.findByLabelText("Ask about your documents"), "Leave days in 2026?");
+    await userEvent.type(await screen.findByLabelText("Ask about your documents"), "Hotel limit in 2026?");
     await userEvent.click(screen.getByRole("button", { name: "Ask" }));
     await screen.findByRole("article", { name: "Atlas answer" });
 
     await userEvent.click(screen.getByRole("button", { name: "Regenerate" }));
     await waitFor(() => expect(ask).toHaveBeenCalledTimes(2));
-    expect(ask).toHaveBeenLastCalledWith("Leave days in 2026?");
+    expect(ask).toHaveBeenLastCalledWith("Hotel limit in 2026?");
     await screen.findByRole("article", { name: "Atlas answer" });
     expect(screen.getAllByRole("article", { name: "Atlas answer" })).toHaveLength(1);
-    expect(screen.getAllByText("Leave days in 2026?", { selector: ".bubble *, .bubble" }).length).toBe(1);
+    expect(screen.getAllByText("Hotel limit in 2026?", { selector: ".bubble *, .bubble" }).length).toBe(1);
 
     await userEvent.click(screen.getByRole("button", { name: "Edit question" }));
-    await waitFor(() => expect(screen.getByLabelText("Ask about your documents")).toHaveValue("Leave days in 2026?"));
+    await waitFor(() => expect(screen.getByLabelText("Ask about your documents")).toHaveValue("Hotel limit in 2026?"));
   });
 });

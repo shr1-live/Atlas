@@ -30,7 +30,7 @@ Other agents in `.claude/agents/`: `architect`, `dev`.
 
 | Guardrail | State |
 |---|---|
-| Rules in `CLAUDE.md` (no secrets, synthetic data only, AI cannot approve leave, log failures same day) | Written rules only. Nothing enforces them yet |
+| Rules in `CLAUDE.md` (no secrets, synthetic data only, the AI never acts without a person, log failures same day) | Written rules only. Nothing enforces them yet |
 | `.githooks/pre-commit` (gitleaks) | File exists. NOT RUN: gitleaks is not installed (A-009). Only the syntax was checked |
 | `.claude/settings.json` | Exists |
 | Hooks `block-secrets`, `guard-bash`, `protect-files` and the owner-unlock rule | NOT BUILT. Ticket A-101 |

@@ -112,7 +112,7 @@ export function initMonitoring(env: MonitoringEnv): Promise<boolean> {
   return ready.then((S) => S !== null);
 }
 
-/** Route label without ids or query: "GET /api/v1/leave-requests/:id". */
+/** Route label without ids or query: "GET /api/v1/documents/:id". */
 export function routeLabel(method: string, path: string): string {
   const clean = (stripUrl(path) ?? "")
     .split("/")

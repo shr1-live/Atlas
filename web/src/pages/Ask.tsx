@@ -303,8 +303,6 @@ function QuickStart() {
   const cards = [
     { to: "/documents", title: "Read your documents", text: "Upload a policy or handbook, then ask about it." },
     { to: "/code", title: "Write and fix code", text: "Atlas Code plans, edits and runs your tests." },
-    { to: "/requests", title: "Book time off", text: "Ask for leave and follow where it has got to." },
-    { to: "/calendar", title: "See who is away", text: "Your team's calendar, week by week." },
   ];
   const allowed = navFor(me).map((n) => n.to);
   const shown = cards.filter((c) => allowed.includes(c.to));

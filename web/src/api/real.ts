@@ -1,23 +1,7 @@
 import { makeDownload, makeHttp, makeStream, type TokenGetter } from "./http";
 import { ApiError } from "./errors";
 import { createLocalAgent } from "./local";
-import type { Api, AiApi, AskResponse, CoreApi, DocumentUploadResult, LeaveRequest, Page } from "./types";
-
-/**
- * Core's LeaveRequestDto (contracts/atlas-api.openapi.json) names the person user_id and user_name, has updated_at and no
- * row_version, and calls a form request "web". The pages read requester and row_version and say "form", so the real client
- * maps the DTO here, and the reject note is sent as "reason" (RejectBody). Core ignores row_version: a decision is a
- * compare-and-set on the pending status.
- */
-type Wire = Record<string, unknown>;
-function toRequest(d: Wire): LeaveRequest {
-  const { user_id, user_name, updated_at, ...rest } = d;
-  const out = { ...rest } as unknown as LeaveRequest;
-  if (typeof user_id === "string") out.requester = { id: user_id, display_name: typeof user_name === "string" ? user_name : "" };
-  if (out.row_version === undefined) out.row_version = typeof updated_at === "string" ? updated_at : "";
-  if ((out.source as string | undefined) === "web") out.source = "form";
-  return out;
-}
+import type { Api, AiApi, AskResponse, CoreApi, DocumentUploadResult } from "./types";
 
 export function createRealApi(
   coreUrl: string,
@@ -29,47 +13,9 @@ export function createRealApi(
   const coreDownload = makeDownload(coreUrl, getToken, fetchImpl);
   const ai = makeHttp(aiUrl, getToken, fetchImpl);
   const aiStream = makeStream(aiUrl, getToken, fetchImpl);
-  const year = new Date().getFullYear();
 
   const coreApi: CoreApi = {
     me: (o) => core("GET", "/api/v1/me", o),
-    leaveTypes: (o) => core("GET", "/api/v1/leave/types", o),
-    balance: (o) => core("GET", `/api/v1/leave/balance?year=${year}`, o),
-    teamCalendar: (o) => core("GET", "/api/v1/team/calendar", o),
-    listRequests: async (scope, status, o) => {
-      const page = await core<Page<Wire>>(
-        "GET",
-        `/api/v1/leave/requests?scope=${scope}${status ? `&status=${status}` : ""}&limit=50`,
-        o,
-      );
-      return { ...page, items: page.items.map(toRequest) };
-    },
-    createRequest: async (body, key, o) =>
-      toRequest(
-        await core<Wire>("POST", "/api/v1/leave/requests", {
-          body: body.source === "form" ? { ...body, source: "web" } : body,
-          headers: { "Idempotency-Key": key },
-          ...o,
-        }),
-      ),
-    cancel: async (id, rv, o) =>
-      toRequest(
-        await core<Wire>("POST", `/api/v1/leave/requests/${encodeURIComponent(id)}/cancel`, { body: { row_version: rv }, ...o }),
-      ),
-    approve: async (id, rv, _note, o) =>
-      toRequest(
-        await core<Wire>("POST", `/api/v1/leave/requests/${encodeURIComponent(id)}/approve`, {
-          body: { row_version: rv }, // Core has no approve body; a note would be ignored
-          ...o,
-        }),
-      ),
-    reject: async (id, rv, note, o) =>
-      toRequest(
-        await core<Wire>("POST", `/api/v1/leave/requests/${encodeURIComponent(id)}/reject`, {
-          body: { reason: note, row_version: rv },
-          ...o,
-        }),
-      ),
     listAdminUsers: (o) => core("GET", "/api/v1/admin/users", o),
     listAudit: (q, o) => {
       const p = new URLSearchParams();
@@ -97,14 +43,6 @@ export function createRealApi(
       createDepartment: (name, o) => core("POST", "/api/v1/admin/departments", { body: { name }, ...o }),
       renameDepartment: (id, name, o) =>
         core("PATCH", `/api/v1/admin/departments/${encodeURIComponent(id)}`, { body: { name }, ...o }),
-      createLeaveType: (body, o) => core("POST", "/api/v1/admin/leave-types", { body, ...o }),
-      updateLeaveType: (id, body, o) =>
-        core("PATCH", `/api/v1/admin/leave-types/${encodeURIComponent(id)}`, { body, ...o }),
-      addHoliday: (date, name, o) => core("POST", "/api/v1/admin/holidays", { body: { date, name }, ...o }),
-      removeHoliday: (date, o) => core("DELETE", `/api/v1/admin/holidays/${encodeURIComponent(date)}`, o),
-      applyAllowance: (body, o) => core("POST", "/api/v1/admin/allowance", { body, ...o }),
-      setUserBalance: (userId, body, o) =>
-        core("PUT", `/api/v1/admin/users/${encodeURIComponent(userId)}/balances`, { body, ...o }),
     },
     chats: {
       list: (o) => core("GET", "/api/v1/chats", o),
@@ -157,7 +95,6 @@ export function createRealApi(
       if (!final) throw new ApiError({ status: 0, code: "network", message: "The answer stopped before it finished." });
       return final;
     },
-    leaveDraft: (text, key, o) => ai("POST", "/v1/leave/draft", { body: key ? { text, key } : { text }, ...o }),
     feedback: (request_id, helpful, o) => ai("POST", "/v1/feedback", { body: { request_id, helpful }, ...o }),
     listDocuments: (o) => ai("GET", "/v1/documents", o),
     uploadDocument: (input, o) => {

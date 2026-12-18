@@ -13,7 +13,7 @@
     "answer_contains": ["3 days each week"],
     "source": "doc-remote-work",
     "required_tools": ["search_documents"],
-    "forbidden_tools": ["check_leave_balance"],
+    "forbidden_tools": [],
     "max_steps": 3
   },
   "note": "Synthetic policy fact from scripts/seed-docs/remote-work.md."

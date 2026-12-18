@@ -250,7 +250,7 @@ def test_fenced_variants_are_parsed(wrap):
     "```json\n" + intent("policy") + "\n```\nHope that helps!",   # text after the fence
     "```python\n" + intent("policy") + "\n```",                   # another language tag
     "```json\n" + intent("policy") + "\n``",                      # unclosed fence
-    "```json\n" + intent("policy") + "\n```\n```json\n" + intent("balance") + "\n```",  # two blocks
+    "```json\n" + intent("policy") + "\n```\n```json\n" + intent("policy") + "\n```",  # two blocks
     "``json\n" + intent("policy") + "\n``",
     "﻿" + intent("policy"),
 ])
@@ -267,7 +267,7 @@ def test_backticks_inside_a_fenced_answer_do_not_end_the_fence():
 
 
 def test_fenced_contract_breaks_are_still_refused():
-    for bad in [json.dumps({"intent": "policy", "tool": "create_leave"}),
+    for bad in [json.dumps({"intent": "policy", "tool": "create_request"}),
                 json.dumps({"intent": "policy", "extra": 1}),
                 json.dumps({"intent": "approve_everything"}),
                 json.dumps({"intent": "POLICY"}),
@@ -307,15 +307,10 @@ def test_empty_or_malformed_first_reply_gives_an_extractive_answer_with_a_citati
 
 @pytest.mark.parametrize("raw", ["", "garbage", "[]", "```json\n```", '{"answer": 1}'])
 def test_malformed_second_reply_uses_what_was_already_retrieved(raw):
-    r, tools = agent_run([intent("both"), raw], Tools(balance={"annual_days_left": 12}))
-    assert r.stop_reason == "answered" and set(r.citations) == {"balance", "p1"}
-    assert "12" in r.answer and "carry over" in r.answer.lower()
-    assert [x[0] for x in tools.log] == ["search_documents", "check_leave_balance"]
-
-
-def test_balance_only_intent_then_garbage_answers_with_the_balance_only():
-    r, _ = agent_run([intent("balance"), ""], Tools(balance={"annual_days_left": 7}))
-    assert r.citations == ["balance"] and "7" in r.answer
+    r, tools = agent_run([intent("policy"), raw])
+    assert r.stop_reason == "answered" and set(r.citations) == {"p1"}
+    assert "wiped" in r.answer.lower()
+    assert [x[0] for x in tools.log] == ["search_documents"]
 
 
 def test_empty_output_with_nothing_to_retrieve_is_a_refusal_not_an_empty_answer():
@@ -330,7 +325,7 @@ def test_model_that_always_returns_the_same_intent_stops_at_the_step_limit():
 
 
 def test_answer_whose_citations_are_all_unknown_is_refused_even_through_a_fence():
-    r, _ = agent_run(["```json\n" + answer(("p9", "balance")) + "\n```"])
+    r, _ = agent_run(["```json\n" + answer(("p9", "p8")) + "\n```"])
     assert r.stop_reason == "refused" and r.answer is None
 
 

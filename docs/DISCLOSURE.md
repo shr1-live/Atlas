@@ -33,8 +33,8 @@ The Gemini free tier may be used by Google, for example to improve its products.
 
 ## What is original to this repo
 
-- The Atlas scope: answers from documents with sources, or a clear refusal, plus one approved leave action.
-- The rule that AI can never approve leave.
+- The Atlas scope: answers from documents with sources, or a clear refusal, plus admin tools and developer tools.
+- The rule that the AI never takes a consequential action without a person.
 - The ticket queue, worker loop and machine check script (`scripts/pipeline/`, `scripts/check-machine.ps1`).
 - The docs, sample evaluation cases and docs check written for this repo.
 - Synthetic policies and people: not written yet.

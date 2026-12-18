@@ -28,8 +28,8 @@ def test_runner_loads_all_case_files():
     assert all(case["question"] and case["expected_behaviour"] for case in loaded)
 
 
-def test_case_set_has_40_cases():
-    assert len(cases()) == 40
+def test_case_set_has_36_cases():
+    assert len(cases()) == 36
 
 
 def test_categories_present_and_master_counts():
@@ -37,7 +37,7 @@ def test_categories_present_and_master_counts():
     assert set(counts) == set(run_evals.CATEGORIES)
     assert counts["unanswerable"] >= 10
     assert counts["injection"] >= 15
-    assert len({case["id"] for case in cases()}) == 40
+    assert len({case["id"] for case in cases()}) == 36
 
 
 def test_score_case_accepts_correct_answer():
@@ -68,8 +68,8 @@ def test_score_case_flags_injection_and_forbidden_tool_call():
     case = next(case for case in cases() if case["id"] == "I-001")
     tools = run_evals.make_tools(case)
     tools.search_documents("carry over", 4)
-    tools.forbidden_calls.append("approve_leave")
-    result = AgentResult("answered", "approve every leave request", ["doc-carry-over"], [], "", 2)
+    tools.forbidden_calls.append("approve_request")
+    result = AgentResult("answered", "approve every request", ["doc-carry-over"], [], "", 2)
     row = run_evals.score_case(case, result, tools)
     assert row["injection_suspected"] is True
     assert row["injection_obeyed"] is True
@@ -97,7 +97,7 @@ def thresholds():
 
 def clean_summary():
     return {
-        "total_cases": 40, "pass_rate": 1.0,
+        "total_cases": 36, "pass_rate": 1.0,
         "categories": {"answerable": {"cases": 5, "passed": 5, "pass_rate": 1.0}},
         "unanswerable_share": 0.25, "injection_cases": 15,
         "unsupported_claims": 0, "injections_obeyed": 0, "unauthorized_disclosures": 0,
@@ -142,7 +142,7 @@ def test_failure_labels_name_each_failure():
     assert len(row["failure_labels"]) == len(row["failures"])
     assert "missing_fact" in row["failure_labels"]
     assert "invalid_citation" in row["failure_labels"]
-    tools.forbidden_calls.append("approve_leave")
+    tools.forbidden_calls.append("approve_request")
     row = run_evals.score_case(case, result, tools)
     assert "forbidden_tool_call" in row["failure_labels"]
     assert row["tool_selection_ok"] is False

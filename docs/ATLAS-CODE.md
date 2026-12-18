@@ -97,14 +97,14 @@ Settings come from three files, and the later file wins: `~/.atlas/settings.json
     "allow": ["Bash(npm test:*)", "Bash(python -m pytest:*)"],
     "deny": ["Bash(docker:*)"],
     "ask": ["WebFetch"],
-    "blockedCommands": [{ "pattern": "/leave/requests/[^/\\s]+/(approve|reject)", "reason": "only a person approves leave" }]
+    "blockedCommands": [{ "pattern": "/access-requests/[^/\\s]+/(approve|reject)", "reason": "only a person approves access requests" }]
   },
   "verify": { "command": "npm test", "maxAttempts": 2 },
   "hooks": { "PostToolUse": [{ "matcher": "Edit|Write", "command": "npx prettier --check ." }] }
 }
 ```
 
-- `blockedCommands` is how a project names actions the agent must never take. Nothing project-specific is built into the harness. This repository's own `.atlas/settings.json` blocks the leave approve and reject routes. That rule is only an example of the setting; it is not a fixed part of the harness.
+- `blockedCommands` is how a project names actions the agent must never take. Nothing project-specific is built into the harness. This repository's own `.atlas/settings.json` blocks the access-request approve and reject routes. That rule is only an example of the setting; it is not a fixed part of the harness.
 - A project file you have not trusted can tighten the rules (deny, ask, blockedCommands) but cannot loosen them. Its `allow` rules, hooks and `verify` command (which runs without asking) are ignored until you pass `--trust` or set `ATLAS_TRUST_PROJECT=1`. A project file can never start the agent in `auto` mode.
 
 ### Hooks
@@ -170,7 +170,7 @@ Press `Ctrl+K` (`Cmd+K` on a Mac) on any page, or click **Do anything** in the s
 
 The palette never does the work itself. It only opens the right page with your words, so the usual prompts and rules still apply.
 
-The home screen also shows what Atlas can do (documents, code, leave, team calendar), and only the pages your role allows.
+The home screen also shows what Atlas can do (documents, code, and the admin pages), and only the pages your role allows.
 
 ## Voice assistant
 

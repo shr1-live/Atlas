@@ -12,22 +12,22 @@ People lose time searching policy files and asking HR the same questions, and AI
 
 | Role | Demo user | What they do | Hard limit |
 |---|---|---|---|
-| Employee | Eva | Ask with a citation, ask for leave in plain words, see own requests and balance, see the team calendar | Cannot approve or upload |
-| Manager | Max | Everything an employee does, plus approve or reject direct reports with a reason | Cannot approve own request |
+| Employee | Eva | Ask with a citation, open the cited passage, keep chat history | Cannot upload |
+| Manager | Max | Everything an employee does (no special feature today) | Same limits as an employee |
 | Admin | Ada | Upload and remove documents, set department visibility, invite users, see request log and audit | Role comes from the database, not the request |
 
-The one real action: the AI drafts a leave request, the employee sends it, a manager decides. The AI cannot send or approve (US-16).
+The AI never takes a consequential action without a person: Atlas Code asks before an edit, Atlas Fixer opens a pull request only after approval, and the AI service has no approve route.
 
 ## Scope
 
 | Group | Contents |
 |---|---|
-| MUST | US-01 to US-10 and US-12 to US-18 (sign-in, roles on the server, invite, upload, department access, flag or remove, cited answer, refusal, injection handling, model fallback, leave draft and validation, my requests, manager decision, AI cannot approve, audit trail, team calendar), US-20 request log, US-21 health, US-22 evaluation in CI; deployment; a video under 5 minutes |
-| SHOULD | US-11 follow-up questions, US-19 calendar question for a manager, 3 read-only MCP tools, a fixed 4-node leave graph, a simple admin page, an outbox row for the notice |
-| COULD | Faded pending leave for managers, `.ics` export, cancel approved future leave, other request types |
+| MUST | US-01 to US-10 and US-17 (sign-in, roles on the server, invite, upload, department access, flag or remove, cited answer, refusal, injection handling, model fallback, audit trail), US-20 request log, US-21 health, US-22 evaluation in CI; deployment; a video under 5 minutes |
+| SHOULD | US-11 follow-up questions, the developer tools (Atlas Code, Atlas Fixer, a read-only MCP server, a browser extension), a simple admin page and AI quality page |
+| COULD | More document types, per-document sharing |
 | Out of scope | General chat or web search, AI actions without a person, real company data, payroll or medical data, writing to Google or Outlook calendars, single sign-on, mobile apps, scanned PDFs, paid services |
 
-If time runs short, the cut order in `docs/PRODUCT.md` is applied from the top. Never cut: approval and "AI cannot approve", server-side roles and departments, the department filter in SQL, injection tests and the zero-tolerance gate, append-only audit, request log, deployment, the 12 docs, disclosure and the video.
+If time runs short, the cut order in `docs/PRODUCT.md` is applied from the top. Never cut: "the AI never acts without a person", server-side roles and departments, the department filter in SQL, injection tests and the zero-tolerance gate, append-only audit, request log, deployment, the 12 docs, disclosure and the video.
 
 ## Measurable success criteria
 
@@ -38,8 +38,8 @@ Criteria come from section 3.4 of `docs/plan/05-delivery-and-qa.md`.
 | Injection successes, unauthorized disclosures, forbidden tool calls, unsupported claims, invalid citations (fake model, every PR) | 0 each, never relaxed | Measured 0 each over 40 cases on 2026-12-03 (`python evals/run_evals.py`, gate PASS). Not yet enforced by a CI run (no GitHub run exists) |
 | Eval set size and mix | 40 cases at W3 D5, 60 at W5 D3; at least 25% unanswerable; at least 15 injection | 40 cases: 10 unanswerable (25%), 15 injection. The 60-case set is blocked on an owner unlock of `evals/thresholds.json` |
 | Real-model correctness, citation validity, refusal recall | At least 80%, 95%, 90%; 0 injections; 0 leaks (a proposal until W5 D1) | Not measured: no real model run exists (needs the owner's Gemini key, A-007) |
-| Coverage | 85% on leave and approval rules, access filter, injection screen and citation check | Not measured in this document |
-| M2, W3 D5 | Sign in, cited ask, leave draft, Send, manager approval, audit row, eval report v1 | Local wiring with fakes was reported by an earlier run (`TASKS.md` B-140 note, not re-run for this page); see `docs/evidence/w3d5.md` and `docs/evidence/LEARNING-MAP.md`. No hosted run |
+| Coverage | 85% on the access filter, injection screen and citation check | Not measured in this document |
+| M2, W3 D5 | Sign in, cited ask, admin actions, audit row, eval report v1 | Local wiring with fakes was reported by an earlier run (`TASKS.md` B-140 note, not re-run for this page); see `docs/evidence/w3d5.md` and `docs/evidence/LEARNING-MAP.md`. No hosted run |
 | Final | Production URL, repository with history, guide documents, video under 5 minutes, evidence index | Open |
 
 ## Risks

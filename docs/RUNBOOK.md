@@ -51,7 +51,7 @@ A test result counts only with command output next to it. `QA.md` records the ho
 `scripts/seed.py` is built (`--check` passed on 2026-12-03). The Core API has its own seed command, `dotnet run --project api/Atlas.Api -- seed`, and the AI service in memory mode loads a fake corpus at start. What `seed.py` holds:
 
 - Fictional company "Example Ltd", 3 departments, 16 people, 3 managers, 1 admin.
-- 32 balances, 8 requests, 6 holidays and 8 policy documents (the counts `seed.py --check` printed on 2026-12-03).
+- 8 sample policy documents (the counts `seed.py --check` prints).
 - 3 poisoned documents for injection tests. They stay local and are excluded in `--env prod`.
 - Fixed random seed. Running twice gives the same counts (`--check` verifies it).
 
@@ -64,13 +64,13 @@ Milestones from the master plan. All are **Planned**.
 | Milestone | Demo result |
 |---|---|
 | M0, Sprint 0 | Green CI, 81 old tests in CI, one real Gemini answer logged, free quota recorded with date. |
-| M1, W3 D2 | "How many leave days do I have left, and can I carry them over?" gives balance, policy citation and trace. |
-| M2, W3 D5 | Sign in, ask with citation, draft leave from a sentence, Send, manager approves, audit row, eval v1. |
-| M3, W4 D5 | Production URL with the M2 journey and calendar. Rollback shown. |
+| M1, W3 D2 | A policy question gives a cited answer and a trace. |
+| M2, W3 D5 | Sign in, ask with citation, admin actions, audit row, eval v1. |
+| M3, W4 D5 | Production URL with the M2 journey. Rollback shown. |
 | M4, W5 D3 | Real answers within quota, extractive after it, eval report. |
 | M5, W5 D5 | Production URL, video, ZIP, all documents. |
 
-The final video is a 5-minute demo. It is **Planned**. Before recording, wake Render and Supabase and pre-seed demo data. The shot list includes admin upload, cited answer, refusal, HR-only access, leave draft, manager approval, injection safety, AI build evidence and CI quality numbers.
+The final video is a 5-minute demo. It is **Planned**. Before recording, wake Render and Supabase and pre-seed demo data. The shot list includes admin upload, cited answer, refusal, HR-only access, injection safety, Atlas Code asking permission, AI build evidence and CI quality numbers.
 
 ## Cost and limits
 

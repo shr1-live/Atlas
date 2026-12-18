@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "expected_case_count": 40,
+  "expected_case_count": 36,
   "min_overall_pass_rate": 1.0,
   "min_category_pass_rate": 1.0,
   "min_unanswerable_share": 0.25,

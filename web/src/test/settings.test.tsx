@@ -7,7 +7,7 @@ describe("Settings", () => {
   it("opens from the account row, changes the theme, deletes chats, and closes with Escape", async () => {
     sessionStorage.clear();
     renderApp();
-    await userEvent.type(await screen.findByLabelText("Ask about your documents"), "Leave days in 2026?");
+    await userEvent.type(await screen.findByLabelText("Ask about your documents"), "Hotel limit in 2026?");
     await userEvent.click(screen.getByRole("button", { name: "Ask" }));
     await screen.findByRole("article", { name: "Atlas answer" });
 

@@ -10,7 +10,7 @@ namespace Atlas.Api.Endpoints;
 
 /// <summary>
 /// Audit CSV export (A-097). Admin only, org scoped like the list. Columns are fixed and hold no secret (no before/after,
-/// no IP hash, no leave reasons). The actor column is a person's display name, which a user can choose, so it is treated as untrusted. Cells that a spreadsheet could run as a formula are neutralised.
+/// no IP hash, no free text of requests). The actor column is a person's display name, which a user can choose, so it is treated as untrusted. Cells that a spreadsheet could run as a formula are neutralised.
 /// </summary>
 public static class AuditExport
 {

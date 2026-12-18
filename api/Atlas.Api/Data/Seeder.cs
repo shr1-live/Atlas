@@ -9,12 +9,8 @@ namespace Atlas.Api.Data;
 
 /// <summary>
 /// Loads the synthetic data written by scripts/seed.py (A-006). The JSON files in Atlas.Api/Seed are copies of
-/// its output for --env local (orgs, departments, people, leave_types, leave_balances, leave_requests,
-/// public_holidays); nothing is invented here, only mapped:
+/// its output for --env local (orgs, departments, people); nothing is invented here, only mapped:
 ///  - ids: the seed uses text ids, the schema uses uuids, so each id becomes a stable UUIDv5.
-///  - leave_types: name -> code; display name is the capitalised code; max_days_per_request = default_days;
-///    needs_approval = true (every seeded request goes through approval).
-///  - leave_balances: pending_days = sum of the seeded pending requests of that person and type.
 ///  - departments: slug = lower-case name.
 /// To make a seeded person able to sign in, give the person's real Supabase auth user id in a map file
 /// (env ATLAS_SEED_AUTH_IDS, JSON {"eva@example.com": "uuid"}). Without it the ids are the UUIDv5 values.
@@ -50,10 +46,6 @@ public class Seeder(AtlasDbContext db, string? seedDir = null, IReadOnlyDictiona
     private record SOrg(string Id, string Name);
     private record SDept(string Id, string Name, string Org_Id);
     private record SPerson(string Id, string Name, string Email, string Role, string Department_Id, string? Manager_Id);
-    private record SType(string Id, string Name, decimal Default_Days);
-    private record SBalance(string Person_Id, string Leave_Type, int Year, decimal Total_Days, decimal Used_Days);
-    private record SRequest(string Person_Id, string Leave_Type, string Status, decimal Days);
-    private record SHoliday(string Org_Id, string On_Date, string Name, string Region);
 
     private List<T> Load<T>(string name)
     {
@@ -79,10 +71,6 @@ public class Seeder(AtlasDbContext db, string? seedDir = null, IReadOnlyDictiona
         var orgs = Load<SOrg>("orgs");
         var depts = Load<SDept>("departments");
         var people = Load<SPerson>("people");
-        var types = Load<SType>("leave_types");
-        var balances = Load<SBalance>("leave_balances");
-        var requests = Load<SRequest>("leave_requests");
-        var holidays = Load<SHoliday>("public_holidays");
 
         Guid PersonId(SPerson p) => authIds is not null && authIds.TryGetValue(p.Email, out var real) ? real : IdFor("person", p.Id);
         var personIds = people.ToDictionary(p => p.Id, PersonId);
@@ -125,45 +113,11 @@ public class Seeder(AtlasDbContext db, string? seedDir = null, IReadOnlyDictiona
                 db.UserDepartments.Add(new UserDepartment { UserId = uid, DepartmentId = did, OrgId = orgId });
         }
 
-        foreach (var t in types)
-        {
-            var id = IdFor("leave_type", t.Id);
-            var name = char.ToUpperInvariant(t.Name[0]) + t.Name[1..];
-            await Upsert(db.LeaveTypes, id, () => new LeaveType
-            {
-                Id = id, OrgId = orgId, Code = t.Name, Name = name, MaxDaysPerRequest = (int)t.Default_Days, NeedsApproval = true,
-            }, x => { x.Code = t.Name; x.Name = name; x.MaxDaysPerRequest = (int)t.Default_Days; }, ct);
-        }
-        await db.SaveChangesAsync(ct);
-
-        var typeByName = types.ToDictionary(t => t.Name, t => IdFor("leave_type", t.Id));
-        foreach (var b in balances)
-        {
-            var uid = personIds[b.Person_Id];
-            var tid = typeByName[b.Leave_Type];
-            var pending = requests.Where(r => r.Person_Id == b.Person_Id && r.Leave_Type == b.Leave_Type && r.Status == "pending").Sum(r => r.Days);
-            var row = await db.LeaveBalances.FindAsync([uid, tid, b.Year], ct);
-            if (row is null)
-                db.LeaveBalances.Add(new LeaveBalance { UserId = uid, LeaveTypeId = tid, Year = b.Year, OrgId = orgId, EntitledDays = b.Total_Days, UsedDays = b.Used_Days, PendingDays = pending });
-            else
-            {
-                row.EntitledDays = b.Total_Days; row.UsedDays = b.Used_Days; row.PendingDays = pending;
-            }
-        }
-
-        foreach (var h in holidays)
-        {
-            var date = DateOnly.ParseExact(h.On_Date, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
-            var row = await db.Holidays.FindAsync([orgId, date, h.Region], ct);
-            if (row is null) db.Holidays.Add(new Holiday { OrgId = orgId, OnDate = date, Name = h.Name, Region = h.Region });
-            else row.Name = h.Name;
-        }
         await db.SaveChangesAsync(ct);
 
         return new Dictionary<string, int>
         {
-            ["orgs"] = orgs.Count, ["departments"] = depts.Count, ["users"] = people.Count, ["leave_types"] = types.Count,
-            ["leave_balances"] = balances.Count, ["holidays"] = holidays.Count,
+            ["orgs"] = orgs.Count, ["departments"] = depts.Count, ["users"] = people.Count,
         };
     }
 

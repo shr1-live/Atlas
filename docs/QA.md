@@ -12,7 +12,7 @@ All of this is local. Nothing is deployed, no CI run exists, and no real Gemini 
 
 | Layer | Command (repo root) | Last known result | Proof |
 |---|---|---|---|
-| Python: AI service, agent, leave workflow, MCP, seed, scripts | `python -m pytest ai/tests scripts/tests -q` | 754 passed, 140 skipped (reported 2026-12-04). Earlier run 2026-12-03: 751 passed, 140 skipped. The skips are the Postgres variants (marker `pg`, off by default) | `evidence/w5d4.md` section 3 |
+| Python: AI service, agent, MCP, seed, scripts | `python -m pytest ai/tests scripts/tests -q` | 754 passed, 140 skipped (reported 2026-12-04). Earlier run 2026-12-03: 751 passed, 140 skipped. The skips are the Postgres variants (marker `pg`, off by default) | `evidence/w5d4.md` section 3 |
 | Python with Postgres variants | `ATLAS_TEST_PG=1 python -m pytest ai/tests/test_store_pg.py -q` | 28 passed on a scratch Postgres with pgvector, 2026-12-03. The whole suite with Postgres variants (10+ minutes) was not repeated; an earlier worker reported 589 passed | `evidence/w5d4.md` |
 | Python threat tests | `python -m pytest ai/tests -m threat -q` | 45 passed, 18 skipped (2026-12-03) | `evidence/threat-suite.md` |
 | .NET Core API | `ATLAS_TEST_DB=<throwaway Postgres on loopback> dotnet test api/Atlas.sln` | 214 total, all passed on 2026-12-03 (2 min 44 s). Needs a Postgres; the variants that need it count in the 214 | `evidence/w5d4.md` |
@@ -38,7 +38,7 @@ All of this is local. Nothing is deployed, no CI run exists, and no real Gemini 
 
 - The `qa-engineer` agent reads each diff, proposes tests and edge cases, and checks that claims in docs match command output.
 - The AI writes test drafts. The owner reads them.
-- Validation: a test counts only if it fails when the code is broken on purpose. Hand-made mutations on the access rules and the leave rules are recorded in `evidence/w5d4.md` and `evidence/w3d3.md`. A mutation tool was not run.
+- Validation: a test counts only if it fails when the code is broken on purpose. Hand-made mutations on the access rules (and the removed leave rules) are recorded in `evidence/w5d4.md` and `evidence/w3d3.md`. A mutation tool was not run.
 - Rule: a claim needs command output next to it. The 2026-11-30 QA review found unsupported claims in the Day 4 and Day 5 evidence (see `AI-DEVELOPMENT.md`). The same review habit found stale counts again on 2026-12-03, which is why this page lists what was reported and what was run.
 
 ## Known gaps

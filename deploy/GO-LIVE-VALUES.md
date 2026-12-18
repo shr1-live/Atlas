@@ -4,9 +4,9 @@ Public values are filled in. `<TYPE>` means a secret you type yourself in the ho
 Your addresses: Supabase `https://bpixiuropzjotxhjdpqo.supabase.co`, API `https://atlas-d2ir.onrender.com`, web `https://atlas-wheat-eta.vercel.app`, AI `https://<AI-SERVICE>.onrender.com` (fill when it exists).
 
 ## Why two services
-- **atlas-api (.NET)**: accounts, roles, leave requests, approvals, calendar, audit. Needed for sign-in and the leave workflow.
+- **atlas-api (.NET)**: accounts, roles, invites, departments, access requests, chats, audit. Needed for sign-in and the admin pages.
 - **atlas-ai (Python)**: reads uploaded documents, searches them, writes cited answers (Gemini). Needed only for "ask your documents".
-They are two languages, so they are two Render services. You can go live with the API and web first and add the AI service later: leave works without it.
+They are two languages, so they are two Render services. You can go live with the API and web first and add the AI service later: sign-in and the admin pages work without it.
 
 ## Render: atlas-api  (Environment)
 | Name | Value |

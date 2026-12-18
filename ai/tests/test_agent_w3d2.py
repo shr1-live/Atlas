@@ -22,7 +22,7 @@ def test_agent_logs_one_structured_line_per_step_with_stop_reason(caplog):
         r = IntentAgent(FakeModel([intent(), answer()]), Tools()).run(Q)
     lines = step_lines(caplog)
     assert r.stop_reason == "answered" and len(lines) == 2
-    assert lines[0] == ("agent_step step=1 action=both tools=search_documents,check_leave_balance "
+    assert lines[0] == ("agent_step step=1 action=policy tools=search_documents "
                         "outcome=ok")
     assert lines[1] == "agent_step step=2 action=answer tools=none outcome=ok stop_reason=answered"
 
@@ -44,7 +44,7 @@ def test_step_log_reports_tool_error_and_step_limit_stop_reasons(caplog):
     with caplog.at_level(logging.INFO):
         r = IntentAgent(FakeModel([intent()]), Tools(boom=True)).run(Q)
     assert r.stop_reason == "tool_error"
-    assert step_lines(caplog) == ["agent_step step=1 action=both tools=search_documents "
+    assert step_lines(caplog) == ["agent_step step=1 action=policy tools=search_documents "
                                   "outcome=tool_error stop_reason=tool_error"]
     caplog.clear()
     with caplog.at_level(logging.INFO):
@@ -85,7 +85,7 @@ def test_trace_records_carry_model_fields_of_their_step():
     by_step = {}
     for t in r.trace:
         by_step.setdefault(t.step, []).append(t)
-    assert [t.model for t in by_step[1]] == ["metered", "metered"]  # both tool records of step 1
+    assert [t.model for t in by_step[1]] == ["metered"]  # the tool record of step 1
     s1, s2 = by_step[1][0], by_step[2][0]
     assert (s1.prompt_version, s1.tokens_in, s1.tokens_out, s1.latency_ms, s1.cost_usd) == \
         ("intent-agent-v1", 100, 7, 12.5, 0.001)

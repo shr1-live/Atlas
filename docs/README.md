@@ -6,7 +6,7 @@ Owner: shr1-live. Last updated: 2026-11-30. Update when: a command or a folder i
 
 Atlas answers questions from uploaded documents. The files are txt, md, pdf and docx. An answer has a citation. If the documents do not say, Atlas gives a clear refusal.
 
-Atlas also covers one action with people in control. An employee asks for leave. A manager approves or rejects it. Only approved leave shows on the team calendar. The AI can draft a leave request. The AI cannot send or approve one.
+Atlas also gives admins tools to run it (documents, department access, invites, users, audit log, AI quality) and gives developers Atlas Code, Atlas Fixer, an MCP server and a browser extension. The AI never takes a consequential action without a person. Atlas is not a leave system.
 
 All data is synthetic. There are no real customer or employer files. Only synthetic text is sent to Gemini.
 
@@ -33,7 +33,7 @@ From `CLAUDE.md`. Details are in `docs/plan/00-master-plan.md` section 4.
 
 | Folder | Plan use | Status today |
 |---|---|---|
-| `api/` | .NET core API: users, roles, leave, approval, calendar, audit | Being built |
+| `api/` | .NET core API: users, roles, invites, departments, access requests, chats, audit | Being built |
 | `ai/` | Python AI service: ask, documents, agents, MCP | Being built |
 | `web/` | React + Vite + TypeScript frontend | Being built |
 | `contracts/` | Two OpenAPI files | Planned |

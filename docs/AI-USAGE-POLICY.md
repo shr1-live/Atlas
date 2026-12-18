@@ -9,7 +9,7 @@ Update when: a new AI tool, model or data type is added; a rule changes; an appr
 1. Synthetic data only. Never send real customer, employee or employer data to any model or AI tool.
 2. The Gemini free tier may be used by Google (for example to improve its products). So only synthetic text goes to Gemini. Nothing private, ever.
 3. Keys live only in `.env.local` (git-ignored) and in host settings that the owner enters. Never in code, docs, logs, tests or chat. Never paste a key to an AI.
-4. The AI can never approve leave. A person approves. No approve route is reachable from `ai/`.
+4. The AI never takes a consequential action on its own. A person approves. No approve route is reachable from `ai/`.
 5. Role and department come from the database, never from the request body or from AI output.
 6. Free tiers only. If a tool needs payment, ask the owner first.
 
@@ -22,7 +22,6 @@ Update when: a new AI tool, model or data type is added; a rule changes; an appr
 | New AI tool, model or MCP server | Owner |
 | Secrets and host settings | Owner enters them by hand |
 | Ticket marked done | Worker, with proof written next to it |
-| Leave request in the product | The manager, a person |
 
 ## How AI failures are logged
 

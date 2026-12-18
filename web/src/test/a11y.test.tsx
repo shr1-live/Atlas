@@ -23,7 +23,7 @@ interface PageCase {
   first: Stop[]; // first controls inside the page, after the shell
 }
 
-const EMPLOYEE_LINKS = ["Documents", "Code", "My requests", "Team calendar"];
+const EMPLOYEE_LINKS = ["Documents", "Code"];
 const cases: PageCase[] = [
   {
     label: "Ask",
@@ -34,43 +34,11 @@ const cases: PageCase[] = [
     first: [{ role: "textbox", name: /Ask about your documents/ }],
   },
   {
-    label: "My requests",
-    email: "sam@example.com",
-    route: "/requests",
-    ready: /Annual leave: .* left of 25/,
-    links: EMPLOYEE_LINKS,
-    first: [
-      { role: "textbox", name: /Describe it in your own words/ },
-      { role: "button", name: "Draft with AI" },
-      { role: "combobox", name: "Type" },
-    ],
-  },
-  {
-    label: "Team calendar",
-    email: "sam@example.com",
-    route: "/calendar",
-    ready: /Ana Costa/,
-    links: EMPLOYEE_LINKS,
-    first: [],
-  },
-  {
-    label: "Approvals",
-    email: "priya@example.com",
-    route: "/approvals",
-    ready: /Ana Costa/,
-    links: [...EMPLOYEE_LINKS, "Approvals"],
-    first: [
-      { role: "button", name: /Waiting for you/ },
-      { role: "button", name: /Decided/ },
-      { role: "button", name: /Approve/ },
-    ],
-  },
-  {
     label: "Documents",
     email: "admin@example.com",
     route: "/documents",
-    ready: "Leave policy 2026",
-    links: [...EMPLOYEE_LINKS, "Approvals", "Setup", "Users", "Audit log", "AI quality"],
+    ready: "Travel and expenses policy 2026",
+    links: [...EMPLOYEE_LINKS, "Setup", "Users", "Audit log", "AI quality"],
     first: [
       { role: "textbox", name: /Title/ },
       { role: "combobox", name: "Department" },
@@ -81,7 +49,7 @@ const cases: PageCase[] = [
     email: "admin@example.com",
     route: "/admin/users",
     ready: "Sam Lee",
-    links: [...EMPLOYEE_LINKS, "Approvals", "Setup", "Users", "Audit log", "AI quality"],
+    links: [...EMPLOYEE_LINKS, "Setup", "Users", "Audit log", "AI quality"],
     first: [
       { role: "textbox", name: "Email" },
       { role: "combobox", name: "Role" },
@@ -93,9 +61,8 @@ const cases: PageCase[] = [
     email: "admin@example.com",
     route: "/admin/setup",
     ready: "Company named",
-    links: [...EMPLOYEE_LINKS, "Approvals", "Setup", "Users", "Audit log", "AI quality"],
+    links: [...EMPLOYEE_LINKS, "Setup", "Users", "Audit log", "AI quality"],
     first: [
-      { role: "combobox", name: "Year" },
       { role: "link", name: "Company named" },
     ],
   },
@@ -103,8 +70,8 @@ const cases: PageCase[] = [
     label: "Audit log",
     email: "admin@example.com",
     route: "/admin/audit",
-    ready: /approved a leave request/,
-    links: [...EMPLOYEE_LINKS, "Approvals", "Setup", "Users", "Audit log", "AI quality"],
+    ready: /uploaded a document/,
+    links: [...EMPLOYEE_LINKS, "Setup", "Users", "Audit log", "AI quality"],
     first: [{ role: "combobox", name: "Show" }],
   },
   {
@@ -112,7 +79,7 @@ const cases: PageCase[] = [
     email: "admin@example.com",
     route: "/admin/stats",
     ready: "Refusals by reason",
-    links: [...EMPLOYEE_LINKS, "Approvals", "Setup", "Users", "Audit log", "AI quality"],
+    links: [...EMPLOYEE_LINKS, "Setup", "Users", "Audit log", "AI quality"],
     first: [{ role: "combobox", name: "Period" }],
   },
 ];

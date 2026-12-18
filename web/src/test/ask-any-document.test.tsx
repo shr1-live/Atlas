@@ -6,7 +6,7 @@ import { canAsk } from "../lib/askable";
 import { renderApp } from "./utils";
 
 // Regression for the owner report 2026-12-10: after uploading "Friday", "What is this document about ... give brief"
-// was refused with "Not in your documents". Atlas must work for any document, not only leave.
+// was refused with "Not in your documents". Atlas must work for any document, not only one topic.
 const OWNER_Q = "What is this document about what it tells give brief about this";
 
 const REFUSED: AskResponse = {
@@ -70,10 +70,10 @@ describe("Ask about any document", () => {
     expect(screen.queryByText(/I will not guess/)).not.toBeInTheDocument();
   });
 
-  it("suggests questions from the documents the person can read, not fixed leave questions", async () => {
+  it("suggests questions from the documents the person can read, not fixed questions", async () => {
     renderApp();
     expect(await screen.findByRole("button", { name: "Summarise Contractor handbook" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /annual leave/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /annual/ })).not.toBeInTheDocument();
     // A flagged document is never offered.
     expect(screen.queryByRole("option", { name: "Expenses guide" })).not.toBeInTheDocument();
   });
@@ -98,7 +98,7 @@ describe("Ask about any document", () => {
   it("with a document chosen, suggestions are about that document only", async () => {
     renderApp({ route: "/ask?doc=doc-3" });
     expect(await screen.findByRole("button", { name: "Summarise this document" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Summarise Leave policy 2026" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Summarise Travel and expenses policy 2026" })).not.toBeInTheDocument();
   });
 
   it("an unknown ?doc= says so instead of silently opening All documents", async () => {
@@ -137,7 +137,7 @@ describe("Ask about any document", () => {
 describe("mock ask (local demo mode) answers any topic", () => {
   const api = () => createMockApi(() => "sam@example.com", 0);
 
-  it("answers a non-leave question from document text", async () => {
+  it("answers a different question from document text", async () => {
     const r = await api().ai.ask("When are contractor invoices paid?");
     expect(r.refused).toBe(false);
     expect(r.sources[0].title).toBe("Contractor handbook");
@@ -159,7 +159,7 @@ describe("mock ask (local demo mode) answers any topic", () => {
     [OWNER_Q, true],
     ["Summarise this document", true],
     ["What does the travel policy say about hotels?", false],
-    ["How many leave days do I get?", false],
+    ["How much is the hotel limit?", false],
     ["Can I brief my manager by email?", false],
     ["Who should I talk to about it?", false],
     ["Is there an overview of hotel limits?", false],

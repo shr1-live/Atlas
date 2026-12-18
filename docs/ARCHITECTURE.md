@@ -14,14 +14,13 @@ flowchart LR
   dev([Developer with an MCP client, local only]) -. stdio .-> mcp
   subgraph Atlas
     web["Web app<br/>React + Vite (web/)<br/>mock mode or real mode"]
-    core["Core API<br/>ASP.NET Core, .NET 10 (api/)<br/>leave, calendar, users, invites, audit"]
-    ai["AI service<br/>FastAPI, Python (ai/atlas_ai/service)<br/>ask (also streamed), documents, leave draft, feedback"]
-    mcp["MCP server<br/>ai/atlas_ai/mcp_server.py<br/>3 read-only tools, stdio only"]
+    core["Core API<br/>ASP.NET Core, .NET 10 (api/)<br/>users, invites, departments, access requests, chats, audit"]
+    ai["AI service<br/>FastAPI, Python (ai/atlas_ai/service)<br/>ask (also streamed), documents, feedback, stats"]
+    mcp["MCP server<br/>ai/atlas_ai/mcp_server.py<br/>one read-only tool (search_documents), stdio only"]
   end
   web -- "HTTPS + Supabase JWT<br/>/api/v1/..." --> core
   web -- "HTTPS + Supabase JWT<br/>/v1/..." --> ai
-  ai -- "caller's own token<br/>GET /me and 3 GET routes only" --> core
-  mcp -- "caller's token<br/>GET leave balance, team calendar" --> core
+  ai -- "caller's own token<br/>GET /me only" --> core
   mcp -- "VECTOR_LAB_DB_URL<br/>document search" --> pg
   core --> pg[("Postgres<br/>schema core (EF Core migrations)")]
   ai -- "ATLAS_STORE=pg only<br/>schema ai + pgvector" --> pg
@@ -31,11 +30,11 @@ flowchart LR
 
 What the diagram means, and what is not true yet:
 
-- The web calls Core for leave, calendar, users, invites and saved chats, and the AI service for ask, documents, the leave draft and feedback (`web/src/api/real.ts`). It never calls the database.
+- The web calls Core for users, invites, departments, access requests and saved chats, and the AI service for ask, documents, feedback and stats (`web/src/api/real.ts`). It never calls the database.
 - Each service checks the Supabase JWT itself (issuer, audience, signature from the JWKS address). Core reads the person from its own `users` table. The AI service asks Core `GET /api/v1/me` with the caller's own token (`ATLAS_ACCESS_SOURCE=core`, the default when `ATLAS_CORE_URL` is set). The plan's read-only view `core.v_user_access` is the older design; the code uses `/me`. A dev users file (`ATLAS_ACCESS_SOURCE=dev`) exists for local runs.
-- The AI service has no write route for leave. Its Core client has three GET methods (balance, working days, team calendar). Approve, reject and create exist only in Core, and only for the roles in `docs/API-CONTRACT.md`.
+- The AI service has no write route to Core. It only reads the caller's own role and departments (`GET /api/v1/me`). Admin changes exist only in Core, and only for the roles in `docs/API-CONTRACT.md`.
 - Postgres is one database. Core uses schema `core`. The AI service uses schema `ai` with pgvector only when started with `ATLAS_STORE=pg`; otherwise it keeps documents in memory with the seeded fake corpus. The MCP document search reads the older `vector_lab` database, not the service store.
-- No LangGraph. The leave draft is a fixed 4-node Python graph (`docs/evidence/w3d3-graph.svg`).
+- No LangGraph. The ask agent is a fixed loop: the model returns a typed intent or an answer, and code picks the read-only tool.
 - No real Gemini in any recorded run. `GeminiModel` exists in `ai/atlas_ai/llm/gemini.py`, but `create_app_from_env()` in `ai/atlas_ai/service/main.py` now builds a `GeminiModel` from the environment when `GEMINI_API_KEY` is set (temperature 0, output cap, retries, circuit breaker; tested with a fake transport only, never called for real). Without a key the service answers extractively. Every number in the docs is from a fake model.
 - Nothing is deployed. `deploy/render.yaml` and `web/vercel.json` are drafts; the CSP in `web/vercel.json` still holds `YOUR-...` placeholders (W5-X8).
 
@@ -59,24 +58,20 @@ sequenceDiagram
   P-->>B: answer, sources, request_id (no question text is logged)
 ```
 
-### Flow 2: a leave request
+### Flow 2: an admin action
 
 ```mermaid
 sequenceDiagram
   autonumber
   participant B as Browser
-  participant P as AI service
   participant C as Core API
-  B->>P: POST /v1/leave/draft {text, key?}
-  P->>C: GET /me, then GET working-days, balance, team calendar (own token)
-  P-->>B: proposal with saved = false, or one question, or a refusal
-  B->>B: employee checks the pre-filled form and presses Send
-  B->>C: POST /api/v1/leave/requests with Idempotency-Key
-  C-->>B: 201 pending (pending days reserved, audit row); approved at once only if the leave type needs no approval
-  Note over B,C: A manager of that person (or an admin when there is no manager) calls approve or reject in Core. Never the requester, never the AI service.
+  B->>C: POST /api/v1/admin/invites {email, role, departments}, Bearer JWT
+  C->>C: role from the database must be admin, else 403
+  C-->>B: 201 invite (one-time token shown once, audit row written in the same transaction)
+  Note over B,C: Only a person with the admin role changes users, invites, departments or access requests. Never the AI service.
 ```
 
-The second flow is the only path to a stored request: the AI service proposes and Core stores. The list of routes, roles and error codes is `docs/API-CONTRACT.md`.
+Admin actions are stored by Core only, and each one writes an audit row. The list of routes, roles and error codes is `docs/API-CONTRACT.md`.
 
 ## 1. RAG vs fine-tuning vs long context
 
