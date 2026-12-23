@@ -22,7 +22,7 @@ export function markEvidence(excerpt: string, answer: string, n: number): Eviden
   const parts = sentencesOf(excerpt);
   // Only the parts of the answer that cite this source count. A line can hold several cited sentences.
   const claims = answer
-    .split(/\n+|(?<=\])\s+(?=[\p{Lu}\p{N}*-])/u)
+    .split(/\n+|(?<=\][.!?]?)\s+(?=[\p{Lu}\p{N}*-])/u)
     .filter((l) => l.includes(`[${n}]`))
     .map((l) => words(l.replace(/\[\d+\]/g, "")))
     .filter((w) => w.size > 0);

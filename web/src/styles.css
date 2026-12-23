@@ -391,7 +391,6 @@ input[type="checkbox"] { width: 20px; height: 20px; flex: none; }
   border: 1px solid var(--border); border-radius: var(--r-full); cursor: pointer;
 }
 .cite:hover, .cite[aria-expanded="true"] { background: var(--accent-bg); border-color: var(--accent-bg); color: var(--accent-on); }
-.sources-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin: var(--s-2) 0 0; }
 .sources-head { margin: 0; font-size: var(--fs-caption); font-weight: var(--fw-control); color: var(--text-2); }
 .source-chips { display: flex; flex-wrap: wrap; gap: var(--s-2); list-style: none; margin: 0; padding: 0; min-width: 0; }
 .source-chip {
@@ -699,7 +698,7 @@ mark { background: var(--mark-bg); color: var(--mark-text); padding: .08em 0; bo
 .thread { gap: var(--s-5); }
 .msg-user { flex-direction: row; align-items: flex-start; justify-content: space-between; gap: var(--s-2); }
 .msg-user:not(:first-child) { margin-top: var(--s-6); padding-top: var(--s-8); border-top: 1px solid var(--border); }
-.bubble { max-width: none; padding: 6px 0; border-radius: 0; background: none; font-size: var(--fs-h-m); line-height: var(--lh-h-m); font-weight: var(--fw-title); letter-spacing: -0.01em; }
+.bubble { max-width: none; margin: 0; padding: 6px 0; border-radius: 0; background: none; font-size: var(--fs-h-m); line-height: var(--lh-h-m); font-weight: var(--fw-title); letter-spacing: -0.01em; }
 .msg-user-actions { flex: none; margin: 0; }
 .answer-text { max-width: var(--reading); }
 .cite { min-width: 24px; padding: 0 5px; border: 0; border-radius: 4px; background: var(--evidence); color: var(--evidence-on); font-weight: var(--fw-title); }
@@ -785,4 +784,12 @@ mark { background: var(--mark-bg); color: var(--mark-text); padding: .08em 0; bo
 
 /* Little fixes that only matter in a conversation */
 .chat-page:not(.is-empty) .model-pill > .small { display: none; }
-.gen-caption { margin-top: var(--s-3); }
+.msg-atlas > .gen-caption, .msg-atlas > .msg-quiet { margin-top: var(--s-3); }
+@media (min-width: 761px) {
+  .chat-page:not(.is-empty) .model-pill { max-width: 124px; }
+  .chat-page:not(.is-empty) .scope-pill:not(.model-pill) { min-width: 136px; }
+}
+@media (min-width: 1200px) and (max-width: 1365px) {
+  .chat-page:not(.is-empty) .composer-wrap, .msg-system, .msg-refusal, .msg-live, .chat-page:not(.is-empty) .msg > .notice { width: calc(100% - 344px); }
+  .msg-atlas.has-evidence { grid-template-columns: minmax(0, 1fr) 312px; column-gap: 32px; }
+}

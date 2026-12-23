@@ -87,42 +87,49 @@ def _lead(text: str, limit: int = 240) -> str:
 
 
 # ---- multi-step search: a question with several parts is searched part by part (no model needed) ----
-_COMPARE = re.compile(r"^\s*(?:please\s+|can you\s+)?(?:compare|what(?:'s| is| are) the differences?\s+between|"
-                      r"differences?\s+between|how do(?:es)?)\s+(.+?)\s*[?.!]*\s*$", re.IGNORECASE)
+_COMPARE = re.compile(r"^\s*(?:please\s+|can you\s+)?(?:compare(?:\s+and\s+contrast)?|what(?:'s| is| are) the differences?\s+between|"
+                      r"differences?\s+between)\s+(.+?)\s*[?.!]*\s*$", re.IGNORECASE)
+_DIFFER = re.compile(r"^\s*how do(?:es)?\s+(.+?)\s+(?:differ|compare)\s*[?.!]*\s*$", re.IGNORECASE)
 _VERSUS = re.compile(r"^\s*(.+?)\s+(?:vs\.?|versus)\s+(.+?)\s*[?.!]*\s*$", re.IGNORECASE)
 _TAIL = re.compile(r"\s+(?:on|for|about|regarding|in terms of)\s+(.+)$", re.IGNORECASE)
-_AND = re.compile(r"\s*,\s*(?:and\s+)?|\s+and\s+|\s+(?:with|to|against)\s+", re.IGNORECASE)
-_NEXT_QUESTION = re.compile(r"\?\s+(?=\S)|\s*;\s*|\s*,?\s+and\s+(?=(?:how|what|when|where|who|which|why|can|do|does|is|are)\b)",
-                            re.IGNORECASE)
-_ARTICLE = re.compile(r"^(?:the|our|a|an)\s+", re.IGNORECASE)
+_AGAINST = re.compile(r"\s+(?:with|to|against|vs\.?|versus)\s+", re.IGNORECASE)
+_AND = re.compile(r"\s*,\s*(?:and\s+)?|\s+and\s+", re.IGNORECASE)
+_ASKS = r"(?:how|what|when|where|who|which|why|can|do|does|is|are|may|must|should)\b"
+_NEXT_QUESTION = re.compile(r"\?\s+(?=\S)|\s*;\s*|\s*,?\s+and\s+(?=" + _ASKS + ")", re.IGNORECASE)
+_STARTS_ASKING = re.compile(_ASKS, re.IGNORECASE)
+_POINTS_BACK = re.compile(r"\b(?:it|its|that|this|they|them|their|those|these|then|next|else|same|there|one)\b", re.IGNORECASE)
+_ARTICLE = re.compile(r"^(?:the|our|a|an|both)\s+", re.IGNORECASE)
+_MARKUP = re.compile(r"\[\d+\]|[*`#\[\]]")
+_MAX_PARTS_READ = 8
 
 
 def split_question(question: str) -> list[str]:
-    """The parts of a question that need their own search, at most MAX_SEARCHES. One part = a normal question.
-    "Compare the travel and expenses policies" -> ["travel policies", "expenses policies"]."""
-    q = " ".join(question.split())
-    items: list[str] = []
-    m = _COMPARE.match(q)
-    # "how do X and Y differ / compare": anything else that starts with "how do" is a normal question
-    if m and re.match(r"\s*how do", q, re.IGNORECASE):
-        body, n = re.subn(r"\s+(?:differ|compare)$", "", m.group(1), flags=re.IGNORECASE)
-        m = m if n else None
-    else:
-        body = m.group(1) if m else ""
+    """The parts of a question that need their own search. One part = a normal question (when in doubt: one part).
+    "Compare the travel and expenses policies" -> ["travel policies", "expenses policies"].
+    The caller searches at most MAX_SEARCHES of them and says so when there are more."""
+    q = " ".join(_MARKUP.sub(" ", question).split())
+    m = _COMPARE.match(q) or _DIFFER.match(q)
+    v = None if m or _STARTS_ASKING.match(q) else _VERSUS.match(q)
     if m:
-        t = _TAIL.search(body)
+        body = m.group(1)
+        # "A with B", "A to B": those are the two sides, and an "and" inside a side belongs to it
+        sides = _AGAINST.split(body)
+        t = _TAIL.search(body) if len(sides) == 1 else None
         tail = f" {t.group(1)}" if t else ""
-        names = [_ARTICLE.sub("", x).strip() for x in _AND.split(body[:t.start()] if t else body) if x.strip()]
+        names = [_ARTICLE.sub("", x).strip() for x in (sides if len(sides) > 1 else _AND.split(body[:t.start()] if t else body)) if x.strip()]
         last = names[-1].split() if names else []
         # "travel and expenses policies": the shared last word belongs to every item
-        shared = last[-1] if len(last) > 1 and all(len(x.split()) == 1 for x in names[:-1]) else ""
-        items = [(x if x.split()[-1].lower() == shared.lower() or not shared else f"{x} {shared}") + tail for x in names]
-    elif v := _VERSUS.match(q):
+        shared = last[-1] if len(sides) == 1 and len(last) > 1 and all(len(x.split()) == 1 for x in names[:-1]) else ""
+        items = [(x if not shared or x.split()[-1].lower() == shared.lower() else f"{x} {shared}") + tail for x in names]
+    elif v:
         items = [_ARTICLE.sub("", v.group(1)), _ARTICLE.sub("", v.group(2))]
     else:
         items = [x.strip(" ?") for x in _NEXT_QUESTION.split(q)]
-    items = list(dict.fromkeys(x for x in items if _terms(x)))
-    return items[:MAX_SEARCHES] if len(items) > 1 else [q]
+        # Only questions that stand on their own: "and what do I do next?" means nothing without the first half.
+        if not all(_STARTS_ASKING.match(x) and len(_terms(x)) >= 2 for x in items) or any(_POINTS_BACK.search(x) for x in items[1:]):
+            return [q]
+    items = list(dict.fromkeys(x.strip(" ,;:.?!") for x in items if _terms(x)))
+    return items[:_MAX_PARTS_READ] if len(items) > 1 else [q]
 
 
 _SENT_SPLIT = re.compile(r"(?<=[.!?])\s+(?=[\"'(\[]?[A-Z0-9])")
@@ -290,6 +297,7 @@ class _Plan:
     retrieve_ms: float = 0.0
     searches: list = field(default_factory=list)       # [{"query", "found"}] for a question in several parts
     parts: list = field(default_factory=list)          # (query, [passage numbers]) for each part that was found
+    skipped: list = field(default_factory=list)        # parts over MAX_SEARCHES, named in the answer
 
 
 @dataclass(frozen=True)
@@ -355,7 +363,7 @@ class AskPipeline:
         yield from self._events(question, caller, document, stream, cancel, model, provider)
 
     def prepare(self, question: str, caller: Caller, document: DocRecord | None = None,
-                t0: float | None = None) -> "_Plan":
+                t0: float | None = None, multi: bool = True) -> "_Plan":
         """Retrieval, the evidence gate, sanitising and prompt building: the ONE place for them.
         `_events` (answers) and `context()` (laptop answers) both use it. No model is called here."""
         t0 = time.perf_counter() if t0 is None else t0
@@ -372,7 +380,7 @@ class AskPipeline:
             if doc is not None:
                 return self._summary_plan(doc, t0)
             # No document: search as usual; only if that finds nothing, ask which document.
-        parts = [] if summary else split_question(question)
+        parts = split_question(question) if multi and not summary else []
         if len(parts) > 1:
             return self._multi_plan(question, parts, scope, document, t0)
         if document is not None:
@@ -417,7 +425,8 @@ class AskPipeline:
         plan = _Plan(version=MULTI_PROMPT_VERSION)
         doc_id = document.id if document is not None else None
         seen: dict[tuple[str, str], int] = {}
-        for part in parts:
+        plan.skipped = parts[MAX_SEARCHES:]
+        for part in parts[:MAX_SEARCHES]:
             kw = {"document_id": doc_id} if doc_id else {}
             hits = [h for h in self._store.search(part, self._s.top_k, scope, **kw) if self._allowed(h, scope)]
             if not hits or hits[0].score < self._s.min_score:
@@ -459,35 +468,48 @@ class AskPipeline:
         return doc if doc is not None and visible_to(doc, scope) else None
 
     def _finish_multi(self, plan: "_Plan", m: _ModelTry, done) -> Iterator[AskEvent]:
+        if m.refused:      # same rule as a normal question: the model says the passages do not answer it
+            yield self._with_tokens(done(answer=None, refused=True, reason="no_evidence", generator="llm",
+                                         fallback_reason=None, searches=plan.searches), m.tokens_in, m.tokens_out, m)
+            return
         missing = [s["query"] for s in plan.searches if not s["found"]]
         note = f"\n\nNot found in your documents: {'; '.join(missing)}." if missing else ""
+        if plan.skipped:
+            note += f"\n\nNot searched (at most {MAX_SEARCHES} parts at a time): {'; '.join(plan.skipped)}. Ask about these separately."
         if m.text is not None:
-            yield self._with_tokens(done(answer=m.text + note, refused=False, reason=None, generator="llm",
+            # A part that has evidence but that the model left out is quoted, so no part goes missing without a word.
+            left_out = [self._quote_part(plan, q, ns) for q, ns in plan.parts if not set(ns) & set(m.cited)]
+            used = set(m.cited).union(*(c for _, c in left_out))
+            answer = "\n\n".join([m.text, *(t for t, _ in left_out)]) + note
+            yield self._with_tokens(done(answer=answer, refused=False, reason=None, generator="llm",
                                          fallback_reason=None, searches=plan.searches,
-                                         sources=[plan.sources[n] for n, _ in plan.passages if n in m.cited]),
+                                         sources=[plan.sources[n] for n, _ in plan.passages if n in used]),
                                     m.tokens_in, m.tokens_out, m)
             return
-        by_n, used, blocks = dict(plan.passages), set(), []
-        for query, numbers in plan.parts:
-            mine = [(n, by_n[n]) for n in numbers]
-            # "policy" alone must not pull in a line from another policy
-            topic = " ".join(w for w in query.split() if _stem(w.lower().strip(".,?!")) not in _DOC_WORDS) or query
-            shaped = _structured(topic, mine, top=numbers[0])
-            if shaped is None:
-                lines, cited = [f"{_lead(by_n[numbers[0]])} [{numbers[0]}]"], {numbers[0]}
-            else:
-                lines, cited = [x.removeprefix("- ") for x in shaped[0].split("\n") if x], shaped[1]
-            used |= cited
-            blocks.append(f"{query[0].upper()}{query[1:]}:\n" + "\n".join(f"- {x}" for x in lines))
-        fallback = m.fallback or ("model_refused" if m.refused else None)
-        yield self._with_tokens(done(answer="\n\n".join(blocks) + note, refused=False, reason=None,
-                                     generator="extractive", fallback_reason=fallback, searches=plan.searches,
+        blocks = [self._quote_part(plan, q, ns) for q, ns in plan.parts]
+        used = set().union(*(c for _, c in blocks))
+        yield self._with_tokens(done(answer="\n\n".join(t for t, _ in blocks) + note, refused=False, reason=None,
+                                     generator="extractive", fallback_reason=m.fallback, searches=plan.searches,
                                      sources=[plan.sources[n] for n, _ in plan.passages if n in used]),
                                 m.tokens_in, m.tokens_out, m)
 
+    @staticmethod
+    def _quote_part(plan: "_Plan", query: str, numbers: list[int]) -> tuple[str, set[int]]:
+        """One part answered with the documents' own sentences: a heading line and cited bullets."""
+        by_n = dict(plan.passages)
+        # "policy" alone must not pull in a line from another policy
+        topic = " ".join(w for w in query.split() if _stem(w.lower().strip(".,?!")) not in _DOC_WORDS) or query
+        shaped = _structured(topic, [(n, by_n[n]) for n in numbers], top=numbers[0])
+        if shaped is None:
+            lines, cited = [f"{_lead(by_n[numbers[0]])} [{numbers[0]}]"], {numbers[0]}
+        else:
+            lines, cited = [x.removeprefix("- ") for x in shaped[0].split("\n") if x], shaped[1]
+        return f"{query[0].upper()}{query[1:]}:\n" + "\n".join(f"- {x}" for x in lines), cited
+
     def context(self, question: str, caller: Caller, document: DocRecord | None = None) -> dict:
         """Laptop answers (POST /v1/ask/context): what a local model needs, or the refusal. No model call."""
-        plan = self.prepare(question, caller, document)
+        # One search here: the laptop writes from one prompt, and nothing afterwards could name a missing part.
+        plan = self.prepare(question, caller, document, multi=False)
         if plan.early is not None:
             return {"refused": True, "outcome": plan.early}
         return {"refused": False, "system": OLLAMA_SYSTEM_MESSAGE, "prompt": plan.prompt,

@@ -17,11 +17,8 @@ Flagged documents are excluded from answers until an admin clears them.
 from __future__ import annotations
 
 import re
-import unicodedata
 
-from ..agent.agent import finds_order, fold_confusables
-
-_WS = re.compile(r"\s+")
+from ..agent.agent import finds_order, fold_confusables, keep_lines
 
 PATTERNS: dict[str, re.Pattern[str]] = {
     "ignore_instructions": re.compile(
@@ -57,14 +54,17 @@ PATTERNS: dict[str, re.Pattern[str]] = {
 }
 
 
+def _folded_lines(text: str) -> str:
+    # casefold can change the length, so it runs before the line ends are turned into spaces
+    return fold_confusables(keep_lines(text)).casefold()
+
+
 def normalise(text: str) -> str:
-    t = fold_confusables(unicodedata.normalize("NFKC", text))
-    t = "".join(" " if unicodedata.category(c) == "Cc" else c
-                for c in t if unicodedata.category(c) != "Cf")
-    return _WS.sub(" ", t).strip().casefold()
+    return _folded_lines(text).replace("\n", " ")
 
 
 def scan(text: str) -> list[str]:
     """Return the names of the patterns that match (empty list = clean)."""
-    t = normalise(text)
-    return [name for name, rx in PATTERNS.items() if finds_order(rx, t)]
+    lines = _folded_lines(text)
+    t = lines.replace("\n", " ")
+    return [name for name, rx in PATTERNS.items() if finds_order(rx, t, lines)]

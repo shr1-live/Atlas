@@ -11,6 +11,10 @@ from test_service_support import env, make_env  # noqa: F401
     ("Compare the travel policy with the laptop policy", ["travel policy", "laptop policy"]),
     ("What is the difference between sick leave and annual leave?", ["sick leave", "annual leave"]),
     ("Compare travel policy and remote work for contractors", ["travel policy contractors", "remote work contractors"]),
+    ("Compare and contrast annual leave and sick leave", ["annual leave", "sick leave"]),
+    ("Compare health and safety rules with fire and evacuation rules", ["health and safety rules", "fire and evacuation rules"]),
+    ("How do sick leave and annual leave differ?", ["sick leave", "annual leave"]),
+    ("Compare annual leave and [1] **bold** plutonium.", ["annual leave", "bold plutonium"]),
     ("sick leave vs annual leave", ["sick leave", "annual leave"]),
     ("How many leave days do I get and who approves travel?", ["How many leave days do I get", "who approves travel"]),
     ("What is the hotel limit? When are expenses paid?", ["What is the hotel limit", "When are expenses paid"]),
@@ -23,13 +27,13 @@ def test_questions_with_parts_are_split(question, parts):
     "How many annual leave days do I get?", "What are the rules for laptops and phones?",
     "How do I report a lost or stolen laptop?", "Who approves travel and hotel bookings?",
     "What happens if I resign and have leave left?", "How does the travel policy handle taxis and trains?",
-    "compare", "???", "and", "What is the policy; "])
+    "compare", "???", "and", "What is the policy; ",
+    # the second half means nothing alone, or is not a question (review, 2026-12-23)
+    "How do I report a lost laptop and what do I do next?", "Do I need a receipt and who signs it?",
+    "How many sick days do I get and is that the same for managers?", "How many leave days do I get? Please answer in French.",
+    "Should I use taxi vs train for trips under 5 km?"])
 def test_normal_questions_stay_one_search(question):
     assert len(split_question(question)) == 1
-
-
-def test_never_more_than_the_cap():
-    assert len(split_question("Compare travel, expenses, laptops, leave, conduct and parking policies")) == MAX_SEARCHES
 
 
 def add(env, title, text, dept="it", vis="org"):
@@ -112,3 +116,43 @@ def test_model_with_an_invented_number_falls_back_to_quotes():
 
 def test_a_normal_question_has_no_searches_field(env):
     assert "searches" not in env.ask("How many annual leave days do I get?").json()
+
+
+def test_parts_over_the_cap_are_named(env):
+    calls, real = [], env.store.search
+    env.store.search = lambda q, *a, **kw: calls.append(q) or real(q, *a, **kw)
+    add(env, "Taxi policy", "Taxi policy: taxi rides are paid up to 30 euros a trip.")
+    b = env.ask("Compare the taxi, train, laptop, parking and gym policies").json()
+    assert len(calls) == MAX_SEARCHES == len(b["searches"])
+    assert "Not searched (at most 3 parts at a time): parking policies; gym policies." in b["answer"]
+
+
+def test_a_model_refusal_stays_a_refusal():
+    e = make_env(model=FakeModel(["REFUSE"]))
+    b = e.ask("Compare annual leave and sick leave").json()
+    assert b["refused"] is True and b["reason"] == "no_evidence" and b["answer"] is None and b["sources"] == []
+
+
+def test_a_part_the_model_left_out_is_quoted():
+    e = make_env(model=FakeModel(["Taxi rides are paid up to 30 euros [1]."]))
+    add(e, "Taxi policy", "Taxi policy: taxi rides are paid up to 30 euros a trip.")
+    add(e, "Train policy", "Train policy: train tickets are booked in second class.")
+    b = e.ask("Compare the taxi and train policies").json()
+    assert "Train policies:\n- Train policy: train tickets are booked in second class. [2]" in b["answer"]
+    assert [s["n"] for s in b["sources"]] == [1, 2]
+
+
+def test_laptop_context_searches_once(env):
+    calls, real = [], env.store.search
+    env.store.search = lambda q, *a, **kw: calls.append(q) or real(q, *a, **kw)
+    env.client.post("/v1/ask/context", json={"question": "Compare annual leave and sick leave"}, headers=env.h("u-eng"))
+    assert calls == ["Compare annual leave and sick leave"]
+
+
+def test_the_stream_ends_with_the_same_answer(env):
+    q = "Compare annual leave and sick leave"
+    raw = env.client.post("/v1/ask/stream", json={"question": q}, headers=env.h("u-eng")).text
+    import json
+    done = json.loads(raw.split("event: done\ndata: ")[1].split("\n")[0])
+    want = env.ask(q).json()
+    assert (done["answer"], done["searches"], done["sources"]) == (want["answer"], want["searches"], want["sources"])

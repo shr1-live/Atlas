@@ -35,7 +35,7 @@ The values live once, as tokens, at the top of `src/styles.css`. Pages use token
 | Error, remove | `--danger` | #AF1F1F | #FFA9A1 |
 | Focus ring | `--focus-color` | #0B62C4 | #8CC4FF |
 
-The sidebar carries its own small token set (`.sidebar` in `styles.css`), so everything inside it follows. Checked with the WCAG formula on 2026-12-23: all text pairs are at least 5.6:1 in light and 6.6:1 in dark; input edges and focus rings are at least 4.3:1.
+The sidebar carries its own small token set (`.sidebar` in `styles.css`), so everything inside it follows. Checked with the WCAG formula on 2026-12-23: every text pair in use is at least 5.1:1 (light) and 5.7:1 (dark); input edges and focus rings are at least 4.3:1. `--text-3` must not sit on `--surface-3` (4.48:1).
 
 ## Type
 

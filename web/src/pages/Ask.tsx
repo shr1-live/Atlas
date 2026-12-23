@@ -106,10 +106,10 @@ function UserMessage({ text, onEdit }: { text: string; onEdit: () => void }) {
   useEffect(() => () => window.clearTimeout(t.current), []);
   return (
     <div className="msg msg-user">
-      <p className="bubble">
+      <h2 className="bubble">
         <span className="sr-only">You asked: </span>
         {text}
-      </p>
+      </h2>
       <div className="msg-user-actions" role="group" aria-label="Question actions">
         <button
           type="button"
@@ -155,7 +155,8 @@ function Evidence({ resp, openN, onToggle }: { resp: AskResponse; openN: number 
             </button>
             {openN === s.n && (
               <blockquote className="passage" aria-label={`Passage from ${s.title}`}>
-                <p>
+                {!s.excerpt && <p className="muted">Saved chats do not keep the source text. Ask again to see it, or open the document.</p>}
+                <p hidden={!s.excerpt}>
                   {markEvidence(s.excerpt, resp.answer, s.n).map((p, i) => (p.hit ? <mark key={i}>{p.text}</mark> : <span key={i}>{p.text}</span>))}
                 </p>
               </blockquote>
@@ -187,7 +188,7 @@ function SearchTrail({ searches }: { searches: NonNullable<AskResponse["searches
 /** One Atlas reply: the answer with its sources, or a calm refusal. Each has its own Helpful buttons. */
 function AnswerMessage({ resp, onRegenerate }: { resp: AskResponse; onRegenerate?: () => void }) {
   const { api } = useApp();
-  const [openN, setOpenN] = useState<number | null>(() => (isWide() ? (resp.sources[0]?.n ?? null) : null));
+  const [openN, setOpenN] = useState<number | null>(() => (isWide() && resp.sources[0]?.excerpt ? resp.sources[0].n : null));
   const [vote, setVote] = useState<"none" | "sending" | "sent" | "failed">("none");
   const toggle = (n: number) => setOpenN((cur) => (cur === n ? null : n));
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
