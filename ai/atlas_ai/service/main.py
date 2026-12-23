@@ -126,7 +126,9 @@ def build_security(s: Settings, store) -> SecurityWatch:
     """Security counts and blocked addresses: Postgres (sql/006), else in memory (a restart loses them)."""
     if s.store_backend == "pg":
         if PgBackend.ready(store.pool):
-            return SecurityWatch(PgBackend(store.pool))
+            watch = SecurityWatch(PgBackend(store.pool))
+            watch.refresh()                  # the blocks are known before the first request
+            return watch
         logging.getLogger("atlas_ai.service").warning("sql/006_security.sql has not been run: security events are kept in memory only")
     return SecurityWatch()
 

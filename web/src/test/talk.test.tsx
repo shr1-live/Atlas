@@ -20,7 +20,7 @@ let recs: Rec[] = [];
 let said: { text: string; onend: (() => void) | null }[] = [];
 const w = window as unknown as Record<string, unknown>;
 
-const CALM: SecurityReport = { source: "postgres", hours: 24, totals: {}, alerts: [], events: [], blocks: [] };
+const CALM: SecurityReport = { source: "postgres", hours: 24, your_address: "192.0.2.10", can_block: true, totals: {}, alerts: [], events: [], blocks: [] };
 const ALERT: SecurityReport = { ...CALM, alerts: [{ id: "a1b2c3d4e5f60718", rule: "token_guessing", level: "high", text: "42 refused sign-ins from the address 203.0.113.9 in 10 minutes.", count: 42, last_at: new Date().toISOString(), ip: "203.0.113.9", user_id: null }] };
 const withAi = (ai: Partial<Api["ai"]>) => (b: Api): Api => ({ ...b, ai: { ...b.ai, security: async () => CALM, ask: async () => RESP, ...ai } });
 
@@ -305,6 +305,18 @@ describe("Security, by voice", () => {
     await waitFor(() => expect(words()).toBe("You are using this address yourself."));
   });
 
+  it("blocks the address of the alert it just told, never another one", async () => {
+    const two: SecurityReport = { ...ALERT, alerts: [{ ...ALERT.alerts[0], id: "z", rule: "mass_delete", text: "One person deleted 9 documents.", ip: null, user_id: "u" }, ALERT.alerts[0]] };
+    renderApp({ email: admin, api: withAi({ security: async () => two }) });
+    const box = await open();
+    await waitFor(() => expect(words()).toBe("Hana, One person deleted 9 documents. Say show me."));
+    await finishSpeaking(); // then the next alert
+    await waitFor(() => expect(words()).toMatch(/203\.0\.113\.9 in 10 minutes\. Say show me, or block it\.$/));
+    await finishSpeaking();
+    await hear("block it");
+    expect(await within(box).findByRole("alert")).toHaveTextContent("Block the address 203.0.113.9");
+  });
+
   it("stays quiet while paused", async () => {
     let report = CALM;
     renderApp({ email: admin, api: withAi({ security: async () => report }) });
@@ -312,7 +324,7 @@ describe("Security, by voice", () => {
     await userEvent.click(within(box).getByRole("button", { name: "Pause" }));
     report = ALERT;
     const { addNews } = await import("../lib/news");
-    act(() => addNews({ id: "x", text: "test.", alert: true }));
+    act(() => addNews({ id: "x", text: "test.", alert: true, ip: null }));
     expect(said).toHaveLength(0);
     expect(screen.getByText("Test.")).toBeInTheDocument(); // still shown on the page
   });
@@ -332,6 +344,70 @@ describe("Reminders and notes", () => {
   it.each(["remind me to call Raj", "remind me at 25 to x", "remind me at 13 pm"])("asks again when there is no clear time: %s", (t) => {
     expect(parseReminder(t, now)).toBeNull();
   });
+  const thu = (d: number, h: number, m = 0, mon = 11, y = 2026) => new Date(y, mon, d, h, m).getTime(); // 23 Dec 2026 is a Wednesday
+  it.each([
+    ["remind me on Friday at 9 to send the report", "send the report", thu(25, 9)], ["remind me next Monday at 10", "your reminder", thu(28, 10)],
+    ["remind me on December 28 at 9 to pay", "pay", thu(28, 9)], ["remind me on the 5th of January at 2 to pay", "pay", thu(5, 14, 0, 0, 2027)],
+    ["remind me in 2 days at 9 to pay", "pay", thu(25, 9)], ["remind me the day after tomorrow at 9 to pay", "pay", thu(25, 9)],
+    ["remind me in an hour and a half to eat", "eat", thu(23, 16, 30)], ["remind me in two and a half hours to eat", "eat", thu(23, 17, 30)], ["remind me in 1 hour and 20 minutes to eat", "eat", thu(23, 16, 20)],
+    ["remind me at 7 tomorrow evening to eat", "eat", thu(24, 19)], ["remind me at 8 in the evening to eat", "eat", thu(23, 20)], ["remind me tonight to eat", "eat", thu(23, 18)],
+    ["remind me tomorrow to call Raj", "call Raj", thu(24, 9)], ["remind me tomorrow at 3 to call Raj", "call Raj", thu(24, 15)], ["remind me to call Raj tomorrow at 11:15", "call Raj", thu(24, 11, 15)],
+    ["remind me in ten minutes to ask Raj about tomorrow", "ask Raj about tomorrow", thu(23, 15, 10)], ["remind me at 5 to read the plan for Friday", "read the plan for Friday", thu(23, 17)],
+    ["remind me on Wednesday at 9 to pay", "pay", thu(30, 9)], ["remind me at noon to eat", "eat", thu(24, 12)], ["remind me in 3 days to pay", "pay", thu(26, 15)],
+  ])("understands days and dates: %s", (text, what, at) => {
+    const r = parseReminder(text, now);
+    expect([r?.what, r && new Date(r.at).toString()]).toEqual([what, new Date(at).toString()]);
+  });
+  it.each([
+    "remind me to look at 3 documents", "remind me every day at 9 to stretch", "remind me at 9 on February 30 to pay", "remind me today at 9 am to pay", "remind me next week to pay",
+    "remind me in the morning to pay", "remind me on Friday on Monday to pay", "remind me at 5 or at 6 to pay", "remind me to pay at 5 and a half",
+  ])("asks again rather than guess: %s", (t) => expect(parseReminder(t, now)).toBeNull());
+  it.each([
+    ["note down my bank pin is 4521", "my bank pin is 4521"], ["remember my wifi password is x", "my wifi password is x"], ["Hey Atlas, can you please make a note: mail a.b@x.com at 10:30, code 3.50", "mail a.b@x.com at 10:30, code 3.50"],
+    ["Don't forget the PIN is 1", "the PIN is 1"], ["I want you to remember that Raj is away", "Raj is away"], ["remember", ""],
+  ])("keeps a note local, in the person's own words: %s", (heard, text) => {
+    expect(talkCommand(heard)).toEqual({ do: "remember", text });
+  });
+  it("never sends a private sentence to the server, also when the time is not clear", async () => {
+    const command = vi.fn(async () => ({ command: null, text: null }));
+    const ask = vi.fn(async () => RESP);
+    renderApp({ email: admin, api: withAi({ command, ask }) });
+    await open();
+    for (const t of ["note down my bank pin is 4521", "set a reminder for the doctor", "remind me sometime to call the clinic"]) {
+      await hear(t);
+      await finishSpeaking();
+    }
+    expect(words()).toMatch(/I did not understand the time/);
+    expect(command).not.toHaveBeenCalled();
+    expect(ask).not.toHaveBeenCalled();
+  });
+  it("loses nothing: many due reminders, a reload before reading, a full list, a hidden tab", async () => {
+    const many = Array.from({ length: 50 }, (_, i) => ({ id: `r${i}`, what: `task ${i}`, at: Date.now() - 1000 }));
+    localStorage.setItem("atlas-notebook:u-admin", JSON.stringify({ notes: [], reminders: many }));
+    const stored = () => JSON.parse(localStorage.getItem("atlas-notebook:u-admin")!).reminders.length;
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
+    const first = renderApp({ email: admin, api: withAi({ security: async () => ALERT }) });
+    await screen.findByText(ALERT.alerts[0].text); // the first look at the alerts is on load
+    expect(screen.queryByText(/This is your reminder/)).toBeNull();
+    delete (document as unknown as Record<string, unknown>).visibilityState;
+    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+    expect(screen.getByText("This is your reminder: task 0.")).toBeInTheDocument();
+    expect(screen.getByText(/^49 more/)).toBeInTheDocument();
+    expect(stored()).toBe(50);
+    first.unmount();
+    renderApp({ email: admin, api: withAi({ security: async () => ALERT }) });
+    expect(await screen.findByText(ALERT.alerts[0].text)).toBeInTheDocument();
+  });
+  it("says when the list is full, and saves nothing then", async () => {
+    const many = Array.from({ length: 50 }, (_, i) => ({ id: `r${i}`, what: `task ${i}`, at: Date.now() + 9e6 }));
+    localStorage.setItem("atlas-notebook:u-admin", JSON.stringify({ notes: [], reminders: many }));
+    renderApp({ email: admin, api: withAi({}) });
+    await open();
+    await hear("remind me in ten minutes to call Raj");
+    await waitFor(() => expect(words()).toMatch(/list is full/));
+    expect(JSON.parse(localStorage.getItem("atlas-notebook:u-admin")!).reminders).toHaveLength(50);
+  });
+
   it("says when", () => {
     expect(formatWhen(new Date(2026, 11, 24, 9, 0).getTime(), now)).toMatch(/^tomorrow at /);
   });
@@ -347,7 +423,7 @@ describe("Reminders and notes", () => {
     await finishSpeaking();
     said = [];
     await hear("what do you remember?");
-    await waitFor(() => expect(words()).toMatch(/the audit is on friday\. at .*, call Raj/));
+    await waitFor(() => expect(words()).toMatch(/the audit is on Friday\. at .*, call Raj/));
     await userEvent.click(within(box).getByText("Notes and reminders (2)"));
     await userEvent.click(within(box).getByRole("button", { name: /Delete the note/ }));
     expect(within(box).getByText("Notes and reminders (1)")).toBeInTheDocument();
@@ -370,9 +446,9 @@ describe("Free speech", () => {
     for (const t of ["how many leave days do I get", "what is the hotel limit", "who approves travel"]) expect(maybeCommand(t)).toBe(false);
   });
   it("takes only known commands and pages from the AI", () => {
-    expect(fromAi({ command: "go", text: "documents" }, "x", nav)).toEqual({ do: "go", to: "/documents", label: "Documents" });
-    expect(fromAi({ command: "go", text: "https://evil.example" }, "x", nav)).toBeNull();
-    for (const c of ["block", "forget", "delete", "constructor", null]) expect(fromAi({ command: c, text: "" }, "x", nav)).toBeNull();
+    expect(fromAi({ command: "go", text: "documents" }, nav)).toEqual({ do: "go", to: "/documents", label: "Documents" });
+    expect(fromAi({ command: "go", text: "https://evil.example" }, nav)).toBeNull();
+    for (const c of ["block", "forget", "delete", "constructor", null]) expect(fromAi({ command: c, text: "" }, nav)).toBeNull();
   });
   it("opens the page, or asks the documents when the AI finds no command", async () => {
     const command = vi.fn(async (t: string) => (t.includes("files") ? { command: "go", text: "Documents" } : { command: null, text: null }));

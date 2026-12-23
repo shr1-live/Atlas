@@ -26,8 +26,8 @@ Open it from the sidebar, the button in the question box, or Ctrl+K. Use Chrome 
 |---|---|
 | "Are we safe" | Tells the security alerts. See `docs/SECURITY-WATCH.md` |
 | "Show me", "Block it" | Opens the Security page; asks you to press Yes before it blocks |
-| "Remind me in ten minutes to call Raj", "Remind me tomorrow at 9 to ..." | Reminds you while Atlas is open. If it was closed, it tells you when you open it again |
-| "Remember that the audit is on Friday", "My notes", "Forget everything" | Notes in this browser only. You can see and delete each one |
+| "Remind me in ten minutes to call Raj", "Remind me on Friday at 9 to ...", "... on December 28 at 2 pm" | Reminds you while Atlas is open. If it was closed, it tells you when you open it again. If the time is not clear, Atlas asks again. It cannot repeat a reminder every day |
+| "Remember that the audit is on Friday", "My notes", "Forget everything" | Notes in this browser only, in your own words. A sentence that starts like a note or a reminder is never sent to the server or the AI. You can see and delete each one |
 | "Open notepad on my computer" | Opens a program from your own list (below) |
 | Free words, for example "take me to my files" | The AI picks one command from a fixed list. Needs a working AI key. It is asked at most 60 times a day |
 

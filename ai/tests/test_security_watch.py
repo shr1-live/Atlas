@@ -6,7 +6,7 @@ import pytest
 from atlas_ai.llm import FakeModel, ModelError
 from atlas_ai.service import commands
 from atlas_ai.service.config import Settings
-from atlas_ai.service.security import MAX_BUFFER, PgBackend, SecurityWatch, find_alerts
+from atlas_ai.service.security import MAX_BUFFER, PgBackend, SecurityWatch, clean_ip, find_alerts
 from test_service_support import AUD, ISS, ORIGIN, env, make_env  # noqa: F401
 
 BAD = "203.0.113.9"            # a documentation address (RFC 5737); `is_global` is false for it, so blocking uses REAL
@@ -15,7 +15,7 @@ REAL = "8.8.4.4"
 
 @pytest.fixture
 def e():
-    return make_env(settings=Settings(jwt_issuer=ISS, jwt_audience=AUD, web_origin=ORIGIN, trusted_proxy=True))
+    return make_env(settings=Settings(jwt_issuer=ISS, jwt_audience=AUD, web_origin=ORIGIN, trusted_proxy=True, proxy_hops=1))
 
 
 def h(e, sub="u-admin", ip="9.9.9.9"):
@@ -114,8 +114,10 @@ def test_a_flood_from_many_addresses_stays_small_and_is_seen():
     w, _ = watch()
     for i in range(MAX_BUFFER + 500):
         w.record("token_refused", ip=f"198.51.{i // 250}.{i % 250}")
-    assert len(w._buffer) <= MAX_BUFFER + 1
-    assert [a["rule"] for a in w.report()["alerts"]] == ["token_flood"]
+    assert len(w._buffer) <= 20
+    for _ in range(6):
+        w.record("document.delete", user_id="bad")
+    assert [a["rule"] for a in w.report()["alerts"]] == ["token_flood", "mass_delete"] or {a["rule"] for a in w.report()["alerts"]} == {"token_flood", "mass_delete"}
 
 
 def test_a_broken_database_keeps_the_counts_and_the_block_list():
@@ -130,6 +132,7 @@ def test_a_broken_database_keeps_the_counts_and_the_block_list():
     w.record("forbidden", user_id="u")
     w.flush()
     t[0] += timedelta(seconds=30)
+    w.refresh()
     assert w.is_blocked(REAL)
     w.backend.write, w.backend.marks = real
     assert w.report()["totals"] == {"forbidden": 1}
@@ -172,6 +175,83 @@ def test_alert_ids_do_not_change_between_reports():
     assert find_alerts(rows)[0]["id"] == find_alerts(more)[0]["id"]
 
 
+# ---- what the review found ----
+def test_a_slow_database_never_slows_a_request():
+    import threading
+    import time
+    w = SecurityWatch()
+    gate = threading.Event()
+    real = w.backend.write
+    w.backend.write = lambda *a: gate.wait(5) and real(*a)
+    t0 = time.perf_counter()
+    for _ in range(300):
+        w.record("token_refused", ip=BAD)
+        w._last = float("-inf")
+        w.kick()
+        w.is_blocked(BAD)
+    assert time.perf_counter() - t0 < 1.0 and sum(x.name == "security-watch" for x in threading.enumerate()) == 1
+    gate.set()
+    assert w.report()["totals"]["token_refused"] == 300
+
+
+def test_seen_hides_the_old_attack_but_not_a_new_one():
+    w, t = watch()
+    for _ in range(25):
+        w.record("token_refused", ip=BAD)
+    first = w.report()["alerts"][0]
+    w.seen(first["id"], "adm")
+    assert w.report()["alerts"] == []
+    t[0] += timedelta(hours=2)
+    w.record("token_refused", ip=BAD)
+    assert w.report()["alerts"] == []                   # one more is not an attack
+    for _ in range(25):
+        w.record("token_refused", ip=BAD)
+    again = w.report()["alerts"]
+    assert len(again) == 1 and again[0]["id"] != first["id"] and again[0]["count"] == 26
+
+
+def test_a_day_of_noise_is_reported_quickly():
+    import time
+    t = datetime(2026, 12, 23, tzinfo=timezone.utc)
+    rows = {(t + timedelta(minutes=m), "token_refused", f"198.51.100.{i}", "", ""): 1 for m in range(1440) for i in range(15)}
+    t0 = time.perf_counter()
+    assert [a["rule"] for a in find_alerts(rows)] == ["token_flood"]
+    assert time.perf_counter() - t0 < 1.5
+
+
+@pytest.mark.parametrize("raw,want", [("8.8.4.4", "8.8.4.4"), ("8.8.4.4:5555", "8.8.4.4"), ("::ffff:8.8.4.4", "8.8.4.4"), ("[2606:4700::1]:443", "2606:4700::/64"),
+                                      ("2606:4700::2", "2606:4700::/64"), ("2606:4700::/64", "2606:4700::/64"), ("x", None), ("", None), ("1.2.3.4, 5", None)])
+def test_one_form_per_address(raw, want):
+    assert clean_ip(raw) == want
+
+
+def test_a_block_cannot_be_stepped_around(e):
+    for ip in (REAL, "2606:4700::1"):
+        assert e.client.post("/v1/admin/security/block", json={"ip": ip}, headers=h(e)).status_code == 204
+    for ip in ("8.8.4.4:5555", "::ffff:8.8.4.4", "2606:4700::ffff"):
+        assert e.client.get("/v1/documents", headers=h(e, "u-eng", ip)).status_code == 403
+    assert e.client.post("/v1/admin/security/block", json={"ip": "::ffff:9.9.9.9"}, headers=h(e)).status_code == 409
+    assert e.client.delete("/v1/admin/security/block/2606:4700::%2F64", headers=h(e)).status_code == 204
+
+
+def test_blocking_is_off_until_the_proxies_are_counted():
+    s = Settings(jwt_issuer=ISS, jwt_audience=AUD, web_origin=ORIGIN, trusted_proxy=True)
+    e = make_env(settings=s)
+    r = e.client.post("/v1/admin/security/block", json={"ip": REAL}, headers=h(e))
+    assert r.status_code == 409 and r.json()["error"]["code"] == "address_unchecked"
+    b = report(e)
+    assert b["can_block"] is False and b["your_address"] == "9.9.9.9"
+
+
+def test_the_hop_count_picks_the_address():
+    import dataclasses
+    s = Settings(jwt_issuer=ISS, jwt_audience=AUD, web_origin=ORIGIN, trusted_proxy=True, proxy_hops=3)
+    e = make_env(settings=s)
+    fwd = {**e.h("u-admin"), "X-Forwarded-For": "6.6.6.6, 9.9.9.9, 10.0.0.1, 10.0.0.2"}
+    assert e.client.get("/v1/admin/security", headers=fwd).json()["your_address"] == "9.9.9.9"
+    assert make_env(settings=dataclasses.replace(s, trusted_proxy=False)).client is not None
+
+
 # ---- free speech ----
 PAGES = ["Documents", "Audit log"]
 
@@ -179,18 +259,12 @@ PAGES = ["Documents", "Audit log"]
 @pytest.mark.parametrize("raw,want", [
     ('{"command": "go", "text": "audit log"}', ("go", "Audit log")), ('Sure! {"command":"briefing","text":"x"}', ("briefing", None)),
     ('{"command": "go", "text": "Bank"}', (None, None)), ('{"command": "delete_all", "text": ""}', (None, None)),
-    ('{"command": "remind", "text": ""}', (None, None)), ("I think you want the briefing", (None, None)), ("{bad", (None, None)),
-    ('["go"]', (None, None)), ('{"command": ["go"], "text": 1}', (None, None)), ('{"command": "open-app", "text": 5}', (None, None)),
+    ("I think you want the briefing", (None, None)), ("{bad", (None, None)),
+    ('["go"]', (None, None)), ('{"command": ["go"], "text": "Documents"}', (None, None)), ('{"command": "remember", "text": "pin 1"}', (None, None)), ('{"command": "open-app", "text": 5}', (None, None)),
 ])
 def test_only_listed_commands_come_through(raw, want):
-    if raw.startswith('{"command": ["go"]'):
-        raw = '{"command": null}'
     r = commands.parse(raw, PAGES)
     assert (r["command"], r["text"]) == want
-
-
-def test_an_unhashable_name_is_no_command():
-    assert commands.parse('{"command": [1], "text": "x"}', PAGES)["command"] is None
 
 
 def test_the_route_uses_the_model_once_and_survives_a_failure():
@@ -198,7 +272,9 @@ def test_the_route_uses_the_model_once_and_survives_a_failure():
     e = make_env(model=m)
     ask = lambda: e.client.post("/v1/assistant/command", json={"text": "take me to my files", "pages": PAGES + ["x" * 50]}, headers=e.h("u-admin"))  # noqa: E731
     assert ask().json() == {"command": "go", "text": "Documents"} and ask().json() == {"command": None, "text": None} and m.calls == 2
-    assert make_env().client.post("/v1/assistant/command", json={"text": "hello there"}, headers=e.h("u-admin")).status_code in (200, 401)
+    none = make_env()
+    r = none.client.post("/v1/assistant/command", json={"text": "hello there"}, headers=none.h("u-admin"))
+    assert r.status_code == 200 and r.json() == {"command": None, "text": None}
 
 
 def test_the_sentence_is_quoted_as_data():

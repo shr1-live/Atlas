@@ -29,6 +29,7 @@ from fastapi.concurrency import run_in_threadpool
 
 from .auth import Caller
 from .errors import ApiError
+from .fix_jobs import quoted_text
 
 log = logging.getLogger("atlas_ai.service")
 MAX_AGE_S = 300
@@ -84,7 +85,7 @@ def post_to_slack(url: str, payload: dict) -> None:
     urllib.request.build_opener(_NoRedirect).open(req, timeout=10).close()
 
 
-def install(app: FastAPI, svc, *, caller_ip, failures, pipeline, choice, log_answer, send=None) -> None:
+def install(app: FastAPI, svc, *, caller_ip, failures, pipeline, choice, log_answer, fixes, send=None) -> None:
     s = svc.settings
     waiting = threading.BoundedSemaphore(MAX_WAITING)
 
@@ -139,14 +140,20 @@ def install(app: FastAPI, svc, *, caller_ip, failures, pipeline, choice, log_ans
                 return {}
             c = person("slack", form.get("user_id"))
             request.state.log["user_id"] = c.user_id
-            q = " ".join(html.unescape(form.get("text", "")).split())[:500]
+            raw = html.unescape(form.get("text", ""))[:2_000]
+            q = " ".join(raw.split())[:500]
             url = slack_reply_url(form.get("response_url", ""))
 
             def private(text: str) -> dict:
                 return {"response_type": "ephemeral", "text": html.escape(text, quote=False)}   # & < > start links and mentions in Slack
             if len(q) < 2 or url is None:
                 return private(HELP)
-            if repeated(request.headers["x-slack-signature"]):
+            copy = repeated(request.headers["x-slack-signature"])
+            fix = await run_in_threadpool(lambda: fixes.answer(raw, c, copy=copy, request_id=request.state.request_id,
+                                                               reply=lambda t: (send or post_to_slack)(url, private(t))))
+            if fix is not None:
+                return private(fix)
+            if copy:
                 return private("This question was already sent.")
             if not waiting.acquire(blocking=False):      # before the daily count: "busy" costs nothing
                 return private("Atlas is busy. Try again in a minute.")
@@ -204,11 +211,16 @@ def install(app: FastAPI, svc, *, caller_ip, failures, pipeline, choice, log_ans
                 raise ApiError(401, "unauthorized", "The message is too old.")
             c = person("teams", who)
             request.state.log["user_id"] = c.user_id
-            q = " ".join(html.unescape(_TAG.sub(" ", str(text or ""))).split())[:500]
+            raw = html.unescape(_TAG.sub(" ", re.sub(r"<(?:br|/p|/div)\b[^>]*>", "\n", str(text or ""), flags=re.IGNORECASE)))[:2_000]
+            q = " ".join(raw.split())[:500]
+            copy = repeated(request.headers["authorization"])
 
             def reply() -> str:
                 if len(q) < 2:
                     return HELP
+                fix = fixes.answer(raw, c, quoted=quoted_text(msg), copy=copy, request_id=request.state.request_id)
+                if fix is not None:
+                    return fix
                 stop = allowed(c)
                 if stop:
                     return stop

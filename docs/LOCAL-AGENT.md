@@ -2,7 +2,7 @@
 
 Atlas Fixer runs on your own laptop, on `127.0.0.1` only. You give it a task ("fix this bug", "turn this table into a dashboard") and a
 public GitHub repo (or a local folder you allowed). It clones the repo into a throwaway folder, changes it with a model, runs the repo's own
-tests, shows you the diff, and only after you approve does it push a branch, open a pull request and update a task list. It never merges.
+tests, shows you the diff, and only after you approve does it push (fixes from a chat: see below) a branch, open a pull request and update a task list. It never merges.
 
 **Read this first: cloning a repo and running its tests executes that repo's code as you** (its test command, its test files, its plugins and hooks run
 with your user rights). The Fixer limits what it can (a throwaway folder and home, a reduced environment, no hooks, no token variables) but it is **not a sandbox**.
@@ -127,10 +127,10 @@ Limits per job: 30 model steps per attempt and engine, 20 minutes in total (if t
 - The server accepts at most 32 connections at once and drops a silent client after 30 s. The PR body shows the task and the engine summary inside code fences with `@` mentions neutralised.
 - Windows note: owner-only token permissions use `icacls` best effort.
 
-## A Teams or Slack bot later
+## Fixes from Teams or Slack
 
-A bot service running on the same machine can call the API with the token: `POST /v1/jobs` with the text of the message and a repo URL, stream `GET /v1/jobs/{id}/events`, post the `diff` and `awaiting_approval` events as a message with Approve and Reject buttons, then call `POST /v1/jobs/{id}/approve` or `/cancel`. Keep the approval click tied to a named human, and keep the Fixer on loopback (a cloud bot needs a tunnel or a relay you trust, which is not built).
-
+`fixer/atlas_fixer/chat.py` asks the hosted AI service for work, so nothing can call into your computer. Off until you write `~/.atlas-fixer/chat.json`. See `docs/CHAT-FIX.md`.
+Here the chat replaces the approve click, with stricter rules: only named people, tests must have run and passed (or that person says "open pr"), never files that decide what builds run. The pull request says that no person has read it.
 
 ## One-click connect and start with Windows
 

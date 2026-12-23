@@ -46,6 +46,7 @@ Every value below is a placeholder. Real secrets are typed by the owner into the
 | `SUPABASE_JWT_ISSUER` | `https://<project-ref>.supabase.co/auth/v1` | no | Render. The default is a placeholder host, so set it. |
 | `SUPABASE_JWT_AUDIENCE` | `authenticated` | no | Render (default). |
 | `ATLAS_TRUSTED_PROXY` | `1` | no | render.yaml. Take the client IP from `X-Forwarded-For` (Render is the proxy). |
+| `ATLAS_PROXY_HOPS` | `3` | no | Render, optional. Which entry of `X-Forwarded-For`, counted from the end, is the person. Until it is set, blocking an address is off. How to find it: `docs/SECURITY-WATCH.md`. |
 | `ATLAS_DAILY_MODEL_ANSWERS` | `3` | no | Render, optional. |
 | `ATLAS_MIN_SCORE` | `0.60` | no | Render, optional. The evidence gate (D-053). |
 | `ATLAS_DEEPER_SEARCH` | `1` | no | Render, optional. On by default when a model is set: if the first search finds too little, the model words the question again and Atlas searches once more. It has its own daily count per person, the same size as `ATLAS_DAILY_MODEL_ANSWERS`; one such question makes 2 model calls. **It sends the text of a question that would be refused to the AI provider**; before, such a question stayed in Atlas. `0` turns it off. |
@@ -56,6 +57,9 @@ Every value below is a placeholder. Real secrets are typed by the owner into the
 | `ATLAS_MCP` | `1` | no | Optional, off by default. `POST /mcp` for AI tools (`docs/mcp.md`). |
 | `ATLAS_SLACK_SIGNING_SECRET` | `<secret>` | **yes** | Render (`sync: false`), optional. Turns on the Slack command (`docs/CHAT-APPS.md`). |
 | `ATLAS_TEAMS_TOKEN` | `<token>` | **yes** | Render (`sync: false`), optional. Turns on the Teams webhook (`docs/CHAT-APPS.md`). |
+| `ATLAS_FIXER_KEY` | `<32 or more characters>` | **yes** | Render (`sync: false`), optional. Turns on "@Atlas fix this" (`docs/CHAT-FIX.md`). The value is made on the owner's computer. |
+| `ATLAS_FIX_USERS` | `teams-<id>,slack-<id>` | no | Render, optional. Who can start a fix from a chat. Empty: nobody. |
+| `ATLAS_TEAMS_POST_URL` | `<Workflows address>` | **yes** | Render (`sync: false`), optional. Where "the fix is ready" is posted. |
 | `ATLAS_CHAT_DAILY_QUESTIONS` | `200` | no | Optional. Slack and Teams questions per day, together. |
 | `LLAMACPP_MODEL` | `bonsai-27b` | no | Local only, optional. Turns on a model served by `llama-server` on this machine (`docs/LOCAL-MODEL.md`). With `ATLAS_LLM=llamacpp` it is the default. |
 | `LLAMACPP_URL` | `http://127.0.0.1:8080` | no | Local only. Must be this machine. Other knobs: `LLAMACPP_TIMEOUT_S` (120), `LLAMACPP_MAX_OUTPUT_TOKENS` (512). |

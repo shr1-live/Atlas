@@ -1,5 +1,6 @@
 """Free speech for "Talk with Atlas": the model turns a sentence into ONE entry of a fixed list, or into nothing.
 
+Notes and reminders are not in the list: the web app handles them alone, so private words are never sent here.
 The model never runs anything. It returns a name from COMMANDS and at most one short text; this module drops everything else,
 and the web app decides what that name does (open a page, read something). An action that changes something still needs the
 admin to press Yes on the screen.
@@ -31,13 +32,10 @@ COMMANDS = {
     "search-in": "search only in one document; text = its name",
     "go": "open a page of Atlas; text = the page name from the list",
     "open-app": "open a program or folder on the computer; text = its name",
-    "remind": "set a reminder; text = the whole sentence",
-    "remember": "note something down; text = what to remember",
-    "notes": "tell what was noted down",
     "pause": "stop listening for now",
     "stop": "end the talk",
 }
-WITH_TEXT = frozenset({"search-in", "go", "open-app", "remind", "remember"})
+WITH_TEXT = frozenset({"search-in", "go", "open-app"})
 _JSON = re.compile(r"\{[^{}]*\}")
 
 

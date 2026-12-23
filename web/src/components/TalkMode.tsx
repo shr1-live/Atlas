@@ -66,6 +66,8 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   const turn = useRef(0); // a newer turn (an interruption) makes the older one stop
   const silent = useRef(0);
   const lastSaid = useRef("");
+  /** The alert Atlas told last, until something else was asked. */
+  const told = useRef<{ ip: string | null } | null>(null);
   const lastResp = useRef<AskResponse | null>(null);
   const book = useNotebook(me.id);
   const news = useNews();
@@ -108,26 +110,29 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
         return reply("Okay, I did nothing.");
       case "security": {
         await refreshAlerts(api);
+        told.current = null;
         return reply(spokenAlerts(alertsNow()));
       }
       case "show":
         navigate("/admin/security");
         return reply("Here is the Security page.");
       case "block": {
-        const a = alertsNow().find((x) => x.ip);
-        if (!a?.ip) return reply("There is no address to block right now.");
-        const ip = a.ip;
+        // "it" is the alert Atlas just told. Else only a single address is clear enough.
+        const ips = [...new Set(alertsNow().map((x) => x.ip).filter(Boolean))];
+        const ip = told.current ? told.current.ip : ips.length === 1 ? ips[0] : null;
+        if (!ip) return reply(told.current ? "That alert has no address to block. Say show me." : ips.length ? "There is more than one address. Choose it on the Security page. Say show me." : "There is no address to block right now.");
         setPending({ label: `Block the address ${ip} for 24 hours?`, run: async () => (await api.ai.blockAddress(ip, 24), "Blocked for 24 hours. You can undo it on the Security page.") });
         return reply("Other people behind the same address would be blocked too. Press Yes on the screen if you are sure.");
       }
       case "remind": {
         const r = parseReminder(cmd.text);
-        if (!r) return reply("Tell me when, for example: remind me in ten minutes to call Raj.");
-        book.addReminder(r);
+        if (!r) return reply("I did not understand the time. Say it like this: remind me in ten minutes to call Raj. Or: remind me on Friday at 9 to send the report.");
+        if (!book.addReminder(r)) return reply("Your reminder list is full. Delete some first.");
         return reply(`Okay. I will remind you ${formatWhen(r.at)}: ${r.what}. Keep Atlas open for that.`);
       }
       case "remember":
-        book.addNote(cmd.text);
+        if (cmd.text.length < 2) return reply("Say it in one sentence, for example: remember that the audit is on Friday.");
+        if (!book.addNote(cmd.text)) return reply("Your notes are full. Delete some first.");
         return reply("I noted that on this device.");
       case "notes": {
         const all = [...book.notes.map((n) => n.text), ...book.reminders.map((r) => `${formatWhen(r.at)}, ${r.what}`)];
@@ -228,11 +233,12 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     let cmd = talkCommand(q, nav);
     setPhase("thinking");
     if (!cmd && maybeCommand(q)) {
-      cmd = await api.ai.command(q.slice(0, 200), nav.map((n) => n.label)).then((r) => fromAi(r, q, nav), () => null);
+      cmd = await api.ai.command(q.slice(0, 200), nav.map((n) => n.label)).then((r) => fromAi(r, nav), () => null);
       if (mine !== turn.current || !alive.current) return;
     }
     if (cmd) return command(cmd, mine);
     if (q.length < 3) return listen();
+    told.current = null;
     const h = await onAskPage();
     if (mine !== turn.current || !alive.current) return;
     const resp = h ? await h.ask(q).catch(() => "failed" as const) : ("failed" as const);
@@ -266,13 +272,16 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   // Speaks first: an alert or a due reminder is said as soon as nobody is talking. Never while paused.
   useEffect(() => {
     if ((phase !== "listening" && phase !== "waiting") || voice.interim) return;
+    if (phaseRef.current === "speaking" || phaseRef.current === "thinking") return; // the screen is one step behind: do not cut in
     const n = nextToSay();
     if (!n) return;
+    setPhase("speaking");
     said(n.id);
+    if (n.alert) told.current = { ip: n.ip ?? null };
     const mine = ++turn.current;
     silent.current = 0;
     v.current.cancelListening();
-    void say(`${me.display_name.split(" ")[0]}, ${n.text}${n.alert ? " Say show me, or block it." : ""}`, mine);
+    void say(`${me.display_name.split(" ")[0]}, ${n.text}${!n.alert ? "" : n.ip ? " Say show me, or block it." : " Say show me."}`, mine);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, voice.interim, news]);
 
@@ -376,7 +385,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
         </div>
       )}
       <div className="talk-main">
-        <button type="button" ref={mainBtn} className="btn btn-primary" onClick={main}>
+        <button type="button" ref={mainBtn} className={pending ? "btn talk-second" : "btn btn-primary"} onClick={main}>
           {button}
         </button>
       </div>

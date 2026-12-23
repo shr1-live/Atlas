@@ -24,6 +24,7 @@ const KIND: Record<string, string> = {
   "app.delete": "App deleted",
   "security.block": "Address blocked",
   "security.unblock": "Address unblocked",
+  "fix.start": "Fix started from a chat",
 };
 const LEVEL = { high: "Act now", medium: "Look at this", info: "For your information" } as const;
 const TILES: [string, string][] = [["token_refused", "Refused sign-ins"], ["forbidden", "Not allowed"], ["limited", "Over a limit"], ["blocked", "Stopped by a block"]];
@@ -106,6 +107,11 @@ export function Security() {
           {data.source === "memory" && (
             <p className="notice notice-warning">These events are kept in memory and are lost when the service restarts. Run sql/006_security.sql on the database to keep them.</p>
           )}
+          {!data.can_block && (
+            <p className="notice notice-warning">
+              Blocking is off. Atlas sees you at the address <b>{data.your_address}</b>. Compare it with your real address (search the web for "what is my IP"), then set ATLAS_PROXY_HOPS. The steps are in docs/SECURITY-WATCH.md.
+            </p>
+          )}
           <section aria-labelledby="sec-alerts">
             <h2 id="sec-alerts">Alerts</h2>
             {data.alerts.length === 0 ? (
@@ -126,7 +132,7 @@ export function Security() {
                     <div className="document-actions">
                       {a.ip && (isBlocked(a.ip) ? (
                         <span className="chip">Blocked</span>
-                      ) : (
+                      ) : data.can_block && (
                         <button type="button" className="btn btn-danger" disabled={busy} onClick={() => block(a.ip!)}>
                           Block this address
                         </button>

@@ -235,6 +235,9 @@ Open:
 - [ ] P7-4 [claude] Reminders and notes in the browser, visible and deletable | check: as P7-2
 - [ ] P7-5 [claude] Open programs and folders from the owner's own list (`fixer/atlas_fixer/apps.py`) | check: `cd fixer && python -m pytest tests/test_apps.py -q`
 - [ ] P7-6 [claude] Independent review, full tests, docs, package | needs: P7-1 to P7-5
+- [ ] P7-14 [claude] "@Atlas fix this" in Teams or Slack starts a fix on the owner's computer (`service/fix_jobs.py`, `fixer/atlas_fixer/chat.py`; owner, 2026-12-23) | check: `python -m pytest ai/tests/test_fix_jobs.py -q`, `cd fixer && python -m pytest tests/test_chat.py -q`
+- [ ] P7-15 [owner] Set up the chat fix: steps in `docs/CHAT-FIX.md`, then one real try in Teams | needs: P7-14, merge
+- [ ] P7-16 [claude] "Work on this issue" without copied text: the TalentPool alert sender also tells Atlas about each alert | needs: P7-15, a change in Talent Pool
 - [ ] P7-7 [claude] Run `ai/atlas_ai/service/sql/006_security.sql` on the live Supabase project | needs: merge
 - [ ] P7-8 [owner] Send the PowerShell output with memory, processor and disk, so a local model and voice can be chosen
 - [ ] P7-9 [claude] Local voice and local AI model on the owner's computer, talking over it | needs: P7-8

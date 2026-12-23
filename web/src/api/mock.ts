@@ -205,6 +205,8 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
   const security: SecurityReport = {
     source: "postgres",
     hours: 24,
+    your_address: "192.0.2.10",
+    can_block: true,
     totals: { token_refused: 46, forbidden: 12, limited: 9, "document.flagged": 1, "document.upload": 3, blocked: 0 },
     alerts: [
       { id: "a1b2c3d4e5f60718", rule: "token_guessing", level: "high", text: "42 refused sign-ins from the address 203.0.113.9 in 10 minutes.", count: 42, last_at: ago(6), ip: "203.0.113.9", user_id: null },

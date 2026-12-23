@@ -71,7 +71,7 @@ const FIXED: [RegExp, TalkCommand][] = [
   [/^(show me|show it|show me that|open it)$/, { do: "show" }],
   [/^(block (it|them|that|that address|this address|the attacker|him))$/, { do: "block" }],
   [/^(no|never mind|don't|do not|no thanks)$/, { do: "no" }],
-  [/^(what do you remember|what did i (ask|tell) you to remember|my notes|read my notes|my reminders|what are my reminders)$/, { do: "notes" }],
+  [/^(what do you remember|what did i (ask|tell) you to remember|((what|show|read|tell|list|open|give) .{0,20})?my (notes|reminders))$/, { do: "notes" }],
   [/^(forget (everything|it all|all my notes))$/, { do: "forget" }],
   [/^(repeat|repeat that|say (that|it) again|again)$/, { do: "repeat" }],
   [/^(read (it|that) all|read (me )?(the )?(full|whole) answer|read everything)$/, { do: "full" }],
@@ -90,6 +90,20 @@ const FIXED: [RegExp, TalkCommand][] = [
   [/^(stop waiting|don't wait|do not wait)$/, { do: "wake-off" }],
 ];
 
+const LEAD = /^\s*(?:(?:hey|hi|hello|ok|okay)[\s,]+)?(?:atlas[\s,.!?]+)?(?:(?:please|now|and|so|also|okay|ok|can you|could you|would you|will you|i want you to|i need you to|i'd like you to|i would like you to)[\s,]+)*/i;
+const REMIND = /^(?:remind me\b|set (?:up )?(?:a |me a )?reminder\b)/i;
+const NOTE = /^(?:do ?n[o']?t forget|don't let me forget|remember|(?:make|take|write|add|save)(?: me)? (?:a |this |that )?note|note|(?:write|jot|put) (?:this |that |it )?down|keep in mind)\b[\s:,.]*(?:(?:down|of|this|that)\b[\s:,]*)*/i;
+/**
+ * Notes and reminders are private: every sentence that starts like one is handled here, in the browser. It never goes to the
+ * server or the AI, also when Atlas does not understand it. The person's own words are kept as they are.
+ */
+function privateWords(heard: string): TalkCommand | null {
+  const t = heard.replace(/[’‘]/g, "'").replace(LEAD, "").trim();
+  if (REMIND.test(t)) return { do: "remind", text: t.replace(REMIND, "remind me ").replace(/^remind me\s+for\b/i, "remind me") };
+  const note = NOTE.exec(t);
+  return note ? { do: "remember", text: t.slice(note[0].length).trim() } : null;
+}
+
 /** Only a whole sentence counts, so "how do I stop my pension" stays a question. No command deletes, sends or approves anything. */
 export function talkCommand(heard: string, pages: { to: string; label: string }[] = []): TalkCommand | null {
   const t = plain(heard);
@@ -98,9 +112,8 @@ export function talkCommand(heard: string, pages: { to: string; label: string }[
   if (theme) return { do: "theme", theme: theme[1] as "light" | "dark" };
   const only = /^(?:search|look) only in (?:the )?(.{3,80})$/.exec(t);
   if (only) return { do: "search-in", name: only[1] };
-  if (/^remind me\b/.test(t)) return { do: "remind", text: heard };
-  const note = /^(?:remember (that|to)|note that|make a note that|note down that)\s+(.{3,200})$/.exec(t);
-  if (note) return { do: "remember", text: `${note[1] === "to" ? "to " : ""}${note[2]}` };
+  const own = privateWords(heard);
+  if (own) return own;
   const app = /^(?:(?:open|start|launch) (.{2,40}) on (?:my|this) (?:computer|laptop|pc)|launch (.{2,40}))$/.exec(t);
   if (app) return { do: "open-app", name: app[1] ?? app[2] };
   const go = /^(?:open|go to|show me|show|take me to)(?: the)? (.+?)(?: page)?$/.exec(t);
@@ -115,11 +128,11 @@ export function talkCommand(heard: string, pages: { to: string; label: string }[
  * Could this be a command in free words ("take me to my files")? Only then is the AI asked, so an ordinary question costs nothing extra.
  */
 export function maybeCommand(heard: string): boolean {
-  return /^(open|show|take|bring|go|turn|switch|change|make|read|give|set|launch|start|close|wake|put|let|call|note|remember|remind|look|find me|i want|i need|i'd like|i would like|is (someone|anybody|anyone)|are we)\b/.test(plain(heard)) && plain(heard).split(" ").length <= 16;
+  return /^(open|show|take|bring|go|turn|switch|change|make|read|give|set|launch|start|close|wake|put|let|call|look|find me|i want|i need|i'd like|i would like|is (someone|anybody|anyone)|are we)\b/.test(plain(heard)) && plain(heard).split(" ").length <= 16;
 }
 
 /** The AI's choice as a command, checked again here: only known names, a page that exists. */
-export function fromAi(r: { command: string | null; text: string | null }, heard: string, pages: { to: string; label: string }[]): TalkCommand | null {
+export function fromAi(r: { command: string | null; text: string | null }, pages: { to: string; label: string }[]): TalkCommand | null {
   const text = r.text ?? "";
   switch (r.command) {
     case "go": {
@@ -132,12 +145,8 @@ export function fromAi(r: { command: string | null; text: string | null }, heard
     case "search-in":
     case "open-app":
       return text ? { do: r.command, name: text } : null;
-    case "remind":
-      return { do: "remind", text: heard };
-    case "remember":
-      return text ? { do: "remember", text } : null;
     case "briefing": case "security": case "stats": case "documents": case "repeat": case "full": case "sources": case "help":
-    case "new-chat": case "slower": case "faster": case "search-all": case "notes": case "pause": case "stop":
+    case "new-chat": case "slower": case "faster": case "search-all": case "pause": case "stop":
       return { do: r.command };
     default:
       return null;

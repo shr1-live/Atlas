@@ -15,19 +15,20 @@ from . import __version__
 from . import gitops
 from .config import Config
 from .engines import claude_available
+from .chat import KEY_FILE, ChatError, ChatLink, read_config
 from .jobs import JobManager
 from .apps import AppError, open_app, read_apps
 from .laptop import BadRequest, OllamaStarter, Slots, find_ollama, generate, parse_generate
-from .security import ValidationError
+from .security import ValidationError, add_live_secret
 
 MAX_BODY = 64 * 1024
 MAX_GENERATE_BODY = 512 * 1024      # 60000 + 8000 characters, up to 4 bytes each, plus JSON escapes
 _JOB_RE = __import__("re").compile(r"^/v1/jobs/([0-9a-f]{12})(/events|/approve|/cancel)?$")
 
 
-def load_or_create_token(home: Path) -> tuple[str, Path]:
+def load_or_create_token(home: Path, name: str = "token") -> tuple[str, Path]:
     home.mkdir(parents=True, exist_ok=True)
-    f = home / "token"
+    f = home / name
     if f.exists() and f.read_text("utf-8").strip():
         return f.read_text("utf-8").strip(), f
     tok = secrets.token_urlsafe(32)
@@ -384,6 +385,16 @@ def main() -> int:
     print(f"Atlas Fixer {__version__} listening on http://{cfg.host}:{cfg.port}")
     print(f"Token file (send its content in X-Atlas-Local-Token): {tfile}")
     print(f"Allowed origins: {', '.join(cfg.allowed_origins)}")
+    try:
+        chat = read_config(cfg.home)
+        if chat:
+            key, kfile = load_or_create_token(cfg.home, KEY_FILE)
+            print(f"Chat fixes: on for {', '.join(sorted(chat['projects']))}. The value for ATLAS_FIXER_KEY in Render is in {kfile}")
+            add_live_secret(key)
+            srv.chat = ChatLink(chat, key, srv.manager)
+            srv.chat.start()
+    except ChatError as e:
+        print(f"Chat fixes are off: {e}", file=sys.stderr)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

@@ -9,7 +9,7 @@ Both are off until you enter a secret in Render. Type the secret in Render only,
 ## What people see
 
 - **Slack:** `/atlas how many leave days do I get?` Only the person who asked sees the answer.
-- **Teams:** `@Atlas how many leave days do I get?` in a channel. **Everyone in the channel sees the answer.**
+- **Teams:** `@Atlas how many leave days do I get?` in a standard channel (not a private channel or a chat: Microsoft does not allow it). **Everyone in the channel sees the answer.**
 
 ## The rule for documents
 
@@ -31,6 +31,10 @@ Slack waits 3 seconds for the first reply. The free Render service sleeps after 
 3. Teams shows a security token once. Put it into Render as `ATLAS_TEAMS_TOKEN`.
 
 Teams waits about 5 seconds. So Teams answers always quote the documents and never use the AI model. The sleeping server is a problem here too.
+
+## Fixes from a chat
+
+`@Atlas fix talentpool: <the error>` starts a code fix on your computer. See `docs/CHAT-FIX.md`.
 
 ## Safety
 

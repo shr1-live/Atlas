@@ -64,6 +64,10 @@ export interface SecurityReport {
   /** "memory": lost on a restart, because sql/006 has not been run. */
   source: "memory" | "postgres";
   hours: number;
+  /** The address the server saw for this request, to check that it sees people and not a proxy. */
+  your_address: string;
+  /** false: ATLAS_PROXY_HOPS is not set, so blocking is off. */
+  can_block: boolean;
   totals: Record<string, number>;
   alerts: SecurityAlert[];
   events: { at: string; kind: string; ip: string; user_id: string; detail: string; count: number }[];

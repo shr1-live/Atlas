@@ -105,6 +105,7 @@ class Job:
         self.committed = False
         self.task_updated = False
         self.pr_url: str | None = None
+        self.asked_in = ""         # set for a job from a chat: said in the pull request instead of "a human approved"
 
     @property
     def status(self) -> str:
@@ -475,7 +476,7 @@ class JobManager:
             if open_pr and not job.pr_url:
                 base = job.base_branch or gitops.gh(["repo", "view", slug, "--json", "defaultBranchRef", "-q", ".defaultBranchRef.name"], repo, home).strip()
                 tr = job.test_result or {}
-                body = (f"Produced by **Atlas Fixer** with the `{job.engine_used}` engine. A human approved this push.\n\n"
+                body = (f"Produced by **Atlas Fixer** with the `{job.engine_used}` engine. {job.asked_in or 'A human approved this push.'}\n\n"
                         f"Task (text from the requester):\n{_fenced(job.spec['task'][:1000])}\n\n"
                         f"Test command: `{_plain(str(tr.get('command', 'n/a')))}`\n"
                         f"Test result: {('passed' if tr.get('passed') else 'FAILED') if tr.get('ran') else 'NOT RUN (no test command was found, so nothing here is verified)'}\n\n"

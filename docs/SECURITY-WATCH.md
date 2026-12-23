@@ -8,7 +8,7 @@ Admins open **Security** in the menu, or say "are we safe" to Atlas. Atlas also 
 
 ## What is counted
 
-Per minute: refused sign-in tokens, "not allowed" answers, limits hit, wrong Slack or Teams signatures, files with hidden orders for the AI, and changes to documents, apps and blocks. Each row has the time, the kind, the internet address or the person's id, and a number. **Never** a question, a text, a token or a key. Rows are deleted after 30 days.
+Per minute: refused sign-in tokens, "not allowed" answers, limits hit, wrong Slack or Teams signatures, files with hidden orders for the AI, and changes to documents, apps and blocks. Each row has the time, the kind, the internet address or the person's id, and a number. **Never** a question, a text, a token or a key. Rows are deleted after 30 days; refused sign-ins and other noise anyone can cause after 7. In a flood only the first 15 addresses of each minute are kept, the rest is counted as "many".
 
 ## When it warns
 
@@ -24,13 +24,20 @@ Per minute: refused sign-in tokens, "not allowed" answers, limits hit, wrong Sla
 
 These are fixed numbers in `RULES`. No AI decides what an attack is.
 
+**I have seen it** hides what happened until now. If the same thing happens again after that, the alert comes back.
+
 ## Blocking
 
 An admin blocks one address for 24 hours, on the page or by pressing **Yes** after "block it". A voice alone cannot do it.
 
 - Everyone behind that address is blocked, for example a whole office.
 - Atlas refuses to block the address you use yourself, and private addresses.
-- **Check this once on Render:** open the Security page and look at the addresses. If all people show the same address, Render hides the real one. Then blocking is refused, because it is also your address. Tell Claude.
+- An IPv6 address is blocked together with its /64 network, because one customer owns all of it.
+- **Blocking is off on Render until you check the address once.** Several servers stand between people and Atlas, and the wrong one would block everybody. Do this:
+  1. Search the web for "what is my IP".
+  2. Open the Security page. It shows the address Atlas sees for you.
+  3. In Render set `ATLAS_PROXY_HOPS` to `1`, and look again. If the address is not yours, try `2`, then `3`. Keep the number that shows your own address.
+  4. Do not go higher than that number. The entries further left can be written by an attacker.
 
 ## What it cannot see
 

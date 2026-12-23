@@ -28,7 +28,7 @@ from starlette.middleware.cors import CORSMiddleware
 
 from ..llm import Model
 from .ask import AskOutcome, AskPipeline, _provider_of, answer_window_s, spends_daily_cap
-from . import assist, chat_apps, commands, mcp_http
+from . import assist, chat_apps, commands, fix_jobs, mcp_http
 from .auth import Authenticator, Caller
 from .chunking import chunk_pages
 from .config import Settings
@@ -81,13 +81,14 @@ class Services:
     gaps: GapStore = field(default_factory=MemoryGapStore)   # questions people asked to have covered
 
 
-def ip_of(headers, connection_host: str | None, trusted_proxy: bool) -> str:
-    """The connection address, unless a trusted proxy (ATLAS_TRUSTED_PROXY=1) sets X-Forwarded-For; then the LAST entry
-    is used (the one the proxy appended)."""
-    if trusted_proxy:
-        last = (headers.get("x-forwarded-for") or "").rsplit(",", 1)[-1].strip()
-        if last:
-            return last[:64]
+def ip_of(headers, connection_host: str | None, s: Settings) -> str:
+    """The connection address, unless a trusted proxy (ATLAS_TRUSTED_PROXY=1) sets X-Forwarded-For; then the entry
+    ATLAS_PROXY_HOPS from the end is used (1 or not set: the last one, which the nearest proxy appended). Entries further left can
+    be written by the client, so the number must be the real number of proxies."""
+    if s.trusted_proxy:
+        parts = [p.strip() for p in (headers.get("x-forwarded-for") or "").split(",") if p.strip()]
+        if parts:
+            return parts[-min(max(1, s.proxy_hops), len(parts))][:64]
     return connection_host or "unknown"
 
 
@@ -132,8 +133,8 @@ class _Middleware:
         limit = s.max_body_bytes if upload else (s.max_file_bytes + 65_536 if app_doc and authed else s.max_json_body_bytes)
         info = {"status": 0, "started": False}
         watch = self.svc.security
-        ip = ip_of(headers, (scope.get("client") or (None,))[0], s.trusted_proxy)
-        blocked = not scope["path"].startswith("/health/") and await run_in_threadpool(watch.is_blocked, clean_ip(ip) or ip)
+        ip = ip_of(headers, (scope.get("client") or (None,))[0], s)
+        blocked = not scope["path"].startswith("/health/") and watch.is_blocked(clean_ip(ip) or ip)
 
         async def send_wrapped(msg):
             if msg["type"] == "http.response.start":
@@ -208,8 +209,7 @@ class _Middleware:
                 kind = "chat_signature"
             if kind:
                 watch.record(kind, ip=clean_ip(ip) or ip, user_id=str(extra.get("user_id") or ""), detail=_route_of(scope))
-            if watch.due():
-                await run_in_threadpool(watch.flush)
+            watch.kick()
         except Exception as exc:  # noqa: BLE001
             log.error("security count failed type=%s", type(exc).__name__)
 
@@ -311,7 +311,7 @@ class BlockBody(BaseModel):
 
 class SeenBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    id: str = Field(pattern=r"^[0-9a-f]{16}$")
+    id: str = Field(pattern=r"^[0-9a-f]{16}-[0-9a-f]{6}$")
 
 
 class CommandBody(BaseModel):
@@ -379,7 +379,7 @@ def create_app(svc: Services) -> FastAPI:
     failures = svc.auth_failures or FailureLimiter(s.auth_failures_per_minute)
 
     def client_ip(request: Request) -> str:
-        return ip_of(request.headers, request.client.host if request.client else None, s.trusted_proxy)
+        return ip_of(request.headers, request.client.host if request.client else None, s)
 
     def note_action(action: str, actor: str, detail: str | None) -> None:
         svc.security.record(action, user_id=actor)
@@ -904,19 +904,25 @@ def create_app(svc: Services) -> FastAPI:
         return _public(svc.store.get(did), True, c.user_id)
 
     # ---------- security watch (admins only) ----------
+    can_block = not s.trusted_proxy or s.proxy_hops > 0
+
     @app.get("/v1/admin/security")
-    def security_report(hours: int = 24, c: Caller = Depends(admin_of)):
+    def security_report(request: Request, hours: int = 24, c: Caller = Depends(admin_of)):
         if not 1 <= hours <= 720:
             raise ApiError(422, "validation_error", "hours must be from 1 to 720.")
         limited(c, "security", s.documents_per_minute)
-        return svc.security.report(hours)
+        # The admin compares `your_address` with the real one: that shows whether the addresses here can be trusted.
+        return {**svc.security.report(hours), "your_address": clean_ip(client_ip(request)) or client_ip(request), "can_block": can_block}
 
     @app.post("/v1/admin/security/block", status_code=204)
     def block_address(body: BlockBody, request: Request, c: Caller = Depends(admin_of)):
         """Refuse every request from one address for some hours. Only an admin's own click calls this."""
         limited(c, "security", s.documents_per_minute)
+        if not can_block:
+            raise ApiError(409, "address_unchecked", "Blocking is off until ATLAS_PROXY_HOPS is set. Else it could block the wrong people. "
+                           "See docs/SECURITY-WATCH.md.")
         ip = clean_ip(body.ip)
-        if ip is None or not blockable(ip):
+        if ip is None or not blockable(body.ip):
             raise ApiError(422, "validation_error", "That is not a public internet address.")
         if ip == clean_ip(client_ip(request)):       # also catches a proxy that hides everybody behind one address
             raise ApiError(409, "own_address", "You are using this address yourself. Blocking it would lock you out.")
@@ -924,7 +930,7 @@ def create_app(svc: Services) -> FastAPI:
         svc.audit.write(actor=c.user_id, action="security.block", document_id=f"ip:{ip}", request_id=request.state.request_id)
         return Response(status_code=204)
 
-    @app.delete("/v1/admin/security/block/{ip}", status_code=204)
+    @app.delete("/v1/admin/security/block/{ip:path}", status_code=204)
     def unblock_address(ip: str, request: Request, c: Caller = Depends(admin_of)):
         limited(c, "security", s.documents_per_minute)
         good = clean_ip(ip)
@@ -1045,7 +1051,7 @@ def create_app(svc: Services) -> FastAPI:
     if s.mcp_http:
         mcp_http.install(app, svc, caller_of=caller_of, limited=limited, pipeline=pipeline, log_answer=log_answer)
     chat_apps.install(app, svc, caller_ip=client_ip, failures=failures, pipeline=pipeline, choice=(default_model, default_id),
-                      log_answer=log_answer)
+                      log_answer=log_answer, fixes=fix_jobs.install(app, svc, caller_ip=client_ip, failures=failures))
 
     # ---------- middleware (last added = outermost) ----------
     app.add_middleware(_Middleware, svc=svc)
