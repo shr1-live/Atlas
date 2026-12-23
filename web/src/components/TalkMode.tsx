@@ -9,11 +9,11 @@ import { cleanForSpeech, stopSpeaking } from "../lib/speech";
 import { ApiError } from "../api/errors";
 import { formatWhen, parseReminder, useNotebook } from "../lib/notebook";
 import { nextToSay, said, useNews } from "../lib/news";
-import { afterWakeWord, fromAi, maybeCommand, spokenAnswer, spokenSources, spokenStats, talkCommand, type TalkCommand } from "../lib/talk";
+import { afterWakeWord, fromAi, maybeCommand, restOfAnswer, spokenAnswer, spokenSources, spokenStats, talkCommand, type TalkCommand } from "../lib/talk";
 import { alertsNow, refreshAlerts, spokenAlerts } from "../lib/watch";
 import { askHandler, waitForAsk } from "../lib/talkState";
 import { openEar, type Ear } from "../voice/ear";
-import { audio, chime, loadJarvis, prepare, voiceLevel } from "../voice/jarvis";
+import { audio, chime, jarvisSounds, loadJarvis, prepare, voiceLevel } from "../voice/jarvis";
 import { useVoice } from "../voice/useVoice";
 import { britishVoice } from "../voice/voices";
 import { IconClose, IconExpand, IconShrink } from "./Icons";
@@ -109,7 +109,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     cutOff.current = "";
     setSaying(text);
     setPhase("speaking");
-    const unwatch = v.current.prefs.talkOver ? ear.current?.watch(() => mine === turn.current && talkedOver()) : undefined;
+    const unwatch = v.current.prefs.talkOver ? ear.current?.watch(() => mine === turn.current && talkedOver(), () => jarvisSounds() || !!window.speechSynthesis?.speaking) : undefined;
     await v.current.speak(text);
     unwatch?.();
     if (alive.current && mine === turn.current) listen();
@@ -139,11 +139,13 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
         setPending(null);
         return reply("Okay, I did nothing.");
       case "security": {
-        await refreshAlerts(api);
+        const checked = await refreshAlerts(api);
         told.current = null;
+        if (!checked) return reply("I could not check the security alerts. Try again in a minute.");
         return plainly(alertsNow().length ? spokenAlerts(alertsNow()) : dry("calm", spokenAlerts([]), call()));
       }
       case "show":
+        setBig(false);
         navigate("/admin/security");
         return reply("Here is the Security page.");
       case "block": {
@@ -178,7 +180,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
         return reply(all.length ? `You asked me to remember: ${all.slice(0, 8).join(". ")}.` : "I have no notes for you.");
       }
       case "forget":
-        setPending({ label: "Delete all your notes and reminders?", run: async () => (book.clear(), dry("forget", "I forgot everything.", call())) });
+        setPending({ label: "Delete all your notes and reminders?", run: async () => (book.clear(), "I forgot everything.") });
         return reply("Press Yes on the screen if you are sure.");
       case "open-app": {
         const local = api.local;
@@ -221,6 +223,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
         onNewChat();
         return reply(dry("new-chat", "New chat.", call()));
       case "go":
+        setBig(false); // else the page opens behind the full screen
         navigate(cmd.to);
         return reply(`Opening ${cmd.label}.`);
       case "theme":
@@ -312,9 +315,13 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     if (moment) await moment;
     if (mine !== turn.current) return;
     if (resp === "stopped") return pause(); // the person did something else on the page: say nothing, microphone off
+    if (resp === "failed") setBig(false);
     if (resp === "failed") return say("That did not work. The reason is on the screen.", mine);
     lastResp.current = resp;
-    return say(spokenAnswer(resp), mine);
+    const rest = restOfAnswer(resp);
+    if (rest) setBig(false); // "The rest is on the screen"
+    await say(spokenAnswer(resp), mine);
+    if (rest && !cutOff.current && lastResp.current === resp) cutOff.current = rest; // for "go on"
   }
 
   // Heard nothing: listen once more, then switch the microphone off instead of leaving it open.
@@ -331,8 +338,6 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
           cutIn.current = false;
           falseStops.current += 1;
           if (falseStops.current >= 2) {
-            ear.current?.close();
-            ear.current = null;
             setTalkOverNote("Atlas stopped twice although nobody spoke. It may hear itself. Talking over it is off until you open Talk again. Headphones help.");
           }
         }
@@ -382,7 +387,6 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   async function start(mine: number) {
     audio();
     chime();
-    if (v.current.prefs.talkOver) void openEar(audio()).then((e) => (alive.current ? (ear.current = e) : e?.close()));
     const [, , brief, prs] = await Promise.all([
       v.current.prefs.engine === "jarvis"
         ? within(loadJarvis(false).then((ready) => ready && prepare([`${greet(who())}.`], v.current.prefs.jarvisVoice, v.current.prefs.rate)), 6000) // the greeting is made while the facts load
@@ -409,7 +413,9 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   // The rest of the page cannot be reached while Talk fills the screen
   useEffect(() => {
     if (!full) return;
-    const others = [...(box.current?.parentElement?.children ?? [])].filter((x): x is HTMLElement => x !== box.current && x instanceof HTMLElement);
+    const others: HTMLElement[] = [];
+    for (let el: HTMLElement | null = box.current; el && el !== document.body; el = el.parentElement)
+      for (const x of el.parentElement?.children ?? []) if (x !== el && x instanceof HTMLElement && !x.hasAttribute("inert")) others.push(x);
     others.forEach((x) => x.setAttribute("inert", ""));
     const left = () => !document.fullscreenElement && setFull(false);
     document.addEventListener("fullscreenchange", left);
@@ -418,6 +424,23 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       document.removeEventListener("fullscreenchange", left);
     };
   }, [full]);
+  // The microphone for "talk over it" is open only while Atlas listens, thinks or speaks. Paused means: every microphone is off.
+  const wantEar = voice.prefs.talkOver && !talkOverNote && phase !== "paused";
+  useEffect(() => {
+    if (!wantEar) return;
+    let wanted = true;
+    let mineEar: Ear | null = null;
+    void openEar(audio()).then((e) => {
+      if (!wanted) return e?.close(); // paused or closed while the browser still asked for permission
+      mineEar = e;
+      ear.current = e;
+    });
+    return () => {
+      wanted = false;
+      mineEar?.close();
+      if (ear.current === mineEar) ear.current = null;
+    };
+  }, [wantEar]);
   const fullRef = useRef(full);
   fullRef.current = full;
 
@@ -433,23 +456,22 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       if (document.hidden) pause();
     };
     const key = (e: KeyboardEvent) => {
+      if (fullRef.current && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") return setBig(false); // "Do anything" opens on the page, not behind Talk
       if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector("[role=dialog]")) {
         if (fullRef.current) setBig(false);
         else closeRef.current();
       }
     };
     document.addEventListener("visibilitychange", hide);
-    document.addEventListener("keydown", key);
+    document.addEventListener("keydown", key, true);
     return () => {
       if (phaseRef.current === "thinking") askHandler()?.cancel();
       alive.current = false;
       turn.current += 1;
       document.removeEventListener("visibilitychange", hide);
-      document.removeEventListener("keydown", key);
+      document.removeEventListener("keydown", key, true);
       v.current.cancelListening();
       v.current.stopSpeaking();
-      ear.current?.close();
-      ear.current = null;
       if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
       if (opener?.isConnected) opener.focus();
     };

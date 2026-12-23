@@ -8,7 +8,7 @@ export const CALL_ME: { id: CallMe; label: string }[] = [
 ];
 
 export function addressOf(call: CallMe, name: string): string {
-  return call === "none" ? "" : call === "name" ? (name.trim().split(/\s+/)[0] ?? "") : call;
+  return call === "none" ? "" : call === "name" ? (name.trim().split(/\s+/).find((w) => !/^(dr|mr|mrs|ms|prof|er)\.?$/i.test(w)) ?? "") : call;
 }
 const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
@@ -31,7 +31,6 @@ const DRY: Record<string, string> = {
   "new-chat": "A clean page.",
   faster: "Quicker, then. Is this better?",
   slower: "No hurry. Is this better?",
-  forget: "I forgot everything. It was quite a lot.",
   calm: "All quiet. No sign of an attack on the AI service in the last 24 hours.",
   nothing: "Nothing needs your attention. Enjoy it while it lasts.",
 };

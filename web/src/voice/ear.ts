@@ -32,15 +32,16 @@ export class SpeechGate {
 }
 
 export interface Ear {
-  /** Watch until `stop`. Calls `heard` once when a person starts to talk. */
-  watch: (heard: () => void) => () => void;
+  /** Watch until `stop`. Learns the echo from the moment `sounding` is true. Calls `heard` once when a person starts to talk. */
+  watch: (heard: () => void, sounding: () => boolean) => () => void;
   level: () => number;
   close: () => void;
 }
 const STEP = 30;
 
 export async function openEar(context: AudioContext | null): Promise<Ear | null> {
-  if (!context || !navigator.mediaDevices?.getUserMedia) return null;
+  // On Android an open microphone can stop the browser from hearing speech at all
+  if (!context || !navigator.mediaDevices?.getUserMedia || /android/i.test(navigator.userAgent)) return null;
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false } }).catch(() => null);
   if (!stream) return null;
   const source = context.createMediaStreamSource(stream);
@@ -58,10 +59,15 @@ export async function openEar(context: AudioContext | null): Promise<Ear | null>
   let timer = 0;
   return {
     level: () => Math.min(1, level() * 6),
-    watch(heard) {
+    watch(heard, sounding) {
       window.clearInterval(timer);
-      gate.begin(performance.now());
+      let begun = false;
       const mine = window.setInterval(() => {
+        if (!begun) {
+          if (!sounding()) return; // Atlas has not made a sound yet: there is no echo to learn
+          gate.begin(performance.now());
+          begun = true;
+        }
         if (!gate.push(level(), performance.now(), STEP)) return;
         window.clearInterval(mine);
         heard();

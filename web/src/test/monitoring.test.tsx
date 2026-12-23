@@ -204,7 +204,11 @@ describe("CSP", () => {
       expect(connect.split(" ")).toContain(host);
     }
     expect(connect).not.toMatch(/\s\*(\s|$)|https:\/\/\*\.sentry\.io/);
-    expect(csp).toContain("script-src 'self';");
+    // 'wasm-unsafe-eval' lets the Jarvis voice engine (WebAssembly) start. It does not allow eval() or inline scripts.
+    expect(csp).toContain("script-src 'self' 'wasm-unsafe-eval';");
+    expect(csp).toContain("worker-src 'self';");
+    // The only package store entry is one fixed version of the voice model, as a download, never as a script
+    expect(csp.match(/\S*jsdelivr\S*/g)).toEqual(["https://cdn.jsdelivr.net/npm/kokoro-q8-shards@1.0.0/"]);
   });
 
   it("allows Atlas Fixer and Atlas Code on this computer only: exact loopback origins, no wildcard, no other http", () => {

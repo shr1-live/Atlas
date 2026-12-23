@@ -11,7 +11,7 @@ import { afterWakeWord } from "../lib/talk";
 import { britishVoice } from "../voice/voices";
 import { briefingLines, greeting, spokenBriefing } from "../lib/briefing";
 import { spokenAnswer, talkCommand } from "../lib/talk";
-import { courtesy, startLine } from "../lib/butler";
+import { addressOf, courtesy, startLine } from "../lib/butler";
 import { renderApp } from "./utils";
 
 const RESP: AskResponse = { request_id: "t1", answer: "You get **25 days** [1].", refused: false, reason: null, cited: 1, generator: "llm", fallback_reason: null, sources: [{ n: 1, document_id: "d", title: "Leave policy", excerpt: "25 days", similarity: 0.8 }] };
@@ -702,5 +702,74 @@ describe("Butler", () => {
     expect(document.querySelector(".sidebar")).not.toHaveAttribute("inert");
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("region", { name: "Talk with Atlas" })).toBeNull();
+  });
+  it("closes every microphone when it is paused or switched off, also while the permission is still asked", async () => {
+    const tracks: { stop: ReturnType<typeof vi.fn> }[] = [];
+    let allow: (() => void) | null = null;
+    let ask = false;
+    const stream = () => {
+      const t = { stop: vi.fn() };
+      tracks.push(t);
+      return { getTracks: () => [t] };
+    };
+    const node = () => ({ connect: () => {}, disconnect: () => {}, type: "", frequency: { value: 0, setValueAtTime: () => {} }, Q: { value: 0 }, gain: { value: 0, setValueAtTime: () => {}, linearRampToValueAtTime: () => {}, exponentialRampToValueAtTime: () => {} }, delayTime: { value: 0 }, fftSize: 0, getFloatTimeDomainData: () => {}, start: () => {}, stop: () => {} });
+    vi.stubGlobal("AudioContext", class { state = "running"; currentTime = 0; destination = {}; createAnalyser = node; createBiquadFilter = node; createDelay = node; createGain = node; createOscillator = node; createMediaStreamSource = node; });
+    Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia: () => (ask ? new Promise((r) => (allow = () => r(stream()))) : Promise.resolve(stream())) } });
+    try {
+      renderApp({ email: admin, api: withAi({}) });
+      const box = await open();
+      await waitFor(() => expect(tracks).toHaveLength(1));
+      expect(tracks[0].stop).not.toHaveBeenCalled();
+      await userEvent.click(within(box).getByRole("button", { name: "Pause" }));
+      expect(tracks[0].stop).toHaveBeenCalled();
+      ask = true;
+      await userEvent.click(within(box).getByRole("button", { name: "Start listening" }));
+      await waitFor(() => expect(allow).not.toBeNull());
+      await userEvent.click(within(box).getByRole("button", { name: "Pause" }));
+      await act(async () => allow!());
+      expect(tracks[1].stop).toHaveBeenCalled();
+      ask = false;
+      await userEvent.click(within(box).getByRole("button", { name: "Start listening" }));
+      await waitFor(() => expect(tracks).toHaveLength(3));
+      await userEvent.click(within(box).getByText("Voice and commands"));
+      await userEvent.click(within(box).getByRole("checkbox", { name: "Stop when I talk over it" }));
+      expect(tracks[2].stop).toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+      delete (navigator as unknown as Record<string, unknown>).mediaDevices;
+    }
+  });
+  it("never says all quiet when the check failed", async () => {
+    call("sir");
+    renderApp({ email: admin, api: withAi({ security: async () => Promise.reject(new Error("down")) }) });
+    await open(false);
+    await waitFor(() => expect(said.length).toBe(1));
+    await finishSpeaking();
+    said = [];
+    await hear("are we safe");
+    await waitFor(() => expect(words()).toMatch(/^I could not check the security alerts/));
+  });
+  it("goes on with the part of a long answer that was only on the screen", async () => {
+    const long = Array.from({ length: 20 }, (_, i) => `Rule ${i} is about a different kind of leave.`).join(" ");
+    renderApp({ email: admin, api: withAi({ ask: async () => ({ ...RESP, answer: long }) }) });
+    await open();
+    await hear("tell me all the leave rules");
+    await waitFor(() => expect(words()).toMatch(/The rest is on the screen/));
+    await finishSpeaking();
+    said = [];
+    await hear("go on");
+    await waitFor(() => expect(words()).toMatch(/Rule 19 is about a different kind of leave\.$/));
+    expect(words()).not.toMatch(/Rule 0 /);
+  });
+  it("uses the name without its title", () => {
+    expect(addressOf("name", "Dr. Asha Rao")).toBe("Asha");
+  });
+  it("leaves the full screen when it opens a page or the command box", async () => {
+    renderApp({ email: admin, api: withAi({}) });
+    const box = await open();
+    await userEvent.click(within(box).getByRole("button", { name: "Full screen" }));
+    await userEvent.keyboard("{Control>}k{/Control}");
+    expect(within(box).getByRole("button", { name: "Full screen" })).toBeInTheDocument();
+    expect(document.querySelector("[inert]")).toBeNull();
   });
 });

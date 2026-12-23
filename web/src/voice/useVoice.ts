@@ -165,7 +165,7 @@ export function useVoice(opts: {
 
   const speak = useCallback(
     async (text: string) => {
-      const clean = text.trim();
+      let clean = text.trim();
       if (!clean) return;
       stopSpeaking();
       const p = prefsRef.current;
@@ -188,9 +188,10 @@ export function useVoice(opts: {
       }
       if (p.engine === "jarvis") {
         setSpeaking(true);
-        const ok = await speakJarvis(clean, { voice: p.jarvisVoice, speed: p.rate, robot: p.robot });
+        const unsaid = await speakJarvis(clean, { voice: p.jarvisVoice, speed: p.rate, robot: p.robot });
         setSpeaking(false);
-        if (ok) return;
+        if (!unsaid) return;
+        clean = unsaid;
       }
       if (!synth) return;
       const voice = bestVoice(synth.getVoices(), lang, p.voiceURI);

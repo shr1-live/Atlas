@@ -8,6 +8,24 @@ function sources(resp: AskResponse): string[] {
   return [...new Set(resp.sources.map((s) => (s.page != null ? `${s.title}, page ${s.page}` : s.title)))];
 }
 
+/** The first sentences, as much as is good to hear at once. */
+function opening(full: string): string {
+  let said = "";
+  for (const s of full.match(/[^.!?]+(?:[.!?](?!\s|$)[^.!?]*)*[.!?]?\s*/g) ?? [full]) {
+    if (said && said.length + s.length > MAX_SPOKEN) break;
+    said += s;
+  }
+  if (said.length > MAX_SPOKEN * 1.5) said = said.slice(0, MAX_SPOKEN).replace(/\s+\S*$/, "") + ".";
+  return said.trim();
+}
+/** The part of a long answer that was not spoken. */
+export function restOfAnswer(resp: AskResponse): string {
+  if (resp.refused || !resp.answer) return "";
+  const full = cleanForSpeech(resp.answer);
+  const said = opening(full);
+  return said.length < full.length ? full.slice(full.startsWith(said) ? said.length : said.length - 1).trim() : "";
+}
+
 /** What Atlas says aloud: the start of the answer, where it comes from, and when to look at the screen instead. */
 export function spokenAnswer(resp: AskResponse): string {
   const joined = resp.standalone_question ? "Taken together with your last question. " : "";
@@ -16,13 +34,7 @@ export function spokenAnswer(resp: AskResponse): string {
     return `${joined}${why.lead ?? "I will not guess."} ${why.line}`;
   }
   const full = cleanForSpeech(resp.answer);
-  let said = "";
-  for (const s of full.match(/[^.!?]+(?:[.!?](?!\s|$)[^.!?]*)*[.!?]?\s*/g) ?? [full]) {
-    if (said && said.length + s.length > MAX_SPOKEN) break;
-    said += s;
-  }
-  if (said.length > MAX_SPOKEN * 1.5) said = said.slice(0, MAX_SPOKEN).replace(/\s+\S*$/, "") + ".";
-  said = said.trim();
+  const said = opening(full);
   const from = sources(resp).slice(0, 2);
   return [
     joined + said,

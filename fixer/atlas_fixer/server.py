@@ -68,6 +68,7 @@ class FixerServer(ThreadingHTTPServer):
         super().__init__((cfg.host, cfg.port), Handler)
         self.cfg, self.token = cfg, token
         self.prs: tuple[float, dict] | None = None
+        self.prs_lock = threading.Lock()
         self._slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
         try:
             self.manager = JobManager(cfg, token)
@@ -261,25 +262,29 @@ class Handler(BaseHTTPRequestHandler):
     def _open_prs(self) -> dict:
         """Open pull requests of the projects in chat.json: nothing else is asked for. Kept for a minute."""
         srv = self.server
-        now = time.monotonic()
-        if srv.prs and now - srv.prs[0] < 60:
-            return srv.prs[1]
-        try:
-            projects = (read_config(srv.cfg.home) or {"projects": {}})["projects"].values()
-        except ChatError:
-            projects = []
-        items: list[dict] = []
-        srv.cfg.workdir.mkdir(parents=True, exist_ok=True)
-        for p in list(projects)[:10]:
+        with srv.prs_lock:               # one look at a time; the others wait for its result
+            if srv.prs and time.monotonic() - srv.prs[0] < 60:
+                return srv.prs[1]
             try:
-                kind, slug = validate_repo(p["repo"], srv.cfg.local_roots)
-                if kind == "github":
-                    out = gitops.gh(["pr", "list", "--repo", str(slug), "--state", "open", "--limit", "50", "--json", "number,title,url"], srv.cfg.workdir, srv.cfg.home, timeout=15)
+                projects = (read_config(srv.cfg.home) or {"projects": {}})["projects"].values()
+            except ChatError:
+                projects = []
+            items: list[dict] = []
+            known = bool(projects)
+            stop_at = time.monotonic() + 20
+            srv.cfg.workdir.mkdir(parents=True, exist_ok=True)
+            for p in list(projects)[:10]:
+                try:
+                    kind, slug = validate_repo(p["repo"], srv.cfg.local_roots)
+                    if kind != "github":
+                        continue
+                    out = gitops.gh(["pr", "list", "--repo", str(slug), "--state", "open", "--limit", "50", "--json", "number,title,url"],
+                                    srv.cfg.workdir, srv.cfg.home, timeout=max(1.0, stop_at - time.monotonic()))
                     items += [{"repo": str(slug), "number": x["number"], "title": redact(str(x["title"]))[:200], "url": x["url"]} for x in json.loads(out)]
-            except (gitops.GitError, ValidationError, ValueError, KeyError, TypeError):
-                continue             # one project that cannot be read does not hide the others
-        srv.prs = (now, {"open": len(items), "items": items})
-        return srv.prs[1]
+                except (gitops.GitError, ValidationError, ValueError, KeyError, TypeError):
+                    known = False        # a number that leaves a project out would be wrong: say "not known"
+            srv.prs = (time.monotonic(), {"open": len(items) if known else None, "items": items})
+            return srv.prs[1]
 
     def _github_status(self):
         """Which GitHub account gh uses on this laptop, which others are signed in, and what the active one may do on a repo."""

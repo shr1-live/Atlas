@@ -1,5 +1,5 @@
 import { CALL_ME, type CallMe } from "../lib/butler";
-import { audio, JARVIS_VOICES, jarvisSupported, loadJarvis, MODEL_MB, useJarvis } from "../voice/jarvis";
+import { audio, cancelJarvis, JARVIS_VOICES, jarvisSupported, loadJarvis, MODEL_MB, useJarvis } from "../voice/jarvis";
 import type { UseVoice } from "../voice/useVoice";
 
 /** The Jarvis voice, how Atlas calls the person, and talking over it. */
@@ -24,6 +24,9 @@ export function JarvisSettings({ voice }: { voice: UseVoice }) {
             <>
               <progress max={1} value={state === "loading" ? progress : undefined} aria-label="Loading the Jarvis voice" />
               <p className="small muted">{progress > 0 && progress < 1 ? `${Math.round(progress * 100)} percent of ${MODEL_MB} MB` : "Getting it ready"}</p>
+              <button type="button" className="btn btn-small" onClick={cancelJarvis}>
+                Cancel
+              </button>
             </>
           ) : (
             <>
@@ -72,7 +75,7 @@ export function JarvisSettings({ voice }: { voice: UseVoice }) {
         <input type="checkbox" checked={prefs.talkOver} onChange={(e) => setPrefs({ talkOver: e.target.checked })} />
         Stop when I talk over it
       </label>
-      <p className="muted small">Works from the next time you open Talk. Your browser then watches how loud the microphone is while Atlas speaks. That sound is not recorded or sent. It works best with headphones.</p>
+      <p className="muted small">Your browser watches how loud the microphone is while Atlas speaks. That sound is not recorded or sent. It works best with headphones.</p>
     </>
   );
 }

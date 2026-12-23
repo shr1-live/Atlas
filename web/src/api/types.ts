@@ -559,7 +559,8 @@ export interface LocalCallOptions extends CallOptions {
 }
 /** GET /v1/github/prs: open pull requests of the projects in chat.json. */
 export interface OpenPrs {
-  open: number;
+  /** null: not known (no project listed, or GitHub could not be read). */
+  open: number | null;
   items: { repo: string; number: number; title: string; url: string }[];
 }
 /** Events of POST /v1/generate on the local agent. */

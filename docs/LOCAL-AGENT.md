@@ -61,7 +61,7 @@ so read it with `fetch` and a stream reader. Events:
 If a push or PR step fails (network, permissions) the job keeps its workspace and branch, emits `approve_failed {message}` and goes back to `awaiting_approval`, so approve can be retried.
 `POST /v1/jobs/{id}/cancel`.
 
-`GET /v1/github/prs` -> `{"open":int,"items":[{repo,number,title,url}]}`: open pull requests of the projects in `chat.json`, kept for a minute.
+`GET /v1/github/prs` -> `{"open":int or null,"items":[{repo,number,title,url}]}`: open pull requests of the projects in `chat.json`, kept for a minute. `null`: no project listed, or GitHub could not be read.
 
 ## Programs and folders (Talk with Atlas)
 `GET /v1/apps` -> `{"apps":[names]}`; `POST /v1/apps/open` `{"name":str}` -> `{"opened":name}`. Only names from `~/.atlas-fixer/apps.json`, which you write yourself (`docs/TALK.md`).

@@ -19,7 +19,7 @@ import fable from "./bm_fable.bin?url";
 import lewis from "./bm_lewis.bin?url";
 import vocab from "./vocab.json";
 
-export type ToWorker = { do: "load"; download: boolean } | { do: "say"; id: number; text: string; voice: string; speed: number } | { do: "drop"; before: number };
+export type ToWorker = { do: "load"; download: boolean } | { do: "say"; id: number; text: string; voice: string; speed: number } | { do: "drop"; before: number; keep: number };
 export type FromWorker =
   | { is: "progress"; part: number }
   | { is: "ready" }
@@ -36,6 +36,9 @@ const KEY = "/voice/kokoro-q8.onnx";
 const VOICES: Record<string, string> = { george, daniel, fable, lewis };
 const DATA: Record<string, string> = { "spacy-tokenizer.json": rules, "tagger.json": tagger, "gb_gold.json": gold, "gb_silver.json": silver, "bart-gb.json": bart, "bart-gb.bin": bartBin };
 const MAX_TOKENS = 509;
+const STALL_MS = 30_000;
+/** A download that stands still ends with an error instead of waiting for ever. */
+const soon = <T,>(p: Promise<T>): Promise<T> => Promise.race([p, new Promise<T>((_, no) => setTimeout(() => no(new Error("the download stopped")), STALL_MS))]);
 
 const post = (m: FromWorker, move: Transferable[] = []) => (self as unknown as Worker).postMessage(m, move);
 const get = async (url: string) => {
@@ -52,9 +55,9 @@ async function model(download: boolean): Promise<Uint8Array<ArrayBuffer> | null>
   const all = new Uint8Array(SIZE);
   let at = 0;
   for (let i = 0; i < PARTS; i++) {
-    const reader = (await get(partUrl(i))).body!.getReader();
+    const reader = (await soon(get(partUrl(i)))).body!.getReader();
     for (;;) {
-      const { done, value } = await reader.read();
+      const { done, value } = await soon(reader.read());
       if (done) break;
       if (at + value.length > SIZE) throw new Error("the file is too long");
       all.set(value, at);
@@ -117,7 +120,7 @@ self.onmessage = (e: MessageEvent<ToWorker>) => {
   const m = e.data;
   if (m.do === "load") void load(m.download).catch((x: unknown) => post({ is: "failed", why: x instanceof Error ? x.message : "unknown" }));
   else if (m.do === "drop") {
-    for (let i = queue.length - 1; i >= 0; i--) if (queue[i].id < m.before) post({ is: "sound", id: queue.splice(i, 1)[0].id, samples: null, ms: 0 });
+    for (let i = queue.length - 1; i >= 0; i--) if (queue[i].id < m.before && queue[i].id !== m.keep) post({ is: "sound", id: queue.splice(i, 1)[0].id, samples: null, ms: 0 });
   } else {
     queue.push(m);
     void work();

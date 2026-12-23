@@ -34,8 +34,8 @@ function markTold(id: string) {
 
 export const alertsNow = () => alerts;
 
-/** Ask the server for alerts. A new one becomes news once per tab. Older servers have no such route: nothing happens. */
-export async function refreshAlerts(api: Api): Promise<void> {
+/** false: the check failed, so nothing may be said about "no attack". Ask the server for alerts. A new one becomes news once per tab. Older servers have no such route: nothing happens. */
+export async function refreshAlerts(api: Api): Promise<boolean> {
   try {
     const r = await api.ai.security(24);
     set(r.alerts.filter((a) => !a.ip || !r.blocks.some((b) => b.ip === a.ip))); // a blocked address is dealt with
@@ -43,8 +43,9 @@ export async function refreshAlerts(api: Api): Promise<void> {
     const fresh = alerts.filter((a) => a.level !== "info" && !known.includes(a.id));
     keepNews("alert-", fresh.map((a) => `alert-${a.id}`));
     fresh.forEach((a) => addNews({ id: `alert-${a.id}`, text: a.text, alert: true, ip: a.ip, done: () => markTold(a.id) }));
+    return true;
   } catch {
-    /* tried again in a minute */
+    return false; // tried again in a minute
   }
 }
 

@@ -28,6 +28,7 @@ const set = (s: Partial<Status>) => {
   status = { ...status, ...s };
   listeners.forEach((l) => l());
 };
+export const jarvisSounds = () => voiceLevel() > 0.01;
 export const jarvisStatus = () => status;
 export function useJarvis(): Status {
   return useSyncExternalStore(
@@ -47,9 +48,20 @@ let nextId = 1;
 /** Seconds of work for one second of speech on this computer. Measured on every sentence. */
 let cost = 1;
 
-/** Forget sentences that were asked for but not made yet. */
+const making = new Map<string, { id: number; sound: Promise<Float32Array | null> }>();
+/**
+ * Forget the sentences that were asked for but not made yet. Whoever waits for them is told now, not when the worker comes to it:
+ * else a new speech with the same words would wait for sound that never comes. The one being made is kept, it is ready soon.
+ */
 function drop() {
-  send({ do: "drop", before: nextId });
+  const keep = Math.min(...waiting.keys());
+  send({ do: "drop", before: nextId, keep: Number.isFinite(keep) ? keep : 0 });
+  for (const [k, m] of making) if (m.id !== keep) making.delete(k);
+  for (const [id, tell] of [...waiting])
+    if (id !== keep) {
+      waiting.delete(id);
+      tell(null);
+    }
 }
 const send = (m: ToWorker) => worker?.postMessage(m);
 function done(ok: boolean) {
@@ -74,6 +86,19 @@ function onMessage(m: FromWorker) {
   }
 }
 
+function end(s: Partial<Status>) {
+  worker?.terminate();
+  worker = null;
+  making.clear();
+  const all = [...waiting.values()];
+  waiting.clear();
+  all.forEach((tell) => tell(null));
+  set(s);
+  done(false);
+}
+/** Stop a download. */
+export const cancelJarvis = () => end({ state: "missing", progress: 0, why: "" });
+
 /** Gets the voice ready. Without `download` it uses only a model that is already on this computer. */
 export function loadJarvis(download: boolean): Promise<boolean> {
   if (!jarvisSupported()) return Promise.resolve(false);
@@ -84,14 +109,7 @@ export function loadJarvis(download: boolean): Promise<boolean> {
     if (!worker) {
       worker = makeWorker();
       worker.onmessage = (e) => onMessage(e.data);
-      worker.onerror = () => {
-        set({ state: "failed", why: "the voice stopped" });
-        worker?.terminate();
-        worker = null;
-        waiting.forEach((f) => f(null));
-        waiting.clear();
-        done(false);
-      };
+      worker.onerror = () => end({ state: "failed", why: "the voice stopped" });
     }
     set({ state: download ? "loading" : "checking", progress: 0, why: "" });
     send({ do: "load", download });
@@ -181,23 +199,23 @@ export function speechParts(text: string): string[] {
 
 const LRU = 40;
 const made = new Map<string, Float32Array>();
-const making = new Map<string, Promise<Float32Array | null>>();
+
 function make(text: string, voice: string, speed: number): Promise<Float32Array | null> {
   const key = `${voice}|${speed}|${text}`;
   const old = made.get(key);
   if (old) return Promise.resolve(old);
   const now = making.get(key);
-  if (now) return now; // it is being made already
+  if (now) return now.sound; // it is being made already
   const id = nextId++;
   const sound = new Promise<Float32Array | null>((r) => waiting.set(id, r)).then((s) => {
-    making.delete(key);
+    if (making.get(key)?.id === id) making.delete(key);
     if (s) {
       made.set(key, s);
       if (made.size > LRU) made.delete(made.keys().next().value!);
     }
     return s;
   });
-  making.set(key, sound);
+  making.set(key, { id, sound });
   send({ do: "say", id, text, voice, speed });
   return sound;
 }
@@ -212,15 +230,26 @@ export interface SpeakOptions {
   speed: number;
   robot: boolean;
 }
+/** A sentence that takes longer than this will not come any more. */
+export const limits = { sentence: 25_000 };
+/** Money as it is spoken (the voice knows $ and £, but not ₹). */
+export const sayable = (t: string) =>
+  t.replace(/(?:₹|\bRs\.?|\bINR)\s?(\d[\d,]*(?:\.\d+)?)((?:\s(?:lakhs?|crores?|thousand|million))?)/g, (_, n: string, big: string) => `${n}${big} ${n === "1" && !big ? "rupee" : "rupees"}`);
+/** The voice speaks English. Hindi and other scripts are left to the browser's own voice. */
+const english = (t: string) => {
+  const letters = t.match(/\p{L}/gu)?.length ?? 0;
+  return letters === 0 || (t.match(/\p{Script=Latin}/gu)?.length ?? 0) / letters > 0.9;
+};
 const seconds = (text: string, speed: number) => text.length / 15 / speed; // about 15 letters a second
 
-/** Speaks and ends when the last word was said or it was stopped. false: this voice cannot speak now, use another. */
-export async function speakJarvis(text: string, o: SpeakOptions): Promise<boolean> {
-  const c = status.state === "ready" ? audio() : null;
-  if (!c || !input) return false;
+/** Speaks until the last word was said or it was stopped. Returns what it could NOT say ("" when all is said), for another voice. */
+export async function speakJarvis(said: string, o: SpeakOptions): Promise<string> {
+  const text = sayable(said);
+  const c = status.state === "ready" && english(text) ? audio() : null;
+  if (!c || !input) return text;
   stopJarvis();
   const parts = speechParts(text);
-  if (!parts.length) return true;
+  if (!parts.length) return "";
   let stopped = false;
   let saying = 0;
   let halt: () => void = () => {};
@@ -239,15 +268,29 @@ export async function speakJarvis(text: string, o: SpeakOptions): Promise<boolea
     rest: () => parts.slice(saying).join(" "),
   };
   playing = me;
+  if (c.state !== "running") {
+    await Promise.race([c.resume().catch(() => {}), new Promise((r) => setTimeout(r, 800)), halted]);
+    if (stopped) return "";
+    if ((c.state as string) !== "running") {
+      if (playing === me) playing = null;
+      return text; // the browser allows no sound here yet
+    }
+  }
   const jobs = parts.map((p) => make(p, o.voice, o.speed));
   let from = 0; // when the next part starts, in the time of the audio chain
   let last: Promise<unknown> | null = null;
+  let unsaid = "";
   for (let i = 0; i < parts.length; i++) {
-    const s = await Promise.race([jobs[i], halted]);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<"late">((r) => (timer = setTimeout(() => r("late"), limits.sentence)));
+    const s = await Promise.race([jobs[i], halted, late]);
+    clearTimeout(timer);
     if (stopped) break;
-    if (!s) {
-      if (last) continue;
-      break; // nothing was said yet: another voice can say it
+    if (s === "late") end({ state: "failed", why: "the voice took too long" });
+    if (!s || s === "late") {
+      // Never leave a sentence out: "Not for taxis" could be the important one. Another voice says all that is left.
+      unsaid = parts.slice(i).join(" ");
+      break;
     }
     // On a slow computer: wait a little now, instead of a gap in the middle of the answer.
     if (i === 0 && cost > 1 && parts.length > 1) {
@@ -274,7 +317,7 @@ export async function speakJarvis(text: string, o: SpeakOptions): Promise<boolea
   }
   if (last && !stopped) await Promise.race([last, halted]);
   if (playing === me) playing = null;
-  return stopped || last !== null;
+  return stopped ? "" : unsaid;
 }
 /** Stops and returns what was not said yet, from the start of the sentence that was cut. */
 export function stopJarvis(): string {
