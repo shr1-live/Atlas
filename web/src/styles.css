@@ -941,3 +941,18 @@ main > h1, .docs-page > h1 { font-size: clamp(30px, 3.4vw, 42px); line-height: 1
   .app:has(.talk) .chat-page { padding-top: 176px; }
   .app:has(.talk) .chat-page.is-empty .chat-hero::before { top: -600px; }
 }
+
+/* News: an alert or a reminder, on every page */
+.news { position: fixed; top: var(--s-4); left: 50%; transform: translateX(-50%); z-index: 29; width: min(560px, calc(100vw - 2 * var(--s-4))); display: grid; gap: var(--s-2); pointer-events: none; }
+.news-item { pointer-events: auto; display: flex; align-items: center; gap: var(--s-3); padding: var(--s-2) var(--s-2) var(--s-2) var(--s-5); border-radius: var(--r-md); background: var(--chart); color: #FFFFFF; box-shadow: 0 24px 50px -20px rgba(6, 10, 28, .7); }
+.news-alert { background: #8E1B16; }
+.news-item p { margin: 0; flex: 1; font-weight: var(--fw-control); overflow-wrap: anywhere; }
+.news-item a { color: #FFFFFF; display: inline-flex; align-items: center; min-height: 44px; flex: none; }
+.news-item .icon-btn { color: #FFFFFF; } .news-item .icon-btn:hover { background: rgba(255, 255, 255, .16); color: #FFFFFF; }
+.sb-count { margin-left: auto; min-width: 24px; padding: 1px 7px; border-radius: 999px; background: #FFE070; color: #14224A; font-size: var(--fs-caption); font-weight: var(--fw-title); text-align: center; }
+.talk-ask { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-2); padding: var(--s-4); border-radius: var(--r-md); background: rgba(255, 255, 255, .1); }
+.talk-ask p { grid-column: 1 / -1; font-weight: var(--fw-title); overflow-wrap: anywhere; }
+.talk-ask .btn { min-height: 44px; } .talk-ask .btn:not(.btn-primary) { background: transparent; color: #FFFFFF; border-color: #BFC9E6; }
+.talk-more .talk-notes { list-style: none; padding: 0; } .talk-notes li { display: flex; justify-content: space-between; align-items: center; gap: var(--s-2); min-height: 40px; } .talk-notes span { min-width: 0; overflow-wrap: anywhere; }
+.talk .link-btn { color: #FFE070; }
+@media (max-width: 760px) { .app:has(.talk) .news { top: 250px; } .news { top: 64px; } }

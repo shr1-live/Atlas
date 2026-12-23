@@ -26,6 +26,7 @@ from .app import Services, create_app
 from .auth import AccessRecord, Authenticator, FakeUserAccess, JwksKeyFetcher, UserAccess
 from .config import Settings
 from .core_access import CoreUserAccess
+from .security import PgBackend, SecurityWatch
 from .seed import load_seed
 from ..llm import ClaudeModel, GeminiModel, LlamaCppModel, Model, OllamaModel
 from .gaps import MemoryGapStore
@@ -121,6 +122,15 @@ def build_gaps(s: Settings, store):
     return MemoryGapStore()
 
 
+def build_security(s: Settings, store) -> SecurityWatch:
+    """Security counts and blocked addresses: Postgres (sql/006), else in memory (a restart loses them)."""
+    if s.store_backend == "pg":
+        if PgBackend.ready(store.pool):
+            return SecurityWatch(PgBackend(store.pool))
+        logging.getLogger("atlas_ai.service").warning("sql/006_security.sql has not been run: security events are kept in memory only")
+    return SecurityWatch()
+
+
 def build_tenants(s: Settings, store) -> CachedTenants:
     """The registry of apps that use Atlas: ai.tenants in Postgres (sql/003), else the in-memory fake (resets on restart)."""
     if s.store_backend == "pg":
@@ -141,7 +151,7 @@ def create_app_from_env():
         load_seed(store, org_id=s.org_id)
     models, default_provider = build_models()
     svc = Services(settings=s, auth=Authenticator(JwksKeyFetcher(s.jwks_url), access,
-                                                  s.jwt_issuer, s.jwt_audience), store=store, daily=daily, stats_log=build_stats_log(s, store), tenants=build_tenants(s, store), gaps=build_gaps(s, store),
+                                                  s.jwt_issuer, s.jwt_audience), store=store, daily=daily, stats_log=build_stats_log(s, store), tenants=build_tenants(s, store), gaps=build_gaps(s, store), security=build_security(s, store),
                    model=models.get(default_provider) if default_provider else None,  # None: extractive
                    providers=models, default_provider=default_provider,
                    ready_check=(lambda: {"db": "ok" if store.ping() else "down"})

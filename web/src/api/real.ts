@@ -136,6 +136,11 @@ export function createRealApi(
       );
     },
     deleteDocument: (id, o) => ai("DELETE", `/v1/documents/${encodeURIComponent(id)}`, o),
+    security: (hours, o) => ai("GET", `/v1/admin/security?hours=${hours ?? 24}`, o),
+    blockAddress: (ip, hours, o) => ai("POST", "/v1/admin/security/block", { body: { ip, hours }, ...o }),
+    unblockAddress: (ip, o) => ai("DELETE", `/v1/admin/security/block/${encodeURIComponent(ip)}`, o),
+    alertSeen: (id, o) => ai("POST", "/v1/admin/security/seen", { body: { id }, ...o }),
+    command: (text, pages, o) => ai("POST", "/v1/assistant/command", { body: { text, pages }, ...o }),
     briefing: (o) => ai("GET", "/v1/briefing", o),
     reviewDocument: (id, body, o) => ai("PUT", `/v1/documents/${encodeURIComponent(id)}/review`, { body, ...o }),
     addGap: (question, o) => ai("POST", "/v1/gaps", { body: { question }, ...o }),

@@ -21,6 +21,7 @@ import type {
   DocumentUploadResult,
   Invite,
   KnowledgeGap,
+  SecurityReport,
   ReviewState,
   Me,
   Role,
@@ -199,6 +200,23 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
     { key: "g2", question: "What is the dress code for customer visits?", people: 2, last_asked: "2026-12-18T15:30:00Z", done: false },
     { key: "g3", question: "How do I get a second monitor?", people: 1, last_asked: "2026-12-09T08:20:00Z", done: true },
   ];
+
+  const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+  const security: SecurityReport = {
+    source: "postgres",
+    hours: 24,
+    totals: { token_refused: 46, forbidden: 12, limited: 9, "document.flagged": 1, "document.upload": 3, blocked: 0 },
+    alerts: [
+      { id: "a1b2c3d4e5f60718", rule: "token_guessing", level: "high", text: "42 refused sign-ins from the address 203.0.113.9 in 10 minutes.", count: 42, last_at: ago(6), ip: "203.0.113.9", user_id: null },
+      { id: "b1b2c3d4e5f60718", rule: "poisoned_file", level: "medium", text: "1 document was uploaded with hidden orders for the AI. Not used in answers.", count: 1, last_at: ago(130), ip: null, user_id: null },
+    ],
+    events: [
+      { at: ago(6), kind: "token_refused", ip: "203.0.113.9", user_id: "", detail: "/v1/documents", count: 42 },
+      { at: ago(48), kind: "forbidden", ip: "198.51.100.23", user_id: "u-sam", detail: "/v1/admin/stats", count: 3 },
+      { at: ago(130), kind: "document.flagged", ip: "", user_id: "u-sam", detail: "", count: 1 },
+    ],
+    blocks: [],
+  };
 
   const person = (id: string, name: string, role: Role, depts: typeof ADMIN_DEPARTMENTS, mgr: string | null): AdminUser => ({
     id,
@@ -844,6 +862,33 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
       listDocuments: async (o) => {
         await wait(delayMs / 2, o?.signal);
         return documents.filter(canRead).map((d) => ({ ...copyDocument(d), review: reviewOf(d) }));
+      },
+      security: async (hours, o) => {
+        await wait(delayMs / 2, o?.signal);
+        requireAdmin();
+        return structuredClone({ ...security, hours: hours ?? 24 });
+      },
+      blockAddress: async (ip, hours, o) => {
+        await wait(delayMs / 2, o?.signal);
+        requireAdmin();
+        security.blocks = [...security.blocks.filter((b) => b.ip !== ip), { ip, until: new Date(Date.now() + hours * 3_600_000).toISOString(), by: me().id }];
+      },
+      unblockAddress: async (ip, o) => {
+        await wait(delayMs / 2, o?.signal);
+        requireAdmin();
+        security.blocks = security.blocks.filter((b) => b.ip !== ip);
+      },
+      alertSeen: async (id, o) => {
+        await wait(delayMs / 2, o?.signal);
+        requireAdmin();
+        security.alerts = security.alerts.filter((a) => a.id !== id);
+      },
+      // The demo has no AI model: a few wordings only.
+      command: async (text) => {
+        const t = text.toLowerCase();
+        if (/files|library/.test(t)) return { command: "go", text: "Documents" };
+        if (/attack|hacker|safe/.test(t)) return { command: "security", text: null };
+        return { command: null, text: null };
       },
       briefing: async (o) => {
         await wait(delayMs / 2, o?.signal);

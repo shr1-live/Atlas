@@ -227,3 +227,18 @@ Open:
 - [x] P6-15 [claude] Talk with Atlas and the briefing, admins only | check: `cd web && npx vitest run src/test/talk.test.tsx` | proof: (2026-12-23) `python -m pytest ai/tests scripts/tests -q` = 1363 passed, 271 skipped (Postgres variants; 131 of them run with Postgres and passed), 1 failed (the old `check-context` one); web vitest 472 passed, 1 skipped; independent review: 5 major and 5 minor findings, fixed; the fixes were not reviewed again; screenshots at 1366 and 390 px with a stand-in microphone. Not tested: a real microphone, a real voice, Safari
 - [x] P6-16 [claude] Second design pass: colour and depth instead of borders (`web/DESIGN.md`) | check: `cd web && npm test && npm run build`, screenshots | proof: (2026-12-23) web vitest 472 passed, build ok, every page at 1366 (light, dark) and 390 px, no sideways scroll, contrast computed. Not tested: Safari, a real phone
 - [ ] P6-13 [owner] Decide which optional parts to turn on (scans, Slack, Teams, online MCP) and enter their settings in Render | needs: P6-5 | check: owner replies in chat
+
+## Phase 7: Jarvis, a voice assistant that watches and helps (branch wave/jarvis, 2026-12-23, owner: "then build it")
+- [ ] P7-1 [claude] Security watch: counted events (`sql/006_security.sql`), fixed alert rules, Security page, block an address with a click | check: `python -m pytest ai/tests/test_security_watch.py -q`
+- [ ] P7-2 [claude] Speaks first: alerts and due reminders as messages on every page, said aloud when talk is open and not paused | check: `cd web && npx vitest run src/test/talk.test.tsx`
+- [ ] P7-3 [claude] Free speech: the model names one command of a fixed list (`commands.py`), code checks it | check: as P7-1
+- [ ] P7-4 [claude] Reminders and notes in the browser, visible and deletable | check: as P7-2
+- [ ] P7-5 [claude] Open programs and folders from the owner's own list (`fixer/atlas_fixer/apps.py`) | check: `cd fixer && python -m pytest tests/test_apps.py -q`
+- [ ] P7-6 [claude] Independent review, full tests, docs, package | needs: P7-1 to P7-5
+- [ ] P7-7 [claude] Run `ai/atlas_ai/service/sql/006_security.sql` on the live Supabase project | needs: merge
+- [ ] P7-8 [owner] Send the PowerShell output with memory, processor and disk, so a local model and voice can be chosen
+- [ ] P7-9 [claude] Local voice and local AI model on the owner's computer, talking over it | needs: P7-8
+- [ ] P7-10 [claude] Email and calendar drafts with a Yes button | needs: the owner connects an account
+- [ ] P7-11 [claude] Windows log watch (failed sign-ins on this computer) in Atlas Fixer | needs: P7-8, a real Windows test
+- [ ] P7-12 [claude] Watch the Core API and Supabase sign-in logs too | needs: P7-7
+- [ ] P7-13 [owner] Try talk with a real microphone in Chrome or Edge and say what felt wrong

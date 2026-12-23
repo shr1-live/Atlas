@@ -180,6 +180,12 @@ export const IconTalk = ({ size = 18 }: P) => (
     <path d="M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4" />
   </svg>
 );
+export const IconShield = ({ size = 20 }: P) => (
+  <svg {...base(size)}>
+    <path d="M12 3l7 3v5.500c0 4.500-3 7.700-7 9.500-4-1.800-7-5-7-9.500V6z" />
+    <path d="M9 12l2.200 2.200L15.200 10" />
+  </svg>
+);
 export const IconSpeaker = ({ size = 18 }: P) => (
   <svg {...base(size)}>
     <path d="M4 9v6h4l5 4V5L8 9Z" />

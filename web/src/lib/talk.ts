@@ -45,10 +45,12 @@ export function spokenStats(s: AiStats): string {
 }
 
 export type TalkCommand =
-  | { do: "stop" | "pause" | "briefing" | "repeat" | "full" | "sources" | "stats" | "documents" | "help" | "new-chat" | "slower" | "faster" | "british" | "time" | "date" | "search-all" | "wake-on" | "wake-off" }
+  | { do: "stop" | "pause" | "briefing" | "repeat" | "full" | "sources" | "stats" | "documents" | "help" | "new-chat" | "slower" | "faster" | "british" | "time" | "date" | "search-all" | "wake-on" | "wake-off" | "security" | "show" | "block" | "notes" | "forget" | "no" }
   | { do: "go"; to: string; label: string }
   | { do: "theme"; theme: "light" | "dark" }
-  | { do: "search-in"; name: string };
+  | { do: "search-in"; name: string }
+  | { do: "open-app"; name: string }
+  | { do: "remind" | "remember"; text: string };
 
 const plain = (t: string) =>
   t
@@ -65,6 +67,12 @@ const FIXED: [RegExp, TalkCommand][] = [
   [/^(stop|stop talking|goodbye|good bye|bye|that's all|that is all|close|exit|quit|end|cancel)$/, { do: "stop" }],
   [/^(pause|go to sleep|sleep|stop listening|microphone off|mute)$/, { do: "pause" }],
   [/^(what's new|whats new|what is new|briefing|my briefing|(give|read) me (my|the) briefing|good (morning|afternoon|evening)|what needs my attention)$/, { do: "briefing" }],
+  [/^(security|security report|any (attacks|attackers|alerts)|are we under attack|are we safe|is (someone|anyone) attacking us)$/, { do: "security" }],
+  [/^(show me|show it|show me that|open it)$/, { do: "show" }],
+  [/^(block (it|them|that|that address|this address|the attacker|him))$/, { do: "block" }],
+  [/^(no|never mind|don't|do not|no thanks)$/, { do: "no" }],
+  [/^(what do you remember|what did i (ask|tell) you to remember|my notes|read my notes|my reminders|what are my reminders)$/, { do: "notes" }],
+  [/^(forget (everything|it all|all my notes))$/, { do: "forget" }],
   [/^(repeat|repeat that|say (that|it) again|again)$/, { do: "repeat" }],
   [/^(read (it|that) all|read (me )?(the )?(full|whole) answer|read everything)$/, { do: "full" }],
   [/^(where is that from|where does that come from|what (is|are) the sources?|which document is that|sources?)$/, { do: "sources" }],
@@ -90,12 +98,50 @@ export function talkCommand(heard: string, pages: { to: string; label: string }[
   if (theme) return { do: "theme", theme: theme[1] as "light" | "dark" };
   const only = /^(?:search|look) only in (?:the )?(.{3,80})$/.exec(t);
   if (only) return { do: "search-in", name: only[1] };
+  if (/^remind me\b/.test(t)) return { do: "remind", text: heard };
+  const note = /^(?:remember (that|to)|note that|make a note that|note down that)\s+(.{3,200})$/.exec(t);
+  if (note) return { do: "remember", text: `${note[1] === "to" ? "to " : ""}${note[2]}` };
+  const app = /^(?:(?:open|start|launch) (.{2,40}) on (?:my|this) (?:computer|laptop|pc)|launch (.{2,40}))$/.exec(t);
+  if (app) return { do: "open-app", name: app[1] ?? app[2] };
   const go = /^(?:open|go to|show me|show|take me to)(?: the)? (.+?)(?: page)?$/.exec(t);
   if (go) {
     const page = [{ to: "/ask", label: "Ask" }, { to: "/ask", label: "home" }, { to: "/ask", label: "chat" }, ...pages].find((p) => p.label.toLowerCase() === go[1]);
     if (page) return { do: "go", to: page.to, label: page.label };
   }
   return null;
+}
+
+/**
+ * Could this be a command in free words ("take me to my files")? Only then is the AI asked, so an ordinary question costs nothing extra.
+ */
+export function maybeCommand(heard: string): boolean {
+  return /^(open|show|take|bring|go|turn|switch|change|make|read|give|set|launch|start|close|wake|put|let|call|note|remember|remind|look|find me|i want|i need|i'd like|i would like|is (someone|anybody|anyone)|are we)\b/.test(plain(heard)) && plain(heard).split(" ").length <= 16;
+}
+
+/** The AI's choice as a command, checked again here: only known names, a page that exists. */
+export function fromAi(r: { command: string | null; text: string | null }, heard: string, pages: { to: string; label: string }[]): TalkCommand | null {
+  const text = r.text ?? "";
+  switch (r.command) {
+    case "go": {
+      const p = pages.find((x) => x.label.toLowerCase() === text.toLowerCase());
+      return p ? { do: "go", to: p.to, label: p.label } : null;
+    }
+    case "dark":
+    case "light":
+      return { do: "theme", theme: r.command };
+    case "search-in":
+    case "open-app":
+      return text ? { do: r.command, name: text } : null;
+    case "remind":
+      return { do: "remind", text: heard };
+    case "remember":
+      return text ? { do: "remember", text } : null;
+    case "briefing": case "security": case "stats": case "documents": case "repeat": case "full": case "sources": case "help":
+    case "new-chat": case "slower": case "faster": case "search-all": case "notes": case "pause": case "stop":
+      return { do: r.command };
+    default:
+      return null;
+  }
 }
 
 /** What comes after "Hey Atlas". null: Atlas was not called. "" : called, nothing asked yet. */

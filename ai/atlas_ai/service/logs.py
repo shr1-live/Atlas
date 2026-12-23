@@ -47,14 +47,19 @@ class RequestLog:
 class AuditLog:
     """Append only. Admin actions on documents: ids and action names, no text."""
 
-    def __init__(self) -> None:
-        self.rows: list[dict] = []
+    def __init__(self, sink=None) -> None:
+        self.rows: list[dict] = []          # the newest 10,000
+        self.sink = sink            # the security watch: counts the action, so it survives a restart
 
     def write(self, *, actor: str, action: str, document_id: str, request_id: str,
               detail: str | None = None) -> None:
         self.rows.append({"at": _now(), "actor": actor, "action": action,
                           "document_id": document_id, "request_id": request_id,
                           "detail": detail})
+        if len(self.rows) > 10_000:
+            del self.rows[:1_000]
+        if self.sink is not None:
+            self.sink(action, actor, detail)
 
 
 class FeedbackStore:

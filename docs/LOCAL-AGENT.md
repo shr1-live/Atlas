@@ -61,6 +61,10 @@ so read it with `fetch` and a stream reader. Events:
 If a push or PR step fails (network, permissions) the job keeps its workspace and branch, emits `approve_failed {message}` and goes back to `awaiting_approval`, so approve can be retried.
 `POST /v1/jobs/{id}/cancel`.
 
+## Programs and folders (Talk with Atlas)
+`GET /v1/apps` -> `{"apps":[names]}`; `POST /v1/apps/open` `{"name":str}` -> `{"opened":name}`. Only names from `~/.atlas-fixer/apps.json`, which you write yourself (`docs/TALK.md`).
+No shell, exact arguments, no variables whose names contain KEY, TOKEN, SECRET or PASSWORD, one start per 2 seconds. No file means nothing can be opened.
+
 ## Laptop answers (the web app's "local model" menu)
 The hosted AI service cannot reach Ollama (it runs on your laptop). So: the hosted service finds the passages with the usual
 access checks (`POST /v1/ask/context`, no model, no daily unit), the browser sends the prompt to this agent, the agent writes

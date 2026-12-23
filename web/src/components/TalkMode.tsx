@@ -5,7 +5,11 @@ import type { NavItem } from "../App";
 import { useApp } from "../context";
 import { greeting, spokenBriefing } from "../lib/briefing";
 import { cleanForSpeech, stopSpeaking } from "../lib/speech";
-import { afterWakeWord, spokenAnswer, spokenSources, spokenStats, talkCommand, type TalkCommand } from "../lib/talk";
+import { ApiError } from "../api/errors";
+import { formatWhen, parseReminder, useNotebook } from "../lib/notebook";
+import { nextToSay, said, useNews } from "../lib/news";
+import { afterWakeWord, fromAi, maybeCommand, spokenAnswer, spokenSources, spokenStats, talkCommand, type TalkCommand } from "../lib/talk";
+import { alertsNow, refreshAlerts, spokenAlerts } from "../lib/watch";
 import { askHandler, waitForAsk } from "../lib/talkState";
 import { useVoice } from "../voice/useVoice";
 import { britishVoice } from "../voice/voices";
@@ -22,7 +26,7 @@ const LABEL: Record<Phase, string> = {
 /** After this many silent rounds the microphone goes off by itself (or Atlas waits for its name, when that is on). */
 const MAX_SILENT = 2;
 const MAX_Q = 500;
-const HELP = "Ask me anything about your documents. You can also say: what's new. Status report. Open documents. New chat. Search only in, and a document name. Where is that from. Read it all. Slower, or faster. Dark mode. Or stop.";
+const HELP = "Ask me anything about your documents. You can also say: what's new. Are we safe. Remind me in ten minutes to call Raj. Remember that the audit is on Friday. Status report. Open documents. New chat. Search only in, and a document name. Where is that from. Read it all. Slower, or faster. Dark mode. Or stop.";
 const round = (n: number) => Math.round(n * 10) / 10;
 
 /** One closed contour line: a circle with a slow wobble, a little different for each ring. */
@@ -45,8 +49,8 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   const { api, me } = useApp();
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const [phase, setPhaseState] = useState<Phase>("listening");
-  const phaseRef = useRef<Phase>("listening");
+  const [phase, setPhaseState] = useState<Phase>("speaking"); // it greets first
+  const phaseRef = useRef<Phase>("speaking");
   const setPhase = (p: Phase) => {
     phaseRef.current = p;
     setPhaseState(p);
@@ -63,6 +67,12 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   const silent = useRef(0);
   const lastSaid = useRef("");
   const lastResp = useRef<AskResponse | null>(null);
+  const book = useNotebook(me.id);
+  const news = useNews();
+  /** Something that changes a setting or blocks an address waits here for a press of Yes. A voice cannot press it. */
+  const [pending, setPending] = useState<{ label: string; run: () => Promise<string> } | null>(null);
+  const pendingRef = useRef(pending);
+  pendingRef.current = pending;
   const mainBtn = useRef<HTMLButtonElement>(null);
   const path = useRef(pathname);
   path.current = pathname;
@@ -92,8 +102,51 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
         return onClose();
       case "pause":
         return pause();
+      case "no":
+        if (!pendingRef.current) return reply("Okay.");
+        setPending(null);
+        return reply("Okay, I did nothing.");
+      case "security": {
+        await refreshAlerts(api);
+        return reply(spokenAlerts(alertsNow()));
+      }
+      case "show":
+        navigate("/admin/security");
+        return reply("Here is the Security page.");
+      case "block": {
+        const a = alertsNow().find((x) => x.ip);
+        if (!a?.ip) return reply("There is no address to block right now.");
+        const ip = a.ip;
+        setPending({ label: `Block the address ${ip} for 24 hours?`, run: async () => (await api.ai.blockAddress(ip, 24), "Blocked for 24 hours. You can undo it on the Security page.") });
+        return reply("Other people behind the same address would be blocked too. Press Yes on the screen if you are sure.");
+      }
+      case "remind": {
+        const r = parseReminder(cmd.text);
+        if (!r) return reply("Tell me when, for example: remind me in ten minutes to call Raj.");
+        book.addReminder(r);
+        return reply(`Okay. I will remind you ${formatWhen(r.at)}: ${r.what}. Keep Atlas open for that.`);
+      }
+      case "remember":
+        book.addNote(cmd.text);
+        return reply("I noted that on this device.");
+      case "notes": {
+        const all = [...book.notes.map((n) => n.text), ...book.reminders.map((r) => `${formatWhen(r.at)}, ${r.what}`)];
+        return reply(all.length ? `You asked me to remember: ${all.slice(0, 8).join(". ")}.` : "I have no notes for you.");
+      }
+      case "forget":
+        setPending({ label: "Delete all your notes and reminders?", run: async () => (book.clear(), "I forgot everything.") });
+        return reply("Press Yes on the screen if you are sure.");
+      case "open-app": {
+        const local = api.local;
+        if (!local) return reply("Atlas Fixer is not set up on this computer.");
+        return reply(await local.openApp(cmd.name).then(() => `Opening ${cmd.name}.`, async (e: unknown) => {
+          if (!(e instanceof ApiError) || e.code !== "not_allowed") return e instanceof ApiError ? e.message : "I could not open that.";
+          const names = await local.apps().catch(() => [] as string[]);
+          return names.length ? `${cmd.name} is not on your list. I can open: ${names.slice(0, 6).join(", ")}.` : "Your list of programs is empty. The guide shows how to add one.";
+        }));
+      }
       case "briefing":
-        return reply(await api.ai.briefing().then(spokenBriefing, () => "I could not load the briefing. Try again in a minute."));
+        return reply(await api.ai.briefing().then((b) => (alertsNow().length ? `${spokenAlerts(alertsNow())} ` : "") + spokenBriefing(b), () => "I could not load the briefing. Try again in a minute."));
       case "stats":
         return reply(await api.ai.adminStats(7).then(spokenStats, () => "I could not load the numbers. Try again in a minute."));
       case "documents":
@@ -172,8 +225,12 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     q = q.slice(0, MAX_Q);
     setHeard(q);
     if (!q) return say("Yes?", mine);
-    const cmd = talkCommand(q, nav);
+    let cmd = talkCommand(q, nav);
     setPhase("thinking");
+    if (!cmd && maybeCommand(q)) {
+      cmd = await api.ai.command(q.slice(0, 200), nav.map((n) => n.label)).then((r) => fromAi(r, q, nav), () => null);
+      if (mine !== turn.current || !alive.current) return;
+    }
     if (cmd) return command(cmd, mine);
     if (q.length < 3) return listen();
     const h = await onAskPage();
@@ -205,6 +262,33 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     was.current = voice.listening;
     return () => window.clearTimeout(again);
   }, [voice.listening, voice.error, listen]);
+
+  // Speaks first: an alert or a due reminder is said as soon as nobody is talking. Never while paused.
+  useEffect(() => {
+    if ((phase !== "listening" && phase !== "waiting") || voice.interim) return;
+    const n = nextToSay();
+    if (!n) return;
+    said(n.id);
+    const mine = ++turn.current;
+    silent.current = 0;
+    v.current.cancelListening();
+    void say(`${me.display_name.split(" ")[0]}, ${n.text}${n.alert ? " Say show me, or block it." : ""}`, mine);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase, voice.interim, news]);
+
+  async function confirmYes() {
+    const p = pendingRef.current;
+    if (!p) return;
+    setPending(null);
+    mainBtn.current?.focus();
+    const mine = ++turn.current;
+    v.current.stopSpeaking();
+    v.current.cancelListening();
+    setPhase("thinking");
+    const text = await p.run().catch((e: unknown) => (e instanceof ApiError && e.message ? e.message : "That did not work. Nothing was changed."));
+    void refreshAlerts(api);
+    void say(text, mine);
+  }
 
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
@@ -273,11 +357,55 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
           {voice.error}
         </p>
       )}
+      {pending && (
+        <div className="talk-ask" role="group" aria-label="Confirm">
+          <p role="alert">{pending.label}</p>
+          <button type="button" className="btn btn-primary" onClick={() => void confirmYes()}>
+            Yes
+          </button>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              setPending(null);
+              mainBtn.current?.focus();
+            }}
+          >
+            No
+          </button>
+        </div>
+      )}
       <div className="talk-main">
         <button type="button" ref={mainBtn} className="btn btn-primary" onClick={main}>
           {button}
         </button>
       </div>
+      {book.notes.length + book.reminders.length > 0 && (
+        <details className="talk-more">
+          <summary>Notes and reminders ({book.notes.length + book.reminders.length})</summary>
+          <ul className="talk-notes small">
+            {book.reminders.map((r) => (
+              <li key={r.id}>
+                <span>
+                  {r.what}, {formatWhen(r.at)}
+                </span>
+                <button type="button" className="link-btn" aria-label={`Delete the reminder ${r.what}`} onClick={() => book.remove(r.id)}>
+                  Delete
+                </button>
+              </li>
+            ))}
+            {book.notes.map((n) => (
+              <li key={n.id}>
+                <span>{n.text}</span>
+                <button type="button" className="link-btn" aria-label={`Delete the note ${n.text}`} onClick={() => book.remove(n.id)}>
+                  Delete
+                </button>
+              </li>
+            ))}
+          </ul>
+          <p className="muted small">Kept in this browser only. Anyone who uses this browser profile could read them.</p>
+        </details>
+      )}
       <details className="talk-more">
         <summary>Voice and commands</summary>
         <div className="field">
@@ -304,7 +432,11 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
         <p className="small">You can say:</p>
         <ul className="small">
           <li>“What’s new” or “Status report”</li>
+          <li>“Are we safe”, “Show me”, “Block it”</li>
+          <li>“Remind me in ten minutes to call Raj”</li>
+          <li>“Remember that the audit is on Friday”, “My notes”</li>
           <li>“Open documents”, “Open users”, “New chat”</li>
+          <li>“Open notepad on my computer” (needs Atlas Fixer)</li>
           <li>“Search only in travel policy”, “Search everywhere”</li>
           <li>“Where is that from”, “Read it all”, “Repeat”</li>
           <li>“Slower”, “Faster”, “British voice”, “Dark mode”</li>

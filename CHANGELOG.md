@@ -9,6 +9,9 @@ Each version is a git tag on `main`: https://github.com/shr1-live/Atlas/tags
 - Answers: the sources sit beside the answer on wide screens, and the sentences that match the answer are highlighted.
 - Home: the documents you can ask about are listed with "Summarise" and "Ask in it".
 - Documents: the library comes first; the upload form is beside it (below it on phones, with an "Add a document" button).
+- Security watch (admins only): refused and changed things on the AI service are counted, fixed rules raise alerts, a Security page shows them, and an admin can block an address for a time. Admin actions on documents and apps are now kept after a restart. Needs `sql/006_security.sql`, NOT run on the live database yet; without it the events are kept in memory only. See `docs/SECURITY-WATCH.md`.
+- Atlas speaks first: new alerts and due reminders show on every page and are said aloud when talk is open.
+- Talk: free words for commands (needs an AI key), reminders and notes in the browser, and opening programs from your own list through Atlas Fixer. Blocking and "forget everything" need a press of Yes.
 - Talk with Atlas (admins only): hands-free voice on every page. Ask and listen, interrupt, choose the voice and speed, "Hey Atlas", and spoken commands (briefing, status report, open a page, new chat, search in one document, sources, dark mode). No command deletes, sends or approves anything. The browser does the speech; Atlas gets only text. See `docs/TALK.md`.
 - Follow-up questions (everyone): "and in London?" is read together with the question before it, and also searched on its own. The page says so and can ask it as a new question. 21 of 24 such questions reach the right passage (6 before), `evals/followup_quality.py`.
 - Briefing on the home page (admins only): `GET /v1/briefing`.

@@ -16,6 +16,7 @@ from . import gitops
 from .config import Config
 from .engines import claude_available
 from .jobs import JobManager
+from .apps import AppError, open_app, read_apps
 from .laptop import BadRequest, OllamaStarter, Slots, find_ollama, generate, parse_generate
 from .security import ValidationError
 
@@ -196,6 +197,19 @@ class Handler(BaseHTTPRequestHandler):
                                                       "message": "Ollama was started a moment ago. Wait 20 seconds."}},
                                       {"Retry-After": "20"})
                 return self._send(200, res)
+            if method == "GET" and path == "/v1/apps":
+                try:
+                    return self._send(200, {"apps": sorted(read_apps(self.server.cfg.home))})
+                except AppError as e:
+                    return self._err(e.status, e.code, e.message)
+            if method == "POST" and path == "/v1/apps/open":
+                body = self._body()
+                if body is None:
+                    return
+                try:
+                    return self._send(200, {"opened": open_app(self.server.cfg.home, body.get("name"))})
+                except AppError as e:
+                    return self._err(e.status, e.code, e.message)
             if method == "GET" and path == "/v1/github/status":
                 return self._github_status()
             if method == "POST" and path == "/v1/github/switch":

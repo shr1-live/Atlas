@@ -29,6 +29,7 @@ import {
   IconTrash,
   IconMenu,
   IconSettings,
+  IconShield,
   IconSidebar,
   IconTalk,
   IconUsers,
@@ -47,6 +48,9 @@ import type { CodeClient } from "./code/types";
 const Code = lazy(() => import("./pages/Code").then((m) => ({ default: m.Code })));
 import { Documents } from "./pages/Documents";
 import { Gaps } from "./pages/Gaps";
+import { Security } from "./pages/Security";
+import { News } from "./components/News";
+import { useAlerts, useWatch } from "./lib/watch";
 import { RequestAccess } from "./pages/RequestAccess";
 import { Setup } from "./pages/Setup";
 import { SignIn } from "./pages/SignIn";
@@ -114,6 +118,7 @@ export function navFor(me: Me): NavItem[] {
     items.push({ to: "/admin/audit", label: "Audit log", group: "admin" });
     items.push({ to: "/admin/stats", label: "AI quality", group: "admin" });
     items.push({ to: "/admin/gaps", label: "Missing topics", group: "admin" });
+    items.push({ to: "/admin/security", label: "Security", group: "admin" });
     items.push({ to: "/apps", label: "Apps", group: "admin" });
   }
   return items;
@@ -128,6 +133,7 @@ const NAV_ICON: Record<string, ReactNode> = {
   "/admin/audit": <IconLog />,
   "/admin/stats": <IconCheck />,
   "/admin/gaps": <IconList />,
+  "/admin/security": <IconShield />,
   "/apps": <IconApps />,
 };
 
@@ -198,6 +204,7 @@ function Sidebar({ me, narrow, theme, onTheme, onSignOut, onHide, onNewChat, clo
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const items = navFor(me);
+  const alerts = useAlerts();
   const group = (g: NavGroup) =>
     items
       .filter((n) => n.group === g)
@@ -206,6 +213,12 @@ function Sidebar({ me, narrow, theme, onTheme, onSignOut, onHide, onNewChat, clo
           <NavLink to={n.to}>
             {NAV_ICON[n.to]}
             <span>{n.label}</span>
+            {n.to === "/admin/security" && alerts.length > 0 && (
+              <span className="sb-count">
+                {alerts.length}
+                <span className="sr-only"> {alerts.length === 1 ? "alert" : "alerts"}</span>
+              </span>
+            )}
           </NavLink>
         </li>
       ));
@@ -532,6 +545,7 @@ function Frame({ auth, me }: { auth: AuthClient; me: Me }) {
     window.setTimeout(() => closeBtn.current?.focus(), 0);
   };
   const talking = useTalkOpen();
+  useWatch(me.role === "admin"); // security alerts and reminders, on every page
   const canTalk = me.role === "admin" && talkSupported(); // the owner wants talk and the briefing for admins only
   useEffect(() => closeTalk, []); // signing out ends it
   const setThemeTo = (t: ThemeChoice) => {
@@ -597,6 +611,7 @@ function Frame({ auth, me }: { auth: AuthClient; me: Me }) {
           onTalk={canTalk ? openTalk : undefined}
         />
         {canTalk && talking && <TalkMode nav={navFor(me)} onTheme={setThemeTo} onNewChat={newChat} onClose={closeTalk} />}
+        {me.role === "admin" && <News />}
         {narrow && menuOpen && <div className="scrim" aria-hidden="true" onClick={() => setMenuOpen(false)} />}
         <aside id="sidebar" className="sidebar" aria-label="Sidebar" hidden={sidebarHidden}>
           <Sidebar
@@ -636,6 +651,7 @@ function Frame({ auth, me }: { auth: AuthClient; me: Me }) {
             <Route path="/admin/audit" element={<AuditLog />} />
             <Route path="/admin/stats" element={<AiStatsPage />} />
             <Route path="/admin/gaps" element={<Gaps />} />
+            <Route path="/admin/security" element={<Security />} />
             <Route path="/apps" element={<AppsPage />} />
             <Route path="*" element={<Navigate to="/ask" replace />} />
           </Routes>

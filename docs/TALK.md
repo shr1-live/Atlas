@@ -20,9 +20,35 @@ Open it from the sidebar, the button in the question box, or Ctrl+K. Use Chrome 
 | "Slower", "Faster", "British voice", "Dark mode", "New chat" | Changes that |
 | "Pause", "Stop" | Microphone off; end |
 
+## New: Jarvis helps and watches
+
+| Say | What happens |
+|---|---|
+| "Are we safe" | Tells the security alerts. See `docs/SECURITY-WATCH.md` |
+| "Show me", "Block it" | Opens the Security page; asks you to press Yes before it blocks |
+| "Remind me in ten minutes to call Raj", "Remind me tomorrow at 9 to ..." | Reminds you while Atlas is open. If it was closed, it tells you when you open it again |
+| "Remember that the audit is on Friday", "My notes", "Forget everything" | Notes in this browser only. You can see and delete each one |
+| "Open notepad on my computer" | Opens a program from your own list (below) |
+| Free words, for example "take me to my files" | The AI picks one command from a fixed list. Needs a working AI key. It is asked at most 60 times a day |
+
+Atlas speaks first when a new alert or reminder comes, if talk is open and not paused. The message also shows on the page.
+
+### Your list of programs
+
+Atlas Fixer must run on your computer (`docs/LOCAL-AGENT.md`). Create the file `apps.json` in the folder `.atlas-fixer` in your user folder:
+
+```json
+{
+  "notepad": ["C:\\Windows\\notepad.exe"],
+  "reports": "D:\\Reports"
+}
+```
+
+A list starts that program with exactly these words. A single text opens that folder. The web page can only send a name, so it can never start something that is not in your file.
+
 ## Good to know
 
-- Nothing can be deleted, sent or approved by voice.
+- Nothing can be deleted, blocked, sent or approved by voice alone. You press Yes on the screen.
 - The microphone is off while Atlas thinks or speaks. Press Interrupt to cut in; talking over it does not work.
 - After two quiet rounds the microphone goes off, unless you turned on "Wait for Hey Atlas". Then it stays on while the tab is in front. Words that are not for Atlas are dropped.
 - Chrome and Edge send the sound to Google or Microsoft to make text. Do not use it for secret talks.

@@ -16,6 +16,8 @@ Tests use fakes (model, store, JWKS). A fake run proves the code, not model qual
 - No write or approve tool or route exists in `ai/`. The AI service only reads Core `GET /me` (`service/core_access.py`) with the caller's own token. Do not add a method that creates, changes, approves or rejects anything in Core.
 - The local MCP server has one read-only tool, `search_documents`. The online one (`service/mcp_http.py`, `POST /mcp`) has two, `ask_documents` and `search_documents`. Neither can change anything.
 - Slack and Teams (`service/chat_apps.py`) do not prove who is asking: the caller has NO departments, so only company-wide documents are found. Never give a chat caller a department.
+- Free speech (`service/commands.py`): the model names ONE entry of `COMMANDS` or nothing. Add a command there and in `web/src/lib/talk.ts`; one that changes something must wait for the press of Yes in `TalkMode`, and must not be in `COMMANDS`.
+- Security events (`service/security.py`) hold counts and codes, never text. Nothing is blocked without an admin.
 - The model may word a question again (`AskPipeline._deeper`). Its lines are search text only; code runs the searches with the same access rule, and weak evidence is shown only through a checked model answer.
 - Role and departments come from Core (`GET /me` with the caller's token when `ATLAS_ACCESS_SOURCE=core`; the dev JSON file only when `dev`), never from the request body or token claims. The DB role name is `admin` (old `hr_admin` is mapped in `service/auth.py`).
 - The department filter runs inside retrieval (`store.search`), not after it.

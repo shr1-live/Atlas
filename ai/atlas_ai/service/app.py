@@ -27,8 +27,8 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.cors import CORSMiddleware
 
 from ..llm import Model
-from .ask import AskOutcome, AskPipeline, _provider_of
-from . import assist, chat_apps, mcp_http
+from .ask import AskOutcome, AskPipeline, _provider_of, answer_window_s, spends_daily_cap
+from . import assist, chat_apps, commands, mcp_http
 from .auth import Authenticator, Caller
 from .chunking import chunk_pages
 from .config import Settings
@@ -39,6 +39,7 @@ from .injection import scan
 from .limits import (DailyCounter, FailureLimiter, InMemoryDailyCounter, InMemoryRateLimiter,
                      RateLimiter)
 from .logs import AuditLog, FeedbackStore, RequestLog
+from .security import MAX_BLOCK_HOURS, SecurityWatch, blockable, clean_ip
 from .stats import MemoryStatsLog, StatsLog, kind_of
 from .tenants import CachedTenants, InMemoryTenantStore
 from . import monitoring
@@ -76,7 +77,21 @@ class Services:
     auth_failures: FailureLimiter | None = None  # built from settings when not given
     # The apps that use Atlas as their assistant (P5). The fake in memory by default; Postgres (ai.tenants) in production.
     tenants: CachedTenants = field(default_factory=lambda: CachedTenants(InMemoryTenantStore()))
+    security: SecurityWatch = field(default_factory=SecurityWatch)   # refused and changed things, counted; blocked addresses
     gaps: GapStore = field(default_factory=MemoryGapStore)   # questions people asked to have covered
+
+
+def ip_of(headers, connection_host: str | None, trusted_proxy: bool) -> str:
+    """The connection address, unless a trusted proxy (ATLAS_TRUSTED_PROXY=1) sets X-Forwarded-For; then the LAST entry
+    is used (the one the proxy appended)."""
+    if trusted_proxy:
+        last = (headers.get("x-forwarded-for") or "").rsplit(",", 1)[-1].strip()
+        if last:
+            return last[:64]
+    return connection_host or "unknown"
+
+
+_SECURITY_CODES = {401: "token_refused", 403: "forbidden", 429: "limited"}
 
 
 class _BodyTooLarge(Exception):
@@ -116,6 +131,9 @@ class _Middleware:
         authed = headers.get("authorization", "").lower().startswith("bearer ") and len(headers.get("authorization", "")) <= 4200
         limit = s.max_body_bytes if upload else (s.max_file_bytes + 65_536 if app_doc and authed else s.max_json_body_bytes)
         info = {"status": 0, "started": False}
+        watch = self.svc.security
+        ip = ip_of(headers, (scope.get("client") or (None,))[0], s.trusted_proxy)
+        blocked = not scope["path"].startswith("/health/") and await run_in_threadpool(watch.is_blocked, clean_ip(ip) or ip)
 
         async def send_wrapped(msg):
             if msg["type"] == "http.response.start":
@@ -156,7 +174,9 @@ class _Middleware:
 
         try:
             cl = headers.get("content-length")
-            if cl is not None and (not cl.isdigit() or int(cl) > limit):
+            if blocked:      # an admin blocked this address on the Security page
+                await reply(403, "address_blocked", "Access from this address is blocked. Ask your admin.")
+            elif cl is not None and (not cl.isdigit() or int(cl) > limit):
                 if cl.isdigit():
                     await reply(413, "payload_too_large", "The request body is too large.")
                 else:
@@ -177,6 +197,21 @@ class _Middleware:
                 monitoring.capture_server_error(info["status"], request_id=rid, route=_route_of(scope))
             self._log(scope, state, info["status"], rid, t0)
             await self._stats(scope, state, info["status"], rid, t0)
+            await self._watch(scope, state, info["status"], ip, blocked)
+
+    async def _watch(self, scope, state, status, ip, blocked):
+        """Count refused requests for the security watch: which kind, from where, by whom. Never raises, never holds text."""
+        try:
+            watch, extra = self.svc.security, state.get("log", {})
+            kind = "blocked" if blocked else _SECURITY_CODES.get(status)
+            if kind == "token_refused" and scope["path"].startswith("/v1/chat/"):
+                kind = "chat_signature"
+            if kind:
+                watch.record(kind, ip=clean_ip(ip) or ip, user_id=str(extra.get("user_id") or ""), detail=_route_of(scope))
+            if watch.due():
+                await run_in_threadpool(watch.flush)
+        except Exception as exc:  # noqa: BLE001
+            log.error("security count failed type=%s", type(exc).__name__)
 
     async def _stats(self, scope, state, status, rid, t0):
         """One ai.request_log row for the four counted routes. Never raises, never holds text."""
@@ -268,6 +303,24 @@ class GapPatch(BaseModel):
 
 
 BRIEFING_DAYS = 7
+class BlockBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ip: str = Field(min_length=2, max_length=64)
+    hours: int = Field(default=24, ge=1, le=MAX_BLOCK_HOURS)
+
+
+class SeenBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str = Field(pattern=r"^[0-9a-f]{16}$")
+
+
+class CommandBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: str = Field(min_length=2, max_length=200)
+    pages: list[str] = Field(default_factory=list, max_length=20)
+
+
+COMMANDS_PER_DAY = 60          # sentences per admin and day that the model may turn into a command
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")      # Postgres refuses a NUL in text
 _GAP_KEY = re.compile(r"[0-9a-f]{24}")
 PROVIDER_IDS = frozenset({"extractive", "gemini", "claude", "ollama", "llamacpp"})
@@ -326,14 +379,13 @@ def create_app(svc: Services) -> FastAPI:
     failures = svc.auth_failures or FailureLimiter(s.auth_failures_per_minute)
 
     def client_ip(request: Request) -> str:
-        # The connection address, unless a trusted proxy (ATLAS_TRUSTED_PROXY=1) sets
-        # X-Forwarded-For; then the LAST entry is used (the one the proxy appended).
-        if s.trusted_proxy:
-            xff = request.headers.get("x-forwarded-for", "")
-            last = xff.rsplit(",", 1)[-1].strip()
-            if last:
-                return last[:64]
-        return request.client.host if request.client else "unknown"
+        return ip_of(request.headers, request.client.host if request.client else None, s.trusted_proxy)
+
+    def note_action(action: str, actor: str, detail: str | None) -> None:
+        svc.security.record(action, user_id=actor)
+        if action in ("document.upload", "assist.document.put") and detail:     # detail = the scanner rules that fired
+            svc.security.record("document.flagged", user_id=actor)
+    svc.audit.sink = note_action
 
     # At most a few documents are indexed at once: embedding is slow on a free CPU and each one holds a worker thread.
     ingest_gate = threading.BoundedSemaphore(s.max_parallel_ingests)
@@ -850,6 +902,53 @@ def create_app(svc: Services) -> FastAPI:
         svc.audit.write(actor=c.user_id, action="document.review", document_id=did, request_id=request.state.request_id,
                         detail="confirmed" if body.confirm else None)
         return _public(svc.store.get(did), True, c.user_id)
+
+    # ---------- security watch (admins only) ----------
+    @app.get("/v1/admin/security")
+    def security_report(hours: int = 24, c: Caller = Depends(admin_of)):
+        if not 1 <= hours <= 720:
+            raise ApiError(422, "validation_error", "hours must be from 1 to 720.")
+        limited(c, "security", s.documents_per_minute)
+        return svc.security.report(hours)
+
+    @app.post("/v1/admin/security/block", status_code=204)
+    def block_address(body: BlockBody, request: Request, c: Caller = Depends(admin_of)):
+        """Refuse every request from one address for some hours. Only an admin's own click calls this."""
+        limited(c, "security", s.documents_per_minute)
+        ip = clean_ip(body.ip)
+        if ip is None or not blockable(ip):
+            raise ApiError(422, "validation_error", "That is not a public internet address.")
+        if ip == clean_ip(client_ip(request)):       # also catches a proxy that hides everybody behind one address
+            raise ApiError(409, "own_address", "You are using this address yourself. Blocking it would lock you out.")
+        svc.security.block(ip, body.hours, c.user_id)
+        svc.audit.write(actor=c.user_id, action="security.block", document_id=f"ip:{ip}", request_id=request.state.request_id)
+        return Response(status_code=204)
+
+    @app.delete("/v1/admin/security/block/{ip}", status_code=204)
+    def unblock_address(ip: str, request: Request, c: Caller = Depends(admin_of)):
+        limited(c, "security", s.documents_per_minute)
+        good = clean_ip(ip)
+        if good is None or not svc.security.unblock(good):
+            raise ApiError(404, "not_found", "Not found.")
+        svc.audit.write(actor=c.user_id, action="security.unblock", document_id=f"ip:{good}", request_id=request.state.request_id)
+        return Response(status_code=204)
+
+    @app.post("/v1/admin/security/seen", status_code=204)
+    def alert_seen(body: SeenBody, c: Caller = Depends(admin_of)):
+        limited(c, "security", s.documents_per_minute)
+        svc.security.seen(body.id, c.user_id)
+        return Response(status_code=204)
+
+    # ---------- free speech for "Talk with Atlas" (admins only) ----------
+    @app.post("/v1/assistant/command")
+    def assistant_command(body: CommandBody, c: Caller = Depends(admin_of)):
+        """The model picks one name from a fixed list, or none. Nothing is run here."""
+        limited(c, "command", 20)
+        pages = [p[:40] for p in body.pages if re.fullmatch(r"[A-Za-z][A-Za-z ]{0,39}", p)]
+        if default_model is None or (spends_daily_cap(default_model)
+                                     and not svc.daily.try_take(f"command:{c.user_id}", COMMANDS_PER_DAY)):
+            return {"command": None, "text": None}
+        return commands.understand(default_model, _CONTROL.sub(" ", body.text), pages, min(10.0, answer_window_s(default_model, s)))
 
     # ---------- briefing: plain facts, counted by code (no AI writes them) ----------
     @app.get("/v1/briefing")

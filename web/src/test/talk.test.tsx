@@ -3,6 +3,10 @@ import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 import type { Api, AskResponse } from "../api";
 import { closeTalk } from "../lib/talkState";
+import { ApiError } from "../api";
+import { formatWhen, parseReminder } from "../lib/notebook";
+import { fromAi, maybeCommand } from "../lib/talk";
+import type { SecurityReport } from "../api";
 import { afterWakeWord } from "../lib/talk";
 import { britishVoice } from "../voice/voices";
 import { briefingLines, greeting, spokenBriefing } from "../lib/briefing";
@@ -16,7 +20,13 @@ let recs: Rec[] = [];
 let said: { text: string; onend: (() => void) | null }[] = [];
 const w = window as unknown as Record<string, unknown>;
 
+const CALM: SecurityReport = { source: "postgres", hours: 24, totals: {}, alerts: [], events: [], blocks: [] };
+const ALERT: SecurityReport = { ...CALM, alerts: [{ id: "a1b2c3d4e5f60718", rule: "token_guessing", level: "high", text: "42 refused sign-ins from the address 203.0.113.9 in 10 minutes.", count: 42, last_at: new Date().toISOString(), ip: "203.0.113.9", user_id: null }] };
+const withAi = (ai: Partial<Api["ai"]>) => (b: Api): Api => ({ ...b, ai: { ...b.ai, security: async () => CALM, ask: async () => RESP, ...ai } });
+
 beforeEach(() => {
+  localStorage.clear();
+  sessionStorage.clear();
   recs = [];
   said = [];
   w.SpeechRecognition = class {
@@ -57,7 +67,7 @@ const hear = (text: string) =>
   });
 const silence = () => act(async () => mic().onend?.());
 const finishSpeaking = () => act(async () => said[said.length - 1].onend?.());
-const api = (ask = vi.fn(async (_q: string, _o?: { previous?: string }) => RESP)) => ({ ask, api: (b: Api): Api => ({ ...b, ai: { ...b.ai, ask: ask as Api["ai"]["ask"] } }) });
+const api = (ask = vi.fn(async (_q: string, _o?: { previous?: string }) => RESP)) => ({ ask, api: (b: Api): Api => ({ ...b, ai: { ...b.ai, security: async () => CALM, ask: ask as Api["ai"]["ask"] } }) });
 const admin = "admin@example.com";
 const words = () => said.map((s) => s.text).join(" ");
 const state = () => within(screen.getByRole("region", { name: "Talk with Atlas" })).getByRole("status");
@@ -66,8 +76,9 @@ async function open(greet = true) {
   const box = await screen.findByRole("region", { name: "Talk with Atlas" });
   if (greet) {
     expect(words()).toMatch(/^Good (morning|afternoon|evening), Hana\. What do you need\?$/);
+    const greeting = said.length;
     await finishSpeaking();
-    said = [];
+    said = said.slice(greeting);
   }
   return box;
 }
@@ -167,7 +178,7 @@ describe("Talk with Atlas", () => {
 
   it("says nothing and turns the microphone off when the person stops the question on the page", async () => {
     const never = vi.fn((_q: string, o?: { signal?: AbortSignal }) => new Promise<AskResponse>((_, no) => o?.signal?.addEventListener("abort", () => no(new DOMException("x", "AbortError")))));
-    renderApp({ email: admin, api: (b) => ({ ...b, ai: { ...b.ai, ask: never as Api["ai"]["ask"] } }) });
+    renderApp({ email: admin, api: (b) => ({ ...b, ai: { ...b.ai, security: async () => CALM, ask: never as Api["ai"]["ask"] } }) });
     await open();
     await hear("how many leave days");
     await userEvent.click(await screen.findByRole("button", { name: "Stop" }));
@@ -248,6 +259,181 @@ describe("Talk with Atlas", () => {
     renderApp({ email: admin, api: api().api });
     await screen.findByLabelText("Ask about your documents");
     expect(screen.queryByRole("button", { name: "Talk with Atlas" })).toBeNull();
+  });
+});
+
+describe("Security, by voice", () => {
+  it("speaks first about an attack, and blocks only after a press of Yes", async () => {
+    let report = ALERT;
+    const blockAddress = vi.fn(async (ip: string) => {
+      report = { ...ALERT, blocks: [{ ip, until: "2099-01-01T00:00:00Z", by: "u" }] };
+    });
+    renderApp({ email: admin, api: withAi({ security: async () => report, blockAddress }) });
+    const box = await open();
+    await waitFor(() => expect(words()).toBe("Hana, 42 refused sign-ins from the address 203.0.113.9 in 10 minutes. Say show me, or block it."));
+    await finishSpeaking();
+    said = [];
+    await hear("block it");
+    await waitFor(() => expect(words()).toMatch(/Press Yes on the screen/));
+    await finishSpeaking();
+    await hear("yes");
+    expect(blockAddress).not.toHaveBeenCalled();
+    await finishSpeaking();
+    said = [];
+    expect(within(box).getByRole("alert")).toHaveTextContent("Block the address 203.0.113.9 for 24 hours?");
+    await userEvent.click(within(box).getByRole("button", { name: "Yes" }));
+    expect(blockAddress).toHaveBeenCalledWith("203.0.113.9", 24);
+    await waitFor(() => expect(words()).toMatch(/^Blocked for 24 hours/));
+    await waitFor(() => expect(within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: "Security" })).toBeInTheDocument());
+  });
+
+  it("does nothing on No, and says the server's reason when a block is refused", async () => {
+    const blockAddress = vi.fn(async () => Promise.reject(new ApiError({ status: 409, code: "own_address", message: "You are using this address yourself." })));
+    renderApp({ email: admin, api: withAi({ security: async () => ALERT, blockAddress }) });
+    const box = await open();
+    await waitFor(() => expect(said.length).toBeGreaterThan(0));
+    await finishSpeaking();
+    await hear("block it");
+    await userEvent.click(await within(box).findByRole("button", { name: "No" }));
+    expect(within(box).queryByRole("group", { name: "Confirm" })).toBeNull();
+    expect(blockAddress).not.toHaveBeenCalled();
+    await finishSpeaking();
+    await hear("block it");
+    await waitFor(() => expect(within(box).getByRole("button", { name: "Yes" })).toBeInTheDocument());
+    said = [];
+    await userEvent.click(within(box).getByRole("button", { name: "Yes" }));
+    await waitFor(() => expect(words()).toBe("You are using this address yourself."));
+  });
+
+  it("stays quiet while paused", async () => {
+    let report = CALM;
+    renderApp({ email: admin, api: withAi({ security: async () => report }) });
+    const box = await open();
+    await userEvent.click(within(box).getByRole("button", { name: "Pause" }));
+    report = ALERT;
+    const { addNews } = await import("../lib/news");
+    act(() => addNews({ id: "x", text: "test.", alert: true }));
+    expect(said).toHaveLength(0);
+    expect(screen.getByText("Test.")).toBeInTheDocument(); // still shown on the page
+  });
+});
+
+describe("Reminders and notes", () => {
+  const now = new Date(2026, 11, 23, 15, 0); // 3 pm
+  it.each([
+    ["remind me in ten minutes to call Raj", "call Raj", 15, 10, 0], ["Hey Atlas, remind me to leave in half an hour", "leave", 15, 30, 0],
+    ["remind me at 5:30 to go home", "go home", 17, 30, 0], ["remind me at 5 30 pm about the audit", "the audit", 17, 30, 0],
+    ["remind me tomorrow at 9 to send the report.", "send the report", 9, 0, 1], ["remind me at 9 am to stand up", "stand up", 9, 0, 1], ["remind me in 2 hours", "your reminder", 17, 0, 0],
+  ])("%s", (text, what, h, m, days) => {
+    const r = parseReminder(text, now)!;
+    const d = new Date(r.at);
+    expect([r.what, d.getHours(), d.getMinutes(), d.getDate() - 23]).toEqual([what, h, m, days]);
+  });
+  it.each(["remind me to call Raj", "remind me at 25 to x", "remind me at 13 pm"])("asks again when there is no clear time: %s", (t) => {
+    expect(parseReminder(t, now)).toBeNull();
+  });
+  it("says when", () => {
+    expect(formatWhen(new Date(2026, 11, 24, 9, 0).getTime(), now)).toMatch(/^tomorrow at /);
+  });
+
+  it("keeps a note and a reminder in this browser, and tells and deletes them", async () => {
+    renderApp({ email: admin, api: withAi({}) });
+    const box = await open();
+    await hear("remember that the audit is on Friday");
+    await waitFor(() => expect(words()).toBe("I noted that on this device."));
+    await finishSpeaking();
+    await hear("remind me in ten minutes to call Raj");
+    await waitFor(() => expect(words()).toMatch(/I will remind you at .*: call Raj/));
+    await finishSpeaking();
+    said = [];
+    await hear("what do you remember?");
+    await waitFor(() => expect(words()).toMatch(/the audit is on friday\. at .*, call Raj/));
+    await userEvent.click(within(box).getByText("Notes and reminders (2)"));
+    await userEvent.click(within(box).getByRole("button", { name: /Delete the note/ }));
+    expect(within(box).getByText("Notes and reminders (1)")).toBeInTheDocument();
+  });
+
+  it("tells a reminder whose time came while Atlas was closed", async () => {
+    localStorage.setItem("atlas-notebook:u-admin", JSON.stringify({ notes: [], reminders: [{ id: "r", what: "call Raj", at: Date.now() - 1000 }] }));
+    renderApp({ email: admin, api: withAi({}) });
+    expect(await screen.findByText("This is your reminder: call Raj.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Close this message" }));
+    expect(screen.queryByText(/This is your reminder/)).toBeNull();
+    expect(JSON.parse(localStorage.getItem("atlas-notebook:u-admin")!).reminders).toEqual([]);
+  });
+});
+
+describe("Free speech", () => {
+  const nav = [{ to: "/documents", label: "Documents" }];
+  it("asks the AI only when it could be a command", () => {
+    for (const t of ["take me to my files", "can you make it darker", "I want to see the numbers"]) expect(maybeCommand(t)).toBe(true);
+    for (const t of ["how many leave days do I get", "what is the hotel limit", "who approves travel"]) expect(maybeCommand(t)).toBe(false);
+  });
+  it("takes only known commands and pages from the AI", () => {
+    expect(fromAi({ command: "go", text: "documents" }, "x", nav)).toEqual({ do: "go", to: "/documents", label: "Documents" });
+    expect(fromAi({ command: "go", text: "https://evil.example" }, "x", nav)).toBeNull();
+    for (const c of ["block", "forget", "delete", "constructor", null]) expect(fromAi({ command: c, text: "" }, "x", nav)).toBeNull();
+  });
+  it("opens the page, or asks the documents when the AI finds no command", async () => {
+    const command = vi.fn(async (t: string) => (t.includes("files") ? { command: "go", text: "Documents" } : { command: null, text: null }));
+    const ask = vi.fn(async () => RESP);
+    renderApp({ email: admin, api: withAi({ command, ask }) });
+    await open();
+    await hear("take me to my files");
+    expect(await screen.findByRole("heading", { level: 1, name: "Documents" })).toBeInTheDocument();
+    await finishSpeaking();
+    await hear("show me how many leave days I get");
+    await waitFor(() => expect(ask).toHaveBeenCalledTimes(1));
+    expect(command).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(said.length).toBeGreaterThan(1));
+    await finishSpeaking();
+    await hear("how many leave days");
+    await waitFor(() => expect(ask).toHaveBeenCalledTimes(2));
+    expect(command).toHaveBeenCalledTimes(2);
+  });
+  it("opens a listed program on this computer, and names the list for another", async () => {
+    const openApp = vi.fn(async (n: string) => {
+      if (n !== "notepad") throw new ApiError({ status: 404, code: "not_allowed", message: "x" });
+    });
+    renderApp({ email: admin, api: (b) => ({ ...withAi({})(b), local: { ...b.local!, openApp, apps: async () => ["notepad"] } }) });
+    await open();
+    await hear("open notepad on my computer");
+    await waitFor(() => expect(words()).toBe("Opening notepad."));
+    await finishSpeaking();
+    said = [];
+    await hear("launch the bank");
+    await waitFor(() => expect(words()).toMatch(/not on your list\. I can open: notepad\./));
+  });
+});
+
+describe("Security page", () => {
+  it("shows alerts first, blocks after a question, and can unblock", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    renderApp({ email: admin, route: "/admin/security" });
+    const list = await screen.findByRole("list", { name: "Alerts" });
+    expect(within(list).getAllByRole("listitem")[0]).toHaveTextContent("Act now42 refused sign-ins");
+    await userEvent.click(within(list).getByRole("button", { name: "Block this address" }));
+    const blocks = await screen.findByRole("list", { name: "Blocked addresses" });
+    expect(blocks).toHaveTextContent("203.0.113.9");
+    await userEvent.click(within(blocks).getByRole("button", { name: "Unblock 203.0.113.9" }));
+    await waitFor(() => expect(screen.queryByRole("list", { name: "Blocked addresses" })).toBeNull());
+    await userEvent.click(within(list).getAllByRole("button", { name: /I have seen it/ })[0]);
+    await waitFor(() => expect(within(screen.getByRole("list", { name: "Alerts" })).getAllByRole("listitem")).toHaveLength(1));
+    expect(screen.getByText(/Password guesses/)).toBeInTheDocument();
+    vi.restoreAllMocks();
+  });
+  it("does not block when the admin says no", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(false);
+    renderApp({ email: admin, route: "/admin/security" });
+    await userEvent.click(await screen.findByRole("button", { name: "Block this address" }));
+    expect(screen.queryByRole("list", { name: "Blocked addresses" })).toBeNull();
+    vi.restoreAllMocks();
+  });
+  it("is for admins only, and other people's pages ask for no alerts", async () => {
+    const security = vi.fn(async () => ALERT);
+    renderApp({ email: "sam@example.com", route: "/admin/security", api: withAi({ security }) });
+    expect(await screen.findByText(/Security is for admins/)).toBeInTheDocument();
+    expect(security).not.toHaveBeenCalled();
   });
 });
 

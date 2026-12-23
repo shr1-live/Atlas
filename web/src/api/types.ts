@@ -49,6 +49,26 @@ export interface ReviewInput {
   /** The admin read it and it is right today. */
   confirm: boolean;
 }
+/** GET /v1/admin/security: counts and codes only, never a question or a text. */
+export interface SecurityAlert {
+  id: string;
+  rule: string;
+  level: "high" | "medium" | "info";
+  text: string;
+  count: number;
+  last_at: string;
+  ip: string | null;
+  user_id: string | null;
+}
+export interface SecurityReport {
+  /** "memory": lost on a restart, because sql/006 has not been run. */
+  source: "memory" | "postgres";
+  hours: number;
+  totals: Record<string, number>;
+  alerts: SecurityAlert[];
+  events: { at: string; kind: string; ip: string; user_id: string; detail: string; count: number }[];
+  blocks: { ip: string; until: string; by: string }[];
+}
 /** GET /v1/briefing: facts counted by the server. Admins only. */
 export interface BriefingPart {
   count: number;
@@ -452,6 +472,13 @@ export interface AiApi {
   uploadDocument(input: DocumentUploadInput, o?: CallOptions): Promise<DocumentUploadResult>;
   deleteDocument(id: string, o?: CallOptions): Promise<void>;
   /** Admin only. */
+  security(hours?: number, o?: CallOptions): Promise<SecurityReport>;
+  blockAddress(ip: string, hours: number, o?: CallOptions): Promise<void>;
+  unblockAddress(ip: string, o?: CallOptions): Promise<void>;
+  alertSeen(id: string, o?: CallOptions): Promise<void>;
+  /** Free speech: the AI names one entry of a fixed list, or none. It runs nothing. */
+  command(text: string, pages: string[], o?: CallOptions): Promise<{ command: string | null; text: string | null }>;
+  /** Admin only. */
   briefing(o?: CallOptions): Promise<Briefing>;
   /** Admin only. */
   reviewDocument(id: string, body: ReviewInput, o?: CallOptions): Promise<DocumentRecord>;
@@ -548,6 +575,9 @@ export interface GithubStatus {
 }
 export interface LocalAgentApi {
   health(o?: LocalCallOptions): Promise<LocalHealth>;
+  /** Programs and folders the owner listed in apps.json on this computer. Only a name is ever sent. */
+  apps(o?: LocalCallOptions): Promise<string[]>;
+  openApp(name: string, o?: LocalCallOptions): Promise<void>;
   /** Writes an answer with the laptop model. Resolves when the stream ends (a 429 "busy" or a refused call throws). */
   generate(body: { system: string; prompt: string; max_tokens: number | null }, onEvent: (e: LocalGenEvent) => void, o?: LocalCallOptions): Promise<void>;
   /** Starts Ollama on this laptop if it is installed (waits up to about 25 s). */

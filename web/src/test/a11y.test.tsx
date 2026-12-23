@@ -38,7 +38,7 @@ const cases: PageCase[] = [
     email: "admin@example.com",
     route: "/documents",
     ready: "Travel and expenses policy 2026",
-    links: [...EMPLOYEE_LINKS, "Setup", "Users", "Audit log", "AI quality", "Missing topics", "Apps"],
+    links: [...EMPLOYEE_LINKS, "Setup", "Users", "Audit log", "AI quality", "Missing topics", "Security 2 alerts", "Apps"],
     first: [
       { role: "link", name: "Add a document" },
       { role: "searchbox", name: /Search documents/ },
@@ -49,7 +49,7 @@ const cases: PageCase[] = [
     email: "admin@example.com",
     route: "/admin/users",
     ready: "Sam Lee",
-    links: [...EMPLOYEE_LINKS, "Setup", "Users", "Audit log", "AI quality", "Missing topics", "Apps"],
+    links: [...EMPLOYEE_LINKS, "Setup", "Users", "Audit log", "AI quality", "Missing topics", "Security 2 alerts", "Apps"],
     first: [
       { role: "textbox", name: "Email" },
       { role: "combobox", name: "Role" },
@@ -61,7 +61,7 @@ const cases: PageCase[] = [
     email: "admin@example.com",
     route: "/admin/setup",
     ready: "Company named",
-    links: [...EMPLOYEE_LINKS, "Setup", "Users", "Audit log", "AI quality", "Missing topics", "Apps"],
+    links: [...EMPLOYEE_LINKS, "Setup", "Users", "Audit log", "AI quality", "Missing topics", "Security 2 alerts", "Apps"],
     first: [
       { role: "link", name: "Company named" },
     ],
@@ -71,7 +71,7 @@ const cases: PageCase[] = [
     email: "admin@example.com",
     route: "/admin/audit",
     ready: /uploaded a document/,
-    links: [...EMPLOYEE_LINKS, "Setup", "Users", "Audit log", "AI quality", "Missing topics", "Apps"],
+    links: [...EMPLOYEE_LINKS, "Setup", "Users", "Audit log", "AI quality", "Missing topics", "Security 2 alerts", "Apps"],
     first: [{ role: "combobox", name: "Show" }],
   },
   {
@@ -79,7 +79,7 @@ const cases: PageCase[] = [
     email: "admin@example.com",
     route: "/admin/stats",
     ready: "Refusals by reason",
-    links: [...EMPLOYEE_LINKS, "Setup", "Users", "Audit log", "AI quality", "Missing topics", "Apps"],
+    links: [...EMPLOYEE_LINKS, "Setup", "Users", "Audit log", "AI quality", "Missing topics", "Security 2 alerts", "Apps"],
     first: [{ role: "combobox", name: "Period" }],
   },
   {
@@ -87,15 +87,23 @@ const cases: PageCase[] = [
     email: "admin@example.com",
     route: "/admin/gaps",
     ready: "Can I bring my dog to the office?",
-    links: [...EMPLOYEE_LINKS, "Setup", "Users", "Audit log", "AI quality", "Missing topics", "Apps"],
+    links: [...EMPLOYEE_LINKS, "Setup", "Users", "Audit log", "AI quality", "Missing topics", "Security 2 alerts", "Apps"],
     first: [{ role: "button", name: "Mark as covered: Can I bring my dog to the office?" }],
+  },
+  {
+    label: "Security",
+    email: "admin@example.com",
+    route: "/admin/security",
+    ready: "Act now",
+    links: [...EMPLOYEE_LINKS, "Setup", "Users", "Audit log", "AI quality", "Missing topics", "Security 2 alerts", "Apps"],
+    first: [{ role: "link", name: "log of changes" }],
   },
   {
     label: "Apps",
     email: "admin@example.com",
     route: "/apps",
     ready: "HR portal",
-    links: [...EMPLOYEE_LINKS, "Setup", "Users", "Audit log", "AI quality", "Missing topics", "Apps"],
+    links: [...EMPLOYEE_LINKS, "Setup", "Users", "Audit log", "AI quality", "Missing topics", "Security 2 alerts", "Apps"],
     first: [{ role: "button", name: "Add app" }],
   },
 ];
