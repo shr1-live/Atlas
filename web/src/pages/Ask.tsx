@@ -171,11 +171,13 @@ function Evidence({ resp, openN, onToggle }: { resp: AskResponse; openN: number 
 }
 
 /** Which parts of a question were searched, and which found nothing. */
-function SearchTrail({ searches, reworded }: { searches: NonNullable<AskResponse["searches"]>; reworded?: boolean }) {
+function SearchTrail({ searches, reworded, refused }: { searches: NonNullable<AskResponse["searches"]>; reworded?: boolean; refused?: boolean }) {
   return (
     <ul className="trail" aria-label={reworded ? "Atlas searched again in other words" : "Searches for this question"}>
       {reworded && <li className="trail-lead">Searched again in other words</li>}
-      {searches.map((s) => (
+      {/* Close passages that did not answer the question are not a success: no tick on a refusal. */}
+      {reworded && refused && searches.map((s) => <li key={s.query}>{s.query}</li>)}
+      {!(reworded && refused) && searches.map((s) => (
         <li key={s.query} className={s.found ? "trail-hit" : "trail-miss"}>
           {s.found ? <IconCheckSmall size={14} /> : <IconInfo size={14} />}
           <span>
@@ -192,9 +194,14 @@ function SearchTrail({ searches, reworded }: { searches: NonNullable<AskResponse
 function AskForTopic({ question }: { question: string }) {
   const { api } = useApp();
   const [state, setState] = useState<"idle" | "sending" | "sent" | "failed">("idle");
+  const [problem, setProblem] = useState("");
+  const sent = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (state === "sent") sent.current?.focus(); // the button is gone: keep keyboard focus here
+  }, [state]);
   if (state === "sent")
     return (
-      <p role="status" className="msg-quiet">
+      <p role="status" className="msg-quiet" ref={sent} tabIndex={-1}>
         <IconCheckSmall size={14} />
         <span>Sent. An admin can see the question, not your name.</span>
       </p>
@@ -209,7 +216,11 @@ function AskForTopic({ question }: { question: string }) {
           setState("sending");
           api.ai.addGap(question.slice(0, 500)).then(
             () => setState("sent"),
-            () => setState("failed"),
+            (e: unknown) => {
+              // "not set up" and "list full" will not pass by waiting: say what the server said.
+              setProblem(e instanceof ApiError && ["gaps_not_ready", "gaps_full"].includes(e.code) ? e.message : "Could not send. Try again in a minute.");
+              setState("failed");
+            },
           );
         }}
       >
@@ -218,7 +229,7 @@ function AskForTopic({ question }: { question: string }) {
       <span className="muted small">Your question goes to the admins, without your name.</span>
       {state === "failed" && (
         <span role="alert" className="field-error">
-          Could not send. Try again in a minute.
+          {problem}
         </span>
       )}
     </div>
@@ -269,7 +280,7 @@ function AnswerMessage({ resp, question, onRegenerate }: { resp: AskResponse; qu
   const withSources = !refusal && done && resp.sources.length > 0;
   return (
     <article className={`msg msg-atlas${refusal ? " msg-refusal" : ""}${withSources ? " has-evidence" : ""}`} aria-label="Atlas answer" aria-busy={!refusal && !done ? true : undefined}>
-      {resp.searches && (resp.reworded ? resp.searches.length > 0 : resp.searches.length > 1) && <SearchTrail searches={resp.searches} reworded={resp.reworded} />}
+      {resp.searches && (resp.reworded ? resp.searches.length > 0 : resp.searches.length > 1) && <SearchTrail searches={resp.searches} reworded={resp.reworded} refused={resp.refused} />}
       {refusal ? (
         <>
           <p>

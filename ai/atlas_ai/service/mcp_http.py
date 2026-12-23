@@ -11,7 +11,7 @@ import base64
 import binascii
 import json
 
-from fastapi import Depends, FastAPI, Request
+from fastapi import FastAPI, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response
 
@@ -100,7 +100,7 @@ def install(app: FastAPI, svc, *, caller_of, limited, pipeline, log_answer) -> N
         c: Caller = await run_in_threadpool(caller_of, request)
         try:
             msg = json.loads(await request.body())
-        except ValueError:
+        except (ValueError, RecursionError):
             return error(None, PARSE, "The body is not JSON.", 400)
         rid = msg.get("id") if isinstance(msg, dict) else None
         if (not isinstance(msg, dict) or msg.get("jsonrpc") != "2.0" or not isinstance(msg.get("method"), str)

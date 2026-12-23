@@ -11,6 +11,7 @@ that workspace or team. Every message is checked with the app's secret (HMAC ove
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import hmac
 import html
@@ -87,6 +88,17 @@ def install(app: FastAPI, svc, *, caller_ip, failures, pipeline, choice, log_ans
     s = svc.settings
     waiting = threading.BoundedSemaphore(MAX_WAITING)
 
+    seen: dict[str, float] = {}
+
+    def repeated(signature: str) -> bool:
+        """The same signed message again inside its five minutes: a copy, not a new question."""
+        now = time.time()
+        for k in [k for k, t in seen.items() if now - t > 2 * MAX_AGE_S]:
+            del seen[k]
+        old = signature in seen
+        seen[signature] = now
+        return old
+
     def refuse(request: Request):
         failures.record(caller_ip(request))
         raise ApiError(401, "unauthorized", "The message could not be verified.")
@@ -134,16 +146,31 @@ def install(app: FastAPI, svc, *, caller_ip, failures, pipeline, choice, log_ans
                 return {"response_type": "ephemeral", "text": html.escape(text, quote=False)}   # & < > start links and mentions in Slack
             if len(q) < 2 or url is None:
                 return private(HELP)
-            stop = await run_in_threadpool(allowed, c)
-            if stop:
-                return private(stop)
-            if not waiting.acquire(blocking=False):
+            if repeated(request.headers["x-slack-signature"]):
+                return private("This question was already sent.")
+            if not waiting.acquire(blocking=False):      # before the daily count: "busy" costs nothing
                 return private("Atlas is busy. Try again in a minute.")
+            try:
+                stop = await run_in_threadpool(allowed, c)
+            except BaseException:
+                waiting.release()
+                raise
+            if stop:
+                waiting.release()
+                return private(stop)
+            rid = request.state.request_id
 
             def work() -> None:
                 try:
                     try:
-                        text = words(pipeline.run(q, c, model=choice[0], provider=choice[1]))
+                        t0 = time.perf_counter()
+                        out = pipeline.run(q, c, model=choice[0], provider=choice[1])
+                        text = words(out)
+                        with contextlib.suppress(Exception):      # counting must not cost the person the answer
+                            svc.stats_log.write(kind="ask", outcome="refused" if out.refused else "answered", reason=out.reason,
+                                                latency_ms=(time.perf_counter() - t0) * 1000, used_model=out.generator == "llm",
+                                                model_calls=out.extra_model_calls + (1 if out.generator == "llm" or out.fallback_reason else 0),
+                                                http_status=200, request_id=rid)
                     except Exception as e:  # noqa: BLE001
                         log.error("slack answer failed type=%s", type(e).__name__)
                         text = "Something went wrong. Try again later."
@@ -171,7 +198,7 @@ def install(app: FastAPI, svc, *, caller_ip, failures, pipeline, choice, log_ans
                 msg = json.loads(body)
                 sender = msg.get("from") or {}
                 who, text, stamp = sender.get("aadObjectId") or sender.get("id"), msg.get("text"), msg.get("timestamp")
-            except (ValueError, AttributeError):
+            except (ValueError, AttributeError, RecursionError):
                 raise ApiError(400, "bad_request", "Not a Teams message.") from None
             if _too_old(stamp):                      # Teams signs the body, and the time is in it
                 raise ApiError(401, "unauthorized", "The message is too old.")

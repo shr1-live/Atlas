@@ -73,6 +73,27 @@ def test_slack_answers_at_once_then_sends_the_answer(e):
     assert url == URL and "25" in body["text"] and "Leave policy" in body["text"] and body["response_type"] == "ephemeral"
 
 
+def test_a_copied_message_is_answered_once(e):
+    now = time.time()
+    slack(e, LEAVE_Q, at=now)
+    assert "already sent" in slack(e, LEAVE_Q, at=now).json()["text"]
+    wait(e)
+    assert len(e.sent) == 1 and e.svc.stats_log.summary(7)["answered"] == 1
+
+
+def test_busy_does_not_use_the_daily_count(e, monkeypatch):
+    import threading
+    go = threading.Event()
+    real = e.store.search
+    e.store.search = lambda *a, **k: go.wait(5) and real(*a, **k)
+    for i in range(4):
+        slack(e, LEAVE_Q, user=f"U{i}")
+    assert "busy" in slack(e, LEAVE_Q, user="U9").json()["text"]
+    go.set()
+    wait(e, 4)
+    assert "25" in teams(e, LEAVE_Q).json()["text"]        # the fifth of five
+
+
 def test_no_department_documents_in_a_chat(e):
     q = "What are the published band names assistant specialist lead?"
     slack(e, q)

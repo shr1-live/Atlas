@@ -60,6 +60,8 @@ def test_tokens_and_no_daily_cap(server):
 
 
 @pytest.mark.parametrize("lines,status", [(say("half", end=False), 200), (["data: {bad"], 200), (['data: {"error":{"message":"SECRET"}}'], 200),
+                                          (['data: {"choices":[{"delta":{"content":"You get 25 days but only if"}}]}',
+                                            'data: {"choices":[{"delta":{},"finish_reason":"length"}]}', "data: [DONE]"], 200),
                                           (say(), 200), ([], 500)])
 def test_a_broken_reply_is_an_error_not_an_answer(server, lines, status):
     server.update(lines=lines, status=status)

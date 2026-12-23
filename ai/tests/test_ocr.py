@@ -77,8 +77,8 @@ def test_only_pages_without_text_are_read(monkeypatch):
     w.add_blank_page(612, 792)
     b = io.BytesIO()
     w.write(b)
-    pages, scanned = extract_document("m.pdf", b.getvalue(), ON)
-    assert asked == [[2]] and scanned == 1 and pages == [(1, "Typed text here"), (2, "scan 2")]
+    pages, scanned, unread = extract_document("m.pdf", b.getvalue(), ON)
+    assert asked == [[2]] and (scanned, unread) == (1, 0) and pages == [(1, "Typed text here"), (2, "scan 2")]
 
 
 def test_a_long_scan_is_refused_with_the_limit(monkeypatch):
@@ -86,6 +86,30 @@ def test_a_long_scan_is_refused_with_the_limit(monkeypatch):
     with pytest.raises(ApiError) as e:
         extract_document("l.pdf", blank(4), ON)
     assert e.value.code == "scan_too_long" and "3 scanned" in e.value.message
+
+
+def mixed(n) -> bytes:
+    w = PdfWriter()
+    w.append(PdfReader(io.BytesIO(make_pdf("Typed text here"))))
+    for _ in range(n):
+        w.add_blank_page(612, 792)
+    b = io.BytesIO()
+    w.write(b)
+    return b.getvalue()
+
+
+def test_pages_over_the_limit_are_reported(monkeypatch):
+    monkeypatch.setattr(ocr, "available", lambda: True)
+    monkeypatch.setattr(ocr, "read_pages", lambda data, pages, t: {n: f"scan {n}" for n in pages})
+    r = make_env(settings=ON).upload("m.pdf", mixed(6)).json()
+    assert (r["scanned_pages"], r["unread_pages"]) == (3, 3)
+
+
+@needs_tools
+def test_a_slow_scan_does_not_lose_the_typed_pages():
+    import dataclasses
+    pages, scanned, unread = extract_document("m.pdf", mixed(2), dataclasses.replace(ON, ocr_timeout_s=0.0001))
+    assert pages == [(1, "Typed text here")] and (scanned, unread) == (0, 2)
 
 
 @needs_tools

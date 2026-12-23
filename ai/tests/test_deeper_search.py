@@ -54,11 +54,17 @@ def test_good_evidence_needs_no_second_search():
     assert b["generator"] == "llm" and "searches" not in b and [v for v, _ in e.seen] == ["ask-v1"]
 
 
-def test_it_uses_the_daily_budget_and_stops_when_it_is_empty():
-    e = deep_env(["report laptop loss damage help desk", "Tell the help desk within one working day [1]."], daily=1)
-    b = e.ask(Q).json()
-    assert b["refused"] is True and len(e.seen) == 1          # the wording took the only unit
-    assert e.ask(Q).json()["refused"] is True and len(e.seen) == 1
+def test_it_has_its_own_daily_budget():
+    leave = "Each employee gets 25 paid annual leave days [1]."
+    e = deep_env(["report laptop loss damage help desk", "Tell the help desk within one working day [1].", leave], daily=1)
+    assert e.ask(Q).json()["refused"] is False                # one unit covers the wording and the answer
+    assert e.ask(Q).json()["refused"] is True and len(e.seen) == 2
+    assert e.ask().json()["generator"] == "llm"               # the normal budget was not touched
+
+
+def test_an_odd_provider_error_is_still_a_refusal():
+    r = deep_env([KeyError("odd")]).ask(Q)
+    assert r.status_code == 200 and r.json()["refused"] is True
 
 
 def test_off_or_without_a_model_nothing_changes():
@@ -78,6 +84,9 @@ def test_the_stream_says_the_same():
 
 def test_model_lines_become_plain_search_words():
     assert _phrases("1. lost laptop\n- stolen device\n* third one", "q") == ["lost laptop", "stolen device"]
+    assert _phrases("Here are two other search phrases:\nreport stolen laptop\nlost device policy", "q") == ["report stolen laptop", "lost device policy"]
+    assert _phrases("<think>\nThe user wants phrases.\n</think>\nreport stolen laptop", "q") == ["report stolen laptop"]
+    assert _phrases("<think> never closed\nmore thinking", "q") == []
     assert _phrases("REFUSE\n" + "long " * 60 + "\n[1]\nMy notebook got pinched, what now?", Q) == []
 
 

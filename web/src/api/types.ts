@@ -75,6 +75,8 @@ export interface DocumentUploadResult {
   size_bytes?: number | null;
   /** Pages that were pictures and were read by the text reader. */
   scanned_pages?: number;
+  /** Pages that hold a picture and could not be read: they are not searched. */
+  unread_pages?: number;
 }
 
 export interface Source {

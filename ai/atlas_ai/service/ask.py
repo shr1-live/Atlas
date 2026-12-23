@@ -41,6 +41,7 @@ PROMPT_VERSION = "ask-v1"
 SUMMARY_PROMPT_VERSION = "summary-v1"
 MULTI_PROMPT_VERSION = "ask-multi-v1"
 REWRITE_PROMPT_VERSION = "rewrite-v1"
+DEEPER_KEY = "deeper:"
 MAX_REWRITES = 2               # other wordings searched when the first search finds too little
 MAX_SEARCHES = 3               # parts of one question that are searched on their own
 PART_PASSAGES = 2              # passages kept per part
@@ -260,12 +261,19 @@ def _rewrite_prompt(question: str) -> str:
 _LIST_MARK = re.compile(r"^\s*(?:[-*\u2022]|\d+[.)])\s*")
 
 
+_THINKING = re.compile(r"<think(?:ing)?>.*?(?:</think(?:ing)?>|\Z)", re.IGNORECASE | re.DOTALL)
+_CHATTER = re.compile(r"(?:here (?:are|is)|sure|certainly|of course|okay|ok|i )\b", re.IGNORECASE)
+
+
 def _phrases(text: str, question: str) -> list[str]:
     """The model's lines as plain search words. They are only ever a search text: the access rule, the number of searches
     and what happens next are fixed in code."""
     seen, out = {_norm(question)}, []
+    text = _THINKING.sub("\n", text)
     for line in text.splitlines():
         p = " ".join(_MARKUP.sub(" ", _LIST_MARK.sub("", line)).split()).strip("\"' ")
+        if p.endswith(":") or _CHATTER.match(p):
+            continue
         if 3 <= len(p) <= 120 and len(p.split()) <= 16 and _terms(p) and _norm(p) not in seen and not p.upper().startswith("REFUSE"):
             seen.add(_norm(p))
             out.append(p)
@@ -330,6 +338,7 @@ class _Plan:
     skipped: list = field(default_factory=list)        # parts over MAX_SEARCHES, named in the answer
     deeper: bool = False                               # evidence below the gate, or found with other words: only a checked model answer counts
     extra_calls: int = 0
+    extra_tokens: tuple = (0, 0)
 
 
 @dataclass(frozen=True)
@@ -583,7 +592,7 @@ class AskPipeline:
 
         m = _ModelTry(provider=provider)
         yield from self._model_events(m, caller, plan.prompt, plan.version, plan.model_passages,
-                                      passages, stream, cancel, model)
+                                      passages, stream, cancel, model, prepaid=plan.deeper)
         if m.cancelled:
             return
         tin, tout, fallback = m.tokens_in, m.tokens_out, m.fallback
@@ -595,7 +604,7 @@ class AskPipeline:
                 done(answer=m.text, refused=m.text is None, reason=None if m.text is not None else "no_evidence",
                      generator="llm" if m.text is not None or m.refused else None, fallback_reason=m.fallback,
                      sources=[plan.sources[n] for n, _ in passages if m.text is not None and n in m.cited],
-                     searches=plan.searches, extra_model_calls=plan.extra_calls), tin, tout, m)
+                     searches=plan.searches, extra_model_calls=plan.extra_calls), tin + plan.extra_tokens[0], tout + plan.extra_tokens[1], m)
             return
         if plan.searches:
             yield from self._finish_multi(plan, m, done)
@@ -635,7 +644,7 @@ class AskPipeline:
 
     def _model_events(self, out: _ModelTry, caller: Caller, prompt: str, version: str,
                       model_passages: tuple[Passage, ...], passages: list[tuple[int, str]],
-                      stream: bool, cancel: threading.Event | None, model) -> Iterator[AskEvent]:
+                      stream: bool, cancel: threading.Event | None, model, prepaid: bool = False) -> Iterator[AskEvent]:
         """One model answer, if a model is set and the daily budget allows. Fills `out`; never raises
         for model problems. In stream mode the model's text goes out as `delta` events while it is
         written; when the answer is then not used (refusal, error, failed verification) a `reset`
@@ -643,7 +652,7 @@ class AskPipeline:
         never shows text."""
         if model is None:
             return
-        if spends_daily_cap(model) and not self._daily.try_take(caller.user_id, self._s.daily_model_answers):
+        if not prepaid and spends_daily_cap(model) and not self._daily.try_take(caller.user_id, self._s.daily_model_answers):
             out.fallback = "quota"
             return
         window = answer_window_s(model, self._s)
@@ -811,12 +820,13 @@ class AskPipeline:
         """The first search found too little. The model words the question in other ways (it sees the question only, no
         document text), each wording is searched with the SAME access rule, and the best passages go to the model.
         Because this evidence is weaker, only a model answer that passes every check is shown; else it stays a refusal.
-        Takes at most two units of the daily budget: one for the wording, one for the answer."""
+        It has its own daily budget (as many questions as the normal one), so questions that no document answers never
+        use up the model answers for normal questions. One unit covers both calls: the wording and the answer."""
         if wants_summary(question):
             return first
         phrases: list[str] = []
-        calls = 0
-        if not spends_daily_cap(model) or self._daily.try_take(caller.user_id, self._s.daily_model_answers):
+        calls, tokens = 0, (0, 0)
+        if not spends_daily_cap(model) or self._daily.try_take(DEEPER_KEY + caller.user_id, self._s.daily_model_answers):
             window = answer_window_s(model, self._s)
             calls = 1
             try:
@@ -824,11 +834,13 @@ class AskPipeline:
                     lambda: getattr(model, "generate_text", model.generate)(_rewrite_prompt(question), prompt_version=REWRITE_PROMPT_VERSION,
                                                                             passages=(), deadline=time.monotonic() + window), window)
                 phrases = _phrases(res.text, question)
-            except (CallTimeout, ModelError):
-                pass            # the first search's passages may still be enough
+                tokens = (res.tokens_in, res.tokens_out)
+            except Exception:  # noqa: BLE001  any provider fault: the first search's passages may still be enough
+                pass
         else:
             return first
         first.early.extra_model_calls = calls
+        first.early.tokens_in, first.early.tokens_out = tokens
         scope = AccessScope(caller.departments, caller.org_id or self._s.org_id)
         kw = {"document_id": document.id} if document is not None else {}
         floor = min(self._s.soft_min_score, self._s.min_score)
@@ -848,7 +860,7 @@ class AskPipeline:
             return first
         numbered = [(n, h, t) for n, (h, t) in enumerate(usable, start=1)]
         passages = [(n, t) for n, _, t in numbered]
-        return _Plan(deeper=True, extra_calls=calls, searches=searches, hits=len(numbered), best=round(usable[0][0].score, 3),
+        return _Plan(deeper=True, extra_calls=calls, extra_tokens=tokens, searches=searches, hits=len(numbered), best=round(usable[0][0].score, 3),
                      retrieve_ms=(time.perf_counter() - t0) * 1000, numbered=numbered, passages=passages,
                      prompt=_prompt(question, passages), version=PROMPT_VERSION,
                      model_passages=tuple(Passage(str(n), t, h.title, h.score) for n, h, t in numbered),

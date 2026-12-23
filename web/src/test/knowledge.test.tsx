@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
-import type { Api, AskResponse } from "../api";
+import { ApiError, type Api, type AskResponse } from "../api";
 import { renderApp } from "./utils";
 
 const base: AskResponse = { request_id: "r1", answer: "The permit costs 6 euros [1].", refused: false, reason: null, cited: 1, generator: "llm", fallback_reason: null, sources: [{ n: 1, document_id: "d", title: "Parking rules", excerpt: "The permit costs 6 euros.", similarity: 0.8 }] };
@@ -31,6 +31,14 @@ describe("Ask for a missing topic", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Ask for this to be added" }));
     expect(await screen.findByText(/Could not send\. Try again in a minute/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Ask for this to be added" })).toBeEnabled();
+  });
+
+  it("says what is wrong when waiting will not help", async () => {
+    const gone = new ApiError({ status: 503, code: "gaps_not_ready", message: "The list of missing topics is not set up yet." });
+    renderApp({ api: answers(refused, { addGap: async () => Promise.reject(gone) }) });
+    await ask();
+    await userEvent.click(await screen.findByRole("button", { name: "Ask for this to be added" }));
+    expect(await screen.findByText("The list of missing topics is not set up yet.")).toBeInTheDocument();
   });
 
   it.each(["unsafe_input", "other_person", "pick_document"])("does not offer it for a %s refusal", async (reason) => {
@@ -79,6 +87,7 @@ describe("Checked documents", () => {
     expect(reviewDocument).toHaveBeenCalledWith("doc-3", { owner: "Legal team", review_by: "2099-01-31", confirm: true });
     expect(await screen.findByText("Saved the review of Contractor handbook.")).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByText(/Review was due/)).toBeNull());
+    expect(screen.getByRole("button", { name: "Review Contractor handbook" })).toHaveFocus();
   });
 
   it("has no Review button for an employee", async () => {
@@ -94,6 +103,15 @@ describe("Searching again in other words", () => {
     await ask();
     const trail = await screen.findByRole("list", { name: "Atlas searched again in other words" });
     expect(trail).toHaveTextContent("parking permit price");
+  });
+
+  it("shows no success tick when the answer is still a refusal", async () => {
+    renderApp({ api: answers({ ...refused, searches: [{ query: "parking permit price", found: true }], reworded: true }) });
+    await ask();
+    const trail = await screen.findByRole("list", { name: "Atlas searched again in other words" });
+    expect(trail).toHaveTextContent("parking permit price");
+    expect(trail).not.toHaveTextContent("found");
+    expect(trail.querySelector("svg")).toBeNull();
   });
 });
 

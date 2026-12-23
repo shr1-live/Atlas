@@ -7,20 +7,26 @@ Questions that use the same topic words are one gap (gap_key).
 from __future__ import annotations
 
 import hashlib
+import re
 import threading
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Protocol
 
 from .errors import ApiError
-from .store import _terms
 
 KEEP_DAYS = 180
 MAX_ROWS = 5_000
+MAX_PER_PERSON = 50               # one person cannot fill the list for everyone
+_WORD = re.compile(r"[^\W_]+")    # letters of every language
+_SMALL = frozenset("a an and are as at be can do does for from has have how i if in is it me my of on or our please that the there this to we what when where which who why will with you your".split())
+
+
+TOO_MANY = f"You have asked for {MAX_PER_PERSON} topics already. Tell an admin instead."
 
 
 def gap_key(question: str) -> str:
-    words = " ".join(sorted(_terms(question))) or question.strip().lower()
+    words = " ".join(sorted({w for w in _WORD.findall(question.lower()) if w not in _SMALL})) or question.strip().lower()
     return hashlib.sha256(words.encode()).hexdigest()[:24]
 
 
@@ -69,6 +75,8 @@ class MemoryGapStore:
             k = (org_id, gap_key(question), person_code(org_id, user_id))
             if k not in self._rows and len(self._rows) >= MAX_ROWS:
                 raise ApiError(429, "gaps_full", "The list of missing topics is full. Tell an admin.")
+            if k not in self._rows and sum(1 for o, _, w in self._rows if (o, w) == (k[0], k[2])) >= MAX_PER_PERSON:
+                raise ApiError(429, "gaps_full", TOO_MANY)
             self._rows[k] = {"q": question, "at": self._now(), "done": False}
             for (o, g, _), r in self._rows.items():      # asked again: the topic is open again
                 if (o, g) == k[:2]:
@@ -125,6 +133,10 @@ class PgGapStore:
             with c.transaction():
                 c.execute("delete from ai.knowledge_gaps where asked_at < now() - make_interval(days => %s)", (KEEP_DAYS,))
                 key, who = gap_key(question), person_code(org_id, user_id)
+                mine = c.execute("select count(*) from ai.knowledge_gaps where org_id = %s and asked_by = %s and gap_key <> %s",
+                                 (org_id, who, key)).fetchone()[0]
+                if mine >= MAX_PER_PERSON:
+                    raise ApiError(429, "gaps_full", TOO_MANY)
                 n = c.execute("select count(*) from ai.knowledge_gaps where not (org_id = %s and gap_key = %s and asked_by = %s)",
                               (org_id, key, who)).fetchone()[0]
                 if n >= MAX_ROWS:

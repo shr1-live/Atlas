@@ -89,6 +89,7 @@ def test_errors(e):
     assert tool(e, "ask_documents", question=LEAVE_Q, role="admin")["isError"]
     for body in (b"[]", b"{", b'{"jsonrpc":"2.0","id":1}', b'{"jsonrpc":"2.0","id":true,"method":"x"}'):
         assert e.client.post("/mcp", content=body, headers=e.h()).status_code == 400
+    assert e.client.post("/mcp", content=b"[" * 16_000, headers=e.h()).status_code == 400
     assert e.client.get("/mcp").status_code == e.client.delete("/mcp").status_code == 405
 
 
@@ -103,6 +104,12 @@ def test_an_older_client_can_connect(e):
     assert len(old("tools/list", **h).json()["result"]["tools"]) == 2
     out = old("tools/call", {"name": "ask_documents", "arguments": {"question": LEAVE_Q}}, **h).json()["result"]
     assert "25" in out["content"][0]["text"]
+
+
+def test_questions_are_counted_but_listing_tools_is_not(e):
+    call(e, "tools/list")
+    tool(e, "ask_documents", question=LEAVE_Q)
+    assert e.svc.stats_log.summary(7)["totals"]["ask"] == 1
 
 
 def test_it_shares_the_question_limit(e):

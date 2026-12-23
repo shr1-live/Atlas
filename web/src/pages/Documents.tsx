@@ -168,10 +168,13 @@ export function Documents() {
       const scanned = result.scanned_pages
         ? ` ${result.scanned_pages === 1 ? "1 page was a picture" : `${result.scanned_pages} pages were pictures`}, so Atlas read the text from the image. Open the answer's source and check names and numbers.`
         : "";
+      const unread = result.unread_pages
+        ? ` ${result.unread_pages === 1 ? "1 page" : `${result.unread_pages} pages`} could not be read and will not be searched. Split the file, or upload one with real text.`
+        : "";
       setNotice(
         result.status === "flagged"
           ? `Uploaded ${result.title}. Flagged for review and excluded from answers.`
-          : `Uploaded ${result.title}.${scanned}`,
+          : `Uploaded ${result.title}.${scanned}${unread}`,
       );
       setTitle("");
       setDepartment(departments.length === 1 ? departments[0].slug : "");
@@ -185,6 +188,12 @@ export function Documents() {
     } finally {
       setUploading(false);
     }
+  }
+
+  /** Keyboard focus goes back to the button that opened the form. */
+  function closeReview(id: string) {
+    setReviewing(null);
+    document.getElementById(`review-btn-${id}`)?.focus();
   }
 
   async function remove(doc: DocumentRecord) {
@@ -308,6 +317,7 @@ export function Documents() {
                         <button
                           type="button"
                           className="btn btn-small"
+                          id={`review-btn-${doc.id}`}
                           aria-expanded={reviewing === doc.id}
                           onClick={() => setReviewing((cur) => (cur === doc.id ? null : doc.id))}
                           aria-label={`Review ${doc.title}`}
@@ -331,10 +341,10 @@ export function Documents() {
                     {isAdmin && reviewing === doc.id && (
                       <ReviewForm
                         doc={doc}
-                        onClose={() => setReviewing(null)}
+                        onClose={() => closeReview(doc.id)}
                         onSave={async (body) => {
                           await api.ai.reviewDocument(doc.id, body);
-                          setReviewing(null);
+                          closeReview(doc.id);
                           setNotice(`Saved the review of ${doc.title}.`);
                           await load();
                         }}

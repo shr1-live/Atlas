@@ -45,7 +45,7 @@ def test_only_an_admin_reviews(env, sub, code):
 
 
 def test_bad_review_bodies(env):
-    assert review(env, "leave-policy.md", confirm=True, review_by=(TODAY - timedelta(days=1)).isoformat()).status_code == 422
+    assert review(env, "leave-policy.md", confirm=True, review_by=(TODAY - timedelta(days=2)).isoformat()).status_code == 422
     assert review(env, "leave-policy.md", owner="x" * 81).status_code == 422
     assert review(env, "leave-policy.md", status="ready").status_code == 422
     assert env.client.put("/v1/documents/00000000-0000-0000-0000-000000000000/review", json={}, headers=env.h("u-admin")).status_code == 404
@@ -105,6 +105,25 @@ def test_old_rows_go_away():
     assert st.list("o") == [] and not st._rows
 
 
+def test_one_person_cannot_fill_the_list():
+    st = MemoryGapStore()
+    for i in range(50):
+        st.add("o", f"topic {i}", "a")
+    st.add("o", "topic 0", "a")
+    with pytest.raises(ApiError):
+        st.add("o", "one more", "a")
+    st.add("o", "one more", "b")
+
+
+def test_topics_in_other_scripts_stay_apart():
+    assert gap_key("休暇は何日ですか 2026") != gap_key("駐車場はどこですか 2026")
+
+
+def test_service_gaps_nul_characters_are_dropped(env):
+    assert add(env, "dress\x00code") == 204 and gaps(env)[0]["question"] == "dress code"
+    assert review(env, "leave-policy.md", owner="H\x00R").json()["owner"] == "H R"
+
+
 def test_gap_key_ignores_order_and_small_words():
     assert gap_key("What is the dress code?") == gap_key("the code for dress") != gap_key("parking")
 
@@ -128,7 +147,15 @@ def test_pg_gaps_behave_like_the_fake(pg):
     st.add("o2", "Where can I park?", "a")
     got = st.list("o1")
     by = {g.key: g for g in got}
-    assert by[gap_key("dress code")].people == 1 or by[gap_key("dress code")].people == 2
+    assert {k: g.people for k, g in by.items()} == {gap_key("dress code"): 2, gap_key("Where can I park?"): 1}
+    for i in range(49):
+        st.add("o9", f"topic {i}", "z")
+    st.add("o9", "topic 0", "z")
+    st.add("o9", "topic fifty", "z")
+    with pytest.raises(ApiError) as e:
+        st.add("o9", "one more", "z")
+    assert e.value.status == 429
+    st.add("o9", "one more", "y")
     assert len(st.list("o2")) == 1 and st.list("nobody") == []
     k = gap_key("Where can I park?")
     assert st.set_done("o1", k, True) and st.list("o1")[-1].key == k and st.list("o2")[0].done is False

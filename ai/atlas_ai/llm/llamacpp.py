@@ -99,6 +99,8 @@ class LlamaCppModel:
             while True:
                 if time.monotonic() >= end:
                     raise fail("deadline")
+                if conn.sock is not None:
+                    conn.sock.settimeout(max(0.05, end - time.monotonic()))    # a stalled server cannot go past the deadline
                 raw = resp.readline(_MAX_LINE)
                 if not raw:
                     break
@@ -113,6 +115,8 @@ class LlamaCppModel:
                 if obj.get("error"):
                     raise fail("model_error")          # its text is not repeated
                 usage = obj.get("usage") or usage
+                if (obj.get("choices") or [{}])[0].get("finish_reason") == "length":
+                    raise fail("cut_off")              # half a sentence can say the opposite
                 piece = ((obj.get("choices") or [{}])[0].get("delta") or {}).get("content")
                 if isinstance(piece, str) and piece:
                     first = first or time.monotonic()

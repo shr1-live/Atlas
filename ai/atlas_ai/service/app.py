@@ -15,7 +15,7 @@ import re
 import time
 import uuid
 from dataclasses import dataclass, field
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import AsyncIterator, Callable
 
 from fastapi import Depends, FastAPI, Request
@@ -185,6 +185,8 @@ class _Middleware:
             if kind is None or not state.get("log", {}).get("user_id"):
                 return   # only a signed-in caller is a real use; anonymous 400/401/413/429 would be cheap to flood
             extra = state.get("log", {})
+            if scope["path"] == "/mcp" and not extra.get("outcome"):
+                return   # connecting and listing tools is not a question
             outcome = "error" if status >= 400 or status == 0 else (extra.get("outcome") or "ok")
             reason = extra.get("error_code") if outcome == "error" else extra.get("reason")
             ms = (time.perf_counter() - t0) * 1000
@@ -261,6 +263,7 @@ class GapPatch(BaseModel):
     done: bool
 
 
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]")      # Postgres refuses a NUL in text
 _GAP_KEY = re.compile(r"[0-9a-f]{24}")
 PROVIDER_IDS = frozenset({"extractive", "gemini", "claude", "ollama", "llamacpp"})
 STREAM_CHUNK_WORDS = 4          # words per delta when a finished answer is streamed (not a live model)
@@ -694,7 +697,7 @@ def create_app(svc: Services) -> FastAPI:
                 ingest_gate.release()
 
         def _index():
-            pages, scanned = extract_document(filename, data, s)
+            pages, scanned, unread = extract_document(filename, data, s)
             reasons = scan(title + "\n" + join_pages(pages))   # the whole text, before chunking: a phrase over a page break is seen
             status = "flagged" if reasons else "ready"
             chunks = chunk_pages(pages, s.max_chunk_chars, s.chunk_overlap)
@@ -707,10 +710,10 @@ def create_app(svc: Services) -> FastAPI:
                              uploaded_by=c.user_id, status=status, reasons=reasons, org_id=s.org_id,
                              pages=[p for _, p in chunks])
             svc.store.add(rec)  # clean text only; the raw file is dropped here
-            return rec, reasons, status, scanned
+            return rec, reasons, status, (scanned, unread)
 
-        def result_of(rec, reasons, status, scanned=0) -> dict:
-            return {**({"scanned_pages": scanned} if scanned else {}),
+        def result_of(rec, reasons, status, pictures=(0, 0)) -> dict:
+            return {**({"scanned_pages": pictures[0]} if pictures[0] else {}), **({"unread_pages": pictures[1]} if pictures[1] else {}),
                     "id": rec.id, "title": rec.title, "chunks": rec.chunk_count, "status": status,
                     # which scanner rule fired is for admins only (it would be a guide for rewording around it)
                     "flag_reasons": reasons if c.is_admin else [],
@@ -730,8 +733,8 @@ def create_app(svc: Services) -> FastAPI:
 
             def background():
                 try:
-                    rec, reasons, status, scanned = _index()
-                    job["result"] = result_of(rec, reasons, status, scanned)
+                    rec, reasons, status, pictures = _index()
+                    job["result"] = result_of(rec, reasons, status, pictures)
                     job.update(status="done", finished=time.time())
                     try:                                    # the document is stored: a failing audit write must not turn it into "failed"
                         svc.audit.write(actor=c.user_id, action="document.upload", document_id=rec.id,
@@ -759,12 +762,12 @@ def create_app(svc: Services) -> FastAPI:
             request.state.log["outcome"] = "accepted"
             return JSONResponse({"job_id": job_id, "status": "processing"}, status_code=202)
 
-        rec, reasons, status, scanned = await run_in_threadpool(work)
+        rec, reasons, status, pictures = await run_in_threadpool(work)
         svc.audit.write(actor=c.user_id, action="document.upload", document_id=rec.id,
                         request_id=request.state.request_id,
                         detail=",".join(reasons) or None)
         request.state.log["outcome"] = "flagged" if reasons else "created"
-        return result_of(rec, reasons, status, scanned)
+        return result_of(rec, reasons, status, pictures)
 
     @app.get("/v1/documents/jobs/{job_id}")
     def upload_job(job_id: str, c: Caller = Depends(caller_of)):
@@ -832,9 +835,9 @@ def create_app(svc: Services) -> FastAPI:
         d = svc.store.get(did)
         if d is None or d.org_id != s.org_id:
             raise ApiError(404, "not_found", "Document not found.")
-        owner = " ".join((body.owner or "").split()) or None
+        owner = " ".join(_CONTROL.sub(" ", body.owner or "").split()) or None
         now = datetime.now(timezone.utc)
-        if body.confirm and body.review_by is not None and body.review_by < now.date():
+        if body.confirm and body.review_by is not None and body.review_by < now.date() - timedelta(days=1):   # a day of slack: it may still be yesterday where the admin is
             raise ApiError(422, "validation_error", "The next review day must not be in the past.")
         svc.store.set_review(did, owner, body.review_by.isoformat() if body.review_by else None,
                              now.isoformat() if body.confirm else d.verified_at)
@@ -846,7 +849,7 @@ def create_app(svc: Services) -> FastAPI:
     @app.post("/v1/gaps", status_code=204)
     def add_gap(body: GapBody, c: Caller = Depends(caller_of)):
         limited(c, "gaps", 10)
-        q = " ".join(body.question.split())
+        q = " ".join(_CONTROL.sub(" ", body.question).split())
         if len(q) < 2:
             raise ApiError(422, "validation_error", "The question is too short.")
         svc.gaps.add(s.org_id, q, c.user_id)

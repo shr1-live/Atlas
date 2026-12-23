@@ -10,6 +10,17 @@ Each version is a git tag on `main`: https://github.com/shr1-live/Atlas/tags
 - Home: the documents you can ask about are listed with "Summarise" and "Ask in it".
 - Documents: the library comes first; the upload form is beside it (below it on phones, with an "Add a document" button).
 - Multi-step search: "Compare the travel and expenses policies", "A vs B" and two questions in one are searched part by part (at most 3), each with the same access rule. A part with no evidence, or over the limit, is named and never guessed. The laptop model still searches once. Works without an AI model. `/v1/ask` can return `searches`.
+- Search is measured now: 94 natural questions over 18 synthetic documents, with the real search model and Postgres (`evals/search_quality.py`, results in `docs/evidence/search-quality.md`). Two rules changed because of it: a word match counts half as much as a meaning match, and the evidence gate looks at the best passage, not the first one. The right passage reaches the answer in 46 of 70 questions (40 before), with no more wrong passes.
+- Second search: when too little is found and an AI model is set, the model words the question again (it sees only the question, which means a question that would be refused now goes to the AI provider; `ATLAS_DEEPER_SEARCH=0` turns this off), Atlas searches with the same access rule, and only a checked model answer is shown. The page says "Searched again in other words".
+- Optional reranker (`ATLAS_RERANK=1`): 52 of 70. Off by default because it does not fit in Render's free memory.
+- Checked documents: an admin sets an owner and a review day and confirms the content. Lists and sources show it, and an answer warns when a document is past its review day.
+- AI quality now counts questions from the web page (`/v1/ask/stream` was missing), Slack, Teams and MCP.
+- Missing topics: a refused question has the button "Ask for this to be added". Only then is the question kept (without a name, 180 days), and admins see the list, most asked first.
+- Scanned PDFs (`ATLAS_OCR=1`): pages that are pictures are read with tesseract, up to 10 per file; the upload says how many pages could not be read. Off by default.
+- Online MCP server (`ATLAS_MCP=1`): `POST /mcp`, protocol 2026-07-28 and the older handshake, two read-only tools, same sign-in and documents as the web app. Off by default.
+- Slack command and Teams webhook (`docs/CHAT-APPS.md`), each off until its secret is set. They answer only from documents shared with the whole company.
+- llama.cpp as a local model provider (`LLAMACPP_MODEL`), for strongly compressed models that Ollama cannot run yet.
+- Database: new `ai/atlas_ai/service/sql/005_knowledge.sql`. NOT run on the live database yet; without it only reviews and missing topics are unavailable (503).
 - Safety scan: ordinary rules about people ("Managers approve leave requests", "Do not bypass the security policy") no longer hide a document. Orders to the assistant are still flagged.
 - Apps: a per-app "AI-written answers" switch, off by default. While it is off, the app's text never goes to a model provider. Needs `sql/004_tenant_ai_model.sql` before it can be turned on; without it every app counts as off and keeps working.
 - Fix: Gemini was asked for JSON on `/v1/ask` and `/v1/assist/ask`, so a refusal could come back quoted and be missed. Answers are now plain text.
