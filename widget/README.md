@@ -25,7 +25,7 @@ Your page's origin must be listed for the app in Atlas (admin page), or the brow
 
 ## Look and feel
 
-Set CSS variables on the element: `--atlas-accent`, `--atlas-on-accent`, `--atlas-bg`, `--atlas-fg`, `--atlas-muted`, `--atlas-border`, `--atlas-soft`, `--atlas-radius`. It follows `prefers-color-scheme` and `prefers-reduced-motion`. On a phone the panel is a full-screen sheet; there is no sideways scroll at 320 px. Escape closes the panel and focus goes back to the button.
+Set CSS variables on the element: `--atlas-accent`, `--atlas-on-accent`, `--atlas-bg`, `--atlas-fg`, `--atlas-muted`, `--atlas-border`, `--atlas-soft`, `--atlas-radius`. Light and dark: the widget follows the host page (its `data-theme`, `data-bs-theme`, `data-mode` or `class="dark"`/`"light"`, or its CSS `color-scheme`), then the operating system, and changes live when either changes. A host can force one with `theme="light"` or `theme="dark"`. A sun/moon button in the header lets the person choose; the choice is kept in `localStorage` (key `atlas-assist.mode`) and wins over both; to go back to following the host, clear that key. It also follows `prefers-reduced-motion`. On a phone the panel is a full-screen sheet; there is no sideways scroll at 320 px. Escape closes the panel and focus goes back to the button.
 
 ## Behaviour
 

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { safeUrl, parseSuggestions, TokenSource, askAtlas, errorText, renderReply, AssistError } from "../atlas-assist.js";
+import { safeUrl, parseSuggestions, TokenSource, askAtlas, errorText, renderReply, AssistError, detectHostMode, resolveMode } from "../atlas-assist.js";
 
 // A tiny DOM stub: elements keep their children and text; setting innerHTML is a test failure.
 class El {
@@ -112,4 +112,53 @@ test("TokenSource with a provider uses it, not fetch, and refreshes near expiry"
 test("TokenSource: a failing provider is an auth error, not a crash", async () => {
   const src = new TokenSource("/x", async () => null, () => 0, async () => { throw new Error("no session"); });
   await assert.rejects(() => src.get(), (e) => e instanceof AssistError && e.kind === "auth");
+});
+
+const node = (attrs = {}, classes = []) => ({ getAttribute: (k) => attrs[k] ?? null, className: classes.join(" "), classList: { contains: (c) => classes.includes(c) } });
+const host = ({ attrs = {}, classes = [], body = null, dark = false, scheme = "" } = {}) => {
+  const root = node(attrs, classes);
+  return {
+    d: { documentElement: root, body },
+    w: { getComputedStyle: () => ({ colorScheme: scheme }), matchMedia: () => ({ matches: dark }) },
+  };
+};
+
+test("resolveMode: the person's choice beats the theme attribute, which beats the host", () => {
+  assert.equal(resolveMode("dark", "light", "light"), "dark");
+  assert.equal(resolveMode(null, "dark", "light"), "dark");
+  assert.equal(resolveMode(null, "auto", "dark"), "dark");
+  assert.equal(resolveMode(null, null, "light"), "light");
+  assert.equal(resolveMode("junk", "junk", "junk"), "light");
+});
+
+test("detectHostMode: reads the host's data-theme, class, color-scheme, then the OS", () => {
+  let h = host({ attrs: { "data-theme": "midnight-dark" } });
+  assert.equal(detectHostMode(h.d, h.w), "dark");
+  h = host({ attrs: { "data-bs-theme": "light" }, dark: true });
+  assert.equal(detectHostMode(h.d, h.w), "light"); // the page says light even if the OS is dark
+  h = host({ classes: ["dark"] });
+  assert.equal(detectHostMode(h.d, h.w), "dark");
+  h = host({ scheme: "dark" });
+  assert.equal(detectHostMode(h.d, h.w), "dark");
+  h = host({ scheme: "light dark", dark: true }); // page supports both: the OS decides
+  assert.equal(detectHostMode(h.d, h.w), "dark");
+  h = host({ attrs: { "data-theme": "ff55" } }); // a brand theme name says nothing: the OS decides
+  assert.equal(detectHostMode(h.d, h.w), "light");
+  h = host({ dark: true });
+  assert.equal(detectHostMode(h.d, h.w), "dark");
+});
+
+test("detectHostMode: common class names, body wins over html, 'not-dark' is light", () => {
+  let h = host({ body: node({}, ["dark-mode"]) });
+  assert.equal(detectHostMode(h.d, h.w), "dark");
+  h = host({ classes: ["theme-dark"] });
+  assert.equal(detectHostMode(h.d, h.w), "dark");
+  h = host({ classes: ["dark"], body: node({ "data-theme": "light" }) });
+  assert.equal(detectHostMode(h.d, h.w), "light");
+  h = host({ attrs: { "data-theme": "not-dark" }, dark: true });
+  assert.equal(detectHostMode(h.d, h.w), "light");
+  h = host({ attrs: { "data-color-mode": "dark" } });
+  assert.equal(detectHostMode(h.d, h.w), "dark");
+  h = host({ classes: ["light"], dark: true });
+  assert.equal(detectHostMode(h.d, h.w), "light");
 });

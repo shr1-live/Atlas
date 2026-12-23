@@ -164,12 +164,13 @@ export function renderReply(container, reply, doc = document) {
 }
 
 const CSS = `
-:host{all:initial;font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--atlas-fg,#1b1f24);
+:host{all:initial;font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--_fg);
   --_bg:var(--atlas-bg,#fff);--_fg:var(--atlas-fg,#1b1f24);--_muted:var(--atlas-muted,#59636e);
   --_accent:var(--atlas-accent,#1f5fbf);--_on:var(--atlas-on-accent,#fff);--_border:var(--atlas-border,#d0d7de);
   --_soft:var(--atlas-soft,#f3f5f8);--_radius:var(--atlas-radius,14px)}
-@media (prefers-color-scheme:dark){:host{--_bg:var(--atlas-bg,#161b22);--_fg:var(--atlas-fg,#e6edf3);--_muted:var(--atlas-muted,#9aa4af);
-  --_accent:var(--atlas-accent,#6ea8fe);--_on:var(--atlas-on-accent,#0b1220);--_border:var(--atlas-border,#30363d);--_soft:var(--atlas-soft,#21262d)}}
+:host{color-scheme:light}
+:host([data-mode="dark"]){color-scheme:dark;--_bg:var(--atlas-bg,#161b22);--_fg:var(--atlas-fg,#e6edf3);--_muted:var(--atlas-muted,#9aa4af);
+  --_accent:var(--atlas-accent,#6ea8fe);--_on:var(--atlas-on-accent,#0b1220);--_border:var(--atlas-border,#30363d);--_soft:var(--atlas-soft,#21262d)}
 *{box-sizing:border-box}
 .fab{position:fixed;right:16px;bottom:16px;z-index:2147483000;width:52px;height:52px;border-radius:50%;border:0;cursor:pointer;
   background:var(--_accent);color:var(--_on);box-shadow:0 4px 14px rgba(0,0,0,.25);font-size:22px;line-height:1;transition:transform .15s}
@@ -182,7 +183,7 @@ button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(-
 @keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 header{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--_border)}
 h2{flex:1;margin:0;font-size:15px;font-weight:600;overflow-wrap:anywhere}
-.close{border:0;background:transparent;color:var(--_fg);font-size:22px;line-height:1;cursor:pointer;min-width:44px;min-height:44px;border-radius:8px}
+.close,.mode{border:0;background:transparent;color:var(--_fg);font-size:22px;line-height:1;cursor:pointer;min-width:44px;min-height:44px;border-radius:8px}
 .log{flex:1;overflow-y:auto;overflow-x:hidden;padding:12px;display:flex;flex-direction:column;gap:10px}
 .msg{max-width:100%;padding:8px 10px;border-radius:12px;overflow-wrap:anywhere;word-break:break-word}
 .msg.me{align-self:flex-end;background:var(--_accent);color:var(--_on)}
@@ -206,11 +207,53 @@ input{flex:1;min-width:0;font:inherit;padding:10px;border:1px solid var(--_borde
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 `;
 
+
+const MODE_KEY = "atlas-assist.mode";
+
+/** The mode the host page is in: its data-theme / class / color-scheme, else the operating system. Returns "light" or "dark". */
+export function detectHostMode(doc = document, win = window) {
+  const word = (v, w) => new RegExp("(^|[^a-z])" + w + "([^a-z]|$)").test(v);
+  const verdict = (r) => {
+    if (!r) return null;
+    const texts = ["data-theme", "data-bs-theme", "data-mode", "data-color-mode"].map((a) => String((r.getAttribute && r.getAttribute(a)) || "").toLowerCase());
+    if (r.className && typeof r.className === "string") texts.push(r.className.toLowerCase());
+    else if (r.classList) texts.push(["dark", "light", "dark-mode", "light-mode", "theme-dark", "theme-light", "dark-theme", "light-theme"].filter((c) => r.classList.contains(c)).join(" "));
+    for (const v of texts) {
+      if (/not[-_ ]dark/.test(v)) return "light";
+      if (word(v, "dark") || word(v, "night")) return "dark";
+      if (word(v, "light")) return "light";
+    }
+    return null;
+  };
+  const found = verdict(doc.body) || verdict(doc.documentElement);
+  if (found) return found;
+  try {
+    const cs = String(win.getComputedStyle(doc.documentElement).colorScheme || "");
+    if (/\bdark\b/.test(cs) && !/\blight\b/.test(cs)) return "dark";
+    if (/\blight\b/.test(cs) && !/\bdark\b/.test(cs)) return "light";
+  } catch { /* no computed style */ }
+  return win.matchMedia && win.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+
+/** Which mode to show: the person's own choice first, then the host's theme="light|dark" attribute, else follow the host page. */
+export function resolveMode(stored, attr, host) {
+  for (const v of [stored, attr]) if (v === "light" || v === "dark") return v;
+  return host === "dark" ? "dark" : "light";
+}
+
 const Base = typeof HTMLElement !== "undefined" ? HTMLElement : class {};
 
 export class AtlasAssist extends Base {
+  static get observedAttributes() { return ["theme"]; }
+
+  attributeChangedCallback() { if (this._ready) this.applyMode(); }
+
   connectedCallback() {
-    if (this._ready) return;
+    if (this._ready) { // moved or re-added to the page: listen to the host again
+      this.watchHost();
+      this.applyMode();
+      return;
+    }
     this._ready = true;
     const root = this.attachShadow({ mode: "open" });
     try {
@@ -248,8 +291,9 @@ export class AtlasAssist extends Base {
     this.panel = h("div", { class: "panel", role: "dialog", "aria-modal": "true", "aria-labelledby": "t", hidden: "" });
     const head = h("header");
     head.appendChild(h("h2", { id: "t" }, title));
+    this.modeBtn = h("button", { class: "mode", type: "button" });
     this.closeBtn = h("button", { class: "close", type: "button", "aria-label": "Close" }, "×");
-    head.appendChild(this.closeBtn);
+    head.append(this.modeBtn, this.closeBtn);
     this.log = h("div", { class: "log", role: "log", "aria-live": "polite" });
     this.log.appendChild(h("p", { class: "note" }, "Ask a question. Answers come from the documents your app shared with Atlas, with their sources."));
     const chips = h("div", { class: "chips" });
@@ -267,6 +311,14 @@ export class AtlasAssist extends Base {
 
     this.fab.addEventListener("click", () => (this.panel.hidden ? this.open() : this.close()));
     this.closeBtn.addEventListener("click", () => this.close());
+    this.modeBtn.addEventListener("click", () => {
+      const next = this.mode === "dark" ? "light" : "dark";
+      try { localStorage.setItem(MODE_KEY, next); } catch { /* storage blocked: the choice lasts for this page only */ }
+      this.chosen = next;
+      this.applyMode();
+    });
+    this.watchHost();
+    this.applyMode();
     this.form.addEventListener("submit", (e) => {
       e.preventDefault();
       this.ask(this.input.value);
@@ -280,6 +332,52 @@ export class AtlasAssist extends Base {
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape" && !this.panel.hidden) this.close();
     });
+  }
+
+  /** Sets light or dark on the widget and updates the switch button. */
+  applyMode() {
+    let stored = this.chosen;
+    if (!stored) { try { stored = localStorage.getItem(MODE_KEY); } catch { stored = null; } }
+    const mode = resolveMode(stored, this.getAttribute("theme"), detectHostMode());
+    if (mode === this.mode && this.modeBtn.textContent) return;
+    this.mode = mode;
+    this.setAttribute("data-mode", this.mode);
+    const toDark = this.mode !== "dark";
+    this.modeBtn.textContent = toDark ? "\u263E\uFE0E" : "\u2600\uFE0E";
+    this.modeBtn.setAttribute("aria-label", "Dark mode");
+    this.modeBtn.setAttribute("aria-pressed", String(!toDark));
+    this.modeBtn.setAttribute("title", toDark ? "Switch to dark mode" : "Switch to light mode");
+  }
+
+  /** Follow the host page when it changes theme, and the operating system when it changes. */
+  watchHost() {
+    this.unwatchHost();
+    const again = () => this.applyMode();
+    try {
+      this._mo = new MutationObserver(again);
+      for (const r of [document.documentElement, document.body]) {
+        if (r) this._mo.observe(r, { attributes: true, attributeFilter: ["class", "data-theme", "data-bs-theme", "data-mode", "data-color-mode"] });
+      }
+    } catch { /* no MutationObserver */ }
+    try {
+      this._mq = window.matchMedia("(prefers-color-scheme: dark)");
+      this._mqHandler = again;
+      if (this._mq.addEventListener) this._mq.addEventListener("change", again);
+      else this._mq.addListener(again);
+    } catch { /* no matchMedia */ }
+  }
+
+  unwatchHost() {
+    if (this._mo) this._mo.disconnect();
+    if (this._mq && this._mqHandler) {
+      if (this._mq.removeEventListener) this._mq.removeEventListener("change", this._mqHandler);
+      else this._mq.removeListener(this._mqHandler);
+    }
+    this._mo = this._mq = this._mqHandler = null;
+  }
+
+  disconnectedCallback() {
+    this.unwatchHost();
   }
 
   trap(e, root) {

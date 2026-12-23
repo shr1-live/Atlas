@@ -4,6 +4,8 @@ Versions follow `vMAJOR.MINOR.PATCH`. Below `v1.0.0` means working but not finis
 Each version is a git tag on `main`: https://github.com/shr1-live/Atlas/tags
 
 ## Unreleased
+
+- Fix: the `<atlas-assist>` widget now supports light and dark mode properly. It follows the host page's theme (not only the operating system), accepts `theme="light|dark"`, and has a sun/moon button whose choice is remembered.
 - Docs: CLAUDE.md rules 12 to 16 (use your tools, analyse first, test with real inputs, durable integrations, watch long-running work) and the branch flow (feature, develop01, main).
 
 ## v0.10.0 (2026-12-18)
