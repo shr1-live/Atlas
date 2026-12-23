@@ -15,6 +15,7 @@ import re
 import time
 import uuid
 from dataclasses import dataclass, field
+from datetime import date, datetime, timezone
 from typing import AsyncIterator, Callable
 
 from fastapi import Depends, FastAPI, Request
@@ -27,12 +28,13 @@ from starlette.middleware.cors import CORSMiddleware
 
 from ..llm import Model
 from .ask import AskOutcome, AskPipeline, _provider_of
-from . import assist
+from . import assist, chat_apps, mcp_http
 from .auth import Authenticator, Caller
 from .chunking import chunk_pages
 from .config import Settings
 from .errors import ApiError, error_body
-from .extract import ALLOWED, extract_pages, file_kind, join_pages
+from .extract import ALLOWED, extract_document, file_kind, join_pages
+from .gaps import GapStore, MemoryGapStore
 from .injection import scan
 from .limits import (DailyCounter, FailureLimiter, InMemoryDailyCounter, InMemoryRateLimiter,
                      RateLimiter)
@@ -74,6 +76,7 @@ class Services:
     auth_failures: FailureLimiter | None = None  # built from settings when not given
     # The apps that use Atlas as their assistant (P5). The fake in memory by default; Postgres (ai.tenants) in production.
     tenants: CachedTenants = field(default_factory=lambda: CachedTenants(InMemoryTenantStore()))
+    gaps: GapStore = field(default_factory=MemoryGapStore)   # questions people asked to have covered
 
 
 class _BodyTooLarge(Exception):
@@ -240,7 +243,26 @@ class PatchBody(BaseModel):
     action: str = Field(pattern=r"^(flag|clear)$")
 
 
-PROVIDER_IDS = frozenset({"extractive", "gemini", "claude", "ollama"})
+class ReviewBody(BaseModel):
+    """An admin says who keeps a document right, until when it holds, and (confirm) that it is right today."""
+    model_config = ConfigDict(extra="forbid")
+    owner: str | None = Field(default=None, max_length=80)
+    review_by: date | None = None
+    confirm: bool = False
+
+
+class GapBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    question: str = Field(min_length=2, max_length=500)
+
+
+class GapPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    done: bool
+
+
+_GAP_KEY = re.compile(r"[0-9a-f]{24}")
+PROVIDER_IDS = frozenset({"extractive", "gemini", "claude", "ollama", "llamacpp"})
 STREAM_CHUNK_WORDS = 4          # words per delta when a finished answer is streamed (not a live model)
 STREAM_CHUNK_PAUSE_S = 0.015    # pause between those deltas
 _WORD_OR_SPACE = re.compile(r"\S+|\s+")
@@ -274,7 +296,8 @@ def _public(d: DocRecord, admin: bool, caller_id: str | None = None) -> dict:
     out = {"id": d.id, "title": d.title, "department": d.department, "visibility": d.visibility,
            "status": d.status, "chunk_count": d.chunk_count, "created_at": d.created_at,
            # true when the caller uploaded it (they may remove it); never reveals who else did
-           "mine": caller_id is not None and d.uploaded_by == caller_id}
+           "mine": caller_id is not None and d.uploaded_by == caller_id,
+           "owner": d.owner, "review_by": d.review_by, "verified_at": d.verified_at, "review": d.review_state()}
     if admin:
         out["flag_reasons"] = list(d.flag_reasons)
     return out
@@ -431,7 +454,7 @@ def create_app(svc: Services) -> FastAPI:
         tried_model = (out.generator == "llm" or out.tokens_in > 0
                        or out.fallback_reason in ("timeout", "model_error", "key_rejected", "unverified"))
         request.state.log.update(
-            reason=out.reason, used_model=out.generator == "llm", model_calls=1 if tried_model else 0,
+            reason=out.reason, used_model=out.generator == "llm", model_calls=(1 if tried_model else 0) + out.extra_model_calls,
             outcome="refused" if out.refused else "answered", generator=out.generator,
             fallback_reason=out.fallback_reason, hits=out.hits,
             best_similarity=out.best_similarity, question_chars=len(question),
@@ -567,13 +590,15 @@ def create_app(svc: Services) -> FastAPI:
             raise ApiError(429, "rate_limited", "Too many requests. Try again soon.",
                            headers={"Retry-After": str(int(wait) + 1)})
         out: list[dict] = [{"id": "extractive", "available": True, "model": None, "reason": None}]
-        for pid in ("gemini", "claude", "ollama"):
+        for pid in ("gemini", "claude", "ollama", "llamacpp"):
             m = providers.get(pid)
+            if m is None and pid == "llamacpp":
+                continue           # listed only when set up: older clients do not know it
             if m is None:
                 out.append({"id": pid, "available": False, "model": None, "reason": "not_configured"})
                 continue
             entry = {"id": pid, "available": True, "model": getattr(m, "name", None) or None, "reason": None}
-            if pid == "ollama":
+            if pid in ("ollama", "llamacpp"):
                 try:
                     names = m.probe(1.0)  # type: ignore[attr-defined]
                     # only the configured model, and only when installed: no list of what else is on the machine
@@ -669,7 +694,7 @@ def create_app(svc: Services) -> FastAPI:
                 ingest_gate.release()
 
         def _index():
-            pages = extract_pages(filename, data, s)
+            pages, scanned = extract_document(filename, data, s)
             reasons = scan(title + "\n" + join_pages(pages))   # the whole text, before chunking: a phrase over a page break is seen
             status = "flagged" if reasons else "ready"
             chunks = chunk_pages(pages, s.max_chunk_chars, s.chunk_overlap)
@@ -682,10 +707,11 @@ def create_app(svc: Services) -> FastAPI:
                              uploaded_by=c.user_id, status=status, reasons=reasons, org_id=s.org_id,
                              pages=[p for _, p in chunks])
             svc.store.add(rec)  # clean text only; the raw file is dropped here
-            return rec, reasons, status
+            return rec, reasons, status, scanned
 
-        def result_of(rec, reasons, status) -> dict:
-            return {"id": rec.id, "title": rec.title, "chunks": rec.chunk_count, "status": status,
+        def result_of(rec, reasons, status, scanned=0) -> dict:
+            return {**({"scanned_pages": scanned} if scanned else {}),
+                    "id": rec.id, "title": rec.title, "chunks": rec.chunk_count, "status": status,
                     # which scanner rule fired is for admins only (it would be a guide for rewording around it)
                     "flag_reasons": reasons if c.is_admin else [],
                     "warning": "Flagged for review: excluded from answers until cleared."
@@ -704,8 +730,8 @@ def create_app(svc: Services) -> FastAPI:
 
             def background():
                 try:
-                    rec, reasons, status = _index()
-                    job["result"] = result_of(rec, reasons, status)
+                    rec, reasons, status, scanned = _index()
+                    job["result"] = result_of(rec, reasons, status, scanned)
                     job.update(status="done", finished=time.time())
                     try:                                    # the document is stored: a failing audit write must not turn it into "failed"
                         svc.audit.write(actor=c.user_id, action="document.upload", document_id=rec.id,
@@ -733,12 +759,12 @@ def create_app(svc: Services) -> FastAPI:
             request.state.log["outcome"] = "accepted"
             return JSONResponse({"job_id": job_id, "status": "processing"}, status_code=202)
 
-        rec, reasons, status = await run_in_threadpool(work)
+        rec, reasons, status, scanned = await run_in_threadpool(work)
         svc.audit.write(actor=c.user_id, action="document.upload", document_id=rec.id,
                         request_id=request.state.request_id,
                         detail=",".join(reasons) or None)
         request.state.log["outcome"] = "flagged" if reasons else "created"
-        return result_of(rec, reasons, status)
+        return result_of(rec, reasons, status, scanned)
 
     @app.get("/v1/documents/jobs/{job_id}")
     def upload_job(job_id: str, c: Caller = Depends(caller_of)):
@@ -797,6 +823,59 @@ def create_app(svc: Services) -> FastAPI:
                         request_id=request.state.request_id)
         return _public(svc.store.get(did), True)
 
+    @app.put("/v1/documents/{doc_id}/review")
+    def review_document(doc_id: str, body: ReviewBody, request: Request, c: Caller = Depends(admin_of)):
+        """Set the owner and the review day. `confirm: true` marks the content as checked today; without it the old mark stays.
+        A document is never changed or hidden by this: answers only carry a note."""
+        limited(c, "documents", s.documents_per_minute)
+        did = _doc_id(doc_id)
+        d = svc.store.get(did)
+        if d is None or d.org_id != s.org_id:
+            raise ApiError(404, "not_found", "Document not found.")
+        owner = " ".join((body.owner or "").split()) or None
+        now = datetime.now(timezone.utc)
+        if body.confirm and body.review_by is not None and body.review_by < now.date():
+            raise ApiError(422, "validation_error", "The next review day must not be in the past.")
+        svc.store.set_review(did, owner, body.review_by.isoformat() if body.review_by else None,
+                             now.isoformat() if body.confirm else d.verified_at)
+        svc.audit.write(actor=c.user_id, action="document.review", document_id=did, request_id=request.state.request_id,
+                        detail="confirmed" if body.confirm else None)
+        return _public(svc.store.get(did), True, c.user_id)
+
+    # ---------- knowledge gaps: stored only when a person presses "Ask for this to be added" ----------
+    @app.post("/v1/gaps", status_code=204)
+    def add_gap(body: GapBody, c: Caller = Depends(caller_of)):
+        limited(c, "gaps", 10)
+        q = " ".join(body.question.split())
+        if len(q) < 2:
+            raise ApiError(422, "validation_error", "The question is too short.")
+        svc.gaps.add(s.org_id, q, c.user_id)
+        return Response(status_code=204)
+
+    @app.get("/v1/admin/gaps")
+    def list_gaps(c: Caller = Depends(admin_of)):
+        limited(c, "admin_gaps", s.documents_per_minute)
+        return [g.body() for g in svc.gaps.list(s.org_id)]
+
+    def _gap_key(raw: str) -> str:
+        if not _GAP_KEY.fullmatch(raw):
+            raise ApiError(404, "not_found", "Not found.")
+        return raw
+
+    @app.patch("/v1/admin/gaps/{key}", status_code=204)
+    def patch_gap(key: str, body: GapPatch, c: Caller = Depends(admin_of)):
+        limited(c, "admin_gaps", s.documents_per_minute)
+        if not svc.gaps.set_done(s.org_id, _gap_key(key), body.done):
+            raise ApiError(404, "not_found", "Not found.")
+        return Response(status_code=204)
+
+    @app.delete("/v1/admin/gaps/{key}", status_code=204)
+    def delete_gap(key: str, c: Caller = Depends(admin_of)):
+        limited(c, "admin_gaps", s.documents_per_minute)
+        if not svc.gaps.delete(s.org_id, _gap_key(key)):
+            raise ApiError(404, "not_found", "Not found.")
+        return Response(status_code=204)
+
     # ---------- admin stats (counts and timings only, never text) ----------
     @app.get("/v1/admin/stats")
     def admin_stats(days: int = 7, c: Caller = Depends(admin_of)):
@@ -832,11 +911,17 @@ def create_app(svc: Services) -> FastAPI:
             raise ApiError(404, "not_found", "Not found.")
         return Response(data, media_type="text/javascript; charset=utf-8")
 
+    # ---------- other ways in, each off unless its setting is there ----------
+    if s.mcp_http:
+        mcp_http.install(app, svc, caller_of=caller_of, limited=limited, pipeline=pipeline, log_answer=log_answer)
+    chat_apps.install(app, svc, caller_ip=client_ip, failures=failures, pipeline=pipeline, choice=(default_model, default_id),
+                      log_answer=log_answer)
+
     # ---------- middleware (last added = outermost) ----------
     app.add_middleware(_Middleware, svc=svc)
     app.add_middleware(
         CORSMiddleware, allow_origins=[s.web_origin], allow_credentials=False,
-        allow_methods=["GET", "POST", "PATCH", "DELETE"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["Authorization", "Content-Type", "X-Request-Id"],
         expose_headers=["X-Request-Id", "X-Client-Request-Id", "Retry-After"], max_age=600)
     app.add_middleware(assist.AssistCors, tenants=svc.tenants)   # outermost: /v1/assist/* answers per tenant origin

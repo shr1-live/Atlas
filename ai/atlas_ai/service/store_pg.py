@@ -32,6 +32,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from .errors import ApiError
 from .store import DEFAULT_ORG_ID, AccessScope, DocRecord, Hit
 from .store_embed import BgeEmbedder, Embedder
 
@@ -39,6 +40,7 @@ log = logging.getLogger("atlas.store")
 
 SQL_FILE = Path(__file__).with_name("sql") / "001_ai_schema.sql"
 ROLE_SQL_FILE = Path(__file__).with_name("sql") / "002_ai_service_role.sql"
+LATER_SQL_FILES = tuple(Path(__file__).with_name("sql") / n for n in ("004_tenant_ai_model.sql", "005_knowledge.sql"))
 TENANTS_SQL_FILE = Path(__file__).with_name("sql") / "003_assist_tenants.sql"   # P5: app registry + documents.external_id
 # Unicode letters and digits (not only a-z): a word like "zuerich" or "cafe" with accents must reach the keyword query.
 _WORD = re.compile(r"[^\W_]+(?:,[0-9]{3})*")
@@ -50,6 +52,8 @@ _ACCESS = ("d.org_id = %(org)s and d.status = 'ready' "
            "and (d.visibility = 'org' or d.department = any(%(depts)s::text[])) "
            "and (%(doc)s::uuid is null or d.id = %(doc)s::uuid)")   # optional: one document only
 
+KEYWORD_WEIGHT = 0.5  # a word match counts half as much as a meaning match (measured: docs/evidence/search-quality.md)
+RERANK_POOL = 12      # candidates the optional reranker reads
 VECTOR_SQL = f"""select c.document_id, d.title, c.content, 1 - (c.embedding <=> %(qv)s) as sim, c.part, c.page
                 from ai.chunks c join ai.documents d on d.id = c.document_id
                 where {_ACCESS} and c.embed_model = %(model)s
@@ -69,6 +73,8 @@ def apply_schema(url: str) -> None:
         c.execute("create extension if not exists vector")  # the type must exist before register_vector
         c.execute(SQL_FILE.read_text(encoding="utf-8"))
         c.execute(TENANTS_SQL_FILE.read_text(encoding="utf-8"))
+        for f in LATER_SQL_FILES:
+            c.execute(f.read_text(encoding="utf-8"))
 
 
 def schema_ready(url: str) -> bool:
@@ -106,9 +112,10 @@ def _version_tuple(v: str) -> tuple[int, int]:
 
 
 class PgStore:
-    def __init__(self, url: str, embedder: Embedder | None = None, ef_search: int = 100, batch_size: int = 32):
+    def __init__(self, url: str, embedder: Embedder | None = None, ef_search: int = 100, batch_size: int = 32, reranker=None):
         self.batch_size = batch_size
         self.emb = embedder or BgeEmbedder()
+        self.reranker = reranker
         if int(self.emb.dimensions) != 384:
             raise ValueError("ai.chunks.embedding is vector(384); another size needs its own column.")
         self.model = self.emb.model_name
@@ -116,6 +123,7 @@ class PgStore:
         self.pool = make_pool(url)
         self._warned_model = False
         self.has_external = self._column_exists("external_id")   # 003 not run yet: uploads keep working, apps do not
+        self.has_review = self._column_exists("verified_at")     # 005 not run yet: no owner and no review date
         self.pgvector_version, self.scan_mode = self._detect_scan_mode()
 
     def _column_exists(self, column: str) -> bool:
@@ -202,11 +210,23 @@ class PgStore:
         if n == 0:
             raise KeyError(doc_id)   # same as InMemoryStore
 
+    def set_review(self, doc_id: str, owner: str | None, review_by: str | None, verified_at: str | None) -> None:
+        if not self.has_review:      # asked again: the owner may have run 005 since the start
+            self.has_review = self._column_exists("verified_at")
+        if not self.has_review:
+            raise ApiError(503, "review_not_ready", "Document reviews are not set up yet. The database owner must run sql/005_knowledge.sql.")
+        with self.pool.connection() as c:
+            n = c.execute("update ai.documents set owner = %s, review_by = %s, verified_at = %s where id = %s",
+                          (owner, review_by, verified_at, doc_id)).rowcount
+        if n == 0:
+            raise KeyError(doc_id)
+
     # ---- reads ----
     @property
     def _COLS(self) -> str:
         return ("id, title, department, visibility, status, flag_reasons, sha256, filename, mime, "
-                "uploaded_by, created_at, org_id" + (", external_id" if self.has_external else ", null"))
+                "uploaded_by, created_at, org_id" + (", external_id" if self.has_external else ", null")
+                + (", owner, review_by, verified_at" if self.has_review else ", null, null, null"))
 
     def _records(self, c, where: str, params: tuple) -> list[DocRecord]:
         rows = c.execute(f"select {self._COLS} from ai.documents where {where} order by created_at, title",
@@ -216,7 +236,8 @@ class PgStore:
             parts = c.execute("select content, page from ai.chunks where document_id = %s order by part",
                               (r[0],)).fetchall()
             out.append(DocRecord(str(r[0]), r[1], r[2], r[3], r[4], list(r[5]), r[6], r[7], r[8], r[9],
-                                 [p[0] for p in parts], r[10].isoformat(), r[11], [p[1] for p in parts], r[12]))
+                                 [p[0] for p in parts], r[10].isoformat(), r[11], [p[1] for p in parts], r[12], r[13],
+                                 r[14].isoformat() if r[14] else None, r[15].isoformat() if r[15] else None))
         return out
 
     def get(self, doc_id: str) -> DocRecord | None:
@@ -313,12 +334,17 @@ class PgStore:
                 self._warn_if_model_has_no_rows(c)
         fused: dict[tuple, float] = {}
         row_of: dict[tuple, tuple] = {}
-        for lst in (sem, kw):
+        for weight, lst in ((1.0, sem), (KEYWORD_WEIGHT, kw)):
             for rank, r in enumerate(lst, start=1):
                 key = (r[0], r[4])                     # (document_id, part): two chunks with equal text stay two chunks
-                fused[key] = fused.get(key, 0.0) + 1.0 / (_RRF_K + rank)
+                fused[key] = fused.get(key, 0.0) + weight / (_RRF_K + rank)
                 row_of.setdefault(key, r)
-        order = sorted(fused, key=lambda x: -fused[x])[:k]
+        order = sorted(fused, key=lambda x: -fused[x])
+        if self.reranker is not None and len(order) > 1:      # read the question and each candidate together, keep the best
+            order = order[:RERANK_POOL]
+            marks = self.reranker.scores(question, [f"{row_of[x][1]}\n{row_of[x][2]}" for x in order])
+            order = [x for _, x in sorted(zip(marks, order), key=lambda p: -p[0])]
+        order = order[:k]
         return [Hit(str(row_of[x][0]), row_of[x][1], row_of[x][2],
                     max(0.0, min(1.0, float(row_of[x][3]))), row_of[x][5]) for x in order]
 

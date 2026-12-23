@@ -256,7 +256,7 @@ def test_pg_store_add_embeds_in_batches_and_keeps_pages(monkeypatch):
         def connection(self): return Conn(self.log)
 
     st = store_pg.PgStore.__new__(store_pg.PgStore)
-    st.emb, st.model, st.batch_size, st.pool = StubEmbedder(), "stub", 32, Pool()
+    st.emb, st.model, st.batch_size, st.pool, st.has_external = StubEmbedder(), "stub", 32, Pool(), False
     passages = [f"chunk {i}" for i in range(70)]
     rec = new_record("T", "it", "org", passages, sha256="s", filename="t.pdf", mime="application/pdf",
                      uploaded_by="u", pages=[i // 10 + 1 for i in range(70)])

@@ -90,7 +90,7 @@ def test_health_live_answers_while_a_slow_ask_is_in_flight():
 
 def test_slow_extraction_does_not_stall_health(monkeypatch):
     started = threading.Event()
-    real = extract_mod.extract_pages
+    real = extract_mod.extract_document
 
     def slow_extract(*a, **k):
         started.set()
@@ -98,7 +98,7 @@ def test_slow_extraction_does_not_stall_health(monkeypatch):
         return real(*a, **k)
 
     import atlas_ai.service.app as app_mod
-    monkeypatch.setattr(app_mod, "extract_pages", slow_extract)
+    monkeypatch.setattr(app_mod, "extract_document", slow_extract)
     e = make_env()
     with TestClient(create_app(e.svc)) as client:
         t = threading.Thread(target=lambda: client.post(

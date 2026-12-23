@@ -4,6 +4,8 @@ sanitise passages (they are DATA) -> answer (llm if allowed, else extractive) ->
 Three more paths, so any document can be asked about (not only one topic):
 - One document: the caller may name a document (the route checks the caller may read it). Retrieval
   then runs inside that document only; the evidence gate is the same.
+- Too little found and a model is set (ATLAS_DEEPER_SEARCH): the model words the question in up to two other ways, code
+  searches those with the same access rule, and only a checked model answer is shown (_deeper).
 - Several parts: "compare the travel and expenses policies" is split (split_question) and each part is
   searched on its own with the same access rule, at most MAX_SEARCHES parts and two rounds. A part with no
   evidence is named in the answer ("Not found in your documents: ..."), never guessed.
@@ -23,7 +25,7 @@ import os
 import re
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Iterator
 
 from ..agent import sanitize
@@ -38,6 +40,8 @@ from .store import AccessScope, DocRecord, Hit, KnowledgeStore, visible_to
 PROMPT_VERSION = "ask-v1"
 SUMMARY_PROMPT_VERSION = "summary-v1"
 MULTI_PROMPT_VERSION = "ask-multi-v1"
+REWRITE_PROMPT_VERSION = "rewrite-v1"
+MAX_REWRITES = 2               # other wordings searched when the first search finds too little
 MAX_SEARCHES = 3               # parts of one question that are searched on their own
 PART_PASSAGES = 2              # passages kept per part
 SUMMARY_PASSAGES = 6           # first passages read for a summary
@@ -210,6 +214,7 @@ class AskOutcome:
     generation: dict | None = None
     # [{"query", "found"}] when the question was searched in several parts; empty for a normal question
     searches: list[dict] = field(default_factory=list)
+    extra_model_calls: int = 0     # the call that worded the question again (log only)
 
     def body(self, request_id: str) -> dict:
         b = {"request_id": request_id, "answer": self.answer, "refused": self.refused,
@@ -240,6 +245,29 @@ def _multi_prompt(question: str, passages: list[tuple[int, str]]) -> str:
             "Leave out a part the passages do not cover. Do not calculate new numbers. "
             "If the passages cover no part, reply exactly REFUSE.\n"
             f"Question: {question}\nDATA START\n{data}\nDATA END")
+
+
+def _rewrite_prompt(question: str) -> str:
+    return ("A search in company documents found too little for the question below. Write "
+            f"{MAX_REWRITES} other search phrases with the same meaning, in the plain words a company policy would use. "
+            "Do not answer the question. Do not add facts, names or numbers. "
+            "One phrase per line, at most 12 words, nothing else.\n"
+            f"Question: {question}")
+
+
+_LIST_MARK = re.compile(r"^\s*(?:[-*\u2022]|\d+[.)])\s*")
+
+
+def _phrases(text: str, question: str) -> list[str]:
+    """The model's lines as plain search words. They are only ever a search text: the access rule, the number of searches
+    and what happens next are fixed in code."""
+    seen, out = {_norm(question)}, []
+    for line in text.splitlines():
+        p = " ".join(_MARKUP.sub(" ", _LIST_MARK.sub("", line)).split()).strip("\"' ")
+        if 3 <= len(p) <= 120 and len(p.split()) <= 16 and _terms(p) and _norm(p) not in seen and not p.upper().startswith("REFUSE"):
+            seen.add(_norm(p))
+            out.append(p)
+    return out[:MAX_REWRITES]
 
 
 def _summary_prompt(passages: list[tuple[int, str]]) -> str:
@@ -298,6 +326,8 @@ class _Plan:
     searches: list = field(default_factory=list)       # [{"query", "found"}] for a question in several parts
     parts: list = field(default_factory=list)          # (query, [passage numbers]) for each part that was found
     skipped: list = field(default_factory=list)        # parts over MAX_SEARCHES, named in the answer
+    deeper: bool = False                               # evidence below the gate, or found with other words: only a checked model answer counts
+    extra_calls: int = 0
 
 
 @dataclass(frozen=True)
@@ -309,6 +339,7 @@ class AskEvent:
 
 
 _REFUSE = "REFUSE"
+LOCAL_PROVIDERS = ("ollama", "llamacpp")   # run on this machine: no cost, no daily cap, more time
 _UNSET = object()
 STATS_EVERY_S = 0.5            # live token-speed update while the model writes
 
@@ -322,13 +353,13 @@ def _provider_of(model) -> str:
 
 def spends_daily_cap(model) -> bool:
     """The daily cap protects paid models (Gemini, Claude). A local Ollama model costs nothing, so it never takes a unit."""
-    return _provider_of(model) != "ollama"
+    return _provider_of(model) not in LOCAL_PROVIDERS
 
 
 def answer_window_s(model, settings: Settings) -> float:
     """Whole-answer deadline in seconds. A local model on a laptop is slow: at least 120 s, or OLLAMA_DEADLINE_S
     (1-600) when set. Other providers use ATLAS_MODEL_TIMEOUT_S."""
-    if _provider_of(model) != "ollama":
+    if _provider_of(model) not in LOCAL_PROVIDERS:
         return settings.model_timeout_s
     raw = (os.environ.get("OLLAMA_DEADLINE_S") or "").strip()
     if raw:
@@ -387,12 +418,10 @@ class AskPipeline:
             hits = self._store.search(question, self._s.top_k, scope, document_id=document.id)
         else:
             hits = self._store.search(question, self._s.top_k, scope)
-        # Answer-time check (defence in depth): the retriever's metadata can lag behind the
-        # store, so ask the store again and drop hits whose document is gone, flagged, or not
-        # visible to this caller.
-        hits = [h for h in hits if self._allowed(h, scope)]
+        # The retriever's metadata can lag behind the store: every hit is checked again.
+        hits = self._checked(hits, scope)
         t_retrieve = (time.perf_counter() - t0) * 1000
-        best = hits[0].score if hits else 0.0
+        best = max((h.score for h in hits), default=0.0)   # the best match, wherever the fused order put it
         plan = _Plan(hits=len(hits), best=round(best, 3), retrieve_ms=t_retrieve)
 
         def refuse(reason: str) -> "_Plan":
@@ -428,10 +457,10 @@ class AskPipeline:
         plan.skipped = parts[MAX_SEARCHES:]
         for part in parts[:MAX_SEARCHES]:
             kw = {"document_id": doc_id} if doc_id else {}
-            hits = [h for h in self._store.search(part, self._s.top_k, scope, **kw) if self._allowed(h, scope)]
-            if not hits or hits[0].score < self._s.min_score:
+            hits = self._checked(self._store.search(part, self._s.top_k, scope, **kw), scope)
+            if max((h.score for h in hits), default=0.0) < self._s.min_score:
                 named = None if document is not None else self._named_document(part, scope)
-                hits = [Hit(named.id, named.title, p, self._s.min_score, named.page_of(i))
+                hits = [Hit(named.id, named.title, p, self._s.min_score, named.page_of(i), named.review_state())
                         for i, p in enumerate(named.passages[:PART_PASSAGES])] if named else []
             numbers: list[int] = []
             for h, text in self._clean(hits[:PART_PASSAGES]):
@@ -529,6 +558,11 @@ class AskPipeline:
         t0 = time.perf_counter()
         yield AskEvent("status", {"phase": "searching"})
         plan = self.prepare(question, caller, document, t0)
+        if plan.early is not None and plan.early.reason == "no_evidence" and not plan.searches and model is not None and self._s.deeper_search:
+            yield AskEvent("status", {"phase": "searching"})
+            plan = self._deeper(question, caller, document, t0, model, plan)
+            if cancel is not None and cancel.is_set():
+                return
         if plan.early is not None:
             yield AskEvent("done", plan.early)
             return
@@ -553,6 +587,13 @@ class AskPipeline:
         tin, tout, fallback = m.tokens_in, m.tokens_out, m.fallback
         if plan.summary:
             yield from self._finish_summary(plan, m, done)
+            return
+        if plan.deeper:
+            yield self._with_tokens(
+                done(answer=m.text, refused=m.text is None, reason=None if m.text is not None else "no_evidence",
+                     generator="llm" if m.text is not None or m.refused else None, fallback_reason=m.fallback,
+                     sources=[plan.sources[n] for n, _ in passages if m.text is not None and n in m.cited],
+                     searches=plan.searches, extra_model_calls=plan.extra_calls), tin, tout, m)
             return
         if plan.searches:
             yield from self._finish_multi(plan, m, done)
@@ -731,7 +772,8 @@ class AskPipeline:
         plan.model_passages = tuple(Passage(str(n), t, doc.title, 1.0) for n, t in numbered)
         # No search ran, so there is no similarity score for these passages.
         plan.sources = {n: {"n": n, "document_id": doc.id, "title": doc.title, "excerpt": t, "similarity": None,
-                            **({"page": page_of_n[n]} if page_of_n.get(n) is not None else {})}
+                            **({"page": page_of_n[n]} if page_of_n.get(n) is not None else {}),
+                            **({"review": doc.review_state()} if doc.review_state() != "none" else {})}
                         for n, t in numbered}
         return plan
 
@@ -753,9 +795,62 @@ class AskPipeline:
                                      fallback_reason=fallback, sources=[plan.sources[n] for n, _ in picked]),
                                 m.tokens_in, m.tokens_out, m)
 
-    def _allowed(self, hit: Hit, scope: AccessScope) -> bool:
-        doc = self._store.get(hit.document_id)
-        return doc is not None and visible_to(doc, scope)
+    def _checked(self, hits: list[Hit], scope: AccessScope) -> list[Hit]:
+        """Answer-time check (defence in depth): ask the store again and drop hits whose document is gone, flagged or not
+        visible to this caller. Notes on each kept hit whether its document was checked by a person."""
+        out = []
+        for h in hits:
+            doc = self._store.get(h.document_id)
+            if doc is not None and visible_to(doc, scope):
+                out.append(replace(h, review=doc.review_state()))
+        return out
+
+    def _deeper(self, question: str, caller: Caller, document: DocRecord | None, t0: float, model, first: "_Plan") -> "_Plan":
+        """The first search found too little. The model words the question in other ways (it sees the question only, no
+        document text), each wording is searched with the SAME access rule, and the best passages go to the model.
+        Because this evidence is weaker, only a model answer that passes every check is shown; else it stays a refusal.
+        Takes at most two units of the daily budget: one for the wording, one for the answer."""
+        if wants_summary(question):
+            return first
+        phrases: list[str] = []
+        calls = 0
+        if not spends_daily_cap(model) or self._daily.try_take(caller.user_id, self._s.daily_model_answers):
+            window = answer_window_s(model, self._s)
+            calls = 1
+            try:
+                res = call_with_timeout(
+                    lambda: getattr(model, "generate_text", model.generate)(_rewrite_prompt(question), prompt_version=REWRITE_PROMPT_VERSION,
+                                                                            passages=(), deadline=time.monotonic() + window), window)
+                phrases = _phrases(res.text, question)
+            except (CallTimeout, ModelError):
+                pass            # the first search's passages may still be enough
+        else:
+            return first
+        first.early.extra_model_calls = calls
+        scope = AccessScope(caller.departments, caller.org_id or self._s.org_id)
+        kw = {"document_id": document.id} if document is not None else {}
+        floor = min(self._s.soft_min_score, self._s.min_score)
+        best_of: dict[tuple[str, str], Hit] = {}
+        searches = []
+        for q in [question, *phrases]:
+            found = [h for h in self._checked(self._store.search(q, self._s.top_k, scope, **kw), scope) if h.score >= floor]
+            if q != question:
+                searches.append({"query": q, "found": bool(found)})
+            for h in found:
+                key = (h.document_id, h.text)
+                if key not in best_of or best_of[key].score < h.score:
+                    best_of[key] = h
+        usable = self._clean(sorted(best_of.values(), key=lambda h: -h.score)[:self._s.top_k + 2])
+        if not usable:
+            first.early.searches = searches
+            return first
+        numbered = [(n, h, t) for n, (h, t) in enumerate(usable, start=1)]
+        passages = [(n, t) for n, _, t in numbered]
+        return _Plan(deeper=True, extra_calls=calls, searches=searches, hits=len(numbered), best=round(usable[0][0].score, 3),
+                     retrieve_ms=(time.perf_counter() - t0) * 1000, numbered=numbered, passages=passages,
+                     prompt=_prompt(question, passages), version=PROMPT_VERSION,
+                     model_passages=tuple(Passage(str(n), t, h.title, h.score) for n, h, t in numbered),
+                     sources={n: self._source(n, h, t) for n, h, t in numbered})
 
     @staticmethod
     def _with_tokens(ev: AskEvent, tin: int, tout: int, m: _ModelTry) -> AskEvent:
@@ -777,6 +872,8 @@ class AskPipeline:
                "similarity": round(h.score, 3)}
         if h.page is not None:      # only a pdf passage has a page
             out["page"] = h.page
+        if h.review != "none":      # a person checks this document: "verified", or "overdue" when its review day has passed
+            out["review"] = h.review
         return out
 
     @staticmethod

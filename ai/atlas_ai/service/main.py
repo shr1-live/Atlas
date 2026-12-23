@@ -1,6 +1,6 @@
 """Local entry point: uvicorn --factory atlas_ai.service.main:create_app_from_env
 
-The model (build_models): ATLAS_LLM=claude|gemini|ollama|none chooses (Ollama, a local model, only with
+The model (build_models): ATLAS_LLM=claude|gemini|ollama|llamacpp|none chooses (Ollama, a local model, only with
 ATLAS_LLM=ollama or OLLAMA_MODEL set; OLLAMA_URL default http://127.0.0.1:11434, loopback only unless
 OLLAMA_ALLOW_REMOTE=1; OLLAMA_TIMEOUT_S, OLLAMA_MAX_OUTPUT_TOKENS, OLLAMA_RETRIES); when it is unset, Claude if
 ANTHROPIC_API_KEY is set (ClaudeModel: ANTHROPIC_MODEL, default claude-haiku-5-5, ANTHROPIC_MAX_OUTPUT_TOKENS,
@@ -27,7 +27,8 @@ from .auth import AccessRecord, Authenticator, FakeUserAccess, JwksKeyFetcher, U
 from .config import Settings
 from .core_access import CoreUserAccess
 from .seed import load_seed
-from ..llm import ClaudeModel, GeminiModel, Model, OllamaModel
+from ..llm import ClaudeModel, GeminiModel, LlamaCppModel, Model, OllamaModel
+from .gaps import MemoryGapStore
 from .limits import DailyCounter, InMemoryDailyCounter
 from .stats import MemoryStatsLog, PgStatsLog
 from .store import InMemoryStore, KnowledgeStore
@@ -57,28 +58,29 @@ def build_models(env=None) -> tuple[dict[str, Model], str | None]:
     model off. A provider named in ATLAS_LLM that is not configured stops start-up (fail closed)."""
     env = os.environ if env is None else env
     choice = env.get("ATLAS_LLM", "").strip().lower()
-    if choice not in ("", "claude", "gemini", "ollama", "none"):
-        raise RuntimeError("ATLAS_LLM must be claude, gemini, ollama or none.")
+    if choice not in ("", "claude", "gemini", "ollama", "llamacpp", "none"):
+        raise RuntimeError("ATLAS_LLM must be claude, gemini, ollama, llamacpp or none.")
     if choice == "none":
         return {}, None
     # A malformed variable only stops start-up when it belongs to the chosen provider (ATLAS_LLM), or when
     # nothing is chosen (every provider is then a candidate for the default). Others are skipped, with a warning.
     found: dict[str, Model | None] = {}
-    for pid, make in (("claude", ClaudeModel.from_env), ("gemini", GeminiModel.from_env), ("ollama", OllamaModel.from_env)):
+    for pid, make in (("claude", ClaudeModel.from_env), ("gemini", GeminiModel.from_env), ("ollama", OllamaModel.from_env),
+                      ("llamacpp", LlamaCppModel.from_env)):
         try:
             found[pid] = make(env)
         except Exception as e:   # noqa: BLE001 ModelError, ValueError, RuntimeError from from_env
             if choice and choice != pid:
                 logging.getLogger("atlas_ai.service").warning("provider %s ignored: its settings are not valid", pid)
                 found[pid] = None
-            elif pid == "ollama":
-                raise RuntimeError(f"Ollama setting rejected: {e}") from None
+            elif pid in ("ollama", "llamacpp"):
+                raise RuntimeError(f"{'Ollama' if pid == 'ollama' else 'llama.cpp'} setting rejected: {e}") from None
             else:
                 raise
     models: dict[str, Model] = {k: v for k, v in found.items() if v is not None}
     if choice:
         if choice not in models:
-            need = {"claude": "ANTHROPIC_API_KEY", "gemini": "GEMINI_API_KEY", "ollama": "OLLAMA_MODEL"}[choice]
+            need = {"claude": "ANTHROPIC_API_KEY", "gemini": "GEMINI_API_KEY", "ollama": "OLLAMA_MODEL", "llamacpp": "LLAMACPP_MODEL"}[choice]
             raise RuntimeError(f"ATLAS_LLM={choice} needs {need}.")
         return models, choice
     default = "claude" if "claude" in models else "gemini" if "gemini" in models else None
@@ -95,7 +97,11 @@ def build_store(s: Settings) -> tuple[KnowledgeStore, DailyCounter]:
     """In-memory fake (default) or Postgres + pgvector (ATLAS_STORE=pg, URL from ATLAS_DB_URL)."""
     if s.store_backend == "pg":
         from .store_pg import PgDailyCounter, PgStore   # lazy: the default needs no database driver
-        store = PgStore(s.db_url, batch_size=s.embed_batch)
+        reranker = None
+        if s.rerank:
+            from .store_embed import CrossReranker
+            reranker = CrossReranker()
+        store = PgStore(s.db_url, batch_size=s.embed_batch, reranker=reranker)
         return store, PgDailyCounter(pool=store.pool)
     return InMemoryStore(), InMemoryDailyCounter()
 
@@ -105,6 +111,14 @@ def build_stats_log(s: Settings, store):
     if s.store_backend == "pg":
         return PgStatsLog(store.pool)   # shares the store's connection pool
     return MemoryStatsLog()
+
+
+def build_gaps(s: Settings, store):
+    """Questions people asked to have covered: ai.knowledge_gaps (sql/005) in Postgres, else in memory."""
+    if s.store_backend == "pg":
+        from .gaps import PgGapStore
+        return PgGapStore(store.pool)
+    return MemoryGapStore()
 
 
 def build_tenants(s: Settings, store) -> CachedTenants:
@@ -127,7 +141,7 @@ def create_app_from_env():
         load_seed(store, org_id=s.org_id)
     models, default_provider = build_models()
     svc = Services(settings=s, auth=Authenticator(JwksKeyFetcher(s.jwks_url), access,
-                                                  s.jwt_issuer, s.jwt_audience), store=store, daily=daily, stats_log=build_stats_log(s, store), tenants=build_tenants(s, store),
+                                                  s.jwt_issuer, s.jwt_audience), store=store, daily=daily, stats_log=build_stats_log(s, store), tenants=build_tenants(s, store), gaps=build_gaps(s, store),
                    model=models.get(default_provider) if default_provider else None,  # None: extractive
                    providers=models, default_provider=default_provider,
                    ready_check=(lambda: {"db": "ok" if store.ping() else "down"})
