@@ -74,6 +74,7 @@ export function createMockLocalAgent(delayMs = 350): LocalAgentApi {
       ollamaStarted = true;
       return { available: true, models: ["qwen2.5:7b-instruct"], started, hint: null };
     },
+    openPrs: async () => ({ open: 2, items: [] }),
     apps: async () => ["notepad", "reports"],
     openApp: async (name) => {
       if (!["notepad", "reports"].includes(name.toLowerCase())) throw new ApiError({ status: 404, code: "not_allowed", message: "That name is not in your apps.json." });

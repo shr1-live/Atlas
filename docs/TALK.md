@@ -46,11 +46,29 @@ Atlas Fixer must run on your computer (`docs/LOCAL-AGENT.md`). Create the file `
 
 A list starts that program with exactly these words. A single text opens that folder. The web page can only send a name, so it can never start something that is not in your file.
 
+## The Jarvis voice
+
+Open Talk, **Voice and commands**, **Get the Jarvis voice** (92 MB, once). It is a calm British voice from a free model (Kokoro). It is **not** the voice of the film actor.
+
+- It runs in your browser. What Atlas says is not sent anywhere. If it cannot run, Atlas uses the browser voice.
+- The first words need a moment. On a slow computer there are short pauses between sentences.
+- You choose: the voice (George, Daniel, Fable, Lewis), the light computer sound, and how Atlas calls you: sir, ma'am, your name, or nothing.
+- Atlas speaks an answer only after its sources were checked. If that takes long, it says "One moment, sir."
+
+| Say or do | What happens |
+|---|---|
+| Talk while Atlas speaks | It stops at once and listens. Your first word can get lost. Works best with headphones: with loud speakers Atlas may hear itself. After two false stops it turns this off by itself |
+| "Go on" | It continues with the sentence that was cut |
+| "Full screen", or the button in the corner | Big rings and live numbers: alerts, reminders, open pull requests, questions, documents. Escape makes it small again |
+| "Call me sir", "Call me ma'am", "Call me by my name" | Changes how it calls you |
+| "Jarvis, ..." | Works like "Atlas, ..." |
+
+Open pull requests are counted only for the projects in `chat.json` (`docs/CHAT-FIX.md`), when Atlas Fixer runs.
+
 ## Good to know
 
 - Nothing can be deleted, blocked, sent or approved by voice alone. You press Yes on the screen.
-- The microphone is off while Atlas thinks or speaks. Press Interrupt to cut in; talking over it does not work.
+- While Atlas speaks, no speech is turned into text. With "Stop when I talk over it" on, your browser only measures how loud the microphone is; that sound is not recorded or sent.
 - After two quiet rounds the microphone goes off, unless you turned on "Wait for Hey Atlas". Then it stays on while the tab is in front. Words that are not for Atlas are dropped.
 - Chrome and Edge send the sound to Google or Microsoft to make text. Do not use it for secret talks.
-- The voice is your browser's own. It is not the voice of the actor in the films.
 - Talk is hidden for other people. It gives an admin no extra rights: every question uses the normal access rules.

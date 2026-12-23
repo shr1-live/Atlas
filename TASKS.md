@@ -238,6 +238,10 @@ Open:
 - [x] P7-14 [claude] "@Atlas fix this" in Teams or Slack starts a fix on the owner's computer (`service/fix_jobs.py`, `fixer/atlas_fixer/chat.py`; owner, 2026-12-23) | check: `python -m pytest ai/tests/test_fix_jobs.py -q`, `cd fixer && python -m pytest tests/test_chat.py -q` | proof: (2026-12-23) `python -m pytest ai/tests scripts/tests -q` with Postgres = 1716 passed, 1 failed (the old `check-context` one); web vitest 580 passed, 1 skipped; fixer 223 passed, 1 failed (an old Windows-path test, fails on Linux only); evals gate PASS; two independent reviews (12 and 12 findings, all fixed; the last fixes were not reviewed again). Whole chain run on one machine with a real HTTP server, a stand-in AI and a stand-in GitHub. Not tested: real Teams, Slack, GitHub push, Windows
 - [ ] P7-15 [owner] Set up the chat fix: steps in `docs/CHAT-FIX.md`, then one real try in Teams | needs: P7-14, merge
 - [ ] P7-16 [claude] "Work on this issue" without copied text: the TalentPool alert sender also tells Atlas about each alert | needs: P7-15, a change in Talent Pool
+- [ ] P7-17 [claude] Jarvis voice in the browser, computer sound, starts fast, falls back to the browser voice (owner, 2026-12-23: "integrate all") | check: `cd web && npx vitest run src/test/jarvis.test.ts src/test/talk.test.tsx`
+- [ ] P7-18 [claude] Butler wording, start sound and status, talk over it, rings that follow the voice, full screen | check: as P7-17
+- [ ] P7-19 [owner] Listen to the Jarvis voice on your own computer, with and without headphones, and say what to change | needs: P7-17
+- [ ] P7-20 [claude] "Build me a sales dashboard": Jarvis asks a few questions, waits for Yes, makes a new project folder on the owner's computer, builds it step by step and opens it (owner asked, 2026-12-23) | needs: the owner's go-ahead
 - [ ] P7-7 [claude] Run `ai/atlas_ai/service/sql/006_security.sql` on the live Supabase project | needs: merge
 - [ ] P7-8 [owner] Send the PowerShell output with memory, processor and disk, so a local model and voice can be chosen
 - [ ] P7-9 [claude] Local voice and local AI model on the owner's computer, talking over it | needs: P7-8

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { speakJarvis, stopJarvis } from "./jarvis";
 import { bestVoice, chunkForSpeech, rankVoices } from "./voices";
 import { readPrefs, writePrefs, type VoicePrefs } from "./prefs";
 import { dictationErrorMessage, getRecognition } from "../lib/speech";
@@ -41,7 +42,8 @@ export interface UseVoice {
   stopListening: () => void;
   cancelListening: () => void;
   speak: (text: string) => Promise<void>;
-  stopSpeaking: () => void;
+  /** Returns what was not said yet (whole sentences), so "go on" can continue. */
+  stopSpeaking: () => string;
 }
 
 export function useVoice(opts: {
@@ -148,13 +150,17 @@ export function useVoice(opts: {
     }
   }, [lang, synth]);
 
+  const now = useRef<{ parts: string[]; said: number } | null>(null); // what the browser voice is saying
   const stopSpeaking = useCallback(() => {
+    const rest = stopJarvis() || (now.current?.parts.slice(now.current.said).join(" ") ?? "");
+    now.current = null;
     synth?.cancel();
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current = null;
     }
     setSpeaking(false);
+    return rest;
   }, [synth]);
 
   const speak = useCallback(
@@ -180,9 +186,17 @@ export function useVoice(opts: {
           return;
         }
       }
+      if (p.engine === "jarvis") {
+        setSpeaking(true);
+        const ok = await speakJarvis(clean, { voice: p.jarvisVoice, speed: p.rate, robot: p.robot });
+        setSpeaking(false);
+        if (ok) return;
+      }
       if (!synth) return;
       const voice = bestVoice(synth.getVoices(), lang, p.voiceURI);
       const parts = chunkForSpeech(clean);
+      const mine = { parts, said: 0 };
+      now.current = mine;
       setSpeaking(true);
       await new Promise<void>((resolve) => {
         parts.forEach((part, i) => {
@@ -191,11 +205,15 @@ export function useVoice(opts: {
           u.lang = voice?.lang ?? lang;
           u.rate = p.rate;
           u.pitch = 1;
-          if (i === parts.length - 1) u.onend = u.onerror = () => resolve();
+          u.onend = u.onerror = () => {
+            mine.said = i + 1;
+            if (i === parts.length - 1 || now.current !== mine) resolve();
+          };
           synth.speak(u);
         });
         if (!parts.length) resolve();
       });
+      if (now.current === mine) now.current = null;
       setSpeaking(false);
     },
     [lang, opts.serverAvailable, opts.serverTts, stopSpeaking, synth],
@@ -205,6 +223,7 @@ export function useVoice(opts: {
     const rec = recRef.current;
     recRef.current = null;
     rec?.abort();
+    stopJarvis();
     synth?.cancel();
   }, [synth]);
 

@@ -37,6 +37,9 @@ Checked 2026-12-14. The licence names come from the packages' public listings (P
 | React and React DOM | MIT | user interface |
 | React Router | MIT | page routes |
 | @supabase/supabase-js | MIT | sign-in |
+| onnxruntime-web 1.31.1 | MIT | runs the Jarvis voice in the browser |
+| misaki-js 0.2.0 | Apache-2.0 (its tokenizer rules: MIT, spaCy) | turns text into sounds for the voice |
+| Kokoro-82M, 4 British voices | Apache-2.0 | the Jarvis voice. The 92 MB model is not in the repo: the browser downloads it once from the npm package `kokoro-q8-shards` and checks its SHA-256 |
 | Vite | MIT | build |
 | Vitest | MIT | tests |
 | TypeScript | Apache-2.0 | language |

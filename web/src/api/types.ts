@@ -557,6 +557,11 @@ export interface LocalCallOptions extends CallOptions {
   url?: string;
   token?: string;
 }
+/** GET /v1/github/prs: open pull requests of the projects in chat.json. */
+export interface OpenPrs {
+  open: number;
+  items: { repo: string; number: number; title: string; url: string }[];
+}
 /** Events of POST /v1/generate on the local agent. */
 export type LocalGenEvent =
   | { type: "token"; text: string }
@@ -582,6 +587,8 @@ export interface LocalAgentApi {
   health(o?: LocalCallOptions): Promise<LocalHealth>;
   /** Programs and folders the owner listed in apps.json on this computer. Only a name is ever sent. */
   apps(o?: LocalCallOptions): Promise<string[]>;
+  /** Optional: an older Atlas Fixer does not have it. */
+  openPrs?(o?: LocalCallOptions): Promise<OpenPrs>;
   openApp(name: string, o?: LocalCallOptions): Promise<void>;
   /** Writes an answer with the laptop model. Resolves when the stream ends (a 429 "busy" or a refused call throws). */
   generate(body: { system: string; prompt: string; max_tokens: number | null }, onEvent: (e: LocalGenEvent) => void, o?: LocalCallOptions): Promise<void>;

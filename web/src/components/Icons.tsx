@@ -79,6 +79,16 @@ export const IconClose = ({ size = 20 }: P) => (
     <path d="M18 6 6 18M6 6l12 12" />
   </svg>
 );
+export const IconExpand = ({ size = 20 }: P) => (
+  <svg {...base(size)}>
+    <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
+  </svg>
+);
+export const IconShrink = ({ size = 20 }: P) => (
+  <svg {...base(size)}>
+    <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" />
+  </svg>
+);
 export const IconClip = ({ size = 20 }: P) => (
   <svg {...base(size)}>
     <path d="m21 11-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6L15.7 7" />

@@ -1,7 +1,7 @@
 import { ApiError, isAbort } from "./errors";
 import { readSse } from "./http";
 import { readLocalConfig, normalizeLocalUrl } from "../lib/localAgent";
-import type { GithubStatus, LocalAgentApi, LocalCallOptions, LocalGenEvent, LocalHealth, LocalJobEvent, LocalJobInfo, OllamaStartResult } from "./types";
+import type { GithubStatus, LocalAgentApi, LocalCallOptions, LocalGenEvent, LocalHealth, LocalJobEvent, LocalJobInfo, OllamaStartResult, OpenPrs } from "./types";
 
 const EVENTS = new Set(["step", "token", "stats", "file", "test", "diff", "awaiting_approval", "approve_failed", "done", "error"]);
 
@@ -60,6 +60,7 @@ export function createLocalAgent(fetchImpl?: typeof fetch): LocalAgentApi {
     },
     ollamaStart: async (o) => (await (await call("POST", "/v1/ollama/start", o, {})).json()) as OllamaStartResult,
     apps: async (o) => ((await (await call("GET", "/v1/apps", o)).json()) as { apps: string[] }).apps,
+    openPrs: async (o) => (await (await call("GET", "/v1/github/prs", o)).json()) as OpenPrs,
     openApp: async (name, o) => void (await call("POST", "/v1/apps/open", o, { name })),
     health: async (o) => (await (await call("GET", "/health", o)).json()) as LocalHealth,
     startJob: async (body, o) => (await (await call("POST", "/v1/jobs", o, body)).json()) as { id: string },

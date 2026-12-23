@@ -11,6 +11,7 @@ import { afterWakeWord } from "../lib/talk";
 import { britishVoice } from "../voice/voices";
 import { briefingLines, greeting, spokenBriefing } from "../lib/briefing";
 import { spokenAnswer, talkCommand } from "../lib/talk";
+import { courtesy, startLine } from "../lib/butler";
 import { renderApp } from "./utils";
 
 const RESP: AskResponse = { request_id: "t1", answer: "You get **25 days** [1].", refused: false, reason: null, cited: 1, generator: "llm", fallback_reason: null, sources: [{ n: 1, document_id: "d", title: "Leave policy", excerpt: "25 days", similarity: 0.8 }] };
@@ -26,6 +27,7 @@ const withAi = (ai: Partial<Api["ai"]>) => (b: Api): Api => ({ ...b, ai: { ...b.
 
 beforeEach(() => {
   localStorage.clear();
+  localStorage.setItem("atlas-voice", JSON.stringify({ callMe: "name" })); // sir is the default; see "Butler" below
   sessionStorage.clear();
   recs = [];
   said = [];
@@ -75,7 +77,7 @@ async function open(greet = true) {
   await userEvent.click((await screen.findAllByRole("button", { name: "Talk with Atlas" }))[0]);
   const box = await screen.findByRole("region", { name: "Talk with Atlas" });
   if (greet) {
-    expect(words()).toMatch(/^Good (morning|afternoon|evening), Hana\. What do you need\?$/);
+    await waitFor(() => expect(words()).toMatch(/^Good (morning|afternoon|evening), Hana\. /));
     const greeting = said.length;
     await finishSpeaking();
     said = said.slice(greeting);
@@ -623,5 +625,82 @@ describe("Follow-up questions", () => {
     await userEvent.type(box, "what about sick leave?{enter}");
     await waitFor(() => expect(ask).toHaveBeenCalledTimes(2));
     expect(ask.mock.calls[1][1]?.previous).toBeUndefined();
+  });
+});
+
+describe("Butler", () => {
+  const call = (c: string) => localStorage.setItem("atlas-voice", JSON.stringify({ callMe: c }));
+  it("greets with what needs attention, and only that", () => {
+    const none = { alerts: 0, reminders: 0, prs: null, overdue: 0 };
+    expect(startLine("sir", none, 20)).toBe("Good evening, sir. What do you need?");
+    expect(startLine("", { alerts: 1, reminders: 2, prs: 3, overdue: 1 }, 9)).toBe("Good morning. One security alert needs you. 2 reminders are set for today. 3 pull requests are open. One document is past the review day.");
+    expect(startLine("sir", { ...none, prs: 0 }, 13)).toBe("Good afternoon, sir. What do you need?");
+  });
+  it("adds the title to short replies only, never to an answer or a name", () => {
+    expect(courtesy("Opening Documents.", "sir")).toBe("Opening Documents, sir.");
+    expect(courtesy("Yes?", "ma'am")).toBe("Yes, ma'am?");
+    expect(courtesy("Opening Documents.", "name")).toBe("Opening Documents.");
+    expect(courtesy("It is 10:30.", "sir")).toBe("It is 10:30.");
+  });
+  it("says sir by default, and changes it by voice", async () => {
+    localStorage.clear();
+    renderApp({ email: admin, api: withAi({}) });
+    await open(false);
+    await waitFor(() => expect(words()).toMatch(/^Good (morning|afternoon|evening), sir\. /));
+    await finishSpeaking();
+    said = [];
+    await hear("open documents");
+    await waitFor(() => expect(words()).toBe("Opening Documents, sir."));
+    await finishSpeaking();
+    said = [];
+    await hear("Jarvis, call me by my name");
+    await waitFor(() => expect(words()).toBe("Of course."));
+    expect(JSON.parse(localStorage.getItem("atlas-voice")!).callMe).toBe("name");
+  });
+  it("leaves the words of an answer alone", async () => {
+    call("sir");
+    renderApp({ email: admin, api: withAi({}) });
+    await open(false);
+    await waitFor(() => expect(said.length).toBe(1));
+    await finishSpeaking();
+    said = [];
+    await hear("how many leave days do I get");
+    await waitFor(() => expect(words()).toBe("You get 25 days. That is from Leave policy."));
+  });
+  it("says one moment when the answer is slow, then the answer", async () => {
+    let answer: (r: AskResponse) => void = () => {};
+    renderApp({ email: admin, api: withAi({ ask: () => new Promise((r) => (answer = r)) }) });
+    await open();
+    await hear("how many leave days do I get");
+    await waitFor(() => expect(words()).toBe("One moment."), { timeout: 4000 });
+    await act(async () => answer(RESP));
+    expect(words()).toBe("One moment.");
+    await finishSpeaking();
+    await waitFor(() => expect(words()).toMatch(/One moment\. You get 25 days/));
+  });
+  it("continues with the sentence that was cut", async () => {
+    renderApp({ email: admin, api: withAi({ ask: async () => ({ ...RESP, answer: "Twenty five days. " + "Ask your manager two weeks before you go. ".repeat(8) }) }) });
+    const box = await open();
+    await hear("how many leave days do I get");
+    await waitFor(() => expect(said.length).toBeGreaterThan(1));
+    await act(async () => said[0].onend?.());
+    const rest = said.slice(1).map((x) => x.text).join(" ");
+    await userEvent.click(within(box).getByRole("button", { name: "Interrupt" }));
+    said = [];
+    await hear("go on");
+    await waitFor(() => expect(words()).toBe(rest));
+  });
+  it("fills the screen with live numbers, and Escape makes it small before it closes", async () => {
+    renderApp({ email: admin, api: withAi({ security: async () => ALERT }) });
+    const box = await open();
+    await userEvent.click(within(box).getByRole("button", { name: "Full screen" }));
+    expect(await within(box).findByText("Security alerts")).toBeInTheDocument();
+    await waitFor(() => expect(within(box).getByText("Security alerts").nextSibling).toHaveTextContent("1"));
+    expect(document.querySelector(".sidebar")).toHaveAttribute("inert");
+    await userEvent.keyboard("{Escape}");
+    expect(within(box).queryByText("Security alerts")).toBeNull();
+    expect(document.querySelector(".sidebar")).not.toHaveAttribute("inert");
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("region", { name: "Talk with Atlas" })).toBeNull();
   });
 });

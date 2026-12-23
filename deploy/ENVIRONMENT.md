@@ -91,7 +91,7 @@ Every value below is a placeholder. Real secrets are typed by the owner into the
 
 ## Web (Vercel, for reference)
 
-`web/vercel.json` holds a Content-Security-Policy whose `connect-src` allows this site, the exact Supabase project, Core and AI service hosts, and the Sentry ingest hosts (`https://*.ingest.sentry.io`, `https://*.ingest.us.sentry.io`, `https://*.ingest.de.sentry.io`), If you move a service to a new host name, change it there too, or the browser blocks the calls.
+`web/vercel.json` holds a Content-Security-Policy whose `connect-src` allows this site, the exact Supabase project, Core and AI service hosts, and the Sentry ingest hosts (`https://*.ingest.sentry.io`, `https://*.ingest.us.sentry.io`, `https://*.ingest.de.sentry.io`), `https://cdn.jsdelivr.net` (only as a download, never as a script: the voice model, checked by its SHA-256). `wasm-unsafe-eval` and the two `Cross-Origin` headers let the voice run in the browser on several processor cores. If you move a service to a new host name, change it there too, or the browser blocks the calls.
 
 | Name | Placeholder example | Secret | Where to set |
 |---|---|---|---|

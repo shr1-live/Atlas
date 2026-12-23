@@ -7,6 +7,7 @@ import secrets
 import socket
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -19,7 +20,7 @@ from .chat import KEY_FILE, ChatError, ChatLink, read_config
 from .jobs import JobManager
 from .apps import AppError, open_app, read_apps
 from .laptop import BadRequest, OllamaStarter, Slots, find_ollama, generate, parse_generate
-from .security import ValidationError, add_live_secret
+from .security import ValidationError, add_live_secret, redact, validate_repo
 
 MAX_BODY = 64 * 1024
 MAX_GENERATE_BODY = 512 * 1024      # 60000 + 8000 characters, up to 4 bytes each, plus JSON escapes
@@ -66,6 +67,7 @@ class FixerServer(ThreadingHTTPServer):
             raise ValueError("Atlas Fixer binds to 127.0.0.1 only")
         super().__init__((cfg.host, cfg.port), Handler)
         self.cfg, self.token = cfg, token
+        self.prs: tuple[float, dict] | None = None
         self._slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
         try:
             self.manager = JobManager(cfg, token)
@@ -211,6 +213,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(200, {"opened": open_app(self.server.cfg.home, body.get("name"))})
                 except AppError as e:
                     return self._err(e.status, e.code, e.message)
+            if method == "GET" and path == "/v1/github/prs":
+                return self._send(200, self._open_prs())
             if method == "GET" and path == "/v1/github/status":
                 return self._github_status()
             if method == "POST" and path == "/v1/github/switch":
@@ -253,6 +257,29 @@ class Handler(BaseHTTPRequestHandler):
         except ValidationError as e:
             code = 409 if e.code in ("bad_state", "risky_files", "diff_too_large", "no_remote") else 429 if e.code == "queue_full" else 400
             return self._err(code, e.code, e.message)
+
+    def _open_prs(self) -> dict:
+        """Open pull requests of the projects in chat.json: nothing else is asked for. Kept for a minute."""
+        srv = self.server
+        now = time.monotonic()
+        if srv.prs and now - srv.prs[0] < 60:
+            return srv.prs[1]
+        try:
+            projects = (read_config(srv.cfg.home) or {"projects": {}})["projects"].values()
+        except ChatError:
+            projects = []
+        items: list[dict] = []
+        srv.cfg.workdir.mkdir(parents=True, exist_ok=True)
+        for p in list(projects)[:10]:
+            try:
+                kind, slug = validate_repo(p["repo"], srv.cfg.local_roots)
+                if kind == "github":
+                    out = gitops.gh(["pr", "list", "--repo", str(slug), "--state", "open", "--limit", "50", "--json", "number,title,url"], srv.cfg.workdir, srv.cfg.home, timeout=15)
+                    items += [{"repo": str(slug), "number": x["number"], "title": redact(str(x["title"]))[:200], "url": x["url"]} for x in json.loads(out)]
+            except (gitops.GitError, ValidationError, ValueError, KeyError, TypeError):
+                continue             # one project that cannot be read does not hide the others
+        srv.prs = (now, {"open": len(items), "items": items})
+        return srv.prs[1]
 
     def _github_status(self):
         """Which GitHub account gh uses on this laptop, which others are signed in, and what the active one may do on a repo."""

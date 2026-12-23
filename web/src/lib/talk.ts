@@ -45,7 +45,8 @@ export function spokenStats(s: AiStats): string {
 }
 
 export type TalkCommand =
-  | { do: "stop" | "pause" | "briefing" | "repeat" | "full" | "sources" | "stats" | "documents" | "help" | "new-chat" | "slower" | "faster" | "british" | "time" | "date" | "search-all" | "wake-on" | "wake-off" | "security" | "show" | "block" | "notes" | "forget" | "no" | "remember-or-ask" }
+  | { do: "stop" | "pause" | "briefing" | "repeat" | "full" | "sources" | "stats" | "documents" | "help" | "new-chat" | "slower" | "faster" | "british" | "time" | "date" | "search-all" | "wake-on" | "wake-off" | "security" | "show" | "block" | "notes" | "forget" | "no" | "remember-or-ask" | "full-screen" | "small" | "go-on" }
+  | { do: "call-me"; as: "sir" | "ma'am" | "name" | "none" }
   | { do: "go"; to: string; label: string }
   | { do: "theme"; theme: "light" | "dark" }
   | { do: "search-in"; name: string }
@@ -58,8 +59,8 @@ const plain = (t: string) =>
     .replace(/[’‘]/g, "'")
     .replace(/[^\p{L}\p{N}' ]/gu, " ")
     .replace(/\b(please|okay|ok|now|could you|can you)\b/g, " ")
-    .replace(/^\s*(hey |hello |hi )?atlas\b/, " ")
-    .replace(/\batlas\s*$/, " ")
+    .replace(/^\s*(hey |hello |hi )?(atlas|jarvis)\b/, " ")
+    .replace(/\b(atlas|jarvis)\s*$/, " ")
     .replace(/\s+/g, " ")
     .trim();
 
@@ -70,6 +71,13 @@ const FIXED: [RegExp, TalkCommand][] = [
   [/^(security|security report|any (attacks|attackers|alerts)|are we under attack|are we safe|is (someone|anyone) attacking us)$/, { do: "security" }],
   [/^(show me|show it|show me that|open it)$/, { do: "show" }],
   [/^(block (it|them|that|that address|this address|the attacker|him))$/, { do: "block" }],
+  [/^(go on|continue|carry on|keep going|finish that)$/, { do: "go-on" }],
+  [/^(full screen|go full screen|big screen|show the big screen)$/, { do: "full-screen" }],
+  [/^(small screen|exit full screen|leave full screen|close full screen|make it small)$/, { do: "small" }],
+  [/^call me sir$/, { do: "call-me", as: "sir" }],
+  [/^call me (ma'?am|madam)$/, { do: "call-me", as: "ma'am" }],
+  [/^call me by my (first )?name$/, { do: "call-me", as: "name" }],
+  [/^(don't|do not|stop) call(ing)? me (sir|ma'?am|madam|anything)$/, { do: "call-me", as: "none" }],
   [/^(no|never mind|don't|do not|no thanks)$/, { do: "no" }],
   [/^(what do you remember|what did i (ask|tell) you to remember|((what|show|read|tell|list|open|give) .{0,20})?my (notes|reminders))$/, { do: "notes" }],
   [/^(forget (everything|it all|all my notes))$/, { do: "forget" }],
@@ -90,7 +98,7 @@ const FIXED: [RegExp, TalkCommand][] = [
   [/^(stop waiting|don't wait|do not wait)$/, { do: "wake-off" }],
 ];
 
-const LEAD = /^\s*(?:(?:hey|hi|hello|ok|okay)[\s,]+)?(?:(?:atlas|atlus|at last)\b[\s,.!?]*)?(?:(?:please|pls|kindly|now|and|so|also|just|okay|ok|yes|yeah|well|um+|uh+|can you|could you|would you|will you|i want you to|i need you to|i'd like you to|i would like you to|i want to|i need to|i have to|i must|let me(?! know)|let's|help me)[\s,]+)*/i;
+const LEAD = /^\s*(?:(?:hey|hi|hello|ok|okay)[\s,]+)?(?:(?:atlas|atlus|at last|jarvis)\b[\s,.!?]*)?(?:(?:please|pls|kindly|now|and|so|also|just|okay|ok|yes|yeah|well|um+|uh+|can you|could you|would you|will you|i want you to|i need you to|i'd like you to|i would like you to|i want to|i need to|i have to|i must|let me(?! know)|let's|help me)[\s,]+)*/i;
 const REMIND = /\bremind me\b|^reminder\b|^(?:(?:create|add|make|schedule|put|set|give|i need|i want|i'd like|new|another)\b.{0,20}\breminder\b)/i;
 const TELL = /^(?:wake me(?: up)?|(?:let me know|tell me|alert me|ping me|notify me)(?= (?:in (?:\d|a |an |half|one|two|three|five|ten|fifteen|twenty|thirty)|at \d|tomorrow|tonight)))\b/i;
 const NOTE = /^(?:do ?n[o']?t forget|don't let me forget|remember|(?:(?:make|take|write|add|save|create|new|another|a|an|this|that|me|quick|short|personal|private)\s+){0,4}note|save (?:this|that|it)|(?:write|jot|put) (?:this |that |it )?down|keep in mind)\b[\s:,.]*(?:(?:down|of|this|that|as a note)\b[\s:,]*)*/i;
@@ -164,6 +172,6 @@ export function fromAi(r: { command: string | null; text: string | null }, pages
 
 /** What comes after "Hey Atlas". null: Atlas was not called. "" : called, nothing asked yet. */
 export function afterWakeWord(heard: string): string | null {
-  const m = /^\s*(?:(?:hey|hi|hello|ok|okay)[\s,]+)?(?:atlas|at last|atlus)\b[\s,.!?]*(.*)$/i.exec(heard);
+  const m = /^\s*(?:(?:hey|hi|hello|ok|okay)[\s,]+)?(?:atlas|at last|atlus|jarvis)\b[\s,.!?]*(.*)$/i.exec(heard);
   return m ? m[1].trim() : null;
 }

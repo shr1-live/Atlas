@@ -3,7 +3,8 @@ import { useLocation, useNavigate } from "react-router-dom";
 import type { AskResponse } from "../api";
 import type { NavItem } from "../App";
 import { useApp } from "../context";
-import { greeting, spokenBriefing } from "../lib/briefing";
+import { spokenBriefing } from "../lib/briefing";
+import { addressOf, callOut, courtesy, dry, greet, startLine, waitLine } from "../lib/butler";
 import { cleanForSpeech, stopSpeaking } from "../lib/speech";
 import { ApiError } from "../api/errors";
 import { formatWhen, parseReminder, useNotebook } from "../lib/notebook";
@@ -11,9 +12,14 @@ import { nextToSay, said, useNews } from "../lib/news";
 import { afterWakeWord, fromAi, maybeCommand, spokenAnswer, spokenSources, spokenStats, talkCommand, type TalkCommand } from "../lib/talk";
 import { alertsNow, refreshAlerts, spokenAlerts } from "../lib/watch";
 import { askHandler, waitForAsk } from "../lib/talkState";
+import { openEar, type Ear } from "../voice/ear";
+import { audio, chime, loadJarvis, prepare, voiceLevel } from "../voice/jarvis";
 import { useVoice } from "../voice/useVoice";
 import { britishVoice } from "../voice/voices";
-import { IconClose } from "./Icons";
+import { IconClose, IconExpand, IconShrink } from "./Icons";
+import { JarvisSettings } from "./JarvisSettings";
+import { TalkOrb } from "./TalkOrb";
+import { TalkNumbers } from "./TalkNumbers";
 
 type Phase = "listening" | "waiting" | "thinking" | "speaking" | "paused";
 const LABEL: Record<Phase, string> = {
@@ -26,24 +32,17 @@ const LABEL: Record<Phase, string> = {
 /** After this many silent rounds the microphone goes off by itself (or Atlas waits for its name, when that is on). */
 const MAX_SILENT = 2;
 const MAX_Q = 500;
-const HELP = "Ask me anything about your documents. You can also say: what's new. Are we safe. Remind me in ten minutes to call Raj. Remember that the audit is on Friday. Status report. Open documents. New chat. Search only in, and a document name. Where is that from. Read it all. Slower, or faster. Dark mode. Or stop.";
+/** Longer than this without an answer: Atlas says "One moment". */
+const WAIT_MS = 1500;
+const within = <T,>(p: Promise<T>, ms: number): Promise<T | null> => Promise.race([p.catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), ms))]);
+const HELP = "Ask me anything about your documents. You can also say: what's new. Are we safe. Remind me in ten minutes to call Raj. Remember that the audit is on Friday. Status report. Open documents. New chat. Search only in, and a document name. Where is that from. Read it all. Go on. Full screen. Slower, or faster. Dark mode. Or stop.";
 const round = (n: number) => Math.round(n * 10) / 10;
-
-/** One closed contour line: a circle with a slow wobble, a little different for each ring. */
-function ring(r: number, i: number): string {
-  const p: string[] = [];
-  for (let a = 0; a < 360; a += 6) {
-    const t = (a * Math.PI) / 180;
-    const w = r * (1 + 0.055 * Math.sin(3 * t + i * 0.9) + 0.035 * Math.sin(5 * t - i * 1.3));
-    p.push(`${(w * Math.cos(t)).toFixed(1)} ${(w * Math.sin(t)).toFixed(1)}`);
-  }
-  return `M${p.join("L")}Z`;
-}
 
 /**
  * Hands-free talk, for admins: Atlas listens, answers aloud, then listens again, on every page. A question goes through the
  * Ask page like a typed one, so the answer, sources, refusals and limits are the same. Commands only open things or change how
- * Atlas speaks; none deletes, sends or approves. The microphone is off while Atlas thinks or speaks (else it hears itself).
+ * Atlas speaks; none deletes, sends or approves. No speech is recognised while Atlas thinks or speaks (else it hears itself); with "talk over
+ * it" on, only the loudness of the microphone is watched meanwhile, and speech stops Atlas.
  */
 export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[]; onTheme: (t: "light" | "dark") => void; onNewChat: () => void; onClose: () => void }) {
   const { api, me } = useApp();
@@ -56,6 +55,9 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     setPhaseState(p);
   };
   const [heard, setHeard] = useState("");
+  const [saying, setSaying] = useState("");
+  const [full, setFull] = useState(false);
+  const box = useRef<HTMLElement>(null);
   const [wake, setWakeState] = useState(false);
   const wakeRef = useRef(false);
   const setWake = (on: boolean) => {
@@ -66,6 +68,13 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   const turn = useRef(0); // a newer turn (an interruption) makes the older one stop
   const silent = useRef(0);
   const lastSaid = useRef("");
+  /** What was cut off, for "go on". */
+  const cutOff = useRef("");
+  const ear = useRef<Ear | null>(null);
+  const [talkOverNote, setTalkOverNote] = useState("");
+  const falseStops = useRef(0);
+  const myTurn = useRef(false); // the person interrupted: no news until they spoke or stayed silent
+  const cutIn = useRef(false); // listening because somebody talked over Atlas
   /** What a reminder is for, while Atlas waits for its time. */
   const askTime = useRef<string | null>(null);
   /** The alert Atlas told last, until something else was asked. */
@@ -91,16 +100,35 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     v.current.listen();
   }, []);
 
+  const call = () => v.current.prefs.callMe;
+  const who = () => addressOf(call(), me.display_name);
+
   async function say(text: string, mine: number) {
     if (!alive.current || mine !== turn.current) return;
     lastSaid.current = text;
+    cutOff.current = "";
+    setSaying(text);
     setPhase("speaking");
+    const unwatch = v.current.prefs.talkOver ? ear.current?.watch(() => mine === turn.current && talkedOver()) : undefined;
     await v.current.speak(text);
+    unwatch?.();
     if (alive.current && mine === turn.current) listen();
   }
 
+  /** Somebody talks while Atlas speaks: be quiet at once and listen. */
+  function talkedOver() {
+    if (phaseRef.current !== "speaking") return;
+    turn.current += 1;
+    cutOff.current = v.current.stopSpeaking();
+    cutIn.current = true;
+    myTurn.current = true;
+    silent.current = 0;
+    listen();
+  }
+
   async function command(cmd: TalkCommand, mine: number): Promise<void> {
-    const reply = (t: string) => say(t, mine);
+    const reply = (t: string) => say(courtesy(t, call()), mine);
+    const plainly = (t: string) => say(t, mine);
     switch (cmd.do) {
       case "stop":
         return onClose();
@@ -113,7 +141,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       case "security": {
         await refreshAlerts(api);
         told.current = null;
-        return reply(spokenAlerts(alertsNow()));
+        return plainly(alertsNow().length ? spokenAlerts(alertsNow()) : dry("calm", spokenAlerts([]), call()));
       }
       case "show":
         navigate("/admin/security");
@@ -150,7 +178,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
         return reply(all.length ? `You asked me to remember: ${all.slice(0, 8).join(". ")}.` : "I have no notes for you.");
       }
       case "forget":
-        setPending({ label: "Delete all your notes and reminders?", run: async () => (book.clear(), "I forgot everything.") });
+        setPending({ label: "Delete all your notes and reminders?", run: async () => (book.clear(), dry("forget", "I forgot everything.", call())) });
         return reply("Press Yes on the screen if you are sure.");
       case "open-app": {
         const local = api.local;
@@ -162,34 +190,48 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
         }));
       }
       case "briefing":
-        return reply(await api.ai.briefing().then((b) => (alertsNow().length ? `${spokenAlerts(alertsNow())} ` : "") + spokenBriefing(b), () => "I could not load the briefing. Try again in a minute."));
+        return plainly(await api.ai.briefing().then((b) => (alertsNow().length ? `${spokenAlerts(alertsNow())} ` : "") + (spokenBriefing(b) === "Nothing needs your attention." ? dry("nothing", spokenBriefing(b), call()) : spokenBriefing(b)), () => "I could not load the briefing. Try again in a minute."));
       case "stats":
-        return reply(await api.ai.adminStats(7).then(spokenStats, () => "I could not load the numbers. Try again in a minute."));
+        return plainly(await api.ai.adminStats(7).then(spokenStats, () => "I could not load the numbers. Try again in a minute."));
       case "documents":
         return reply(await api.ai.briefing().then((b) => `Atlas answers from ${b.documents === 1 ? "1 document" : `${b.documents} documents`}.`, () => "I could not count the documents. Try again in a minute."));
       case "repeat":
-        return reply(lastSaid.current || "I have not said anything yet.");
+        return plainly(lastSaid.current || "I have not said anything yet.");
       case "full":
-        return reply(lastResp.current?.answer ? cleanForSpeech(lastResp.current.answer) : "There is no answer to read yet.");
+        return plainly(lastResp.current?.answer ? cleanForSpeech(lastResp.current.answer) : "There is no answer to read yet.");
       case "sources":
-        return reply(spokenSources(lastResp.current));
+        return plainly(spokenSources(lastResp.current));
       case "help":
-        return reply(HELP);
+        return plainly(HELP);
+      case "go-on": {
+        const rest = cutOff.current;
+        return rest ? plainly(rest) : reply("There is nothing left to say.");
+      }
+      case "full-screen":
+        setBig(true);
+        return reply("Full screen.");
+      case "small":
+        setBig(false);
+        return reply("As before.");
+      case "call-me":
+        v.current.setPrefs({ callMe: cmd.as });
+        await new Promise((r) => setTimeout(r, 0));
+        return reply(cmd.as === "none" ? "Okay, no titles." : "Of course.");
       case "new-chat":
         onNewChat();
-        return reply("New chat.");
+        return reply(dry("new-chat", "New chat.", call()));
       case "go":
         navigate(cmd.to);
         return reply(`Opening ${cmd.label}.`);
       case "theme":
         onTheme(cmd.theme);
-        return reply(cmd.theme === "dark" ? "Dark mode." : "Light mode.");
+        return reply(dry(cmd.theme, cmd.theme === "dark" ? "Dark mode." : "Light mode.", call()));
       case "slower":
       case "faster": {
         const rate = Math.min(1.6, Math.max(0.6, round(v.current.prefs.rate + (cmd.do === "faster" ? 0.2 : -0.2))));
         v.current.setPrefs({ rate });
         await new Promise((r) => setTimeout(r, 0)); // speak() reads the new speed after this render
-        return reply("Is this better?");
+        return plainly(dry(cmd.do, "Is this better?", call()));
       }
       case "british": {
         const b = britishVoice(v.current.voices);
@@ -237,10 +279,12 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       q = called;
     }
     silent.current = 0;
+    cutIn.current = false;
+    myTurn.current = false;
     const mine = ++turn.current;
     q = q.slice(0, MAX_Q);
     setHeard(q);
-    if (!q) return say("Yes?", mine);
+    if (!q) return say(courtesy("Yes?", call()), mine);
     let cmd = talkCommand(q, nav);
     if (askTime.current && cmd?.do !== "remind") {
       // The words after "when?" belong to a private reminder: they stay here too
@@ -257,7 +301,15 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     told.current = null;
     const h = await onAskPage();
     if (mine !== turn.current || !alive.current) return;
+    // An answer is only spoken after its sources were checked. When that takes a while, Atlas says so instead of being silent.
+    let moment: Promise<void> | null = null;
+    const slow = window.setTimeout(() => {
+      if (mine === turn.current && phaseRef.current === "thinking") moment = v.current.speak(waitLine(call()));
+    }, WAIT_MS);
     const resp = h ? await h.ask(q).catch(() => "failed" as const) : ("failed" as const);
+    window.clearTimeout(slow);
+    if (mine !== turn.current) return;
+    if (moment) await moment;
     if (mine !== turn.current) return;
     if (resp === "stopped") return pause(); // the person did something else on the page: say nothing, microphone off
     if (resp === "failed") return say("That did not work. The reason is on the screen.", mine);
@@ -273,6 +325,17 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       const p = phaseRef.current;
       if (p === "listening" || p === "waiting") {
         silent.current += 1;
+        myTurn.current = false;
+        if (cutIn.current) {
+          // Atlas stopped, but nobody said a word. Twice: it probably hears itself in the speakers.
+          cutIn.current = false;
+          falseStops.current += 1;
+          if (falseStops.current >= 2) {
+            ear.current?.close();
+            ear.current = null;
+            setTalkOverNote("Atlas stopped twice although nobody spoke. It may hear itself. Talking over it is off until you open Talk again. Headphones help.");
+          }
+        }
         if (voice.error) setPhase("paused");
         else if (p === "waiting" || (wakeRef.current && silent.current >= MAX_SILENT)) {
           setPhase("waiting");
@@ -287,7 +350,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
 
   // Speaks first: an alert or a due reminder is said as soon as nobody is talking. Never while paused.
   useEffect(() => {
-    if ((phase !== "listening" && phase !== "waiting") || voice.interim) return;
+    if ((phase !== "listening" && phase !== "waiting") || voice.interim || myTurn.current) return;
     if (phaseRef.current === "speaking" || phaseRef.current === "thinking") return; // the screen is one step behind: do not cut in
     const n = nextToSay();
     if (!n) return;
@@ -297,9 +360,9 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     const mine = ++turn.current;
     silent.current = 0;
     v.current.cancelListening();
-    void say(`${me.display_name.split(" ")[0]}, ${n.text}${!n.alert ? "" : n.ip ? " Say show me, or block it." : " Say show me."}`, mine);
+    void say(`${callOut(who(), n.text)}${!n.alert ? "" : n.ip ? " Say show me, or block it." : " Say show me."}`, mine);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase, voice.interim, news]);
+  }, [phase, voice.interim, voice.listening, news]);
 
   async function confirmYes() {
     const p = pendingRef.current;
@@ -315,6 +378,49 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     void say(text, mine);
   }
 
+  /** A soft sound, then a greeting with what needs attention. Facts that take longer than two seconds are left out. */
+  async function start(mine: number) {
+    audio();
+    chime();
+    if (v.current.prefs.talkOver) void openEar(audio()).then((e) => (alive.current ? (ear.current = e) : e?.close()));
+    const [, , brief, prs] = await Promise.all([
+      v.current.prefs.engine === "jarvis"
+        ? within(loadJarvis(false).then((ready) => ready && prepare([`${greet(who())}.`], v.current.prefs.jarvisVoice, v.current.prefs.rate)), 6000) // the greeting is made while the facts load
+        : null,
+      within(refreshAlerts(api), 2000),
+      within(api.ai.briefing(), 2000),
+      api.local?.openPrs ? within(api.local.openPrs(), 2000) : null,
+    ]);
+    const today = new Date().setHours(24, 0, 0, 0);
+    await say(startLine(who(), {
+      alerts: nextToSay()?.alert ? 0 : alertsNow().length, // an alert that was not told yet comes next, in full
+      reminders: book.reminders.filter((r) => r.at > Date.now() && r.at < today).length,
+      prs: prs?.open ?? null,
+      overdue: brief?.overdue.count ?? 0,
+    }), mine);
+    if (alive.current && v.current.prefs.engine === "jarvis") prepare([waitLine(call()), courtesy("Yes?", call())], v.current.prefs.jarvisVoice, v.current.prefs.rate);
+  }
+
+  function setBig(on: boolean) {
+    setFull(on);
+    if (on) void box.current?.requestFullscreen?.().catch(() => {}); // refused without a click: it still fills the window
+    else if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+  }
+  // The rest of the page cannot be reached while Talk fills the screen
+  useEffect(() => {
+    if (!full) return;
+    const others = [...(box.current?.parentElement?.children ?? [])].filter((x): x is HTMLElement => x !== box.current && x instanceof HTMLElement);
+    others.forEach((x) => x.setAttribute("inert", ""));
+    const left = () => !document.fullscreenElement && setFull(false);
+    document.addEventListener("fullscreenchange", left);
+    return () => {
+      others.forEach((x) => x.removeAttribute("inert"));
+      document.removeEventListener("fullscreenchange", left);
+    };
+  }, [full]);
+  const fullRef = useRef(full);
+  fullRef.current = full;
+
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   useEffect(() => {
@@ -322,12 +428,15 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     const opener = document.activeElement as HTMLElement | null;
     stopSpeaking(); // a "Read aloud" that is still running
     mainBtn.current?.focus();
-    void say(`${greeting(me.display_name)}. What do you need?`, turn.current);
+    void start(turn.current);
     const hide = () => {
       if (document.hidden) pause();
     };
     const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector("[role=dialog]")) closeRef.current();
+      if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector("[role=dialog]")) {
+        if (fullRef.current) setBig(false);
+        else closeRef.current();
+      }
     };
     document.addEventListener("visibilitychange", hide);
     document.addEventListener("keydown", key);
@@ -339,6 +448,9 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       document.removeEventListener("keydown", key);
       v.current.cancelListening();
       v.current.stopSpeaking();
+      ear.current?.close();
+      ear.current = null;
+      if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
       if (opener?.isConnected) opener.focus();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -349,34 +461,35 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     turn.current += 1;
     setPhase("paused");
     v.current.cancelListening();
-    v.current.stopSpeaking();
+    cutOff.current = v.current.stopSpeaking() || cutOff.current;
   }
   function main() {
     if (phase === "listening" || phase === "waiting") return pause();
     if (phase === "thinking") askHandler()?.cancel();
     turn.current += 1;
     silent.current = 0;
-    v.current.stopSpeaking();
+    myTurn.current = phase === "speaking";
+    cutOff.current = v.current.stopSpeaking() || cutOff.current;
     listen();
   }
 
   const button = { listening: "Pause", waiting: "Pause", thinking: "Stop and ask something else", speaking: "Interrupt", paused: "Start listening" }[phase];
   return (
-    <section className={`talk talk-${phase}`} aria-label="Talk with Atlas">
+    <section ref={box} className={`talk talk-${phase}${full ? " talk-full" : ""}`} aria-label="Talk with Atlas">
+      <button type="button" className="icon-btn talk-big" aria-label={full ? "Leave full screen" : "Full screen"} title={full ? "Leave full screen (Escape)" : "Full screen"} onClick={() => setBig(!full)}>
+        {full ? <IconShrink /> : <IconExpand />}
+      </button>
       <button type="button" className="icon-btn talk-close" aria-label="End talk" title="End talk (Escape)" onClick={onClose}>
         <IconClose />
       </button>
-      {/* The mark's yellow pin with contour lines around it, like a hill on a map: they move while Atlas listens or speaks */}
-      <svg className="talk-orb" viewBox="-100 -100 200 200" aria-hidden="true">
-        {[34, 48, 62, 76, 90].map((r, i) => (
-          <path key={r} style={{ animationDelay: `${i * -0.35}s` }} d={ring(r, i)} />
-        ))}
-        <circle r="15" />
-      </svg>
+      <TalkOrb level={() => (phaseRef.current === "listening" ? (ear.current?.level() ?? 0) : phaseRef.current === "speaking" ? voiceLevel() : 0)} big={full} />
+      {full && <TalkNumbers reminders={book.reminders.length} />}
       <p className="talk-state" role="status">
         {LABEL[phase]}
       </p>
       <p className="talk-heard talk-more">{(phase !== "waiting" && voice.interim) || heard || "Ask a question, or say “help”."}</p>
+      {full && saying && <p className="talk-caption">{saying}</p>}
+      {talkOverNote && <p className="talk-more small">{talkOverNote}</p>}
       {voice.error && (
         <p className="field-error talk-more" role="alert">
           {voice.error}
@@ -433,8 +546,9 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       )}
       <details className="talk-more">
         <summary>Voice and commands</summary>
+        <JarvisSettings voice={voice} />
         <div className="field">
-          <label htmlFor="talk-voice">Voice</label>
+          <label htmlFor="talk-voice">{voice.prefs.engine === "jarvis" ? "Browser voice, when the Jarvis voice cannot speak" : "Voice"}</label>
           <select id="talk-voice" value={voice.prefs.voiceURI ?? ""} onChange={(e) => voice.setPrefs({ voiceURI: e.target.value || null })}>
             <option value="">Best voice of this browser</option>
             {voice.voices.map((x) => (
@@ -465,6 +579,8 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
           <li>“Search only in travel policy”, “Search everywhere”</li>
           <li>“Where is that from”, “Read it all”, “Repeat”</li>
           <li>“Slower”, “Faster”, “British voice”, “Dark mode”</li>
+          <li>“Go on”, “Full screen”, “Small screen”</li>
+          <li>“Call me sir”, “Call me ma’am”, “Call me by my name”</li>
           <li>“Pause”, “Stop”</li>
         </ul>
       </details>
