@@ -470,7 +470,9 @@ class AskPipeline:
         by_n, used, blocks = dict(plan.passages), set(), []
         for query, numbers in plan.parts:
             mine = [(n, by_n[n]) for n in numbers]
-            shaped = _structured(query, mine, top=numbers[0])
+            # "policy" alone must not pull in a line from another policy
+            topic = " ".join(w for w in query.split() if _stem(w.lower().strip(".,?!")) not in _DOC_WORDS) or query
+            shaped = _structured(topic, mine, top=numbers[0])
             if shaped is None:
                 lines, cited = [f"{_lead(by_n[numbers[0]])} [{numbers[0]}]"], {numbers[0]}
             else:

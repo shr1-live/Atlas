@@ -48,6 +48,13 @@ def test_compare_answers_each_part_with_its_own_source(env):
     assert b["searches"] == [{"query": "taxi policies", "found": True}, {"query": "train policies", "found": True}]
 
 
+def test_a_shared_word_like_policy_does_not_mix_the_parts(env):
+    add(env, "Taxi policy", "Taxi policy: taxi rides are paid up to 30 euros a trip.")
+    add(env, "Train policy", "Train policy: train tickets are booked in second class.")
+    taxi, train = env.ask("Compare the taxi policy and the train policy").json()["answer"].split("\n\n")
+    assert "second class" not in taxi and "30 euros" not in train
+
+
 def test_a_part_without_evidence_is_named_not_guessed(env):
     add(env, "Taxi policy", "Taxi policy: taxi rides are paid up to 30 euros a trip.")
     b = env.ask("Compare the taxi and spaceship policies").json()
