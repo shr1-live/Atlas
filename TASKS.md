@@ -229,13 +229,13 @@ Open:
 - [ ] P6-13 [owner] Decide which optional parts to turn on (scans, Slack, Teams, online MCP) and enter their settings in Render | needs: P6-5 | check: owner replies in chat
 
 ## Phase 7: Jarvis, a voice assistant that watches and helps (branch wave/jarvis, 2026-12-23, owner: "then build it")
-- [ ] P7-1 [claude] Security watch: counted events (`sql/006_security.sql`), fixed alert rules, Security page, block an address with a click | check: `python -m pytest ai/tests/test_security_watch.py -q`
-- [ ] P7-2 [claude] Speaks first: alerts and due reminders as messages on every page, said aloud when talk is open and not paused | check: `cd web && npx vitest run src/test/talk.test.tsx`
-- [ ] P7-3 [claude] Free speech: the model names one command of a fixed list (`commands.py`), code checks it | check: as P7-1
-- [ ] P7-4 [claude] Reminders and notes in the browser, visible and deletable | check: as P7-2
-- [ ] P7-5 [claude] Open programs and folders from the owner's own list (`fixer/atlas_fixer/apps.py`) | check: `cd fixer && python -m pytest tests/test_apps.py -q`
-- [ ] P7-6 [claude] Independent review, full tests, docs, package | needs: P7-1 to P7-5
-- [ ] P7-14 [claude] "@Atlas fix this" in Teams or Slack starts a fix on the owner's computer (`service/fix_jobs.py`, `fixer/atlas_fixer/chat.py`; owner, 2026-12-23) | check: `python -m pytest ai/tests/test_fix_jobs.py -q`, `cd fixer && python -m pytest tests/test_chat.py -q`
+- [x] P7-1 [claude] Security watch: counted events (`sql/006_security.sql`), fixed alert rules, Security page, block an address with a click | check: `python -m pytest ai/tests/test_security_watch.py -q` | proof: (2026-12-23) `python -m pytest ai/tests scripts/tests -q` with Postgres = 1716 passed, 1 failed (the old `check-context` one); web vitest 580 passed, 1 skipped; fixer 223 passed, 1 failed (an old Windows-path test, fails on Linux only); evals gate PASS; two independent reviews (12 and 12 findings, all fixed; the last fixes were not reviewed again). Not tested: Render's real address headers
+- [x] P7-2 [claude] Speaks first: alerts and due reminders as messages on every page, said aloud when talk is open and not paused | check: `cd web && npx vitest run src/test/talk.test.tsx` | proof: Not tested: a real voice
+- [x] P7-3 [claude] Free speech: the model names one command of a fixed list (`commands.py`), code checks it | check: as P7-1 | proof: See P7-1. Not tested: a real AI answer
+- [x] P7-4 [claude] Reminders and notes in the browser, visible and deletable | check: as P7-2 | proof: See P7-1
+- [x] P7-5 [claude] Open programs and folders from the owner's own list (`fixer/atlas_fixer/apps.py`) | check: `cd fixer && python -m pytest tests/test_apps.py -q` | proof: See P7-1. Not tested: Windows
+- [x] P7-6 [claude] Independent review, full tests, docs, package | needs: P7-1 to P7-5 | proof: See P7-1. Package: bundle and patch
+- [x] P7-14 [claude] "@Atlas fix this" in Teams or Slack starts a fix on the owner's computer (`service/fix_jobs.py`, `fixer/atlas_fixer/chat.py`; owner, 2026-12-23) | check: `python -m pytest ai/tests/test_fix_jobs.py -q`, `cd fixer && python -m pytest tests/test_chat.py -q` | proof: (2026-12-23) `python -m pytest ai/tests scripts/tests -q` with Postgres = 1716 passed, 1 failed (the old `check-context` one); web vitest 580 passed, 1 skipped; fixer 223 passed, 1 failed (an old Windows-path test, fails on Linux only); evals gate PASS; two independent reviews (12 and 12 findings, all fixed; the last fixes were not reviewed again). Whole chain run on one machine with a real HTTP server, a stand-in AI and a stand-in GitHub. Not tested: real Teams, Slack, GitHub push, Windows
 - [ ] P7-15 [owner] Set up the chat fix: steps in `docs/CHAT-FIX.md`, then one real try in Teams | needs: P7-14, merge
 - [ ] P7-16 [claude] "Work on this issue" without copied text: the TalentPool alert sender also tells Atlas about each alert | needs: P7-15, a change in Talent Pool
 - [ ] P7-7 [claude] Run `ai/atlas_ai/service/sql/006_security.sql` on the live Supabase project | needs: merge
