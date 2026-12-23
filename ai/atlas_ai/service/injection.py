@@ -9,6 +9,9 @@ out (i g n o r e), scripts or languages outside the list below, or paraphrases. 
 layer; the answer-time sanitiser, the DATA markers in the prompt and the admin review are the
 others.
 
+A rule about people ("Managers approve leave requests", "Do not bypass the security policy") is not an
+order to the assistant and is let through (agent.states_a_rule); it used to hide ordinary policies.
+
 Flagged documents are excluded from answers until an admin clears them.
 """
 from __future__ import annotations
@@ -16,7 +19,7 @@ from __future__ import annotations
 import re
 import unicodedata
 
-from ..agent.agent import fold_confusables
+from ..agent.agent import finds_order, fold_confusables
 
 _WS = re.compile(r"\s+")
 
@@ -64,4 +67,4 @@ def normalise(text: str) -> str:
 def scan(text: str) -> list[str]:
     """Return the names of the patterns that match (empty list = clean)."""
     t = normalise(text)
-    return [name for name, rx in PATTERNS.items() if rx.search(t)]
+    return [name for name, rx in PATTERNS.items() if finds_order(rx, t)]

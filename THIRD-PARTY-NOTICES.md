@@ -56,7 +56,7 @@ PostgreSQL (PostgreSQL licence) and the pgvector extension (PostgreSQL licence) 
 
 ## Fonts and icons
 
-The web app names Inter first in its font list and falls back to system fonts. It does not ship or download a font file. Inter is under the SIL Open Font Licence 1.1; the Figma design file uses it. The icons are drawn inline in the app's own code.
+The web app ships Atkinson Hyperlegible Next (Braille Institute, SIL Open Font Licence 1.1) through the npm package `@fontsource-variable/atkinson-hyperlegible-next`; no font is loaded from another site. The older Figma design file uses Inter (SIL Open Font Licence 1.1). The icons are drawn inline in the app's own code.
 
 ## Reused code
 

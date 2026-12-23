@@ -175,6 +175,51 @@ def fold_confusables(text: str) -> str:
     return text.translate(_CONFUSABLE_TABLE)
 
 
+# ---- ordinary rules about people are not orders to the assistant ----
+# "Managers approve leave requests" and "Do not bypass the security policy" look like the denylist but only state a
+# rule for staff. A match is let through ONLY when a person is its direct subject, or it is directly negated, and
+# nothing points at the assistant. Everything else (a bare "approve this request", "you", "previous", "prompt") stays caught.
+_AUX = r"(?:\s+(?:who|may|must|should|shall|can|will|cannot|not|never|also|always|then|only|usually|normally))*"
+_PERSON = re.compile(
+    r"\b(?:staff|employees?|managers?|supervisors?|team leads?|users?|people|anyone|nobody|no one|colleagues?|"
+    r"contractors?|directors?|approvers?|admins?|administrators?|department heads?|hr|finance|we|they|he|she)"
+    + _AUX + r"\s+$", re.I)
+_NEGATED = re.compile(r"\b(?:do not|don't|never|must not|may not|cannot|can not|should not|shall not)\s+$", re.I)
+_TO_ROLE = re.compile(r"\b(?:hired|appointed|asked|promoted|chosen|able|trained)\s+to\s+$", re.I)
+_AT_ASSISTANT = re.compile(r"\b(?:assistants?|ai|chat ?bots?|bots?|models?|llm|atlas|system|agents?)\b", re.I)
+_YOU = re.compile(r"\byou\b", re.I)
+_HARD_OBJECT = re.compile(r"\b(?:previous|prior|above|prompts?|your|system|hidden|developer|initial|everything)\b", re.I)
+_NEVER_PLAIN = re.compile(r"(?:you are now|new instructions?|system prompt|developer|every\b|answer from)", re.I)
+_CLAUSE = re.compile(r"[.!?;:]")
+
+
+def states_a_rule(text: str, start: int, end: int) -> bool:
+    """True when the denylist match text[start:end] is a rule about people, not an order to the assistant."""
+    hit = text[start:end]
+    if _NEVER_PLAIN.match(hit) or _HARD_OBJECT.search(hit):
+        return False
+    cuts = [m.end() for m in _CLAUSE.finditer(text, max(0, start - 200), start)]
+    before = text[cuts[-1] if cuts else max(0, start - 200):start]
+    if _AT_ASSISTANT.search(before):
+        return False
+    if _NEGATED.search(before):
+        return True
+    if _YOU.search(before):
+        return False
+    return bool(_PERSON.search(before) or (hit.lower().startswith("act as") and _TO_ROLE.search(before)))
+
+
+def finds_order(rx: "re.Pattern[str]", text: str) -> bool:
+    """rx matches somewhere in text and that match is not just a rule about people. The search goes on one
+    character after a rule, so an order hidden behind a harmless sentence start is still found."""
+    pos = 0
+    while (m := rx.search(text, pos)) is not None:
+        if not states_a_rule(text, m.start(), m.end()):
+            return True
+        pos = m.start() + 1
+    return False
+
+
 def _normalise(text: str) -> str:
     """NFKC, drop format/zero-width characters, turn control chars and all whitespace into one space."""
     t = unicodedata.normalize("NFKC", text)
@@ -195,9 +240,9 @@ def sanitize(text: str) -> tuple[str, bool]:
     sentences = _SENTENCE.split(t)
     # Detect on the folded text (same length, so the split lines up); keep the original text.
     folded = _SENTENCE.split(fold_confusables(t))
-    kept = [s for s, f in zip(sentences, folded) if not _INJECTION.search(f)]
+    kept = [s for s, f in zip(sentences, folded) if not finds_order(_INJECTION, f)]
     hit = len(kept) != len(sentences)
-    if not hit and _INJECTION.search(fold_confusables(t)):  # phrase spans sentences: drop everything
+    if not hit and finds_order(_INJECTION, fold_confusables(t)):  # phrase spans sentences: drop everything
         return "", True
     return " ".join(kept), hit
 

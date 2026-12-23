@@ -5,6 +5,17 @@ Each version is a git tag on `main`: https://github.com/shr1-live/Atlas/tags
 
 ## Unreleased
 
+- New design: navy and blue, with yellow used only for evidence, and no green anywhere (statuses, code changes, online dot). New logo, new typeface (Atkinson Hyperlegible Next, bundled, made for easy reading), light and dark. `web/DESIGN.md` is rewritten.
+- Answers: the sources sit beside the answer on wide screens, and the exact sentences the answer rests on are highlighted.
+- Home: the documents you can ask about are listed with "Summarise" and "Ask in it".
+- Documents: the library comes first; the upload form is beside it (below it on phones, with an "Add a document" button).
+- Multi-step search: "Compare the travel and expenses policies", "A vs B" and two questions in one are searched part by part (at most 3), each with the same access rule. A part with no evidence is named, never guessed. Works without an AI model. `/v1/ask` can return `searches`.
+- Safety scan: ordinary rules about people ("Managers approve leave requests", "Do not bypass the security policy") no longer hide a document. Orders to the assistant are still flagged.
+- Apps: a per-app "AI-written answers" switch, off by default. While it is off, the app's text never goes to a model provider. Needs `sql/004_tenant_ai_model.sql` before it can be turned on; without it every app counts as off and keeps working.
+- Fix: Gemini was asked for JSON on `/v1/ask` and `/v1/assist/ask`, so a refusal could come back quoted and be missed. Answers are now plain text.
+- Fix: bullets after a new heading were added to the list above it. `styles.css` contained itself twice.
+- Default Gemini model is `gemini-3.5-flash-lite` (Google already sends `gemini-2.5-flash` calls there).
+
 - Fix: the `<atlas-assist>` widget now supports light and dark mode properly. It follows the host page's theme (not only the operating system), accepts `theme="light|dark"`, and has a sun/moon button whose choice is remembered.
 - Docs: CLAUDE.md rules 12 to 16 (use your tools, analyse first, test with real inputs, durable integrations, watch long-running work) and the branch flow (feature, develop01, main).
 

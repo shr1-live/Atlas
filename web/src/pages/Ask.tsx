@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ApiError, isAbort, type AskResponse, type DocumentRecord, type DocumentUploadInput, type LlmProviderId, type LlmStatus } from "../api";
-import { navFor } from "../App";
 import { newId, useChats, type ChatDocument, type ThreadItem } from "../chat";
 import { AnswerText, markFresh, useReveal } from "../components/AnswerText";
 import { CodeJobView } from "../components/CodeJobView";
@@ -28,6 +27,7 @@ import { jobSummary, startCodeJob } from "../lib/codeJobs";
 import { normalizeRepo, openLocalSettings, readMode, readProvider, saveMode, saveProvider, type Mode } from "../lib/localAgent";
 import { askWithLaptop, laptopState } from "../lib/laptop";
 import { useLocalAgent, useOnline } from "../lib/useLocalAgent";
+import { markEvidence } from "../lib/evidence";
 import { cleanForSpeech } from "../lib/speech";
 import { ACCEPT, uploadErrorMessage, validateUpload } from "../lib/upload";
 
@@ -53,9 +53,6 @@ function validDoc(d: unknown): ChatDocument | null {
   const { id, title } = d as { id?: unknown; title?: unknown };
   return typeof id === "string" && typeof title === "string" ? { id, title } : null;
 }
-
-/** Suggested questions come from the documents the person can read, so they fit any topic. */
-const MAX_SUGGESTIONS = 3;
 
 const REFUSALS: Record<string, { chip: string; line: string; lead?: string; hint?: string }> = {
   no_evidence: { chip: "Not in your documents", line: "Nothing in the documents you can read answers this." },
@@ -102,8 +99,7 @@ const PHASE_TEXT: Record<Phase, string> = {
 };
 
 
-/** One Atlas reply: the answer with sources, or a calm refusal. Each has its own Helpful buttons. */
-/** Your question: a soft bubble on the right; Copy and Edit show under it on hover or focus, as in ChatGPT. */
+/** Your question, set as the heading of its answer. Copy and Edit show beside it on hover or focus. */
 function UserMessage({ text, onEdit }: { text: string; onEdit: () => void }) {
   const [copied, setCopied] = useState(false);
   const t = useRef<number | undefined>(undefined);
@@ -141,9 +137,57 @@ function UserMessage({ text, onEdit }: { text: string; onEdit: () => void }) {
   );
 }
 
+const WIDE = "(min-width: 1200px)";
+/** Is there room for the sources beside the answer? Then the first one starts open. */
+const isWide = () => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(WIDE).matches;
+
+/** The sources of an answer: beside it on wide screens, under it on narrow ones. The lines the answer rests on are marked. */
+function Evidence({ resp, openN, onToggle }: { resp: AskResponse; openN: number | null; onToggle: (n: number) => void }) {
+  return (
+    <aside className="evidence" aria-label="Where this answer comes from">
+      <p className="sources-head">Sources</p>
+      <ul className="source-chips" aria-label="Sources">
+        {resp.sources.map((s) => (
+          <li key={s.n} className={openN === s.n ? "slip is-open" : "slip"}>
+            <button type="button" className="source-chip" aria-expanded={openN === s.n} onClick={() => onToggle(s.n)}>
+              <span className="n">[{s.n}]</span> {s.title}
+              {s.page != null && <span className="slip-page">page {s.page}</span>}
+            </button>
+            {openN === s.n && (
+              <blockquote className="passage" aria-label={`Passage from ${s.title}`}>
+                <p>
+                  {markEvidence(s.excerpt, resp.answer, s.n).map((p, i) => (p.hit ? <mark key={i}>{p.text}</mark> : <span key={i}>{p.text}</span>))}
+                </p>
+              </blockquote>
+            )}
+          </li>
+        ))}
+      </ul>
+    </aside>
+  );
+}
+
+/** Which parts of a question were searched, and which found nothing. */
+function SearchTrail({ searches }: { searches: NonNullable<AskResponse["searches"]> }) {
+  return (
+    <ul className="trail" aria-label="Searches for this question">
+      {searches.map((s) => (
+        <li key={s.query} className={s.found ? "trail-hit" : "trail-miss"}>
+          {s.found ? <IconCheckSmall size={14} /> : <IconInfo size={14} />}
+          <span>
+            {s.query}
+            {s.found ? <span className="sr-only">: found</span> : ": nothing found"}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** One Atlas reply: the answer with its sources, or a calm refusal. Each has its own Helpful buttons. */
 function AnswerMessage({ resp, onRegenerate }: { resp: AskResponse; onRegenerate?: () => void }) {
   const { api } = useApp();
-  const [openN, setOpenN] = useState<number | null>(null);
+  const [openN, setOpenN] = useState<number | null>(() => (isWide() ? (resp.sources[0]?.n ?? null) : null));
   const [vote, setVote] = useState<"none" | "sending" | "sent" | "failed">("none");
   const toggle = (n: number) => setOpenN((cur) => (cur === n ? null : n));
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
@@ -180,8 +224,10 @@ function AnswerMessage({ resp, onRegenerate }: { resp: AskResponse; onRegenerate
   const { shown, done } = useReveal(resp.request_id, resp.answer.replace(BUSY_SENTENCE, ""));
   const quoted = !resp.refused && (resp.generator === "extractive" || BUSY_SENTENCE.test(resp.answer));
   const caption = !resp.refused && resp.generation ? generationCaption(resp.generation, resp.generator, resp.fallback_reason) : null;
+  const withSources = !refusal && done && resp.sources.length > 0;
   return (
-    <article className={`msg msg-atlas${refusal ? " msg-refusal" : ""}`} aria-label="Atlas answer" aria-busy={!refusal && !done ? true : undefined}>
+    <article className={`msg msg-atlas${refusal ? " msg-refusal" : ""}${withSources ? " has-evidence" : ""}`} aria-label="Atlas answer" aria-busy={!refusal && !done ? true : undefined}>
+      {resp.searches && resp.searches.length > 1 && <SearchTrail searches={resp.searches} />}
       {refusal ? (
         <>
           <p>
@@ -205,34 +251,6 @@ function AnswerMessage({ resp, onRegenerate }: { resp: AskResponse; onRegenerate
               <span>Quoted word for word from your documents. AI-written answers are off.</span>
             </p>
           )}
-          {done && resp.sources.length > 0 && (
-            <div className="sources-row">
-              <p className="sources-head" id={`src-${resp.request_id}`}>
-                Sources
-              </p>
-              <ul className="source-chips" aria-label="Sources">
-                {resp.sources.map((s) => (
-                  <li key={s.n}>
-                    <button type="button" className="source-chip" aria-expanded={openN === s.n} onClick={() => toggle(s.n)}>
-                      <span className="n">[{s.n}]</span> {s.title}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-          {openN !== null &&
-            resp.sources
-              .filter((s) => s.n === openN)
-              .map((s) => (
-                <blockquote key={s.n} className="passage" aria-label={`Passage from ${s.title}`}>
-                  <p className="small muted">
-                    Passage from {s.title}
-                    {s.page != null && ` · page ${s.page}`}
-                  </p>
-                  <p>{s.excerpt}</p>
-                </blockquote>
-              ))}
         </>
       )}
       <div className="msg-actions" role="group" aria-label="Answer actions" hidden={!refusal && !done}>
@@ -290,41 +308,38 @@ function AnswerMessage({ resp, onRegenerate }: { resp: AskResponse; onRegenerate
           </span>
         )}
       </div>
+      {withSources && <Evidence resp={resp} openN={openN} onToggle={toggle} />}
     </article>
   );
 }
 
-/**
- * What Atlas can do, on the empty home screen. Each card goes to the page that does the job, so a
- * new person does not have to guess what to type first.
- */
-function QuickStart() {
-  const { me } = useApp();
-  const cards = [
-    { to: "/documents", title: "Read your documents", text: "Upload a policy or handbook, then ask about it." },
-    { to: "/code", title: "Write and fix code", text: "Atlas Code plans, edits and runs your tests." },
-  ];
-  const allowed = navFor(me).map((n) => n.to);
-  const shown = cards.filter((c) => allowed.includes(c.to));
-  if (shown.length === 0) return null;
+const SHELF_MAX = 5;
+/** The documents this person can ask about, on the empty home screen: pick one, or get its summary at once. */
+function Shelf({ docs, onAsk, onSummarise }: { docs: DocumentRecord[]; onAsk: (d: DocumentRecord) => void; onSummarise: (d: DocumentRecord) => void }) {
   return (
-    <section className="quickstart" aria-labelledby="quickstart-h">
-      <h2 id="quickstart-h" className="quickstart-h">
-        Or let Atlas do something for you
-      </h2>
-      <ul>
-        {shown.map((c) => (
-          <li key={c.to}>
-            <Link to={c.to} className="quickstart-card">
-              <span className="quickstart-title">{c.title}</span>
-              <span className="quickstart-text">{c.text}</span>
-            </Link>
-          </li>
-        ))}
-      </ul>
-      <p className="small muted">
-        Press <kbd>Ctrl</kbd>+<kbd>K</kbd> at any time to type what you want in your own words.
-      </p>
+    <section className="shelf" aria-labelledby="shelf-h">
+      <div className="shelf-head">
+        <h2 id="shelf-h">Documents you can ask about</h2>
+        <Link to="/documents">{docs.length > SHELF_MAX ? `See all ${docs.length}` : "Add or manage"}</Link>
+      </div>
+      {docs.length === 0 ? (
+        <p className="muted">None yet. Attach a policy or handbook with the paperclip above, then ask about it.</p>
+      ) : (
+        <ul>
+          {docs.slice(0, SHELF_MAX).map((d) => (
+            <li key={d.id}>
+              <IconDoc size={20} />
+              <span className="shelf-title">{d.title}</span>
+              <button type="button" className="btn btn-small" aria-label={`Summarise ${d.title}`} onClick={() => onSummarise(d)}>
+                Summarise
+              </button>
+              <button type="button" className="btn btn-small" aria-label={`Ask only in ${d.title}`} onClick={() => onAsk(d)}>
+                Ask in it
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }
@@ -572,7 +587,7 @@ export function Ask() {
       window.setTimeout(() => setPhase("slow"), 8000),
     );
     try {
-      // Streamed like ChatGPT: words appear as the server sends them; the final answer (checked against the
+      // Streamed: words appear as the server sends them; the final answer (checked against the
       // sources) replaces the live text when it is complete.
       let streamed = false;
       const mine = (f: (s: Pending) => Pending) =>
@@ -720,7 +735,7 @@ export function Ask() {
   }
 
   /**
-   * ChatGPT-style attach: the paperclip opens the file picker, and the chosen (or dropped) file uploads at once to the
+   * Attach: the paperclip opens the file picker, and the chosen (or dropped) file uploads at once to the
    * person's own department, titled after the file. Company-wide sharing and other departments stay on the Documents page.
    */
   function attachFile(file: File | undefined) {
@@ -802,7 +817,7 @@ export function Ask() {
       case "user":
         return <UserMessage key={it.id} text={it.text} onEdit={() => editQuestion(it.text)} />;
       case "answer": {
-        // Regenerate only on the latest answer, as in ChatGPT; it asks the question before it again.
+        // Regenerate only on the latest answer; it asks the question before it again.
         const last = items[items.length - 1]?.id === it.id;
         const at = items.indexOf(it);
         const prev = items.slice(0, at).reverse().find((x) => x.kind === "user");
@@ -861,9 +876,7 @@ export function Ask() {
   const docOptions = library ?? [];
   const missing = activeDoc && !docOptions.some((d) => d.id === activeDoc.id) ? [activeDoc] : [];
   // With a document chosen, suggest questions about it (a chip naming another document would be confusing).
-  const suggestions = activeDoc
-    ? ["Summarise this document", "What are the key points of this document?"]
-    : docOptions.slice(0, MAX_SUGGESTIONS).map((d) => `Summarise ${d.title}`);
+  const suggestions = activeDoc ? ["Summarise this document", "What are the key points of this document?"] : [];
 
   return (
     <main id="main" className={`chat-page${empty ? " is-empty" : ""}`}>
@@ -1219,7 +1232,16 @@ export function Ask() {
           </>
         )}
 
-        {empty && !code && <QuickStart />}
+        {empty && !code && !activeDoc && library !== null && (
+          <Shelf
+            docs={docOptions}
+            onAsk={(d) => {
+              chooseDoc(d.id);
+              inputRef.current?.focus();
+            }}
+            onSummarise={(d) => askExample(`Summarise ${d.title}`)}
+          />
+        )}
       </div>
     </main>
   );

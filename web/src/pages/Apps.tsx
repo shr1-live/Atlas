@@ -718,6 +718,21 @@ export function AppsPage() {
     }
   }
 
+  async function toggleAi(a: RegisteredApp) {
+    setBusy(a.id);
+    setActionError(null);
+    setNotice(null);
+    try {
+      await api.ai.updateApp(a.id, { ai_model: !a.ai_model });
+      setNotice(a.ai_model ? `${a.name}: AI-written answers are off. Its text stays inside Atlas.` : `${a.name}: AI-written answers are on.`);
+      await load();
+    } catch (err) {
+      setActionError(err);
+    } finally {
+      setBusy(null);
+    }
+  }
+
   function ask(kind: Pending["kind"], app: RegisteredApp, opener: HTMLElement) {
     openerRef.current = opener;
     setActionError(null);
@@ -828,6 +843,19 @@ export function AppsPage() {
                       </li>
                     ))}
                   </ul>
+                  {a.ai_model !== undefined && (
+                    <label className="app-ai">
+                      <input type="checkbox" checked={a.ai_model} disabled={busy === a.id} onChange={() => void toggleAi(a)} aria-label={`AI-written answers for ${a.name}`} />
+                      <span>
+                        AI-written answers
+                        <span className="set-hint">
+                          {a.ai_model
+                            ? "This app's text is sent to the AI model. Do not use this for personal data on a free model plan."
+                            : "Off. Answers quote the documents, and this app's text stays inside Atlas."}
+                        </span>
+                      </span>
+                    </label>
+                  )}
                 </div>
                 <div className="app-card-actions">
                   <button type="button" className="btn btn-small" disabled={busy === a.id} onClick={() => void toggle(a)} aria-label={`${a.enabled ? "Disable" : "Enable"} ${a.name}`}>

@@ -99,7 +99,7 @@ SQL editor, New query, paste the file contents, Run. Both files are safe to run 
 
 - [ ] 1. `ai/atlas_ai/service/sql/001_ai_schema.sql` (creates schema `ai`: `ai.documents`, `ai.chunks`, `ai.daily_counters`, row level security).
 - [ ] 2. `ai/atlas_ai/service/sql/002_ai_service_role.sql` (creates the LOGIN role `atlas_ai_svc`, no rights on `core`).
-- [ ] 2b. `ai/atlas_ai/service/sql/003_assist_tenants.sql` (creates `ai.tenants` and `ai.documents.external_id`; for other apps that use Atlas as their assistant).
+- [ ] 2b. `ai/atlas_ai/service/sql/003_assist_tenants.sql` (creates `ai.tenants` and `ai.documents.external_id`; for other apps that use Atlas as their assistant). Then `ai/atlas_ai/service/sql/004_tenant_ai_model.sql` (the per-app AI switch; until it is run every app counts as off).
 - [ ] 3. Give three roles a password. Type each one in the editor, new and different, and store them in your password manager. Do not run this from a saved snippet that you share:
 
 ```sql
@@ -203,7 +203,7 @@ Limits that bite: the SMTP service's own daily cap (UNVERIFIED), DNS propagation
 ### 3.1 Get the key
 
 - [ ] aistudio.google.com, sign in, **Get API key**, **Create API key in new project**, project name `atlas`. Copy the key into your password manager.
-- Env var name: `GEMINI_API_KEY`. Model id: `GEMINI_MODEL` (default in code is `gemini-2.5-flash` if you leave it unset; choose the id you want, only letters, digits, `.`, `_`, `-` are accepted).
+- Env var name: `GEMINI_API_KEY`. Model id: `GEMINI_MODEL` (default in code is `gemini-3.5-flash-lite` if you leave it unset; choose the id you want, only letters, digits, `.`, `_`, `-` are accepted).
 - For your laptop, put it in the git-ignored file `D:\Downloads\atlas\ai\.env.local` as `GEMINI_API_KEY=<KEY>`, or set it in the PowerShell window below. Never in a tracked file.
 
 ### 3.2 Free-tier note

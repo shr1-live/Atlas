@@ -76,6 +76,8 @@ export interface AskResponse {
   standalone_question?: string;
   sources: Source[];
   timing_ms?: { retrieve: number; generate: number; total: number };
+  /** The parts of a question that were searched on their own ("compare A and B"). Absent for a normal question. */
+  searches?: { query: string; found: boolean }[];
   /** Who wrote the answer and how fast (AI service; absent on older servers). */
   generation?: Generation;
 }
@@ -356,6 +358,8 @@ export interface RegisteredApp {
   max_documents: number;
   max_bytes: number;
   enabled: boolean;
+  /** May this app's text go to the AI model? Absent on older servers. Off: answers only quote the documents. */
+  ai_model?: boolean;
   created_at: string;
   /** A short fingerprint of the public key. The private key is never stored by Atlas. */
   key_fingerprint: string;
@@ -381,6 +385,7 @@ export interface AppCreated {
 }
 export interface AppUpdateInput {
   enabled?: boolean;
+  ai_model?: boolean;
   origins?: string[];
   daily_questions?: number;
   max_documents?: number;

@@ -32,9 +32,9 @@ If a key is lost, press "Rotate key": the old key stops working at once.
 |---|---|---|
 | GET | `/v1/admin/apps` | List: `id, name, origins, daily_questions, max_documents, max_bytes, enabled, created_at, key_fingerprint, documents, questions_today`. |
 | GET | `/v1/admin/apps/{id}` | One app, same fields. |
-| POST | `/v1/admin/apps` | Body `{name, id?, origins[], daily_questions? (200), max_documents? (500), max_bytes? (200000)}`. 201 `{app, private_key_pem, snippet:{widget_html, env_names}}`. The private key is in this one response only. 409 `duplicate_app`; 400 `reserved_id` (`single-org`, anything starting `atlas`, the service's own org id). |
+| POST | `/v1/admin/apps` | Body `{name, id?, ai_model? (false), origins[], daily_questions? (200), max_documents? (500), max_bytes? (200000)}`. 201 `{app, private_key_pem, snippet:{widget_html, env_names}}`. The private key is in this one response only. 409 `duplicate_app`; 400 `reserved_id` (`single-org`, anything starting `atlas`, the service's own org id). |
 | POST | `/v1/admin/apps/{id}/rotate-key` | `{private_key_pem, key_fingerprint}`. The old key stops at once. |
-| PATCH | `/v1/admin/apps/{id}` | Any of `enabled, origins, daily_questions, max_documents, max_bytes, name`. |
+| PATCH | `/v1/admin/apps/{id}` | Any of `enabled, ai_model, origins, daily_questions, max_documents, max_bytes, name`. |
 | DELETE | `/v1/admin/apps/{id}` | 204. Removes the app and all its documents and passages. |
 
 Ranges: id 3 to 40 characters (`a-z0-9-`, derived from the name when not given), up to 10 origins (https, or http on localhost, no path, no wildcard), `daily_questions` 1 to 100000, `max_documents` 1 to 5000, `max_bytes` 1000 to 2000000 (the text of one document). Every admin action is written to the audit log (action and app id; never a key).
@@ -92,7 +92,7 @@ One script tag, from the AI service itself: `GET /widget/atlas-assist.js`. Insta
 ## Honest limits
 
 - Free tier: the AI service sleeps when idle. The first question after a sleep can take about a minute; the widget then says "Assistant is waking up, try again in a minute". The service has 512 MB of memory, so a very large batch of documents is slow and indexing is limited to 2 at a time (`429 busy`).
-- No answer model is wired for apps today: Google refused the Gemini key (P3-2), so answers quote the sources (extractive path). This is safe, but less fluent.
+- AI-written answers are **off for every app** until an admin turns on the "AI-written answers" switch (`ai_model`, `PATCH /v1/admin/apps/{id}`). While it is off, answers quote the sources and the app's text never goes to a model provider. Today Google also refuses the Gemini key (P3-2).
 - Personal data: if a real model is switched on later, passages go to that provider under its terms. Do not send personal data of real people to a free tier model. Only synthetic data was used here.
 - The app is responsible for its labels. Atlas trusts a correctly signed token; a stolen private key lets a thief claim any label for that app (and only that app). Rotate the key if in doubt.
 - Registry cache: 30 seconds on other instances. The per-day question counter is shared through the database, the per-minute limits are per instance.

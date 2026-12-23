@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNod
 import { createPortal } from "react-dom";
 import { SettingsDialog } from "./components/Settings";
 import { NetBadge } from "./components/NetBadge";
+import { Mark } from "./components/Mark";
 import { Palette } from "./components/Palette";
 import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import type { Api, Me } from "./api";
@@ -167,9 +168,7 @@ function writeCollapsed(v: boolean) {
 function Brand() {
   return (
     <span className="brand">
-      <span className="brand-mark" aria-hidden="true">
-        A
-      </span>
+      <Mark />
       Atlas
     </span>
   );

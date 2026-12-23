@@ -40,8 +40,8 @@ const cases: PageCase[] = [
     ready: "Travel and expenses policy 2026",
     links: [...EMPLOYEE_LINKS, "Setup", "Users", "Audit log", "AI quality", "Apps"],
     first: [
-      { role: "textbox", name: /Title/ },
-      { role: "combobox", name: "Department" },
+      { role: "link", name: "Add a document" },
+      { role: "searchbox", name: /Search documents/ },
     ],
   },
   {

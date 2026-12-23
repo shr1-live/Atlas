@@ -139,15 +139,123 @@ export function Documents() {
   }
 
   return (
-    <main id="main">
+    <main id="main" className="docs-page">
       <h1>Documents</h1>
       <p className="muted page-lead">
         {isAdmin
           ? "Every document in the company. Atlas answers only from documents that are Ready."
           : "Documents you can read. Add documents for your own department; Atlas answers from them once they are Ready."}
       </p>
+      <a className="btn btn-primary docs-jump" href="#doc-title">
+        Add a document
+      </a>
 
-      <section aria-labelledby="upload-h" className="card">
+      {notice && (
+        <p className="notice notice-success" role="status">
+          {notice}
+          {notice.startsWith("Uploaded") && !notice.includes("Flagged") && (
+            <>
+              {" "}
+              <Link to="/ask" className="btn btn-primary">
+                Ask a question now
+              </Link>
+            </>
+          )}
+        </p>
+      )}
+      {removeError !== null && <ErrorNotice error={removeError} />}
+
+      <section aria-labelledby="list-h">
+        <h2 id="list-h">{isAdmin ? "All documents" : "Documents you can read"}</h2>
+        {loadError !== null && <ErrorNotice error={loadError} onRetry={() => void load()} />}
+        {!docs && !loadError && (
+          <>
+            <p role="status">Loading documents</p>
+            <div className="skeleton" aria-hidden="true" />
+          </>
+        )}
+        {docs && docs.length === 0 && (
+          <div className="empty-state docs-empty">
+            <h3>No documents yet</h3>
+            <p className="muted">
+              Upload a policy or guide with the form on this page. Once it is Ready, people can ask questions about it on the Ask page.
+            </p>
+          </div>
+        )}
+        {docs && docs.length > 0 && (
+          <>
+            <div className="toolbar">
+              <div className="field">
+                <label htmlFor="doc-search">Search documents</label>
+                <input
+                  id="doc-search"
+                  type="search"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Title or department"
+                  autoComplete="off"
+                />
+              </div>
+              <p className="muted small docs-count" role="status">
+                Showing {visibleDocs.length} of {docs.length}
+              </p>
+            </div>
+            {visibleDocs.length === 0 && (
+              <div className="empty-state docs-empty">
+                <p>No documents match your search. Try a different title or department.</p>
+              </div>
+            )}
+            {visibleDocs.length > 0 && (
+              <ul className="document-list" aria-label="Documents">
+                {visibleDocs.map((doc) => (
+                  <li key={doc.id} className="document-item">
+                    <div className="document-head">
+                      <h3 className="document-title">{doc.title}</h3>
+                      <span className={`chip chip-${doc.status}`}>
+                        Status: {STATUS_LABEL[doc.status] ?? "Ready"}
+                      </span>
+                    </div>
+                    <p className="docs-meta">
+                      <span className="chip docs-dept">{doc.department}</span>
+                      {typeof doc.size_bytes === "number" && <span>{formatSize(doc.size_bytes)}</span>}
+                      <span>Added {formatDate(doc.created_at.slice(0, 10))}</span>
+                    </p>
+                    {doc.status === "flagged" && doc.flag_reasons && doc.flag_reasons.length > 0 && (
+                      <p className="muted small">Review reasons: {doc.flag_reasons.join(", ")}</p>
+                    )}
+                    {((doc.status === "ready" && canAsk(me, doc)) || isAdmin || doc.mine) && (
+                    <div className="document-actions">
+                      {doc.status === "ready" && canAsk(me, doc) && (
+                        <Link
+                          className="btn btn-small"
+                          to={`/ask?doc=${encodeURIComponent(doc.id)}`}
+                          aria-label={`Ask about ${doc.title}`}
+                        >
+                          Ask about this
+                        </Link>
+                      )}
+                      {(isAdmin || doc.mine) && (
+                      <button
+                        type="button"
+                        className="btn btn-small btn-danger"
+                        disabled={removing === doc.id}
+                        onClick={() => void remove(doc)}
+                        aria-label={`Remove ${doc.title}`}
+                      >
+                        {removing === doc.id ? "Removing" : "Remove"}
+                      </button>
+                      )}
+                    </div>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        )}
+      </section>
+
+      <section aria-labelledby="upload-h" className="card docs-add">
         <h2 id="upload-h">Upload document</h2>
         <form onSubmit={(e) => void upload(e)} aria-label="Upload document" className="stack" noValidate>
           {errList.length > 0 && (
@@ -245,111 +353,6 @@ export function Documents() {
             {uploading ? "Uploading" : "Upload document"}
           </button>
         </form>
-      </section>
-
-      {notice && (
-        <p className="notice notice-success" role="status">
-          {notice}
-          {notice.startsWith("Uploaded") && !notice.includes("Flagged") && (
-            <>
-              {" "}
-              <Link to="/ask" className="btn btn-primary">
-                Ask a question now
-              </Link>
-            </>
-          )}
-        </p>
-      )}
-      {removeError !== null && <ErrorNotice error={removeError} />}
-
-      <section aria-labelledby="list-h">
-        <h2 id="list-h">{isAdmin ? "All documents" : "Documents you can read"}</h2>
-        {loadError !== null && <ErrorNotice error={loadError} onRetry={() => void load()} />}
-        {!docs && !loadError && (
-          <>
-            <p role="status">Loading documents</p>
-            <div className="skeleton" aria-hidden="true" />
-          </>
-        )}
-        {docs && docs.length === 0 && (
-          <div className="empty-state docs-empty">
-            <h3>No documents yet</h3>
-            <p className="muted">
-              Upload a policy or guide above. Once it is Ready, people can ask questions about it on the Ask page.
-            </p>
-          </div>
-        )}
-        {docs && docs.length > 0 && (
-          <>
-            <div className="toolbar">
-              <div className="field">
-                <label htmlFor="doc-search">Search documents</label>
-                <input
-                  id="doc-search"
-                  type="search"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Title or department"
-                  autoComplete="off"
-                />
-              </div>
-              <p className="muted small docs-count" role="status">
-                Showing {visibleDocs.length} of {docs.length}
-              </p>
-            </div>
-            {visibleDocs.length === 0 && (
-              <div className="empty-state docs-empty">
-                <p>No documents match your search. Try a different title or department.</p>
-              </div>
-            )}
-            {visibleDocs.length > 0 && (
-              <ul className="document-list" aria-label="Documents">
-                {visibleDocs.map((doc) => (
-                  <li key={doc.id} className="document-item">
-                    <div className="document-head">
-                      <h3 className="document-title">{doc.title}</h3>
-                      <span className={`chip chip-${doc.status}`}>
-                        Status: {STATUS_LABEL[doc.status] ?? "Ready"}
-                      </span>
-                    </div>
-                    <p className="docs-meta">
-                      <span className="chip docs-dept">{doc.department}</span>
-                      {typeof doc.size_bytes === "number" && <span>{formatSize(doc.size_bytes)}</span>}
-                      <span>Added {formatDate(doc.created_at.slice(0, 10))}</span>
-                    </p>
-                    {doc.status === "flagged" && doc.flag_reasons && doc.flag_reasons.length > 0 && (
-                      <p className="muted small">Review reasons: {doc.flag_reasons.join(", ")}</p>
-                    )}
-                    {((doc.status === "ready" && canAsk(me, doc)) || isAdmin || doc.mine) && (
-                    <div className="document-actions">
-                      {doc.status === "ready" && canAsk(me, doc) && (
-                        <Link
-                          className="btn btn-small"
-                          to={`/ask?doc=${encodeURIComponent(doc.id)}`}
-                          aria-label={`Ask about ${doc.title}`}
-                        >
-                          Ask about this
-                        </Link>
-                      )}
-                      {(isAdmin || doc.mine) && (
-                      <button
-                        type="button"
-                        className="btn btn-small btn-danger"
-                        disabled={removing === doc.id}
-                        onClick={() => void remove(doc)}
-                        aria-label={`Remove ${doc.title}`}
-                      >
-                        {removing === doc.id ? "Removing" : "Remove"}
-                      </button>
-                      )}
-                    </div>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </>
-        )}
       </section>
     </main>
   );

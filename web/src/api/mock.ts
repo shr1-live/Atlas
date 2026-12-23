@@ -318,10 +318,32 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
     };
   };
 
+  /** "Compare A and B": each part is searched on its own, like the service (demo version: two parts). */
+  const askAny = async (question: string, o?: AskOptions): Promise<AskResponse> => {
+    const m = /^\s*compare\s+(?:the\s+)?(.+?)\s+(?:and|with)\s+(?:the\s+)?(.+?)\s*[?.!]*\s*$/i.exec(question);
+    if (!m) return askCore(question, o);
+    const parts = [m[1], m[2]];
+    const got: AskResponse[] = [];
+    for (const p of parts) got.push(await askCore(p, o));
+    const searches = parts.map((query, i) => ({ query, found: !got[i].refused }));
+    if (got.every((g) => g.refused)) return { ...got[0], searches };
+    const sources: AskResponse["sources"] = [];
+    const blocks = parts.flatMap((p, i) => {
+      if (got[i].refused) return [];
+      const shift = sources.length;
+      sources.push(...got[i].sources.map((x) => ({ ...x, n: x.n + shift })));
+      const lines = got[i].answer.replace(/\[(\d+)\]/g, (_, n: string) => `[${Number(n) + shift}]`).split("\n").filter(Boolean);
+      return [`${p[0].toUpperCase()}${p.slice(1)}:\n${lines.map((l) => (l.startsWith("- ") ? l : `- ${l}`)).join("\n")}`];
+    });
+    const missing = searches.filter((x) => !x.found).map((x) => x.query);
+    const answer = blocks.join("\n\n") + (missing.length ? `\n\nNot found in your documents: ${missing.join("; ")}.` : "");
+    return { ...got[0], answer, refused: false, reason: null, cited: sources.length, sources, searches };
+  };
+
   const LLM: LlmStatus = {
     providers: [
       { id: "extractive", available: true, model: null, reason: null },
-      { id: "gemini", available: true, model: "gemini-2.0-flash", reason: null },
+      { id: "gemini", available: true, model: "gemini-3.5-flash-lite", reason: null },
       { id: "claude", available: false, model: null, reason: "No Claude key is set on this server." },
       { id: "ollama", available: false, model: null, reason: "No laptop model is connected to this server." },
     ],
@@ -334,13 +356,13 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
     return { provider: p.id, model: p.model, tokens_out: 64, tokens_per_s: 38, seconds: 1.7 };
   };
   const ask = async (question: string, o?: AskOptions): Promise<AskResponse> => {
-    const r = await askCore(question, o);
+    const r = await askAny(question, o);
     return r.refused ? r : { ...r, generation: generationFor(o) };
   };
 
   /** Retrieval for the laptop model: the best passages from the mock store, and a prompt that quotes them. */
   const askContext = async (question: string, o?: { documentId?: string; signal?: AbortSignal }): Promise<AskContext> => {
-    const r = await askCore(question, o);
+    const r = await askAny(question, o);
     if (r.refused) return { ...r, refused: true };
     const passages = r.sources.map((s) => ({ n: s.n, text: s.excerpt }));
     return {
@@ -426,6 +448,7 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
       max_documents: 50,
       max_bytes: 50 * 1024 * 1024,
       enabled: true,
+      ai_model: false,
       created_at: "2026-12-01T09:00:00Z",
       key_fingerprint: "a1b2c3d4e5f6",
       documents: 4,
@@ -439,6 +462,7 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
       max_documents: 50,
       max_bytes: 50 * 1024 * 1024,
       enabled: false,
+      ai_model: false,
       created_at: "2026-12-05T09:00:00Z",
       key_fingerprint: "0f9e8d7c6b5a",
       documents: 12,
@@ -822,6 +846,7 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
           max_documents: input.max_documents ?? 50,
           max_bytes: 50 * 1024 * 1024,
           enabled: true,
+          ai_model: false,
           created_at: new Date().toISOString(),
           key_fingerprint: fakeFingerprint(id),
           documents: 0,

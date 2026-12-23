@@ -169,11 +169,13 @@ class AppCreate(_Body):
     daily_questions: int = Field(default=200, ge=1, le=100_000)
     max_documents: int = Field(default=500, ge=1, le=5_000)
     max_bytes: int = Field(default=200_000, ge=1_000, le=2_000_000)
+    ai_model: bool = False
 
 
 class AppPatch(_Body):
     name: str | None = Field(default=None, min_length=1, max_length=80)
     enabled: bool | None = None
+    ai_model: bool | None = None
     origins: list[str] | None = Field(default=None, max_length=MAX_ORIGINS)
     daily_questions: int | None = Field(default=None, ge=1, le=100_000)
     max_documents: int | None = Field(default=None, ge=1, le=5_000)
@@ -255,6 +257,7 @@ def install(app: FastAPI, svc, *, admin_of, caller_ip, failures, limited, pipeli
         counts = svc.store.org_counts() if counts is None else counts
         return {"id": t.id, "name": t.name, "origins": list(t.origins), "daily_questions": t.daily_questions,
                 "max_documents": t.max_documents, "max_bytes": t.max_bytes, "enabled": t.enabled,
+                "ai_model": t.ai_model,
                 "created_at": t.created_at, "key_fingerprint": t.key_fingerprint,
                 "documents": counts.get(t.id, 0),
                 "questions_today": used(QUESTION_KEY + t.id) if used else 0}
@@ -297,7 +300,7 @@ def install(app: FastAPI, svc, *, admin_of, caller_ip, failures, limited, pipeli
         origins = normalise_origins(body.origins)
         private_pem, public_pem, fingerprint = generate_keypair()
         t = Tenant(app_id, name, public_pem, fingerprint, origins, body.daily_questions, body.max_documents,
-                   body.max_bytes, True, "", c.user_id)
+                   body.max_bytes, True, "", c.user_id, body.ai_model)
         if svc.store.org_counts().get(app_id, 0) > 0:          # leftovers of an old app with this id: a new key must start empty
             raise ApiError(409, "duplicate_app", "Documents with this id still exist. Choose another id.")
         if not tenants.create(t):
@@ -393,7 +396,9 @@ def install(app: FastAPI, svc, *, admin_of, caller_ip, failures, limited, pipeli
         if not svc.daily.try_take(QUESTION_KEY + t.id, t.daily_questions):
             raise ApiError(429, "quota_exceeded", "This app has used its questions for today. Try again tomorrow.",
                            headers={"Retry-After": "3600"})
-        out = pipeline.run(question, c, document, model=default_model, provider=default_id)
+        # Off (the default): this app's passages never leave Atlas for a model provider; answers quote the documents.
+        model, provider = (default_model, default_id) if t.ai_model else (None, None)
+        out = pipeline.run(question, c, document, model=model, provider=provider)
         log_answer(request, question, out)
         return out.body(request.state.request_id)
 

@@ -52,7 +52,7 @@ The service runs no DDL. Before the first start with `ATLAS_STORE=pg`, the datab
 2. Run `ai/atlas_ai/service/sql/002_ai_service_role.sql`. It creates the LOGIN role `atlas_ai_svc` (member of `atlas_ai`, no superuser, no BYPASSRLS), gives it rights on schema `ai` only, takes every right on schema `core` away, and adds the row level security policies.
 3. Type the password outside the repository: `alter role atlas_ai_svc password '...';`.
 4. Put the connection string of `atlas_ai_svc` into `ATLAS_DB_URL` in the host settings. It must NOT be the owner role: the owner can read `core.invites` and the token hashes.
-5. Run `ai/atlas_ai/service/sql/003_assist_tenants.sql` once more (idempotent) to let other apps use Atlas as their assistant: it creates `ai.tenants` and the column `ai.documents.external_id` (see `docs/ASSIST-PLATFORM.md`). Until it is run, uploads work as before and the app routes answer 503 `assist_not_ready`.
+5. Run `ai/atlas_ai/service/sql/003_assist_tenants.sql` once more (idempotent) to let other apps use Atlas as their assistant: it creates `ai.tenants` and the column `ai.documents.external_id` (see `docs/ASSIST-PLATFORM.md`). Until it is run, uploads work as before and the app routes answer 503 `assist_not_ready`. Then `ai/atlas_ai/service/sql/004_tenant_ai_model.sql` (the per-app AI switch; until it is run every app counts as off).
 
 If the schema is missing the service stops with a message that names step 1. Test: `test_the_limited_service_role_has_no_right_on_core_tables`.
 

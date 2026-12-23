@@ -1,109 +1,64 @@
 # Atlas design
 
-Atlas should feel like a calm chat app: one place where you ask about your documents and attach new ones. This file is our own design guide. It is inspired by the OpenAI DESIGN.md analysis at https://getdesign.md/openai/design-md, adapted to Atlas and to WCAG 2.2 AA.
+An atlas is a book you check things in. The app looks like one: a navy cover down the side, pale paper to read on, and a yellow marker for the line that proves the answer. Rewritten 2026-12-23; it replaces the black and white, ChatGPT-like design.
 
 The values live once, as tokens, at the top of `src/styles.css`. Pages use tokens and shared classes; they never pick their own colours. Change the token, not the page.
 
 ## Principles
 
-1. Ink on white. Black is the only "brand" colour. Colour is kept for meaning (ready, waiting, refused, error), and the meaning is always also said in words.
-2. Hairlines, not shadows. Cards have a 1 px hairline border. Only things that float (the composer, menus, the phone drawer) get a soft shadow.
-3. Pills for anything you press or type in. Buttons, inputs and chips are fully round. Cards are 12 px. The composer is 28 px.
-4. One reading column. The chat is a centred column of about 768 px. Other pages use up to 960 px.
-5. Everyone can use it. 44 px targets, a visible blue focus ring, no sideways scrolling at 360, 390, 768, 1280 and 1366 px, light and dark.
+1. **Yellow means evidence, and nothing else.** Citation numbers and the marked sentence in a source are yellow. So is the marker on the current page and the focus ring inside the navy sidebar. Never a button, a status or a decoration.
+2. **No green** (owner's decision, 2026-12-23). "Good" is blue, "waiting" is burnt orange, "wrong" is red, and the word is always there too.
+3. **The source lies beside the answer.** On screens from 1200 px the first source is open next to the answer; below that the sources follow the answer, closed.
+4. **Your question is the heading** of its answer, not a chat bubble.
+5. **Content before forms.** Home lists the documents you can ask about; Documents shows the library first and the upload form beside it.
+6. **Corners follow the job:** paper 3 px, controls 7 px, floating things 10 to 12 px, round only for dots and avatars.
 
 ## Colour tokens
 
 | Role | Token | Light | Dark |
 | --- | --- | --- | --- |
-| Canvas (page) | `--bg` | #FFFFFF | #0D0D0D |
-| Surface (cards, composer) | `--surface` | #FFFFFF | #171717 |
-| Soft cloud (user bubble, secondary button, hover) | `--surface-2` | #F1F1F1 | #212121 (raised) |
-| Chips, skeleton | `--surface-3` | #E5E7EB | #2F2F2F |
-| Sidebar | `--sidebar-bg` | #F9F9F9 | #171717 |
-| Sidebar current page | `--sidebar-active` | #ECECEC | #2F2F2F |
-| Hairline | `--border` | #E5E7EB | #2F2F2F |
-| Input edge (needs 3:1) | `--border-strong` | #767881 (steel) | #737373 |
-| Text (ink) | `--text` | #000000 | #ECECEC |
-| Secondary text (graphite) | `--text-2` | #47484F | #A3A3A3 |
-| Quiet text (ash) | `--text-3` | #707070 | #8F8F8F |
-| Primary button | `--accent-bg` / `--accent-on` | #000000 on #FFFFFF text | #FFFFFF with #000000 text |
-| Primary hover (charcoal) | `--accent-bg-hover` | #333333 | #D4D4D4 |
-| Links | `--accent` | #000000, underlined | #ECECEC, underlined |
-| Focus ring | `--focus-color` | #3B82F6 | #60A5FA |
-| Danger button | `--danger-bg` | #B91C1C, white text | #B91C1C, white text |
+| Canvas | `--bg` | #F0F2F8 | #0D1221 |
+| Paper (cards, sources, composer) | `--surface` | #FFFFFF | #151C31 |
+| Quiet fill, hover | `--surface-2` | #E4E8F3 | #1F2842 |
+| Sidebar | `--sidebar-bg` | #14224A | #080C18 |
+| Hairline | `--border` | #CDD3E3 | #2C3654 |
+| Input edge | `--border-strong` | #69718A | #7B86A6 |
+| Text | `--text` | #121B38 | #E8ECF8 |
+| Secondary text | `--text-2` | #434C68 | #B0B9D2 |
+| Quiet text | `--text-3` | #565F7B | #98A2BF |
+| Links | `--accent` | #1F3FA8 | #A9BEFF |
+| Primary button | `--accent-bg` | #2347B8 | #8FA9FF |
+| Evidence: citation numbers | `--evidence` | #FFE070 | #F2CF5B |
+| Evidence: marked sentence | `--mark-bg` | #FFE98F | #5A4C17 |
+| Good (ready, active, added line) | `--success` | #1F47AE | #9DB6FF |
+| Waiting or flagged | `--warning` | #96400A | #F5B27A |
+| Error, remove | `--danger` | #AF1F1F | #FFA9A1 |
+| Focus ring | `--focus-color` | #0B62C4 | #8CC4FF |
 
-Meaning colours (`--success`, `--warning`, `--danger`, `--info`, `--leave` and their `-soft` backgrounds) are unchanged from before; each one always comes with a word ("Status: Ready", "Needs attention").
-
-The old token names (`--accent`, `--surface-2`, `--fs-lg` and so on) are kept so every page follows the new values without edits.
-
-### Contrast (checked with the WCAG formula)
-
-| Pair | Ratio | Rule |
-| --- | --- | --- |
-| Ink on canvas | 21:1 | text 4.5:1 |
-| Graphite on canvas / on soft cloud | 9.1:1 / 8.1:1 | text |
-| Ash on canvas / on sidebar | 4.95:1 / 4.7:1 | text; ash is NOT used on soft cloud (4.38:1) |
-| Steel input edge on canvas | 4.4:1 | UI parts 3:1 |
-| Focus ring on canvas / on sidebar | 3.7:1 / 3.5:1 | UI parts 3:1 |
-| White on danger red | 6.5:1 | text |
-| Dark: text on canvas / surface / raised | 16.5 / 15.2 / 13.6:1 | text |
-| Dark: muted on raised | 6.4:1 | text |
-| Dark: quiet on raised | 4.98:1 | text; not used on #2F2F2F |
-| Dark: input edge on surface | 3.8:1 | UI parts 3:1 |
-| Dark: focus ring on canvas | 7.6:1 | UI parts 3:1 |
-
-Rule of thumb: `--text-3` only sits on `--bg`, `--surface` or `--sidebar-bg`.
+The sidebar carries its own small token set (`.sidebar` in `styles.css`), so everything inside it follows. Checked with the WCAG formula on 2026-12-23: all text pairs are at least 5.6:1 in light and 6.6:1 in dark; input edges and focus rings are at least 4.3:1.
 
 ## Type
 
-Inter, bundled with the app through `@fontsource/inter` (400, 500, 600). No remote fonts, so the Content Security Policy keeps `font-src 'self'`.
+One family: Atkinson Hyperlegible Next, bundled through `@fontsource-variable/atkinson-hyperlegible-next` (no remote fonts, the Content Security Policy keeps `font-src 'self'`). It was drawn for people with low vision, so 0 and O, or 1, l and I, never look alike; that matters when you check numbers and names. Sizes: display 46, page title 34, question 24, section 19, answer 18, body 16, label 15, caption 14. Weights 400, 550, 680 and 700 for the display line.
 
-| Style | Token | Size / weight | Used for |
-| --- | --- | --- | --- |
-| Display | `--fs-display` | 48 / 500 | "What do you want to know?" (shrinks to 30 on phones) |
-| Heading L | `--fs-h-l` | 28 / 600 | Page titles (`h1`) |
-| Heading M | `--fs-h-m` | 22 / 500 | Large numbers, rare section titles |
-| Heading S | `--fs-h-s` | 18 / 500 | Card and section titles (`h2`) |
-| Body L | `--fs-body-lg` | 17 / 400, line height 1.65 | Atlas answers |
-| Body M | `--fs-body` | 16 / 400, line height 1.5 | Everything else |
-| Label | `--fs-label` | 14 / 500 | Buttons, field labels, sidebar |
-| Caption | `--fs-caption` | 13 / 500 | Chips, hints, timestamps |
+## Pages
 
-## Space, radius, elevation
-
-- Spacing on an 8 px base: 8, 12, 16, 20, 24, 32, 48 (`--s-2` to `--s-12`; `--s-1` is 4 px for tight gaps).
-- Radius: cards 12 px (`--r-md`), inputs, buttons and chips 9999 px (`--r-full`), textareas and bubbles 16 px (`--r-lg`), composer 28 px (`--r-composer`).
-- Elevation: none on cards. `--shadow-float` (0 4px 6px rgba(0,0,0,0.02), 0 0 2px rgba(0,0,0,0.05)) only for the composer, the attach panel and the phone drawer.
-
-## Components
-
-- Buttons (`.btn`): outline hairline pill by default. `.btn-primary` black pill with white text (white with black in dark). `.btn-secondary` soft-cloud pill. `.btn-danger` red pill. All at least 44 px tall.
-- Inputs and selects: 44 px pills with a steel edge. On the sign-in page they are 56 px.
-- Chips (`.chip`): small pills with a word. Source chips under an answer read "[1] Title" and open the passage in place.
-- Cards (`.card`): surface, hairline, 12 px, 24 px padding (16 px on phones).
-- Notices (`.notice`): a heading in words plus a coloured left edge.
-- Segmented control (`.seg`): a quiet soft-cloud track; the chosen option is a white pill.
-
-## Layout
-
-- App shell: a 260 px left sidebar. Brand, New chat and Search chats stay at the top (there is no separate Ask link: New chat is the way into the chat, as in ChatGPT); each Recent chat shows Rename and Delete on hover, keyboard focus, when open and always on touch screens; the middle (Documents, Leave, Admin, then Recent chats of this tab) scrolls on its own; the account row stays at the bottom: your avatar, name and role as one button that opens Settings, then a Sign out icon. It can be hidden on wide screens. At 760 px and below it becomes a drawer opened by the Menu button in a slim top bar; Escape closes it and focus returns to Menu.
-- Chat: an empty chat shows the big question, one line about sources, the composer and three examples. In a conversation, your questions are soft-cloud bubbles on the right; Atlas answers sit on the left with no bubble. The composer is pinned to the bottom: a growing text box, then one row with the paperclip (Attach a document), the "Search in" pill (All documents or one document; labelled for screen readers) and a round black send button (Stop while Atlas works). Focus shows as a 1 px blue ring on the composer border (the focus colour), not a wide halo.
-- Answer actions: under each answer, a row of small icon buttons: Copy (answer plus its sources), Yes, helpful, No, not helpful, Read aloud, and Regenerate on the latest answer only (it replaces that answer). Under your question, Copy and Edit (puts the question back in the composer) show on hover, keyboard focus and always on touch screens. A microphone in the composer dictates a question where the browser supports speech.
-- Settings: a dialog (680 px, 16 px radius, the only strong shadow) with sections on the left (General, Notifications, Data and privacy, Account, Usage; tabs on phones). Rows are label plus hint on the left, the control on the right, with hairlines between. Only real settings: theme, word-by-word answers, answer-ready notifications, save chats to your account, delete all chats, account facts, set password, usage and limits. Notes about an answer (for example "Quoted word for word from the source") are one quiet caption line under it, never a box above it. A character counter appears from 400 of 500 characters.
-- Attach: one step, as in ChatGPT. The paperclip opens the file picker (or drop a file on the composer); the file uploads at once to your own department, titled after the file name. Progress and results appear as lines in the chat; a wrong file type shows under the composer. Company-wide sharing and other departments are on the Documents page.
-- Answers: no name or avatar above them. Text is formatted (paragraphs, bullet and numbered lists, short headings, bold, code) from plain text, never from injected HTML. A new answer appears word by word in about 1.5 s with a pulsing dot; sources and actions follow when it is complete. With reduced motion, and for reopened chats, it shows at once.
-- Streaming: while an answer is written, its text appears in `--text-2` (grey) under a quiet "Checking the sources…" line with a spinner, citation marks hidden and no action row. When the checked answer arrives it replaces that block in normal text with sources and actions. Screen readers hear only the phase, not each word.
-- Chat history: Recent lists chats saved to the account as well as this tab's; opening a saved chat loads it. Settings > Data and privacy has the "Save chats to your account" switch; Settings > Account has Set password (two fields, at least 8 characters).
-- Public pages (sign in, request access, accept invite): one centred column of 440 px with the Atlas mark on top.
+- **Shell:** a 256 px navy sidebar: mark, New chat, Do anything (Ctrl+K), pages, admin pages, Recent chats, account. From 760 px down it is a drawer. Every rule for focus, Escape and scrolling is unchanged.
+- **Home:** the question, the composer (one row of controls), then "Documents you can ask about" with Summarise and Ask in it.
+- **Answer:** the question as a heading; for a question with several parts, one line that says what was searched and what was not found; the answer; the action row; and the sources. `src/lib/evidence.ts` marks the sentences that share the most words with the cited part of the answer. It points at text, it does not prove the answer.
+- **Streaming:** text is grey under "Checking the sources" until the server has checked it, then replaced by the checked answer.
+- **Refusal:** a white card with the reason in words and what to try next.
+- **Documents:** library first (rows on the page, not cards), upload form in a side card; "Remove" is a quiet red text button.
+- **Apps:** each app has an "AI-written answers" switch that says in words where its text goes.
+- **Public pages:** contour lines on navy with one real example of a cited answer on the left (hidden below 960 px and from screen readers), the form on the right.
 
 ## Accessibility checklist
 
 - Every control has a visible or programmatic label; icon buttons carry an `aria-label` that matches their tooltip.
-- Focus is always visible (2 px ring, 2 px offset). The composer shows the ring around the whole pill.
-- Targets are 44 px. The only exception is the inline citation number inside an answer sentence (24 px), which WCAG 2.5.8 allows for inline targets; the same source is also a full-size chip below the answer.
-- Status is never colour alone: chips and notices always say the word.
-- No sideways scrolling at 360, 390, 768, 1280 and 1366 px (checked in a browser for sign-in, chat, attach, Documents, My requests and Setup).
+- Focus is always visible (2 px ring, 2 px offset).
+- Targets are 44 px. The only exception is the inline citation number (24 px), which WCAG 2.5.8 allows; the same source is also a full-size row.
+- Status is never colour alone.
+- No sideways scrolling at 390 and 1366 px (checked 2026-12-23 in Chrome, demo mode).
 - Motion is reduced when the system asks for it.
 
 ## Code mode, model picker and speed line
@@ -120,7 +75,7 @@ The "Laptop model (Ollama)" entry comes from the local agent's health, not the h
 ## Atlas Code page
 
 - Layout: a header (workspace, branch, model, mode picker), one 860 px transcript column, a floating composer, and a 320 px side panel (Tasks, Files, Changes). On screens narrower than 1100 px the panel is an overlay that starts closed, with its own close button. On phones the composer sticks to the bottom.
-- One new accent, `--agent` (warm terracotta, #A84C2A light / #E8916B dark), is used only for the agent: the ✻ mark, the dot before each reply, the "working" line, the task in progress. Terminal and diff colours are tokens too (`--term-*`, `--diff-*`). Diff lines always keep their `+` / `-` and carry a hidden "Added:" / "Removed:" word for screen readers.
+- One extra accent, `--agent` (burnt orange, #A3421F light / #F09A75 dark), is used only for the agent: the ✻ mark, the dot before each reply, the "working" line, the task in progress. Terminal and diff colours are tokens too (`--term-*`, `--diff-*`). Diff lines always keep their `+` / `-` and carry a hidden "Added:" / "Removed:" word for screen readers.
 - Tool calls are one line each (a status dot, a verb such as Read, Update or Run, and the argument), with the result below them, like Claude Code's ⏺ and ⎿ lines. A status is always said in words as well (hidden text "Status: Done", "Waiting for you", "Not allowed").
 - Permission prompts sit in place, on a `--warning-soft` card. Focus moves to "Allow once". The buttons say what they do: "Allow once", "Always allow <rule>", "No, tell Atlas what to do".
 - Modes are coloured only as a hint (the composer edge is amber in Auto and blue in Plan); the mode name is always written in the pill and in the help line.
@@ -133,8 +88,3 @@ The "Laptop model (Ollama)" entry comes from the local agent's health, not the h
 - The first two actions are what to do with the sentence you typed (ask your documents, or code it). The rest are pages and everyday actions. Typing filters the pages but never hides those first two.
 - Clicking the scrim or pressing Escape closes it and gives focus back to whatever had it.
 - Movement is a 120 ms slide, skipped under `prefers-reduced-motion`.
-
-## Home screen: what Atlas can do
-
-- Under the ask box, four plain cards (documents, code, leave, team calendar) say what Atlas can do, in words a new person understands. Only the pages that person's role allows are shown.
-- Atlas Code's welcome uses the same shape: four cards (fix, build, understand, review), each with two example tasks as chips. With nothing said yet the page stays at the top, so the heading is in view.
