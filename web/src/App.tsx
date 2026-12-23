@@ -611,7 +611,6 @@ function Frame({ auth, me }: { auth: AuthClient; me: Me }) {
           onTalk={canTalk ? openTalk : undefined}
         />
         {canTalk && talking && <TalkMode nav={navFor(me)} onTheme={setThemeTo} onNewChat={newChat} onClose={closeTalk} />}
-        {me.role === "admin" && <News />}
         {narrow && menuOpen && <div className="scrim" aria-hidden="true" onClick={() => setMenuOpen(false)} />}
         <aside id="sidebar" className="sidebar" aria-label="Sidebar" hidden={sidebarHidden}>
           <Sidebar
@@ -656,6 +655,7 @@ function Frame({ auth, me }: { auth: AuthClient; me: Me }) {
             <Route path="*" element={<Navigate to="/ask" replace />} />
           </Routes>
         </div>
+        {me.role === "admin" && <News />}
       </div>
     </>
   );

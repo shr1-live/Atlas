@@ -4,7 +4,7 @@ import { IconClose } from "./Icons";
 
 const SHOWN = 2;
 
-/** Small messages at the top: a new security alert or a due reminder. They stay until the person closes them. */
+/** Small messages in the corner: a new security alert or a due reminder. They stay until the person closes them. */
 export function News() {
   const news = useNews();
   return (
