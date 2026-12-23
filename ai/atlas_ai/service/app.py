@@ -222,12 +222,16 @@ class AskBody(BaseModel):
     # Optional: which answer engine to use for this question (extractive, gemini, claude, ollama).
     # Omitted means the service default. Only an id: it can never name an address.
     provider: str | None = Field(default=None, max_length=32)
+    # Optional: the person's question before this one in the same chat, so "and for part-time staff?" is understood.
+    # Text only: it is searched with the caller's own access, and Atlas stores no chat here.
+    previous: str | None = Field(default=None, max_length=1100)
 
 
 class ContextBody(BaseModel):
     """POST /v1/ask/context: the same question fields as /v1/ask, without a provider (the laptop is the engine)."""
     question: str = Field(min_length=2, max_length=500)
     document_id: str | None = Field(default=None, max_length=64)
+    previous: str | None = Field(default=None, max_length=1100)
 
 
 CONTEXT_MAX_CHARS = 4000        # longest laptop answer the browser accepts (about 512 tokens plus margin)
@@ -263,6 +267,7 @@ class GapPatch(BaseModel):
     done: bool
 
 
+BRIEFING_DAYS = 7
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")      # Postgres refuses a NUL in text
 _GAP_KEY = re.compile(r"[0-9a-f]{24}")
 PROVIDER_IDS = frozenset({"extractive", "gemini", "claude", "ollama", "llamacpp"})
@@ -469,7 +474,7 @@ def create_app(svc: Services) -> FastAPI:
         # Plain def: FastAPI runs it in a worker thread, so a slow model or store cannot stall
         # the event loop (and /health/live).
         question, document, (model, pid) = ask_prelude(body, c)
-        out = pipeline.run(question, c, document, model=model, provider=pid)
+        out = pipeline.run(question, c, document, model=model, provider=pid, previous=body.previous)
         log_answer(request, question, out)
         return out.body(request.state.request_id)
 
@@ -479,19 +484,20 @@ def create_app(svc: Services) -> FastAPI:
         no daily unit is taken. The reply is the prompt the user's own agent gives its local model; the
         browser then checks the answer against `passages`."""
         question, document, _ = ask_prelude(AskBody(question=body.question, document_id=body.document_id), c)
-        ctx = pipeline.context(question, c, document)
+        ctx = pipeline.context(question, c, document, previous=body.previous)
+        joined = {"standalone_question": ctx["standalone_question"]} if ctx["standalone_question"] else {}
         rid = request.state.request_id
         out = ctx.get("outcome")
         if ctx["refused"]:
             log_answer(request, question, out)
             request.state.log["generator"] = CONTEXT_GENERATOR
             return {"request_id": rid, "refused": True, "reason": out.reason, "answer": None,
-                    "sources": [], "generator": None, "cited": 0, "fallback_reason": None}
+                    "sources": [], "generator": None, "cited": 0, "fallback_reason": None, **joined}
         request.state.log.update(
             outcome="answered", generator=CONTEXT_GENERATOR, hits=ctx["hits"], best_similarity=ctx["best"],
             question_chars=len(question), cited_document_ids=sorted({x["document_id"] for x in ctx["sources"]}))
         return {"request_id": rid, "refused": False, "system": ctx["system"], "prompt": ctx["prompt"],
-                "sources": ctx["sources"], "passages": ctx["passages"], "max_chars": CONTEXT_MAX_CHARS}
+                "sources": ctx["sources"], "passages": ctx["passages"], "max_chars": CONTEXT_MAX_CHARS, **joined}
 
     @app.post("/v1/ask/stream")
     async def ask_stream(body: AskBody, request: Request, c: Caller = Depends(caller_of)):
@@ -500,12 +506,12 @@ def create_app(svc: Services) -> FastAPI:
         Auth, validation, the rate limit and the document check run first (JSON errors)."""
         question, document, choice = await run_in_threadpool(ask_prelude, body, c)   # the store may block
         rid = request.state.request_id
-        return StreamingResponse(_ask_events(request, question, document, c, rid, choice),
+        return StreamingResponse(_ask_events(request, question, document, c, rid, choice, body.previous),
                                  media_type="text/event-stream",
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
     async def _ask_events(request: Request, question: str, document: DocRecord | None, c: Caller,
-                          rid: str, choice: tuple) -> AsyncIterator[str]:
+                          rid: str, choice: tuple, previous: str | None = None) -> AsyncIterator[str]:
         loop = asyncio.get_running_loop()
         queue: asyncio.Queue = asyncio.Queue()
         cancel = threading.Event()
@@ -515,7 +521,7 @@ def create_app(svc: Services) -> FastAPI:
             # event to the event loop. It checks `cancel` between steps and model pieces.
             try:
                 for ev in pipeline.events(question, c, document, stream=True, cancel=cancel,
-                                         model=choice[0], provider=choice[1]):
+                                         model=choice[0], provider=choice[1], previous=previous):
                     loop.call_soon_threadsafe(queue.put_nowait, ev)
                     if cancel.is_set():
                         break
@@ -844,6 +850,31 @@ def create_app(svc: Services) -> FastAPI:
         svc.audit.write(actor=c.user_id, action="document.review", document_id=did, request_id=request.state.request_id,
                         detail="confirmed" if body.confirm else None)
         return _public(svc.store.get(did), True, c.user_id)
+
+    # ---------- briefing: plain facts, counted by code (no AI writes them) ----------
+    @app.get("/v1/briefing")
+    def briefing(c: Caller = Depends(caller_of)):
+        """What changed for this person: only documents they may read. Missing topics and flagged files are for admins."""
+        limited(c, "briefing", 20)
+        docs = svc.store.list_all(s.org_id)
+        scope = AccessScope(c.departments, s.org_id)
+        mine = [d for d in docs if visible_to(d, scope)]
+        since = (datetime.now(timezone.utc) - timedelta(days=BRIEFING_DAYS)).isoformat()
+        new = sorted((d for d in mine if d.created_at >= since), key=lambda d: d.created_at, reverse=True)
+        watched = [d for d in docs if d.status == "ready"] if c.is_admin else mine
+        late = sorted((d for d in watched if d.review_state() == "overdue"), key=lambda d: d.review_by or "")
+
+        def some(items):
+            return {"count": len(items), "titles": [d.title for d in items[:3]]}
+        out = {"days": BRIEFING_DAYS, "new_documents": some(new), "overdue": some(late)}
+        if c.is_admin:
+            out["flagged"] = some([d for d in docs if d.status == "flagged"])
+            try:
+                open_gaps = [g for g in svc.gaps.list(s.org_id) if not g.done]
+                out["missing_topics"] = {"count": len(open_gaps), "titles": [g.question for g in open_gaps[:3]]}
+            except ApiError:
+                pass                       # sql/005 has not been run: the rest of the briefing still works
+        return out
 
     # ---------- knowledge gaps: stored only when a person presses "Ask for this to be added" ----------
     @app.post("/v1/gaps", status_code=204)

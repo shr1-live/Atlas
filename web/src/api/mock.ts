@@ -20,6 +20,7 @@ import type {
   DocumentUploadInput,
   DocumentUploadResult,
   Invite,
+  Briefing,
   KnowledgeGap,
   ReviewState,
   Me,
@@ -340,7 +341,11 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
   };
 
   /** "Compare A and B": each part is searched on its own, like the service (demo version: two parts). */
-  const askAny = async (question: string, o?: AskOptions): Promise<AskResponse> => {
+  const askAny = async (asked: string, o?: AskOptions): Promise<AskResponse> => {
+    // Demo version of the service's follow-up rule.
+    const joined = o?.previous && /^\s*(and|what about|how about)\b/i.test(asked) ? `${o.previous.replace(/[ ?.!]+$/, "")}? ${asked}` : null;
+    if (joined) return { ...(await askCore(joined, o)), standalone_question: joined };
+    const question = asked;
     const m = /^\s*compare\s+(?:the\s+)?(.+?)\s+(?:and|with)\s+(?:the\s+)?(.+?)\s*[?.!]*\s*$/i.exec(question);
     if (!m) return askCore(question, o);
     const parts = [m[1], m[2]];
@@ -840,6 +845,22 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
       listDocuments: async (o) => {
         await wait(delayMs / 2, o?.signal);
         return documents.filter(canRead).map((d) => ({ ...copyDocument(d), review: reviewOf(d) }));
+      },
+      briefing: async (o) => {
+        await wait(delayMs / 2, o?.signal);
+        const part = (items: string[]) => ({ count: items.length, titles: items.slice(0, 3) });
+        const mine = documents.filter(canRead);
+        const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
+        const out: Briefing = {
+          days: 7,
+          new_documents: part(mine.filter((d) => d.status === "ready" && d.created_at >= since).map((d) => d.title)),
+          overdue: part(mine.filter((d) => d.status === "ready" && reviewOf(d) === "overdue").map((d) => d.title)),
+        };
+        if (me().role === "admin") {
+          out.flagged = part(documents.filter((d) => d.status === "flagged").map((d) => d.title));
+          out.missing_topics = part(gaps.filter((g) => !g.done).map((g) => g.question));
+        }
+        return out;
       },
       reviewDocument: async (id, body, o) => {
         await wait(delayMs / 2, o?.signal);

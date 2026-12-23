@@ -18,6 +18,7 @@ import {
   IconSpinner,
   IconStop,
   IconThumbDown,
+  IconTalk,
   IconThumbUp,
 } from "../components/Icons";
 import { DictateButton, ReadAloudButton } from "../components/Voice";
@@ -29,6 +30,8 @@ import { askWithLaptop, laptopState } from "../lib/laptop";
 import { useLocalAgent, useOnline } from "../lib/useLocalAgent";
 import { markEvidence } from "../lib/evidence";
 import { cleanForSpeech } from "../lib/speech";
+import { Briefing } from "../components/Briefing";
+import { TalkMode, talkSupported } from "../components/TalkMode";
 import { ACCEPT, uploadErrorMessage, validateUpload } from "../lib/upload";
 
 const MIN_Q = 2;
@@ -238,7 +241,7 @@ function AskForTopic({ question }: { question: string }) {
 const CAN_REQUEST = new Set(["no_evidence", "low_evidence", "no_documents"]);
 
 /** One Atlas reply: the answer with its sources, or a calm refusal. Each has its own Helpful buttons. */
-function AnswerMessage({ resp, question, onRegenerate }: { resp: AskResponse; question: string | null; onRegenerate?: () => void }) {
+function AnswerMessage({ resp, question, onRegenerate, onAskAlone }: { resp: AskResponse; question: string | null; onRegenerate?: () => void; onAskAlone?: () => void }) {
   const { api } = useApp();
   const [openN, setOpenN] = useState<number | null>(() => (isWide() && resp.sources[0]?.excerpt ? resp.sources[0].n : null));
   const [vote, setVote] = useState<"none" | "sending" | "sent" | "failed">("none");
@@ -280,6 +283,16 @@ function AnswerMessage({ resp, question, onRegenerate }: { resp: AskResponse; qu
   const withSources = !refusal && done && resp.sources.length > 0;
   return (
     <article className={`msg msg-atlas${refusal ? " msg-refusal" : ""}${withSources ? " has-evidence" : ""}`} aria-label="Atlas answer" aria-busy={!refusal && !done ? true : undefined}>
+      {resp.standalone_question && (
+        <p className="read-with small">
+          Read together with your last question.
+          {onAskAlone && (
+            <button type="button" className="link-btn" onClick={onAskAlone}>
+              Ask it as a new question
+            </button>
+          )}
+        </p>
+      )}
       {resp.searches && (resp.reworded ? resp.searches.length > 0 : resp.searches.length > 1) && <SearchTrail searches={resp.searches} reworded={resp.reworded} refused={resp.refused} />}
       {refusal ? (
         <>
@@ -372,6 +385,20 @@ function AnswerMessage({ resp, question, onRegenerate }: { resp: AskResponse; qu
   );
 }
 
+/** The question a new one may lean on: the last one answered in this chat (before `answerId` when that answer is redone). */
+function previousQuestion(items: ThreadItem[], answerId?: string): string | undefined {
+  const end = answerId ? items.findIndex((x) => x.id === answerId) : items.length;
+  for (let i = end - 1; i >= 0; i--) {
+    const it = items[i];
+    if (it.kind !== "answer") continue;
+    const joined = it.resp.standalone_question;
+    if (joined && joined.length <= 400) return joined; // "leave days? and sick leave?" keeps the topic for the next one
+    const asked = items.slice(0, i).reverse().find((x) => x.kind === "user");
+    return asked && asked.kind === "user" ? asked.text : undefined;
+  }
+  return undefined;
+}
+
 const SHELF_MAX = 5;
 /** The documents this person can ask about, on the empty home screen: pick one, or get its summary at once. */
 function Shelf({ docs, onAsk, onSummarise }: { docs: DocumentRecord[]; onAsk: (d: DocumentRecord) => void; onSummarise: (d: DocumentRecord) => void }) {
@@ -429,6 +456,8 @@ export function Ask() {
   const [startedOllama, setStartedOllama] = useState<{ models: string[] } | null>(null);
   const [startState, setStartState] = useState<{ busy: boolean; note: string }>({ busy: false, note: "" });
   const code = mode === "code";
+  const [talking, setTalking] = useState(false);
+  const talkBtn = useRef<HTMLButtonElement>(null);
   const agent = useLocalAgent(api);
   const online = useOnline();
   const laptop = laptopState(agent, online, startedOllama);
@@ -615,16 +644,17 @@ export function Ask() {
   }
 
   /** Ask a question. With `again`, the last answer (id) is replaced instead of adding the question once more. */
-  async function run(question: string, again?: { answerId: string }) {
+  async function run(question: string, again?: { answerId: string }, alone = false): Promise<AskResponse | null> {
     if (provider === "laptop" && !laptop.ok) {
       // Never send a question to a model that cannot answer it: say why, and keep the text.
       setQError(`The laptop model is not ready: ${laptop.reason}.`);
       if (!again) setQ(question);
-      return;
+      return null;
     }
     abortPending();
     const store = live.current.chats;
     let chatId = store.currentId;
+    const previous = alone ? undefined : previousQuestion(store.current?.items ?? [], again?.answerId);
     const doc = store.current ? validDoc(store.current.doc) : draftDoc;
     setDocNotice(null);
     if (!chatId) {
@@ -658,6 +688,7 @@ export function Ask() {
         const r = await askWithLaptop(api, question, {
           signal: c.signal,
           documentId: doc?.id,
+          previous,
           onStatus: (phase) => mine((s) => ({ ...s, phase })),
           onDelta: (text) => {
             streamed = true;
@@ -675,6 +706,7 @@ export function Ask() {
         resp = await api.ai.askStream(question, {
           signal: c.signal,
           documentId: doc?.id,
+          previous,
           provider: provider || undefined, // only when the person picked one
           onEvent: (e) => {
             if (e.type === "status") mine((s) => ({ ...s, phase: e.phase }));
@@ -685,12 +717,13 @@ export function Ask() {
             else mine((s) => ({ ...s, text: "" })); // reset: the checked answer follows
           },
         });
-      if (c.signal.aborted) return;
+      if (c.signal.aborted) return null;
       if (!streamed) markFresh(resp.request_id); // no stream from this server: reveal it word by word here
       if (note) live.current.chats.add(chatId, { kind: "note", id: newId(), tone: "info", text: note });
       live.current.chats.add(chatId, { kind: "answer", id: newId(), resp });
+      return resp;
     } catch (err) {
-      if (isAbort(err) || c.signal.aborted) return; // Stop already wrote the line
+      if (isAbort(err) || c.signal.aborted) return null; // Stop already wrote the line
       if (doc && err instanceof ApiError && err.status === 404) {
         // The chat's document was removed, flagged or is no longer readable: stop using it.
         live.current.chats.setDocument(chatId, null);
@@ -700,9 +733,10 @@ export function Ask() {
           tone: "info",
           text: `${doc.title} is no longer available, so Search in is now All documents. Ask again.`,
         });
-        return;
+        return null;
       }
       live.current.chats.add(chatId, { kind: "error", id: newId(), question, error: err });
+      return null;
     } finally {
       if (ctrl.current === c) {
         clearTimers();
@@ -885,7 +919,8 @@ export function Ask() {
           <AnswerMessage
             key={it.id}
             resp={it.resp}
-            question={question}
+            question={it.resp.standalone_question ?? question}
+            onAskAlone={last && question && !runningHere ? () => void run(question, { answerId: it.id }, true) : undefined}
             onRegenerate={last && question && !runningHere ? () => void run(question, { answerId: it.id }) : undefined}
           />
         );
@@ -998,6 +1033,17 @@ export function Ask() {
           </section>
         )}
 
+        {talking && (
+          <TalkMode
+            ask={(text) => run(text)}
+            cancel={abortPending}
+            briefing={() => api.ai.briefing()}
+            onClose={() => {
+              setTalking(false);
+              window.setTimeout(() => talkBtn.current?.focus(), 0);
+            }}
+          />
+        )}
         <div className="composer-wrap">
           <form
             onSubmit={submit}
@@ -1236,6 +1282,11 @@ export function Ask() {
                 )}
               </div>
               <div className="composer-right">
+                {!code && talkSupported() && (
+                  <button type="button" ref={talkBtn} className="icon-btn" aria-label="Talk with Atlas" title="Talk with Atlas: ask and listen, hands free" onClick={() => setTalking(true)}>
+                    <IconTalk />
+                  </button>
+                )}
                 <DictateButton value={q} onChange={setQ} onError={setQError} max={max} />
                 {len >= COUNTER_FROM && (
                   <span className={over ? "counter counter-over" : "counter"} aria-hidden="true">
@@ -1292,6 +1343,7 @@ export function Ask() {
           </>
         )}
 
+        {empty && !code && !activeDoc && <Briefing />}
         {empty && !code && !activeDoc && library !== null && (
           <Shelf
             docs={docOptions}

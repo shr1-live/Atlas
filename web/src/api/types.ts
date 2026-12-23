@@ -49,6 +49,19 @@ export interface ReviewInput {
   /** The admin read it and it is right today. */
   confirm: boolean;
 }
+/** GET /v1/briefing: facts counted by the server, only about documents this person may read. */
+export interface BriefingPart {
+  count: number;
+  titles: string[];
+}
+export interface Briefing {
+  days: number;
+  new_documents: BriefingPart;
+  overdue: BriefingPart;
+  /** Admins only. */
+  flagged?: BriefingPart;
+  missing_topics?: BriefingPart;
+}
 /** A topic people asked for and no document covers. Only stored when a person pressed the button. */
 export interface KnowledgeGap {
   key: string;
@@ -100,6 +113,7 @@ export interface AskResponse {
   cited: number;
   generator: "llm" | "extractive";
   fallback_reason: string | null;
+  /** Set when the question was read together with the one before it. */
   standalone_question?: string;
   sources: Source[];
   timing_ms?: { retrieve: number; generate: number; total: number };
@@ -277,6 +291,8 @@ export interface AskOptions extends CallOptions {
   documentId?: string;
   /** Pick the answer writer. Send only when the person chose one (the service answers 409 provider_unavailable otherwise). */
   provider?: LlmProviderId;
+  /** The question before this one in the same chat, so "and in London?" is understood. */
+  previous?: string;
 }
 
 export interface CoreApi {
@@ -375,7 +391,7 @@ export interface AskContextReady {
   passages: { n: number; text: string }[];
   max_chars: number;
 }
-export type AskContext = AskContextReady | (Omit<AskResponse, "answer" | "generator"> & { refused: true; answer: string | null; generator: "llm" | "extractive" | null });
+export type AskContext = (AskContextReady & { standalone_question?: string }) | (Omit<AskResponse, "answer" | "generator"> & { refused: true; answer: string | null; generator: "llm" | "extractive" | null });
 
 // ---- Registered apps (other dashboards that use the Atlas assistant) ----
 
@@ -423,7 +439,7 @@ export interface AppUpdateInput {
 
 export interface AiApi {
   /** Retrieval for the laptop model: a refusal shaped like AskResponse, or the prompt and passages to verify against. */
-  askContext(question: string, o?: { documentId?: string; signal?: AbortSignal }): Promise<AskContext>;
+  askContext(question: string, o?: { documentId?: string; previous?: string; signal?: AbortSignal }): Promise<AskContext>;
   ask(question: string, o?: AskOptions): Promise<AskResponse>;
   /** Streams the answer as it is written; resolves with the same final AskResponse as ask(). */
   askStream(question: string, o: AskStreamOptions): Promise<AskResponse>;
@@ -434,6 +450,7 @@ export interface AiApi {
   listDocuments(o?: CallOptions): Promise<DocumentRecord[]>;
   uploadDocument(input: DocumentUploadInput, o?: CallOptions): Promise<DocumentUploadResult>;
   deleteDocument(id: string, o?: CallOptions): Promise<void>;
+  briefing(o?: CallOptions): Promise<Briefing>;
   /** Admin only. */
   reviewDocument(id: string, body: ReviewInput, o?: CallOptions): Promise<DocumentRecord>;
   /** The person asks for a topic to be covered. This is the only way a question is kept. */

@@ -175,6 +175,11 @@ export const IconMic = ({ size = 18 }: P) => (
     <path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6" />
   </svg>
 );
+export const IconTalk = ({ size = 18 }: P) => (
+  <svg {...base(size)}>
+    <path d="M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4" />
+  </svg>
+);
 export const IconSpeaker = ({ size = 18 }: P) => (
   <svg {...base(size)}>
     <path d="M4 9v6h4l5 4V5L8 9Z" />

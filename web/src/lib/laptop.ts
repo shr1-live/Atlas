@@ -64,6 +64,7 @@ export function cutAtSentence(text: string, max: number): string {
 }
 
 export interface LaptopHooks {
+  previous?: string;
   signal: AbortSignal;
   documentId?: string;
   onStatus: (phase: "searching" | "writing") => void;
@@ -92,12 +93,12 @@ const noEvidence = (id: string): AskResponse => ({
 export async function askWithLaptop(api: Api, question: string, h: LaptopHooks): Promise<LaptopResult> {
   const local = api.local;
   h.onStatus("searching");
-  const ctx = await api.ai.askContext(question, { documentId: h.documentId, signal: h.signal });
+  const ctx = await api.ai.askContext(question, { documentId: h.documentId, previous: h.previous, signal: h.signal });
   if (ctx.refused) return { resp: { ...ctx, answer: ctx.answer ?? "", generator: ctx.generator ?? "extractive", sources: ctx.sources ?? [] }, note: null, fellBack: false };
 
   const fallback = async (): Promise<LaptopResult> => {
     h.onReset();
-    const resp = await api.ai.ask(question, { documentId: h.documentId, provider: "extractive", signal: h.signal });
+    const resp = await api.ai.ask(question, { documentId: h.documentId, provider: "extractive", previous: h.previous, signal: h.signal });
     return { resp, note: resp.refused ? null : NOTE_UNVERIFIED, fellBack: true };
   };
   if (!local) return fallback();

@@ -137,6 +137,32 @@ def split_question(question: str) -> list[str]:
     return items[:_MAX_PARTS_READ] if len(items) > 1 else [q]
 
 
+# ---- follow-up questions: "and for part-time staff?" means nothing without the question before it ----
+_CONTINUES = re.compile(r"^\s*(?:(?:ok(?:ay)?|so|then|but)\b[\s,]*)?(?:and|or|what about|how about|same for|also|what if|only)\b[\s,]*", re.IGNORECASE)
+_POINTER = re.compile(r"\b(?:it|its|that|this|they|them|their|those|these|same|else|instead)\b", re.IGNORECASE)   # not "there": "is there a dress code?" is whole
+_EARLY = re.compile(r"^\s*(?:\w+\s+){0,2}(?:it|they|that|this|those|these)\b", re.IGNORECASE)      # "does it carry over?"
+_PLAIN = frozenset("about approve apply ask book claim count days does get give happen happens how know long many more much need pay "
+                   "paid please say tell time use want when work works".split())
+
+
+def follow_up(question: str, previous: str | None) -> str | None:
+    """The question read together with the one before it, or None when it stands on its own. Rules only, no model:
+    a wrong guess is shown to the person, who can ask it as a new question."""
+    prev = " ".join((previous or "").split())
+    q = " ".join(question.split())
+    if len(prev) < 2 or wants_summary(q) or _norm(prev) == _norm(q):
+        return None
+    m = _CONTINUES.match(q)
+    rest = q[m.end():] if m else q
+    own = _terms(_POINTER.sub(" ", rest)) - _PLAIN
+    whole = bool(_STARTS_ASKING.match(rest)) and len(own) >= 2      # "and what is the dress code?" is a new question
+    if m:
+        joined = not whole or bool(_POINTER.search(rest))
+    else:
+        joined = (bool(_POINTER.search(q)) and len(own) <= (2 if _EARLY.match(q) else 1)) or (not own and len(_WORD.findall(q)) <= 4)
+    return f"{prev.rstrip(' .?!')}? {q}" if joined else None
+
+
 _SENT_SPLIT = re.compile(r"(?<=[.!?])\s+(?=[\"'(\[]?[A-Z0-9])")
 _WORD = re.compile(r"[a-z0-9]+")
 _STOP = frozenset("a an and are as at be been by can do does for from get got has have how i if in is it its "
@@ -215,6 +241,7 @@ class AskOutcome:
     generation: dict | None = None
     # [{"query", "found"}] when the question was searched in several parts; empty for a normal question
     searches: list[dict] = field(default_factory=list)
+    standalone_question: str | None = None    # set when the question was read together with the one before it
     extra_model_calls: int = 0     # the call that worded the question again (log only)
 
     def body(self, request_id: str) -> dict:
@@ -224,6 +251,8 @@ class AskOutcome:
              "timing_ms": self.timing_ms}
         if self.generation is not None:
             b["generation"] = self.generation
+        if self.standalone_question:
+            b["standalone_question"] = self.standalone_question
         if self.searches:
             b["searches"] = self.searches
         if self.extra_model_calls and self.searches:
@@ -388,21 +417,25 @@ class AskPipeline:
         self._provider = provider or (_provider_of(model) if model is not None else None)
 
     def run(self, question: str, caller: Caller, document: DocRecord | None = None, *,
-            model=_UNSET, provider: str | None = None) -> AskOutcome:
+            model=_UNSET, provider: str | None = None, previous: str | None = None) -> AskOutcome:
         """The whole answer at once (POST /v1/ask). Same code path as the stream, without deltas."""
-        for ev in self.events(question, caller, document, stream=False, model=model, provider=provider):
+        for ev in self.events(question, caller, document, stream=False, model=model, provider=provider, previous=previous):
             if ev.kind == "done":
                 return ev.data  # type: ignore[return-value]
         raise RuntimeError("ask pipeline ended without an answer")
 
     def events(self, question: str, caller: Caller, document: DocRecord | None = None, *,
                stream: bool = False, cancel: threading.Event | None = None,
-               model=_UNSET, provider: str | None = None) -> Iterator[AskEvent]:
+               model=_UNSET, provider: str | None = None, previous: str | None = None) -> Iterator[AskEvent]:
         """`model`/`provider`: the model for this one request (None = extractive only); left out means
         the pipeline's default. The route resolves it from its own registry, never from a URL."""
         if model is _UNSET:
             model, provider = self._model, self._provider
-        yield from self._events(question, caller, document, stream, cancel, model, provider)
+        joined = follow_up(question, previous)
+        for ev in self._events(joined or question, caller, document, stream, cancel, model, provider, multi=joined is None):
+            if ev.kind == "done":
+                ev.data.standalone_question = joined  # type: ignore[union-attr]
+            yield ev
 
     def prepare(self, question: str, caller: Caller, document: DocRecord | None = None,
                 t0: float | None = None, multi: bool = True) -> "_Plan":
@@ -546,19 +579,20 @@ class AskPipeline:
             lines, cited = [x.removeprefix("- ") for x in shaped[0].split("\n") if x], shaped[1]
         return f"{query[0].upper()}{query[1:]}:\n" + "\n".join(f"- {x}" for x in lines), cited
 
-    def context(self, question: str, caller: Caller, document: DocRecord | None = None) -> dict:
+    def context(self, question: str, caller: Caller, document: DocRecord | None = None, previous: str | None = None) -> dict:
         """Laptop answers (POST /v1/ask/context): what a local model needs, or the refusal. No model call."""
         # One search here: the laptop writes from one prompt, and nothing afterwards could name a missing part.
-        plan = self.prepare(question, caller, document, multi=False)
+        joined = follow_up(question, previous)
+        plan = self.prepare(joined or question, caller, document, multi=False)
         if plan.early is not None:
-            return {"refused": True, "outcome": plan.early}
-        return {"refused": False, "system": OLLAMA_SYSTEM_MESSAGE, "prompt": plan.prompt,
+            return {"refused": True, "outcome": plan.early, "standalone_question": joined}
+        return {"refused": False, "standalone_question": joined, "system": OLLAMA_SYSTEM_MESSAGE, "prompt": plan.prompt,
                 "sources": [plan.sources[n] for n, _ in plan.passages],
                 "passages": [{"n": n, "text": t} for n, t in plan.passages],
                 "hits": plan.hits, "best": plan.best}
 
     def _events(self, question: str, caller: Caller, document: DocRecord | None, stream: bool,
-                cancel: threading.Event | None, model, provider: str | None) -> Iterator[AskEvent]:
+                cancel: threading.Event | None, model, provider: str | None, multi: bool = True) -> Iterator[AskEvent]:
         """The ask pipeline as events. `stream=True` forwards model text as `delta` events while the
         model writes (a `reset` follows when that text then fails verification); otherwise the model
         is called once and no delta is produced. Always ends with one `done` event, unless `cancel`
@@ -568,7 +602,7 @@ class AskPipeline:
         caller may read it (404 otherwise); it is checked again here, never widened."""
         t0 = time.perf_counter()
         yield AskEvent("status", {"phase": "searching"})
-        plan = self.prepare(question, caller, document, t0)
+        plan = self.prepare(question, caller, document, t0, multi=multi)
         if plan.early is not None and plan.early.reason == "no_evidence" and not plan.searches and model is not None and self._s.deeper_search:
             yield AskEvent("status", {"phase": "searching"})
             plan = self._deeper(question, caller, document, t0, model, plan)

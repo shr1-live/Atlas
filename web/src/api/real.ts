@@ -53,16 +53,17 @@ export function createRealApi(
     },
   };
 
-  const askBody = (question: string, o?: { documentId?: string; provider?: string }) => ({
+  const askBody = (question: string, o?: { documentId?: string; provider?: string; previous?: string }) => ({
     question,
     ...(o?.documentId ? { document_id: o.documentId } : {}),
+    ...(o?.previous ? { previous: o.previous } : {}),
     ...(o?.provider ? { provider: o.provider } : {}), // only when the person picked one
   });
   const aiApi: AiApi = {
     ask: (question, o) =>
       ai("POST", "/v1/ask", { body: askBody(question, o), signal: o?.signal }),
     askContext: (question, o) =>
-      ai("POST", "/v1/ask/context", { body: { question, document_id: o?.documentId ?? null }, signal: o?.signal }),
+      ai("POST", "/v1/ask/context", { body: { question, document_id: o?.documentId ?? null, ...(o?.previous ? { previous: o.previous } : {}) }, signal: o?.signal }),
     llmStatus: (o) => ai("GET", "/v1/llm/status", o),
     askStream: async (question, o) => {
       const body = askBody(question, o);
@@ -135,6 +136,7 @@ export function createRealApi(
       );
     },
     deleteDocument: (id, o) => ai("DELETE", `/v1/documents/${encodeURIComponent(id)}`, o),
+    briefing: (o) => ai("GET", "/v1/briefing", o),
     reviewDocument: (id, body, o) => ai("PUT", `/v1/documents/${encodeURIComponent(id)}/review`, { body, ...o }),
     addGap: (question, o) => ai("POST", "/v1/gaps", { body: { question }, ...o }),
     listGaps: (o) => ai("GET", "/v1/admin/gaps", o),
