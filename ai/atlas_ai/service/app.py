@@ -22,7 +22,7 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response, StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.cors import CORSMiddleware
 
@@ -312,6 +312,7 @@ class BlockBody(BaseModel):
 class SeenBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     id: str = Field(pattern=r"^[0-9a-f]{16}-[0-9a-f]{6}$")
+    last_at: AwareDatetime           # of the alert the admin saw: anything newer is a new alert
 
 
 class CommandBody(BaseModel):
@@ -942,7 +943,7 @@ def create_app(svc: Services) -> FastAPI:
     @app.post("/v1/admin/security/seen", status_code=204)
     def alert_seen(body: SeenBody, c: Caller = Depends(admin_of)):
         limited(c, "security", s.documents_per_minute)
-        svc.security.seen(body.id, c.user_id)
+        svc.security.seen(body.id, c.user_id, body.last_at)
         return Response(status_code=204)
 
     # ---------- free speech for "Talk with Atlas" (admins only) ----------

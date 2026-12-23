@@ -90,7 +90,7 @@ class Job:
         self.dir = cfg.workdir / self.id
         self.repo_dir = self.dir / "repo"
         self.home = self.dir / "home"
-        self.branch = make_branch(spec["task"], self.id)
+        self.branch = make_branch(spec.get("title") or spec["task"], self.id)
         self.files: list[str] = []
         self.test_result: dict | None = None
         self.engine_used = ""
@@ -188,8 +188,9 @@ class JobManager:
             raise ValidationError("bad_claude_model", "claude_model must be sonnet, opus, haiku or a claude-... model id")
         return {"task": task.strip(), "engine": engine, "base_branch": base, "task_ref": ref, "claude_model": model}
 
-    def submit(self, body: dict) -> Job:
-        spec = self.validate_spec(body)
+    def submit(self, body: dict, title: str = "", asked_in: str = "") -> Job:
+        """`title`, `asked_in`: for a job from a chat. Its text can hold private data, so only the title is ever published."""
+        spec = {**self.validate_spec(body), "title": title}
         source = validate_repo(body.get("repo"), self.cfg.local_roots)
         trust = body.get("trust_repo", False)
         if not isinstance(trust, bool):
@@ -204,6 +205,7 @@ class JobManager:
             if self.q.qsize() >= self.cfg.max_queue:
                 raise ValidationError("queue_full", "too many queued jobs")
             job = Job(spec, source, self.cfg)
+            job.asked_in = asked_in
             job.live_diff = lambda j=job: self._emit_live_diff(j)
             self.jobs[job.id] = job
             self.q.put(job)
@@ -457,7 +459,7 @@ class JobManager:
                     job.files = sorted(set(job.files) | {"TASKS.md"})
             if not job.committed:
                 gitops.git(["add", "--", *job.files], repo, home)
-                msg = f"Atlas Fixer: {job.spec['task'].splitlines()[0][:70]}\n\nProduced by Atlas Fixer ({job.engine_used})."
+                msg = f"Atlas Fixer: {_title(job)}\n\nProduced by Atlas Fixer ({job.engine_used})."
                 gitops.git([*gitops.GIT_ID, "commit", "-m", msg], repo, home)
                 job.committed = True
             login = None
@@ -476,13 +478,17 @@ class JobManager:
             if open_pr and not job.pr_url:
                 base = job.base_branch or gitops.gh(["repo", "view", slug, "--json", "defaultBranchRef", "-q", ".defaultBranchRef.name"], repo, home).strip()
                 tr = job.test_result or {}
+                said = f"Task (text from the requester):\n{_fenced(job.spec['task'][:1000])}\n\n"
+                summary = f"Engine summary (untrusted text):\n{_fenced(job.summary[:1000])}\n"
+                if job.asked_in:
+                    said, summary = "The chat message and the words of the AI are not copied here: an alert can hold private data.\n\n", ""
                 body = (f"Produced by **Atlas Fixer** with the `{job.engine_used}` engine. {job.asked_in or 'A human approved this push.'}\n\n"
-                        f"Task (text from the requester):\n{_fenced(job.spec['task'][:1000])}\n\n"
+                        f"{said}"
                         f"Test command: `{_plain(str(tr.get('command', 'n/a')))}`\n"
                         f"Test result: {('passed' if tr.get('passed') else 'FAILED') if tr.get('ran') else 'NOT RUN (no test command was found, so nothing here is verified)'}\n\n"
-                        f"Engine summary (untrusted text):\n{_fenced(job.summary[:1000])}\n")
+                        f"{summary}")
                 out = gitops.gh(["pr", "create", "--repo", slug, "--head", head, "--base", base,
-                                 "--title", f"Atlas Fixer: {_plain(job.spec['task'].splitlines()[0][:70])}", "--body-file", "-"],
+                                 "--title", f"Atlas Fixer: {_plain(_title(job))}", "--body-file", "-"],
                                 repo, home, stdin_text=body)
                 m = re.findall(r"https://github\.com/\S+", out)
                 job.pr_url = m[-1] if m else None
@@ -520,6 +526,10 @@ class JobManager:
         except gitops.GitError:
             return None
         return gitops.parse_github_remote(url)
+
+
+def _title(job: Job) -> str:
+    return redact(job.spec.get("title") or job.spec["task"].splitlines()[0])[:70]
 
 
 def _plain(text: str) -> str:

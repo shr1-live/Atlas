@@ -66,6 +66,8 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   const turn = useRef(0); // a newer turn (an interruption) makes the older one stop
   const silent = useRef(0);
   const lastSaid = useRef("");
+  /** What a reminder is for, while Atlas waits for its time. */
+  const askTime = useRef<string | null>(null);
   /** The alert Atlas told last, until something else was asked. */
   const told = useRef<{ ip: string | null } | null>(null);
   const lastResp = useRef<AskResponse | null>(null);
@@ -125,11 +127,20 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
         return reply("Other people behind the same address would be blocked too. Press Yes on the screen if you are sure.");
       }
       case "remind": {
-        const r = parseReminder(cmd.text);
-        if (!r) return reply("I did not understand the time. Say it like this: remind me in ten minutes to call Raj. Or: remind me on Friday at 9 to send the report.");
-        if (!book.addReminder(r)) return reply("Your reminder list is full. Delete some first.");
-        return reply(`Okay. I will remind you ${formatWhen(r.at)}: ${r.what}. Keep Atlas open for that.`);
+        const before = askTime.current;
+        askTime.current = null;
+        let r = parseReminder(cmd.text);
+        // only the time was missing before: "in ten minutes" now completes the first sentence
+        if (r && before && r.what === "your reminder") r = { ...r, what: before };
+        if (!r) {
+          if (!before) askTime.current = cmd.text.replace(/^.*?\bremind me\b\s*(to|about|that)?\s*/i, "").slice(0, 200) || "your reminder";
+          return reply(before ? "I still did not understand the time. Say the whole sentence again, starting with remind me." : "I did not understand the time. Say when, for example: in ten minutes. Or: on Friday at 9.");
+        }
+        if (!book.addReminder({ what: r.what, at: r.at })) return reply("Your reminder list is full. Delete some first.");
+        return reply(`Okay. I will remind you ${formatWhen(r.at)}: ${r.what}. Keep Atlas open for that.${r.guessed ? ` If you mean ${r.guessed === "am" ? "the evening" : "the morning"}, delete it in the list and say the time with ${r.guessed === "am" ? "p m" : "a m"}.` : ""}`);
       }
+      case "remember-or-ask":
+        return reply("Is that a note or a question? For a note say: note that, and then the words. For a question, leave out the word remember.");
       case "remember":
         if (cmd.text.length < 2) return reply("Say it in one sentence, for example: remember that the audit is on Friday.");
         if (!book.addNote(cmd.text)) return reply("Your notes are full. Delete some first.");
@@ -231,6 +242,11 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     setHeard(q);
     if (!q) return say("Yes?", mine);
     let cmd = talkCommand(q, nav);
+    if (askTime.current && cmd?.do !== "remind") {
+      // The words after "when?" belong to a private reminder: they stay here too
+      if (!cmd || cmd.do === "remember") cmd = { do: "remind", text: `remind me ${q}` };
+      else askTime.current = null;
+    }
     setPhase("thinking");
     if (!cmd && maybeCommand(q)) {
       cmd = await api.ai.command(q.slice(0, 200), nav.map((n) => n.label)).then((r) => fromAi(r, nav), () => null);

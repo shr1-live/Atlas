@@ -33,16 +33,42 @@ log = logging.getLogger("atlas_ai.service")
 ONLINE_S = 90                    # the computer asks every 15 seconds
 MAX_OPEN = 5
 KEEP = 50
+AGAIN_AFTER_S = 120              # the answer with the job can get lost on the way: then it is given out again
 LOST_AFTER_S = 45 * 60           # a job takes at most 20 minutes, two run at once
 MAX_TEXT = 1500
 PER_HOUR = 10
 OPEN = ("queued", "working", "waiting")
 
-_POLITE = r"(?:(?:please|hey|hi|can you|could you|atlas)[\s,]+)*"
-_FIX = re.compile(_POLITE + r"(?:work on|look into and fix|fix|solve|repair|resolve)\b(?!\s+status)[\s:,-]*(.*)", re.IGNORECASE | re.DOTALL)
+_POLITE = r"[\s,.:;!-]*(?:(?:please|pls|kindly|hey|hi|just|can you|could you|i want you to|i need you to|atlas)[\s,:]+)*"
+_FIX = re.compile(_POLITE + r"(work on|look into(?: and fix)?|fix|solve|repair|resolve)\b[\s:,-]*(.*)", re.IGNORECASE | re.DOTALL)
 _THIS = re.compile(r"(?:(?:this|the|that|it|below|above|following)\b\s*)*(?:(?:issue|bug|error|problem|alert|one)\b\s*)?"
                    r"(?:(?:please|now|asap|immediately|quickly|fast)\b[\s!.]*)*[\s:,.!-]*", re.IGNORECASE)
+# Words that show that something is broken. "Fix the leave policy" or "repair costs" alone are for the documents.
+_BROKEN = re.compile(r"\b(?:issues?|bugs?|errors?|problems?|alerts?|crash\w*|fail\w*|broken|exceptions?|traceback|time[ds]?[ -]?out|wrong|slow|not work\w*|(?:do|does|did)(?:n'?t| not)|can'?t|cannot|[45]\d\d)\b", re.IGNORECASE)
+_ASKS = re.compile(r"\W*(?:who|what|how|when|where|why|which|does|do|is|are|can|may|must|should)\b", re.IGNORECASE)
+_EMPTY = frozenset("it should be fixed fix must now immediately in the for me this that issue bug problem error alert please asap quickly fast on of a an at to "
+                   "project app is are we you can need needs urgent urgently one above below".split())
 _STATUS = re.compile(_POLITE + r"(?:fix(?:es)? status|status|status of the fix|is it fixed|how is the fix going)\W*", re.IGNORECASE)
+
+
+def fix_order(words: str) -> str | None:
+    """The problem in "fix <project>: <problem>", "" when it is an order without a problem, None when it is no order at all."""
+    m = _FIX.fullmatch(words)
+    if not m:
+        return None
+    rest = m.group(2).strip()
+    head, colon, tail = rest.partition(":")
+    named = bool(colon) and len(head.split()) <= 3
+    if _ASKS.match(tail if colon else rest) and rest.endswith("?"):
+        return None
+    said = rest[_THIS.match(rest).end():].strip()
+    if not [w for w in re.findall(r"[a-z0-9']+", said.lower()) if w not in _EMPTY][1:]:      # at most one real word, like a project name
+        return "" if not said or _BROKEN.search(rest) or m.group(1).lower() == "work on" else None
+    if named or _BROKEN.search(rest):
+        return said
+    return None
+
+
 _OPEN = re.compile(_POLITE + r"open (?:the |a )?(?:pr|pull request)(?:\s+(?:for\s+)?([0-9a-f]{4}))?\W*", re.IGNORECASE)
 _PR = re.compile(r"https://github\.com/[A-Za-z0-9][\w.-]*/[\w.-]+/pull/\d+")
 
@@ -63,6 +89,7 @@ class FixJob:
     url: str = ""
     at: float = field(default_factory=time.time)
     changed: float = field(default_factory=time.time)
+    acked: bool = False                      # the computer said it has the job
     open_pr: bool = False                    # the person said "open pr" after the tests did not pass
     reply: Callable[[str], None] | None = None
 
@@ -84,7 +111,7 @@ class FixQueue:
     def _tidy(self) -> None:
         now = self._clock()
         for j in self._jobs.values():
-            if (j.status == "working" and now - j.changed > LOST_AFTER_S) or (j.status == "queued" and now - j.at > 2 * ONLINE_S) \
+            if (j.status == "working" and now - j.changed > LOST_AFTER_S) or ((j.status == "queued" or (j.status == "working" and not j.acked)) and now - j.at > 2 * ONLINE_S) \
                     or (j.status == "waiting" and now - j.changed > 2 * 3600):     # the computer throws waiting work away after 2 hours
                 j.status, j.changed = "lost", now
         for k in [k for k, j in self._jobs.items() if j.status not in OPEN][:max(0, len(self._jobs) - KEEP)]:
@@ -107,7 +134,9 @@ class FixQueue:
         with self._lock:
             self._asked = self._clock()
             self._tidy()
-            job = next((j for j in self._jobs.values() if j.status == "queued"), None)
+            now = self._clock()
+            job = next((j for j in self._jobs.values() if j.status == "queued" or (
+                j.status == "working" and not j.acked and now - j.changed > AGAIN_AFTER_S)), None)
             if job:
                 job.status, job.changed = "working", self._clock()
             return {"job": {"id": job.id, "text": job.text, "by": job.by} if job else None,
@@ -118,12 +147,14 @@ class FixQueue:
             j = self._jobs.get(jid)
             if j is None or j.status in ("done", "failed"):
                 return None
-            j.status, j.note, j.url, j.changed = status, note, url, self._clock()
-            j.open_pr = False
-            return j
+            again = j.status == status                    # the computer sent it twice: a "yes" that came in between stays
+            j.status, j.note, j.url, j.changed, j.acked = status, note, url, self._clock(), True
+            j.open_pr = j.open_pr and again
+            return j if not again or status == "working" else FixJob(j.id, "", j.by, "working")      # told once
 
     def say_open(self, jid: str | None) -> FixJob | None:
         with self._lock:
+            self._tidy()
             waiting = [j for j in self._jobs.values() if j.status == "waiting" and (jid is None or j.id == jid)]
             if len(waiting) != 1:
                 return None
@@ -139,13 +170,22 @@ class FixQueue:
 def post_card(url: str, text: str) -> None:
     """A message into a Teams channel, through the channel's own Workflows address."""
     body = {"type": "message", "attachments": [{"contentType": "application/vnd.microsoft.card.adaptive", "content": {
-        "type": "AdaptiveCard", "version": "1.4", "body": [{"type": "TextBlock", "text": text, "wrap": True}]}}]}
+        "type": "AdaptiveCard", "version": "1.4",
+        "body": [{"type": "RichTextBlock", "inlines": [{"type": "TextRun", "text": text}]}]}}]}     # a TextRun is plain text: no Markdown links
+    links = _PR.findall(text)
+    if links:
+        body["attachments"][0]["content"]["actions"] = [{"type": "Action.OpenUrl", "title": "Open the pull request", "url": links[-1]}]
 
     class NoRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, *a, **k):
             return None
     req = urllib.request.Request(url, json.dumps(body).encode(), {"Content-Type": "application/json"}, method="POST")
     urllib.request.build_opener(NoRedirect).open(req, timeout=10).close()
+
+
+def _plain(note: str) -> str:
+    """The note can hold words of an AI that read a stranger's alert: no links and no Markdown links from there."""
+    return re.sub(r"(?:https?://|www\.)\S+", "(link removed)", " ".join(note.split()), flags=re.IGNORECASE).replace("[", "(").replace("]", ")")
 
 
 class UpdateBody(BaseModel):
@@ -165,8 +205,9 @@ class FixChat:
     def answer(self, words: str, c: Caller, quoted: str = "", reply=None, request_id: str = "", copy: bool = False) -> str | None:
         """`copy`: this exact signed message was already received."""
         words = words.strip()
-        fix, status, go = _FIX.fullmatch(words), _STATUS.fullmatch(words), _OPEN.fullmatch(words)
-        if not self.on or not (fix or status or go):
+        status, go = _STATUS.fullmatch(words), _OPEN.fullmatch(words)
+        fix = None if status or go else fix_order(words)
+        if not self.on or not (status or go or fix is not None):
             return None
         if c.user_id not in self.people:
             return f"You are not on the list of people who can start a fix. Your id is {c.user_id}. The owner can add it to ATLAS_FIX_USERS."
@@ -176,10 +217,11 @@ class FixChat:
         if copy:
             return "This message was already received."
         if go:
+            if not self.queue.online():
+                return OFFLINE
             j = self.queue.say_open(go.group(1))
             return f"Okay. I will open the pull request for {j.id}." if j else "There is no single fix waiting for your word. Say: fix status."
-        said = _THIS.sub("", fix.group(1), count=1).strip() if _THIS.match(fix.group(1)) else fix.group(1).strip()
-        text = "\n".join(x for x in (said, quoted.strip()) if x)[:MAX_TEXT]
+        text = "\n".join(x for x in (fix, quoted.strip()) if x)[:MAX_TEXT]
         if len(re.sub(r"\W", "", text)) < 8:
             return HOW
         if not self.queue.online():
@@ -227,13 +269,15 @@ def install(app: FastAPI, svc, *, caller_ip, failures) -> FixChat:
         return chat
 
     def check(request: Request) -> None:
-        wait = failures.blocked(caller_ip(request))
+        # The right key always works. Wrong ones are counted apart from the chat messages, so a stranger cannot lock those out.
+        given, who = request.headers.get("x-atlas-fixer-key", ""), "fixer:" + caller_ip(request)
+        if hmac.compare_digest(given.encode("utf-8", "replace"), key.encode()):
+            return
+        wait = failures.blocked(who)
         if wait is not None:
             raise ApiError(429, "rate_limited", "Too many failed tries.", headers={"Retry-After": str(int(wait) + 1)})
-        given = request.headers.get("x-atlas-fixer-key", "")
-        if not hmac.compare_digest(given.encode("utf-8", "replace"), key.encode()):
-            failures.record(caller_ip(request))
-            raise ApiError(401, "unauthorized", "The key is not right.")
+        failures.record(who)
+        raise ApiError(401, "unauthorized", "The key is not right.")
 
     @app.post("/v1/fixer/next")
     def fixer_next(request: Request):
@@ -245,7 +289,7 @@ def install(app: FastAPI, svc, *, caller_ip, failures) -> FixChat:
         check(request)
         if body.url and not _PR.fullmatch(body.url):
             raise ApiError(422, "validation_error", "The address must be a pull request on github.com.")
-        j = chat.queue.update(job_id, body.status, " ".join(body.note.split()), body.url)
+        j = chat.queue.update(job_id, body.status, _plain(body.note), body.url)
         if j is None:
             raise ApiError(404, "not_found", "Not found.")
         chat.tell(j)

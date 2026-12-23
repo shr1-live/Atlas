@@ -142,7 +142,7 @@ export function Security() {
                           Open Users
                         </Link>
                       )}
-                      <button type="button" className="btn" disabled={busy} aria-label={`I have seen it: ${a.text}`} onClick={() => void act(() => api.ai.alertSeen(a.id), "Marked as seen.")}>
+                      <button type="button" className="btn" disabled={busy} aria-label={`I have seen it: ${a.text}`} onClick={() => void act(() => api.ai.alertSeen(a.id, a.last_at), "Marked as seen.")}>
                         I have seen it
                       </button>
                     </div>

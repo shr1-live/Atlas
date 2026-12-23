@@ -68,7 +68,7 @@ Errors on every authenticated route: 401 `unauthorized`, 403 `account_disabled` 
 | GET | `/v1/admin/security?hours=24` | admin | `{source, hours, your_address, can_block, totals, alerts, events, blocks}` (`docs/SECURITY-WATCH.md`). Counts and codes only | 422 hours not 1 to 720 |
 | POST | `/v1/admin/security/block` | admin | `{ip, hours}` (1 to 168). 204. The address then gets 403 `address_blocked` everywhere except `/health` | 409 `own_address`; 409 `address_unchecked` until `ATLAS_PROXY_HOPS` is set; 422 not a public address |
 | DELETE | `/v1/admin/security/block/{ip}` | admin | 204 | 404 |
-| POST | `/v1/admin/security/seen` | admin | `{id}` hides one alert until the same thing happens again. 204 | 422 |
+| POST | `/v1/admin/security/seen` | admin | `{id, last_at}` (both from the alert) hides it until the same thing happens again. 204 | 422 |
 | POST | `/v1/assistant/command` | admin | `{text, pages}` -> `{command, text}`: one name of a fixed list or null. Runs nothing | 429 |
 | GET | `/v1/briefing` | admin | `{days, documents, new_documents, overdue, flagged, missing_topics?}`; each part is `{count, titles}` (at most 3 titles). Counted by code, no AI | 403 |
 | (field) | `previous` on `/v1/ask`, `/v1/ask/stream`, `/v1/ask/context` | any | Optional, at most 1100 characters: the question before this one. When the new one leans on it, both are read together, both readings are searched with the caller's access, and the reply has `standalone_question` | 422 when too long |

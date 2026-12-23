@@ -265,9 +265,10 @@ class SecurityWatch:
         self.refresh()
         return done
 
-    def seen(self, alert_id: str, by: str) -> None:
+    def seen(self, alert_id: str, by: str, last_at: datetime | None = None) -> None:
+        """`last_at`: up to where the admin saw it. What came while the page was open, or after the click, counts as new."""
         now = self._now()
-        self.backend.mark("seen", alert_id[:16], now + timedelta(days=SEEN_DAYS), by, now)
+        self.backend.mark("seen", alert_id[:16], now + timedelta(days=SEEN_DAYS), by, min(now, last_at or now).astimezone(timezone.utc))
 
     # ---- the report ----
     def report(self, hours: int = 24) -> dict:
@@ -299,7 +300,7 @@ def find_alerts(rows: dict[Key, int], seen: dict[str, datetime] | None = None) -
         for kind in r.kinds:
             for (minute, _, ip, user_id, _), n in by_kind.get(kind, ()):
                 who = {"ip": ip, "user_id": user_id, "all": "all"}[r.by]
-                if who and not (r.by == "ip" and who == "many"):      # "many" is not an address
+                if who and not (who == "many" and r.id == "token_guessing"):      # token_flood already tells that one
                     groups[who][minute] += n
         for who, minutes in groups.items():
             key = hashlib.sha256(f"{r.id}|{who}".encode()).hexdigest()[:16]
@@ -317,12 +318,13 @@ def find_alerts(rows: dict[Key, int], seen: dict[str, datetime] | None = None) -
                     peak, last = max(peak, total), minute
             if last is None:
                 continue
+            ip = who if r.by == "ip" and who != "many" else None
             words = _COUNTED.get(r.id)
             n_text = f"{peak} {words[peak != 1]}" if words else str(peak)
             part = hashlib.sha256(f"{last.date()}|{after}".encode()).hexdigest()[:6]
             out.append({"id": f"{key}-{part}", "rule": r.id, "level": r.level,
-                        "text": r.text.format(n=n_text, who=who) + ".", "count": peak, "last_at": last.isoformat(),
-                        "ip": who if r.by == "ip" else None, "user_id": who if r.by == "user_id" else None})
+                        "text": r.text.replace("The address {who}" if who == "many" else "\0", "Many addresses").format(n=n_text, who="many addresses" if who == "many" else who) + ".", "count": peak, "last_at": last.isoformat(),
+                        "ip": ip, "user_id": who if r.by == "user_id" else None})
     rank = {"high": 0, "medium": 1, "info": 2}
     out.sort(key=lambda a: a["last_at"], reverse=True)
     out.sort(key=lambda a: rank[a["level"]])

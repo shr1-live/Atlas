@@ -7,7 +7,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import pytest
 
 from atlas_fixer import gitops
-from atlas_fixer.chat import ChatError, ChatLink, pick_project, read_config
+from atlas_fixer.chat import ChatError, ChatLink, chat_safe, pick_project, read_config
 from atlas_fixer.jobs import JobManager
 from atlas_fixer.config import Config
 from conftest import FAKE_GH, HAPPY, install_fake_exe
@@ -79,7 +79,7 @@ def run(tmp_path, demo_repo, fake_ollama, monkeypatch):
 def test_a_chat_message_becomes_a_pull_request(run):
     s = run(HAPPY)
     end = s.last({"done", "failed"})
-    assert end["status"] == "done" and end["url"] == "https://github.com/acme/demo/pull/7" and end["note"].startswith("The tests passed.")
+    assert end["status"] == "done" and end["url"] == "https://github.com/acme/demo/pull/7" and end["note"].startswith("Project demo. The tests passed.")
     assert [t["status"] for t in s.told] == ["working", "done"] and len(s.pushed) == 1 and s.pushed[0].startswith("atlas-fixer/")
     create = next(c for c in s.gh() if c["args"][:2] == ["pr", "create"])
     assert "No person has read this change yet" in create["stdin"] and "A human approved" not in create["stdin"] and "`teams-boss`" in create["stdin"]
@@ -100,11 +100,33 @@ def test_always_opens_it_and_says_the_tests_failed(run):
     assert end["status"] == "done" and "did NOT pass" in end["note"]
 
 
+def test_the_message_is_not_published(run):
+    s = run(HAPPY, text="demo: login fails Password=Hunter2!x for Asha Rao")
+    assert s.last({"done", "failed"})["status"] == "done"
+    said = json.dumps(s.gh()) + s.pushed[0]
+    assert "Hunter2" not in said and "Asha" not in said and "Fix from chat ab12 (demo)" in said
+
+
+@pytest.mark.parametrize("path,ok", [("src/app/upload.py", True), ("web/src/Page.tsx", True), ("tests/test_upload.py", True), ("docs/GUIDE.md", True), ("Dockerfile", False), ("render.yaml", False),
+                                     ("vite.config.ts", False), ("requirements.txt", False), ("yarn.lock", False), (".husky/x.js", False), ("CLAUDE.md", False), ("package.json", False), ("conftest.py", False),
+                                     ("scripts/run.py", False), (".github/a.md", False), ("docker-compose.yml", False), ("pom.xml", False), ("src\\.env.ts", False), ("a.sh", False), ("setup.py", False)])
+def test_only_ordinary_files_may_change_from_a_chat(path, ok):
+    assert chat_safe(path) is ok
+
+
+def test_a_job_given_twice_runs_once(run):
+    s = run(HAPPY)
+    s.jobs.append(dict(s.jobs[0]) if s.jobs else {"id": "ab12", "text": "fix demo: again", "by": "x"})
+    s.last({"done", "failed"})
+    time.sleep(0.5)
+    assert [t["status"] for t in s.told] == ["working", "done"]
+
+
 def test_files_that_run_things_are_never_pushed_from_a_chat(run, monkeypatch):
-    monkeypatch.setattr("atlas_fixer.jobs.is_risky_path", lambda f: True)
+    monkeypatch.setattr("atlas_fixer.chat.chat_safe", lambda f: False)
     s = run(HAPPY)
     end = s.last({"done", "failed"})
-    assert end["status"] == "failed" and "nothing was pushed" in end["note"] and s.pushed == []
+    assert end["status"] == "failed" and "Nothing was pushed" in end["note"] and s.pushed == []
 
 
 def test_no_change_is_said_plainly(run):
@@ -126,10 +148,11 @@ CFG = {"projects": {"talentpool": {}, "atlas": {}}, "default": None}
 
 @pytest.mark.parametrize("text,want", [("talentpool: upload fails now", ("talentpool", "upload fails now")), ("Talent Pool: upload fails now", ("talentpool", "upload fails now")),
                                        ("upload fails in talent pool", ("talentpool", "upload fails in talent pool")), ("atlas and talentpool fail", (None, "atlas and talentpool fail")),
+                                       ("billing: totals are wrong today", (None, "billing: totals are wrong today")),
                                        ("Error 500: no file", (None, "Error 500: no file"))])
 def test_the_project_comes_from_the_words(text, want):
     assert pick_project(CFG, text) == want
-    if want[0] is None and "atlas" not in text:
+    if text.startswith("Error"):
         assert pick_project({**CFG, "default": "atlas"}, text)[0] == "atlas"
 
 

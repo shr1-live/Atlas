@@ -84,7 +84,7 @@ def test_a_poisoned_upload_and_a_mass_delete_are_seen(e):
         e.client.delete(f"/v1/documents/{e.ids[name]}", headers=h(e))
     a = {x["rule"]: x for x in report(e)["alerts"]}
     assert a["poisoned_file"]["text"].startswith("1 document was uploaded with hidden orders") and a["mass_delete"]["user_id"] == "u-admin"
-    e.client.post("/v1/admin/security/seen", json={"id": a["mass_delete"]["id"]}, headers=h(e))
+    e.client.post("/v1/admin/security/seen", json={"id": a["mass_delete"]["id"], "last_at": "2099-01-01T00:00:00Z"}, headers=h(e))
     assert {x["rule"] for x in report(e)["alerts"]} == {"poisoned_file"}
 
 
@@ -208,6 +208,28 @@ def test_seen_hides_the_old_attack_but_not_a_new_one():
         w.record("token_refused", ip=BAD)
     again = w.report()["alerts"]
     assert len(again) == 1 and again[0]["id"] != first["id"] and again[0]["count"] == 26
+
+
+def test_seen_covers_only_what_the_admin_saw():
+    w, t = watch()
+    for _ in range(25):
+        w.record("token_refused", ip=BAD)
+    a = w.report()["alerts"][0]
+    t[0] += timedelta(minutes=5)                        # the page is still open while more comes in
+    for _ in range(30):
+        w.record("token_refused", ip=BAD)
+    w.seen(a["id"], "adm", datetime.fromisoformat(a["last_at"]))
+    assert [x["count"] for x in w.report()["alerts"]] == [30]
+
+
+def test_a_flood_of_addresses_does_not_hide_wrong_signatures():
+    w, _ = watch()
+    for i in range(15):
+        w.record("chat_signature", ip=f"198.51.100.{i}")
+    for _ in range(50):
+        w.record("chat_signature", ip=BAD)
+    a = w.report()["alerts"]
+    assert [(x["rule"], x["ip"]) for x in a] == [("fake_chat", None)] and "many addresses" in a[0]["text"]
 
 
 def test_a_day_of_noise_is_reported_quickly():

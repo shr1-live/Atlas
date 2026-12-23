@@ -479,7 +479,8 @@ export interface AiApi {
   security(hours?: number, o?: CallOptions): Promise<SecurityReport>;
   blockAddress(ip: string, hours: number, o?: CallOptions): Promise<void>;
   unblockAddress(ip: string, o?: CallOptions): Promise<void>;
-  alertSeen(id: string, o?: CallOptions): Promise<void>;
+  /** Hides the alert as it was shown (`lastAt`): anything newer brings it back. */
+  alertSeen(id: string, lastAt: string, o?: CallOptions): Promise<void>;
   /** Free speech: the AI names one entry of a fixed list, or none. It runs nothing. */
   command(text: string, pages: string[], o?: CallOptions): Promise<{ command: string | null; text: string | null }>;
   /** Admin only. */

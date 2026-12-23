@@ -45,7 +45,7 @@ export function spokenStats(s: AiStats): string {
 }
 
 export type TalkCommand =
-  | { do: "stop" | "pause" | "briefing" | "repeat" | "full" | "sources" | "stats" | "documents" | "help" | "new-chat" | "slower" | "faster" | "british" | "time" | "date" | "search-all" | "wake-on" | "wake-off" | "security" | "show" | "block" | "notes" | "forget" | "no" }
+  | { do: "stop" | "pause" | "briefing" | "repeat" | "full" | "sources" | "stats" | "documents" | "help" | "new-chat" | "slower" | "faster" | "british" | "time" | "date" | "search-all" | "wake-on" | "wake-off" | "security" | "show" | "block" | "notes" | "forget" | "no" | "remember-or-ask" }
   | { do: "go"; to: string; label: string }
   | { do: "theme"; theme: "light" | "dark" }
   | { do: "search-in"; name: string }
@@ -90,18 +90,27 @@ const FIXED: [RegExp, TalkCommand][] = [
   [/^(stop waiting|don't wait|do not wait)$/, { do: "wake-off" }],
 ];
 
-const LEAD = /^\s*(?:(?:hey|hi|hello|ok|okay)[\s,]+)?(?:atlas[\s,.!?]+)?(?:(?:please|now|and|so|also|okay|ok|can you|could you|would you|will you|i want you to|i need you to|i'd like you to|i would like you to)[\s,]+)*/i;
-const REMIND = /^(?:remind me\b|set (?:up )?(?:a |me a )?reminder\b)/i;
-const NOTE = /^(?:do ?n[o']?t forget|don't let me forget|remember|(?:make|take|write|add|save)(?: me)? (?:a |this |that )?note|note|(?:write|jot|put) (?:this |that |it )?down|keep in mind)\b[\s:,.]*(?:(?:down|of|this|that)\b[\s:,]*)*/i;
+const LEAD = /^\s*(?:(?:hey|hi|hello|ok|okay)[\s,]+)?(?:(?:atlas|atlus|at last)\b[\s,.!?]*)?(?:(?:please|pls|kindly|now|and|so|also|just|okay|ok|yes|yeah|well|um+|uh+|can you|could you|would you|will you|i want you to|i need you to|i'd like you to|i would like you to|i want to|i need to|i have to|i must|let me(?! know)|let's|help me)[\s,]+)*/i;
+const REMIND = /\bremind me\b|^reminder\b|^(?:(?:create|add|make|schedule|put|set|give|i need|i want|i'd like|new|another)\b.{0,20}\breminder\b)/i;
+const TELL = /^(?:wake me(?: up)?|(?:let me know|tell me|alert me|ping me|notify me)(?= (?:in (?:\d|a |an |half|one|two|three|five|ten|fifteen|twenty|thirty)|at \d|tomorrow|tonight)))\b/i;
+const NOTE = /^(?:do ?n[o']?t forget|don't let me forget|remember|(?:(?:make|take|write|add|save|create|new|another|a|an|this|that|me|quick|short|personal|private)\s+){0,4}note|save (?:this|that|it)|(?:write|jot|put) (?:this |that |it )?down|keep in mind)\b[\s:,.]*(?:(?:down|of|this|that|as a note)\b[\s:,]*)*/i;
+const INSIDE = /\b(?:remember that|note that|note down|write down|don't forget)\b/i;
+const ASKS = /^(?:what|how|when|which|who|where|why|does|do|did|is|are|was|should|must|may)\b/i;
 /**
- * Notes and reminders are private: every sentence that starts like one is handled here, in the browser. It never goes to the
+ * Notes and reminders are private: every sentence that sounds like one is handled here, in the browser. It never goes to the
  * server or the AI, also when Atlas does not understand it. The person's own words are kept as they are.
  */
 function privateWords(heard: string): TalkCommand | null {
   const t = heard.replace(/[’‘]/g, "'").replace(LEAD, "").trim();
-  if (REMIND.test(t)) return { do: "remind", text: t.replace(REMIND, "remind me ").replace(/^remind me\s+for\b/i, "remind me") };
+  if (REMIND.test(t)) return { do: "remind", text: /\bremind me\b/i.test(t) ? t : t.replace(/^.*?\breminder\b[\s:,]*/i, "remind me ").replace(/^remind me\s+for\s+/i, "remind me ") };
+  if (TELL.test(t)) return { do: "remind", text: t.replace(/^wake me(?: up)?/i, "remind me to wake up").replace(TELL, "remind me") };
   const note = NOTE.exec(t);
-  return note ? { do: "remember", text: t.slice(note[0].length).trim() } : null;
+  if (note) {
+    const text = t.slice(note[0].length).trim();
+    // "Remember when we changed the travel policy?" can be a question. It is neither saved nor sent: Atlas asks.
+    return /^(?:remember|note)\b/i.test(t) && ASKS.test(text) ? { do: "remember-or-ask" } : { do: "remember", text };
+  }
+  return !ASKS.test(t) && INSIDE.test(t) ? { do: "remember", text: t } : null;
 }
 
 /** Only a whole sentence counts, so "how do I stop my pension" stays a question. No command deletes, sends or approves anything. */

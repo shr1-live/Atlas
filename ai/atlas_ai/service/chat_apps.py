@@ -213,7 +213,7 @@ def install(app: FastAPI, svc, *, caller_ip, failures, pipeline, choice, log_ans
             request.state.log["user_id"] = c.user_id
             raw = html.unescape(_TAG.sub(" ", re.sub(r"<(?:br|/p|/div)\b[^>]*>", "\n", str(text or ""), flags=re.IGNORECASE)))[:2_000]
             q = " ".join(raw.split())[:500]
-            copy = repeated(request.headers["authorization"])
+            copy = repeated(hashlib.sha256(body).hexdigest())      # the body, not the header: spaces in a header change nothing
 
             def reply() -> str:
                 if len(q) < 2:

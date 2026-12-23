@@ -24,7 +24,7 @@ Per minute: refused sign-in tokens, "not allowed" answers, limits hit, wrong Sla
 
 These are fixed numbers in `RULES`. No AI decides what an attack is.
 
-**I have seen it** hides what happened until now. If the same thing happens again after that, the alert comes back.
+**I have seen it** hides what the page showed. If the same thing happens again after that, the alert comes back.
 
 ## Blocking
 

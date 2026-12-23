@@ -130,7 +130,7 @@ Limits per job: 30 model steps per attempt and engine, 20 minutes in total (if t
 ## Fixes from Teams or Slack
 
 `fixer/atlas_fixer/chat.py` asks the hosted AI service for work, so nothing can call into your computer. Off until you write `~/.atlas-fixer/chat.json`. See `docs/CHAT-FIX.md`.
-Here the chat replaces the approve click, with stricter rules: only named people, tests must have run and passed (or that person says "open pr"), never files that decide what builds run. The pull request says that no person has read it.
+Here the chat replaces the approve click, with stricter rules: only named people, tests must have run and passed (or that person says "open pr"), only ordinary source, test and docs files (`chat_safe`). The pull request says that no person has read it.
 
 ## One-click connect and start with Windows
 

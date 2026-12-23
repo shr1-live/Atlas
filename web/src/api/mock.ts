@@ -880,7 +880,7 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
         requireAdmin();
         security.blocks = security.blocks.filter((b) => b.ip !== ip);
       },
-      alertSeen: async (id, o) => {
+      alertSeen: async (id, _lastAt, o) => {
         await wait(delayMs / 2, o?.signal);
         requireAdmin();
         security.alerts = security.alerts.filter((a) => a.id !== id);

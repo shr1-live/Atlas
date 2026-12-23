@@ -354,19 +354,47 @@ describe("Reminders and notes", () => {
     ["remind me tomorrow to call Raj", "call Raj", thu(24, 9)], ["remind me tomorrow at 3 to call Raj", "call Raj", thu(24, 15)], ["remind me to call Raj tomorrow at 11:15", "call Raj", thu(24, 11, 15)],
     ["remind me in ten minutes to ask Raj about tomorrow", "ask Raj about tomorrow", thu(23, 15, 10)], ["remind me at 5 to read the plan for Friday", "read the plan for Friday", thu(23, 17)],
     ["remind me on Wednesday at 9 to pay", "pay", thu(30, 9)], ["remind me at noon to eat", "eat", thu(24, 12)], ["remind me in 3 days to pay", "pay", thu(26, 15)],
+    ["remind me tomorrow 5 pm to call Raj", "call Raj", thu(24, 17)], ["remind me Friday night at 8 to call mum", "call mum", thu(25, 20)], ["remind me tomorrow night to call mum", "call mum", thu(24, 21)],
+    ["remind me tonight at 12 to take the pill", "take the pill", thu(24, 0)], ["remind me to call Raj at five tomorrow", "call Raj", thu(24, 17)], ["remind me tomorrow to call Raj at half past 5", "call Raj", thu(24, 17, 30)],
+    ["remind me in 2 hours 30 minutes to call Raj", "call Raj", thu(23, 17, 30)], ["remind me to pay the rent on the 1st at 9", "pay the rent", thu(1, 9, 0, 0, 2027)], ["remind me to pay on Jan 5 at 9", "pay", thu(5, 9, 0, 0, 2027)],
+    ["Tomorrow at 9 remind me to call the bank", "call the bank", thu(24, 9)], ["remind me tomorrow at 1730 to call", "call", thu(24, 17, 30)], ["remind me tomorrow quarter to 6 to go", "go", thu(24, 17, 45)],
   ])("understands days and dates: %s", (text, what, at) => {
     const r = parseReminder(text, now);
     expect([r?.what, r && new Date(r.at).toString()]).toEqual([what, new Date(at).toString()]);
   });
   it.each([
     "remind me to look at 3 documents", "remind me every day at 9 to stretch", "remind me at 9 on February 30 to pay", "remind me today at 9 am to pay", "remind me next week to pay",
-    "remind me in the morning to pay", "remind me on Friday on Monday to pay", "remind me at 5 or at 6 to pay", "remind me to pay at 5 and a half",
+    "remind me in the morning to pay", "remind me to call Raj at midnight tomorrow", "remind me at 10 to 5 to call", "remind me to pay on 5/1 at 9", "remind me two hours before the meeting at 5", "remind me tomorrow around 5 to call",
+    "remind me to take my pill at 9 daily", "remind me to call on Friday at 9 and 5", "remind me a week from Friday to call", "remind me tomorrow at 9 PST to join", "remind me 5 minutes before 6 pm", "remind me on Friday the 25th to send", "remind me on Friday on Monday to pay", "remind me at 5 or at 6 to pay", "remind me to pay at 5 and a half",
   ])("asks again rather than guess: %s", (t) => expect(parseReminder(t, now)).toBeNull());
   it.each([
     ["note down my bank pin is 4521", "my bank pin is 4521"], ["remember my wifi password is x", "my wifi password is x"], ["Hey Atlas, can you please make a note: mail a.b@x.com at 10:30, code 3.50", "mail a.b@x.com at 10:30, code 3.50"],
     ["Don't forget the PIN is 1", "the PIN is 1"], ["I want you to remember that Raj is away", "Raj is away"], ["remember", ""],
+    ["new note my PIN is 1234", "my PIN is 1234"], ["make a quick note that my PIN is 1234", "my PIN is 1234"], ["save this my PIN is 1234", "my PIN is 1234"], ["I need to remember that my PIN is 1234", "my PIN is 1234"],
+    ["hey Atlus remember that my PIN is 1234", "my PIN is 1234"], ["help me remember my PIN is 1234", "my PIN is 1234"],
   ])("keeps a note local, in the person's own words: %s", (heard, text) => {
     expect(talkCommand(heard)).toEqual({ do: "remember", text });
+  });
+  it.each([
+    "In ten minutes remind me to call my doctor", "um remind me to call my doctor at 5", "create a reminder to call my doctor tomorrow at 9", "I need a reminder to call my doctor", "reminder: call my doctor at 5",
+    "set another reminder to call my doctor", "make sure to remind me about my doctor", "wake me up at 5", "let me know in ten minutes to call my doctor", "schedule a reminder for 5 pm to call my doctor", "at last remind me to call my doctor",
+  ])("keeps a reminder local: %s", (t) => expect(talkCommand(t)?.do).toBe("remind"));
+  it("asks what is meant when a question starts like a note, and leaves other questions alone", () => {
+    expect(talkCommand("Remember when we changed the travel policy?")).toEqual({ do: "remember-or-ask" });
+    for (const q of ["what is the notice period", "who sends the reminder for late invoices", "tell me in which country I can work"]) expect(talkCommand(q)).toBeNull();
+  });
+  it("waits for the time and completes the reminder with it", async () => {
+    const ask = vi.fn(async () => RESP);
+    renderApp({ email: admin, api: withAi({ ask }) });
+    await open();
+    await hear("remind me to call my doctor");
+    await finishSpeaking();
+    await hear("in ten minutes");
+    await waitFor(() => expect(words()).toMatch(/I will remind you at .*: call my doctor\. Keep Atlas open for that\.$/));
+    await finishSpeaking();
+    await hear("remind me tomorrow at 6 to catch the flight");
+    await waitFor(() => expect(words()).toMatch(/If you mean the morning/));
+    expect(ask).not.toHaveBeenCalled();
   });
   it("never sends a private sentence to the server, also when the time is not clear", async () => {
     const command = vi.fn(async () => ({ command: null, text: null }));

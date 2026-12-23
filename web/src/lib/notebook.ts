@@ -124,7 +124,7 @@ const RULES: [string, (m: string[], w: When, now: Date) => boolean][] = [
   ["in half an hour", (_, w) => ((w.ms = 1_800_000), true)],
   [`in (?:an|1|one) hour and a half`, (_, w) => ((w.ms = 5_400_000), true)],
   [`in ${NUM} and a half (hours|minutes)`, (m, w) => ((w.ms = (count(m[1]) + 0.5) * UNIT[m[2].slice(0, 3)]), true)],
-  [`in ${NUM} hours? and ${NUM} minutes?`, (m, w) => ((w.ms = count(m[1]) * UNIT.hou + count(m[2]) * UNIT.min), true)],
+  [`in ${NUM} hours?,? (?:and )?${NUM} minutes?`, (m, w) => ((w.ms = count(m[1]) * UNIT.hou + count(m[2]) * UNIT.min), true)],
   [`in ${NUM} (sec|min|hou)(?:onds?|s|utes?|rs?)?`, (m, w) => ((w.ms = count(m[1]) * UNIT[m[2].toLowerCase()]), true)],
   [`in ${NUM} (day|week)s?`, (m, w) => ((w.plusDays = count(m[1]) * (m[2].toLowerCase() === "week" ? 7 : 1)), true)],
   ["(?:on )?(?:the )?day after tomorrow", (_, w, now) => !w.date && ((w.date = midnight(now, 2)), true)],
@@ -134,12 +134,16 @@ const RULES: [string, (m: string[], w: When, now: Date) => boolean][] = [
   [`(?:on |this |next |on next )?${WD}`, (m, w, now) => !w.date && ((w.date = midnight(now, (WEEKDAYS.indexOf(m[1].toLowerCase()) - now.getDay() + 7) % 7 || 7)), true)],
   [`(?:on )?${MON} (?:the )?(\\d{1,2})(?:st|nd|rd|th)?(?:,? (\\d{4}))?`, (m, w, now) => monthDay(w, now, m[1], m[2], m[3])],
   [`(?:on )?(?:the )?(\\d{1,2})(?:st|nd|rd|th)? (?:of )?${MON}(?:,? (\\d{4}))?`, (m, w, now) => monthDay(w, now, m[2], m[1], m[3])],
+  ["(?:on )?the (\\d{1,2})(?:st|nd|rd|th)", (m, w, now) => monthDay(w, now, MONTHS[(now.getMonth() + (Number(m[1]) < now.getDate() ? 1 : 0)) % 12], m[1])],
   ["(?:in the |this )?(morning|afternoon|evening)", (m, w, now) => !w.part && ((w.part = m[1].toLowerCase() as When["part"]), /^this/i.test(m[0]) && (w.date ??= midnight(now)), true)],
   ["at night", (_, w) => !w.part && ((w.part = "night"), true)],
-  ["at noon", (_, w) => !w.clock && ((w.clock = { h: 12, m: 0, half: "p" }), true)],
+  ["night", (_, w) => !!w.date && !w.part && ((w.part = "night"), true)], // "tomorrow night"
+  ["(?:at )?noon", (_, w) => !w.clock && ((w.clock = { h: 12, m: 0, half: "p" }), true)],
+  ["at midnight", (_, w) => !w.clock && !w.date && ((w.clock = { h: 24, m: 0 }), true)], // "midnight tomorrow" can mean two nights: ask
   [
-    "at (\\d{1,2})(?:[:. ](\\d{2}))?\\s*(?:o'?clock)?\\s*(a\\.? ?m\\.?|p\\.? ?m\\.?)?",
+    "(?:at )?(\\d{1,2})(?:[:. ]?(\\d{2}))?\\s*(?:o'?clock)?\\s*(a\\.? ?m\\.?|p\\.? ?m\\.?)?",
     (m, w) => {
+      if (!m[3] && !/^\W*at\b/i.test(m[0])) return false; // a bare "5" can be anything
       const h = Number(m[1]);
       const min = Number(m[2] ?? 0);
       const half = m[3]?.[0].toLowerCase() as "a" | "p" | undefined;
@@ -160,26 +164,58 @@ function monthDay(w: When, now: Date, month: string, day: string, year?: string)
 const AT_START = RULES.map(([p, f]) => [new RegExp(`^${p}(?=$|[ ,.])[ ,.]*`, "i"), f] as const);
 // "a book about tomorrow", "the plan for Friday": there the day belongs to the thing, not to the reminder
 const AT_END = RULES.map(([p, f]) => [new RegExp(`(?<!\\b(?:about|for|of|by|until|from|before|after|the))(?:^|[ ,])${p}[ ,.!?]*$`, "i"), f] as const);
-/** Left-over words that change the time and that Atlas does not understand. Then it asks again instead of guessing. */
-const UNCLEAR = /\b(every|each) \w+|\band a half\b|^(on|in|at|next|this|before|after|and|or|by|the (first|last|end))\b|\b(next|this|every) (week|month|year|weekend)$|\bat \d{1,2}$/i;
+const HOUR_WORDS = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
+const HOUR = `(\\d{1,2}|${HOUR_WORDS.join("|")})`;
+/** Spoken clock times and short months in one form: "at half past five" is "at 5:30", "Jan 5" is "January 5". */
+function tidy(text: string): string {
+  const hour = (t: string) => HOUR_WORDS.indexOf(t.toLowerCase()) + 1 || Number(t);
+  return text
+    .replace(new RegExp(`\\b(?:at )?(half past|quarter past|quarter to) ${HOUR}\\b`, "gi"), (_, k: string, h: string) => {
+      const n = hour(h);
+      return /to$/i.test(k) ? `at ${n === 1 ? 12 : n - 1}:45` : `at ${n}:${/^half/i.test(k) ? "30" : "15"}`;
+    })
+    .replace(new RegExp(`\\bat ${HOUR} (thirty|fifteen|forty[- ]five)\\b`, "gi"), (_, h: string, m: string) => `at ${hour(h)}:${/^t/i.test(m) ? "30" : /^fi/i.test(m) ? "15" : "45"}`)
+    .replace(new RegExp(`\\bat (${HOUR_WORDS.join("|")})\\b`, "gi"), (_, h: string) => `at ${hour(h)}`)
+    .replace(/\b(jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\b\.?/gi, (m, k: string) => (k === "mar" || k === "dec" || /^[A-Z]/.test(k) || /\d/.test(text) ? MONTHS.find((x) => x.startsWith(k.slice(0, 3).toLowerCase()))! : m));
+}
+const ANY_NUM = `(?:\\d+|${Object.keys(WORDS).filter((w) => w !== "a" && w !== "an").join("|")})`;
+/** Words about time that were not understood. Anywhere in the rest they make Atlas ask again: a wrong time is worse than a question. */
+const TIMEISH = new RegExp(
+  [
+    `\\d\\s*[ap]\\.? ?m\\b`, `\\b(?:at|by|around|before|after|until|till|past) (?:about )?${ANY_NUM}\\b`, `\\d:\\d\\d`, `\\b\\d{1,2}/\\d{1,2}\\b`, `\\b\\d+(?:st|nd|rd|th)\\b`,
+    `\\b(?:noon|midnight|tonight|night|morning|afternoon|evening|half past|quarter|o'?clock|tomorrow|today|weekend|daily|weekly|monthly|hourly|later|soon|early|late|once|twice|ist|gmt|utc|bst|cet|est|edt|pst|pdt)\\b`,
+    `\\b${ANY_NUM} (?:and a half )?(?:sec(?:ond)?|min(?:ute)?|hour|day|week|month|year)s?\\b`, `\\b(?:hour|minute|day|week)s? (?:before|after|from)\\b`,
+    `\\b(?:every|each|next|this|last|first|end of(?: the)?) (?:second|minute|hour|day|week|month|year|${WEEKDAYS.join("|")})`, `\\b(?:on|by|until|before|after|or|and) (?:${WEEKDAYS.join("|")})\\b`,
+    `\\b(?:${MONTHS.join("|")}) \\d`, `\\d (?:of )?(?:${MONTHS.join("|")})\\b`, `\\band a half\\b`, `^to ${ANY_NUM}\\b`, `^(?:on|in|at|next|this|before|after|and|or|by)\\b`,
+  ].join("|"),
+  "i",
+);
 
-/** "remind me in ten minutes to call Raj", "remind me on Friday at 9 to send the report". null: no clear time, so Atlas asks again. */
-export function parseReminder(text: string, now = new Date()): { what: string; at: number } | null {
-  let rest = text.replace(/[’]/g, "'").replace(/^.*?\bremind me\b/i, " ").replace(/\s+/g, " ").trim().replace(/[.!?]+$/, "");
+/** "remind me in ten minutes to call Raj", "remind me on Friday at 9 to send the report". null: no clear time, so Atlas asks again. `guessed`: morning or evening was not said. */
+export function parseReminder(text: string, now = new Date()): { what: string; at: number; guessed?: "am" | "pm" } | null {
+  const said = tidy(text.replace(/[’]/g, "'").replace(/\s+/g, " ").trim().replace(/[.!?]+$/, ""));
+  // "Tomorrow at 9 remind me to call the bank": the time can stand in front
+  const [, front = "", back = said] = /^(.*?)\bremind me\b(.*)$/i.exec(said) ?? [];
+  const early = front.replace(/^.*\b(?:atlas|atlus|at last)\b[ ,.!?]*/i, "").trim();
+  let rest = `${back.trim()} ${TIMEISH.test(early) || /\bin\b/i.test(early) || new RegExp(WD, "i").test(early) ? early.replace(/^(?:(?:just|um+|uh+|yes|yeah|okay|ok|please|kindly|and|so|can you|could you)[ ,]+)+/i, "").replace(/[ ,]+(?:please|can you|could you)?[ ,]*$/i, "") : ""}`.trim();
   const w: When = {};
   for (let found = true; found && w.ms === undefined; ) {
     found = false;
     for (const [rx, apply] of [...AT_START, ...AT_END]) {
       const m = rx.exec(rest);
       if (!m) continue;
-      if (!apply(m, w, now)) return null;
+      if (!apply(m, w, now)) {
+        if (/^\W*\d+\W*$/.test(m[0])) continue; // a bare number is no time
+        return null;
+      }
       rest = (rx.source.startsWith("^") ? rest.slice(m[0].length) : rest.slice(0, m.index)).trim();
       found = true;
       break;
     }
   }
   let what = rest.replace(/^[ ,]+|[ ,]+$/g, "");
-  if (UNCLEAR.test(what)) return null;
+  // After "in ten minutes to ..." the time is complete, and a day or an hour in the rest belongs to the thing itself
+  if (TIMEISH.test(what) && !(w.ms !== undefined && /^(to|about|that)\b/i.test(what))) return null;
   what = what.replace(/^(to|about|that|of)\s+/i, "").slice(0, 200) || "your reminder";
   if (w.ms !== undefined) return w.ms > 0 ? { what, at: now.getTime() + w.ms } : null;
   if (w.plusDays !== undefined && w.date) return null;
@@ -188,13 +224,14 @@ export function parseReminder(text: string, now = new Date()): { what: string; a
   if (!date && !w.clock) return null; // "in the morning" alone: which one?
   if (!w.clock && w.plusDays !== undefined && !w.part) return { what, at: new Date(date!.getFullYear(), date!.getMonth(), date!.getDate(), now.getHours(), now.getMinutes()).getTime() };
   // a day without a time: a usual hour. Atlas says the time back, so a wrong guess is heard
+  if (w.clock?.h === 12 && !w.clock.half && (w.part === "evening" || w.part === "night")) w.clock.h = 24; // "tonight at 12"
   const c = w.clock ?? { h: { morning: 9, afternoon: 14, evening: 18, night: 21 }[w.part ?? "morning"], m: 0, half: undefined };
   const on = (d: Date, h: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, c.m);
   let h = c.h;
-  let sure = !!c.half || h > 12 || h === 0 || !!w.part;
+  const sure = !!c.half || h > 12 || h === 0 || !!w.part;
   if (c.half) h = (h % 12) + (c.half === "p" ? 12 : 0);
   else if (w.part === "afternoon" || w.part === "evening") h = h < 12 ? h + 12 : h;
-  else if (w.part === "night") h = h >= 6 && h < 12 ? h + 12 : h === 12 ? 24 : h;
+  else if (w.part === "night") h = h >= 6 && h < 12 ? h + 12 : h;
   else if (date && date > now && h >= 1 && h <= 6 && !sure) h += 12; // "tomorrow at 3" is the afternoon
   let at = on(date ?? now, h);
   if (at <= now && !sure && h < 12) at = on(date ?? now, h + 12); // "at 5" said at 3 pm means 5 pm
@@ -202,8 +239,7 @@ export function parseReminder(text: string, now = new Date()): { what: string; a
     if (date) return null; // "today at 9 am" when it is over
     at = on(midnight(now, 1), h);
   }
-  sure = at.getTime() - now.getTime() <= 400 * 86_400_000;
-  return sure ? { what, at: at.getTime() } : null;
+  return at.getTime() - now.getTime() <= 400 * 86_400_000 ? { what, at: at.getTime(), ...(w.clock && !sure && at.getHours() !== 12 ? { guessed: at.getHours() < 12 ? "am" : "pm" } : {}) } : null;
 }
 
 export function formatWhen(at: number, now = new Date()): string {

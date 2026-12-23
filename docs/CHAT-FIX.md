@@ -22,7 +22,8 @@ Atlas answers at once. Atlas Fixer on your computer copies the project, changes 
 - **Teams: only standard channels of the team where you added the webhook.** Microsoft does not allow this kind of bot in private channels, group chats or direct chats. Slack: any channel where `/atlas` works.
 - **Your computer must be on** and Atlas Fixer must run. If not, Atlas says so at once.
 - Tests need the project's packages. Fixer does not install them. If tests cannot run, Atlas asks before it opens the pull request.
-- The message and the code go to the engine you chose (Claude or your local model). Do not paste customer data.
+- The message and the code go to the engine you chose (Claude or your local model). Do not paste customer data or passwords. The message is **not** copied to GitHub; the pull request is called "Fix from chat 3f2a (talentpool)".
+- Say the project name and that something is broken ("error", "fails", "bug"). Other sentences are answered from the documents as before.
 
 ## Set it up once
 
@@ -52,7 +53,7 @@ Atlas answers at once. Atlas Fixer on your computer copies the project, changes 
 - Off until the key is set. Only people in `ATLAS_FIX_USERS` can start a fix, at most 10 an hour and 5 open.
 - A chat message can only choose a project **name** from your file. It cannot choose a repository, a branch or a command.
 - A pull request opens by itself only when the tests ran and passed. It says that no person has read it.
-- A change to files that decide what builds or tests run (`.github`, `package.json` and similar) is never pushed from a chat.
+- Only ordinary source, test and docs files can be changed from a chat. Build files, settings, scripts, Docker files, lock files and folders that start with a dot are never pushed. Your GitHub checks still run the changed code, as for any pull request.
 - Nothing is stored: after a restart of the server `fix status` is empty, the pull request is still on GitHub.
 
 Not tested yet: a real Teams or Slack, a real GitHub push from a chat, Windows.

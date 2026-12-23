@@ -70,6 +70,67 @@ def test_a_message_without_the_problem_asks_for_it(e, text):
     assert nxt(e).json()["job"] is None
 
 
+@pytest.mark.parametrize("text", ["repair costs of a broken laptop: who pays?", "Resolve a conflict with my manager: what does the policy say?", "Can you solve this for me: how many leave days do I get?",
+                                  "please fix the leave policy for contractors?", "fix my appointment", "what is the status of my leave"])
+def test_an_ordinary_question_is_not_an_order(text):
+    assert fix_jobs.fix_order(text) is None
+
+
+@pytest.mark.parametrize("text,want", [(", please fix talentpool: upload fails now", "talentpool: upload fails now"), (": fix upload error now", ""), (": fix upload error on save", "upload error on save"), ("kindly fix the upload error 500", "upload error 500"),
+                                       ("I want you to fix talentpool: x y", "talentpool: x y"), ("look into this issue: upload fails", "upload fails"), ("fix status page crashes with error 500", "status page crashes with error 500"),
+                                       ("work on this issue it should be fixed immediately", ""), ("work on the issue in talentpool", ""), ("work on this issue", "")])
+def test_an_order_is_understood(text, want):
+    assert fix_jobs.fix_order(text) == want
+
+
+def test_a_job_is_given_again_when_the_answer_got_lost():
+    t = [0.0]
+    q = FixQueue(clock=lambda: t[0])
+    j = q.add("x", "a")
+    assert q.next()["job"]["id"] == j.id and q.next()["job"] is None
+    t[0] += 130
+    assert q.next()["job"]["id"] == j.id
+    q.update(j.id, "working", "", "")
+    t[0] += 130
+    assert q.next()["job"] is None
+
+
+def test_a_yes_is_kept_when_the_computer_repeats_itself_and_refused_when_it_is_away():
+    t = [0.0]
+    q = FixQueue(clock=lambda: t[0])
+    j = q.add("x", "a")
+    q.next()
+    q.update(j.id, "waiting", "", "")
+    q.say_open(None)
+    q.update(j.id, "waiting", "", "")
+    assert q.next()["open_pr"] == [j.id]
+    t[0] += 5 * 3600
+    assert q.say_open(None) is None
+
+
+def test_the_note_carries_no_links(e):
+    nxt(e)
+    say(e, ERR)
+    jid = nxt(e).json()["job"]["id"]
+    tell(e, jid, "failed", "[Sign in again](https://evil.example/a) or www.evil.example")
+    assert "evil" not in say(e, "status") and "[" not in say(e, "status")
+
+
+def test_the_card_is_plain_text(monkeypatch):
+    sent = []
+
+    class Opener:
+        def open(self, req, timeout):
+            sent.append(req.data.decode())
+            return self
+
+        def close(self):
+            pass
+    monkeypatch.setattr(fix_jobs.urllib.request, "build_opener", lambda *a: Opener())
+    fix_jobs.post_card("https://x.logic.azure.com/a", "Fix ab12: done. " + PR)
+    assert '"RichTextBlock"' in sent[0] and '"TextBlock"' not in sent[0] and f'"url": "{PR}"' in sent[0]
+
+
 def test_a_quoted_alert_is_the_problem():
     msg = {"attachments": [{"contentType": "text/html", "content": "<div><blockquote itemtype='x'><b>TalentPool</b><p>Error 500 &amp; no file</p></blockquote>hi</div>"},
                            {"contentType": "other", "content": 5}, "x"]}
@@ -95,6 +156,7 @@ def test_the_key_and_the_answers_are_checked(e):
 def test_many_wrong_keys_are_stopped(e):
     codes = [nxt(e, "wrong").status_code for _ in range(25)]
     assert codes[0] == 401 and codes[-1] == 429
+    assert nxt(e).status_code == 200 and "on it" in say(e, ERR)           # the owner's computer and the chat still work
 
 
 def test_open_pr_after_failed_tests(e):
@@ -117,6 +179,9 @@ def test_the_same_signed_message_starts_one_job(e, monkeypatch):
     at = datetime.now(timezone.utc)
     first, second = teams(e, ERR, when=at, user="boss").json()["text"], teams(e, ERR, when=at, user="boss").json()["text"]
     assert "on it" in first and "already received" in second
+    real = e.client.post
+    monkeypatch.setattr(e.client, "post", lambda url, content, headers: real(url, content=content, headers={**headers, "Authorization": headers["Authorization"].replace("HMAC ", "HMAC   ")}))
+    assert "already received" in teams(e, ERR, when=at, user="boss").json()["text"]
 
 
 def test_slack_gets_the_result_at_its_own_address(e):
@@ -145,6 +210,7 @@ def test_limits_and_lost_jobs():
     jobs = [q.add(f"p {i}", "a") for i in range(5)]
     assert q.add("p 6", "a") is None
     assert q.next()["job"]["id"] == jobs[0].id
+    q.update(jobs[0].id, "working", "", "")
     t[0] += 200                                                          # the computer went away: the others are dropped, not kept for later
     assert not q.online() and q.next()["job"] is None
     assert {j.status for j in jobs} == {"working", "lost"}
