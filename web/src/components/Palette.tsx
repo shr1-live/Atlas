@@ -8,7 +8,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import type { NavItem } from "../App";
-import { IconChat, IconClose, IconCode, IconCompose, IconMoon, IconSettings, IconSun } from "./Icons";
+import { IconChat, IconClose, IconCode, IconCompose, IconMoon, IconSettings, IconSun, IconTalk } from "./Icons";
 
 export type PaletteAction = {
   id: string;
@@ -26,6 +26,7 @@ export function paletteActions(opts: {
   navigate: (to: string) => void;
   onTheme: () => void;
   onNewChat: () => void;
+  onTalk?: () => void;
 }): PaletteAction[] {
   const typed = opts.text.trim();
   const out: PaletteAction[] = [];
@@ -83,6 +84,8 @@ export function paletteActions(opts: {
       run: () => window.dispatchEvent(new CustomEvent("atlas:open-settings")),
     },
   );
+  if (opts.onTalk)
+    out.push({ id: "talk", label: "Talk with Atlas", keywords: "voice speak listen microphone hands free", hint: "Ask and listen, hands free", icon: <IconTalk size={18} />, run: opts.onTalk });
   return out;
 }
 
@@ -102,9 +105,10 @@ type Props = {
   theme: "light" | "dark";
   onTheme: () => void;
   onNewChat: () => void;
+  onTalk?: () => void;
 };
 
-export function Palette({ nav, theme, onTheme, onNewChat }: Props) {
+export function Palette({ nav, theme, onTheme, onNewChat, onTalk }: Props) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [cursor, setCursor] = useState(0);
@@ -140,8 +144,8 @@ export function Palette({ nav, theme, onTheme, onNewChat }: Props) {
   }, [open]);
 
   const shown = useMemo(
-    () => filterActions(paletteActions({ nav, text, theme, navigate, onTheme, onNewChat }), text),
-    [nav, text, theme, navigate, onTheme, onNewChat],
+    () => filterActions(paletteActions({ nav, text, theme, navigate, onTheme, onNewChat, onTalk }), text),
+    [nav, text, theme, navigate, onTheme, onNewChat, onTalk],
   );
   const at = Math.min(cursor, Math.max(shown.length - 1, 0));
 

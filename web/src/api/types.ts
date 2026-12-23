@@ -49,16 +49,17 @@ export interface ReviewInput {
   /** The admin read it and it is right today. */
   confirm: boolean;
 }
-/** GET /v1/briefing: facts counted by the server, only about documents this person may read. */
+/** GET /v1/briefing: facts counted by the server. Admins only. */
 export interface BriefingPart {
   count: number;
   titles: string[];
 }
 export interface Briefing {
   days: number;
+  /** How many documents Atlas answers from. */
+  documents: number;
   new_documents: BriefingPart;
   overdue: BriefingPart;
-  /** Admins only. */
   flagged?: BriefingPart;
   missing_topics?: BriefingPart;
 }
@@ -450,6 +451,7 @@ export interface AiApi {
   listDocuments(o?: CallOptions): Promise<DocumentRecord[]>;
   uploadDocument(input: DocumentUploadInput, o?: CallOptions): Promise<DocumentUploadResult>;
   deleteDocument(id: string, o?: CallOptions): Promise<void>;
+  /** Admin only. */
   briefing(o?: CallOptions): Promise<Briefing>;
   /** Admin only. */
   reviewDocument(id: string, body: ReviewInput, o?: CallOptions): Promise<DocumentRecord>;

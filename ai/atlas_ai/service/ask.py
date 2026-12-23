@@ -139,28 +139,41 @@ def split_question(question: str) -> list[str]:
 
 # ---- follow-up questions: "and for part-time staff?" means nothing without the question before it ----
 _CONTINUES = re.compile(r"^\s*(?:(?:ok(?:ay)?|so|then|but)\b[\s,]*)?(?:and|or|what about|how about|same for|also|what if|only)\b[\s,]*", re.IGNORECASE)
+_FRAGMENT = re.compile(r"^\s*(?:in|for|at|with|during|on|by|as)\s", re.IGNORECASE)                       # "in London?"
+_DUMMY_IT = re.compile(r"\bis (?:it|that|this) (?:possible|ok|okay|allowed|true|fine|necessary|mandatory|required|better|safe)\b", re.IGNORECASE)
 _POINTER = re.compile(r"\b(?:it|its|that|this|they|them|their|those|these|same|else|instead)\b", re.IGNORECASE)   # not "there": "is there a dress code?" is whole
-_EARLY = re.compile(r"^\s*(?:\w+\s+){0,2}(?:it|they|that|this|those|these)\b", re.IGNORECASE)      # "does it carry over?"
-_PLAIN = frozenset("about approve apply ask book claim count days does get give happen happens how know long many more much need pay "
-                   "paid please say tell time use want when work works".split())
+_EARLY = re.compile(r"^\s*(?:\w+\s+){0,3}(?:it|they|them|that|this|those|these)\b", re.IGNORECASE)      # "can I carry them over?"
+_PLAIN = frozenset("about ask days does get give happen happens how know long many more much need please say tell time use want when over next end "
+                   "explain".split())
+_SUMMARY_WORDS = re.compile(r"\b(?:please|can you|could you|give me|write|make|a|an|the|this|that|short|brief|summar\w+|overview|key points|main points|"
+                            r"gist|highlights|tl;?dr|of|for|document|what(?:'s| is)|about|explain|describe|tell me)\b", re.IGNORECASE)
 
 
 def follow_up(question: str, previous: str | None) -> str | None:
-    """The question read together with the one before it, or None when it stands on its own. Rules only, no model:
-    a wrong guess is shown to the person, who can ask it as a new question."""
+    """The question read together with the one before it, or None when it stands on its own. Rules only, no model.
+    A joined question is ALSO searched on its own (prepare), so a wrong guess does not hide a new topic."""
     prev = " ".join((previous or "").split())
     q = " ".join(question.split())
     if len(prev) < 2 or wants_summary(q) or _norm(prev) == _norm(q):
         return None
     m = _CONTINUES.match(q)
     rest = q[m.end():] if m else q
-    own = _terms(_POINTER.sub(" ", rest)) - _PLAIN
-    whole = bool(_STARTS_ASKING.match(rest)) and len(own) >= 2      # "and what is the dress code?" is a new question
+    bare = _DUMMY_IT.sub(" ", rest)
+    points = bool(_POINTER.search(bare))
+    own = _terms(_POINTER.sub(" ", bare)) - _PLAIN
+    words = len(_WORD.findall(q.lower()))
     if m:
-        joined = not whole or bool(_POINTER.search(rest))
+        whole = len(own) >= 2 and bool(_STARTS_ASKING.match(rest) or re.match(r"\s*(?:ok|so|then|but|,|\s)*(?:what if|also|only)", q, re.IGNORECASE))
+        joined = points or not whole      # "and what is the dress code?" is a new question
     else:
-        joined = (bool(_POINTER.search(q)) and len(own) <= (2 if _EARLY.match(q) else 1)) or (not own and len(_WORD.findall(q)) <= 4)
-    return f"{prev.rstrip(' .?!')}? {q}" if joined else None
+        joined = ((points and len(own) <= (2 if _EARLY.match(bare) else 1)) or (not own and words <= 5)
+                  or (bool(_FRAGMENT.match(q)) and words <= 5))
+    if not joined:
+        return None
+    if wants_summary(prev):               # keep what it was about, not the wish for a summary
+        prev = " ".join(_SUMMARY_WORDS.sub(" ", prev).split()).strip(" .?!")
+        return f"{prev[0].upper()}{prev[1:]}: {q}" if _terms(prev) else None
+    return f"{prev.rstrip(' .?!')}? {q}"
 
 
 _SENT_SPLIT = re.compile(r"(?<=[.!?])\s+(?=[\"'(\[]?[A-Z0-9])")
@@ -432,22 +445,25 @@ class AskPipeline:
         if model is _UNSET:
             model, provider = self._model, self._provider
         joined = follow_up(question, previous)
-        for ev in self._events(joined or question, caller, document, stream, cancel, model, provider, multi=joined is None):
+        for ev in self._events(joined or question, caller, document, stream, cancel, model, provider,
+                               alone=question if joined else None):
             if ev.kind == "done":
                 ev.data.standalone_question = joined  # type: ignore[union-attr]
             yield ev
 
     def prepare(self, question: str, caller: Caller, document: DocRecord | None = None,
-                t0: float | None = None, multi: bool = True) -> "_Plan":
+                t0: float | None = None, multi: bool = True,
+                alone: str | None = None) -> "_Plan":
         """Retrieval, the evidence gate, sanitising and prompt building: the ONE place for them.
-        `_events` (answers) and `context()` (laptop answers) both use it. No model is called here."""
+        `_events` (answers) and `context()` (laptop answers) both use it. No model is called here.
+        `alone`: `question` was joined with the one before it; this is what the person typed. Both are searched."""
         t0 = time.perf_counter() if t0 is None else t0
         # The filter comes from the caller's DB-view fields only (never from the request).
         scope = AccessScope(caller.departments, caller.org_id or self._s.org_id)   # an app caller carries its tenant id
         if document is not None and not visible_to(document, scope):
             return _Plan(early=AskOutcome(answer=None, refused=True, reason="no_evidence", generator=None,
                                           fallback_reason=None))
-        summary = wants_summary(question)
+        summary = alone is None and wants_summary(question)
         if summary:
             # A readable document named in the question wins over the chosen one ("summarise the
             # travel policy" means that policy even inside a chat about another document).
@@ -458,10 +474,14 @@ class AskPipeline:
         parts = split_question(question) if multi and not summary else []
         if len(parts) > 1:
             return self._multi_plan(question, parts, scope, document, t0)
-        if document is not None:
-            hits = self._store.search(question, self._s.top_k, scope, document_id=document.id)
-        else:
-            hits = self._store.search(question, self._s.top_k, scope)
+        kw = {"document_id": document.id} if document is not None else {}
+        hits = self._store.search(question, self._s.top_k, scope, **kw)
+        if alone is not None:             # two passages from each reading (measured: evals/followup_quality.py)
+            both = hits[:2] + self._store.search(alone, self._s.top_k, scope, **kw)[:2]
+            best_of: dict[tuple[str, str], Hit] = {}
+            for h in sorted(both, key=lambda h: -h.score):      # equal scores keep the joined reading first
+                best_of.setdefault((h.document_id, h.text), h)
+            hits = list(best_of.values())
         # The retriever's metadata can lag behind the store: every hit is checked again.
         hits = self._checked(hits, scope)
         t_retrieve = (time.perf_counter() - t0) * 1000
@@ -583,7 +603,7 @@ class AskPipeline:
         """Laptop answers (POST /v1/ask/context): what a local model needs, or the refusal. No model call."""
         # One search here: the laptop writes from one prompt, and nothing afterwards could name a missing part.
         joined = follow_up(question, previous)
-        plan = self.prepare(joined or question, caller, document, multi=False)
+        plan = self.prepare(joined or question, caller, document, multi=False, alone=question if joined else None)
         if plan.early is not None:
             return {"refused": True, "outcome": plan.early, "standalone_question": joined}
         return {"refused": False, "standalone_question": joined, "system": OLLAMA_SYSTEM_MESSAGE, "prompt": plan.prompt,
@@ -592,7 +612,7 @@ class AskPipeline:
                 "hits": plan.hits, "best": plan.best}
 
     def _events(self, question: str, caller: Caller, document: DocRecord | None, stream: bool,
-                cancel: threading.Event | None, model, provider: str | None, multi: bool = True) -> Iterator[AskEvent]:
+                cancel: threading.Event | None, model, provider: str | None, alone: str | None = None) -> Iterator[AskEvent]:
         """The ask pipeline as events. `stream=True` forwards model text as `delta` events while the
         model writes (a `reset` follows when that text then fails verification); otherwise the model
         is called once and no delta is produced. Always ends with one `done` event, unless `cancel`
@@ -602,7 +622,7 @@ class AskPipeline:
         caller may read it (404 otherwise); it is checked again here, never widened."""
         t0 = time.perf_counter()
         yield AskEvent("status", {"phase": "searching"})
-        plan = self.prepare(question, caller, document, t0, multi=multi)
+        plan = self.prepare(question, caller, document, t0, multi=alone is None, alone=alone)
         if plan.early is not None and plan.early.reason == "no_evidence" and not plan.searches and model is not None and self._s.deeper_search:
             yield AskEvent("status", {"phase": "searching"})
             plan = self._deeper(question, caller, document, t0, model, plan)
@@ -665,7 +685,8 @@ class AskPipeline:
         pick = int(ex.meta["passage_id"])
         n, h, t = next(x for x in numbered if x[0] == pick)
         # Key points come only from the best passage: one source, as the contract says for extractive answers.
-        shaped = _structured(question, [(n, t)], top=n)
+        # A follow-up is answered on its own words when it has any, not on the words of the question before it.
+        shaped = (_structured(alone, [(n, t)], top=n) if alone and _terms(alone) - _PLAIN else None) or _structured(question, [(n, t)], top=n)
         if shaped is not None:
             answer, cited = shaped
             srcs = [plan.sources[k] for k, _, _ in numbered if k in cited]

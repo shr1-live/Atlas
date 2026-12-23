@@ -4,6 +4,8 @@ import { SettingsDialog } from "./components/Settings";
 import { NetBadge } from "./components/NetBadge";
 import { Mark } from "./components/Mark";
 import { Palette } from "./components/Palette";
+import { TalkMode } from "./components/TalkMode";
+import { closeTalk, openTalk, talkSupported, useTalkOpen } from "./lib/talkState";
 import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import type { Api, Me } from "./api";
 import type { AuthClient, Session } from "./auth/client";
@@ -28,6 +30,7 @@ import {
   IconMenu,
   IconSettings,
   IconSidebar,
+  IconTalk,
   IconUsers,
 } from "./components/Icons";
 import { AcceptInvite } from "./pages/AcceptInvite";
@@ -269,6 +272,16 @@ function Sidebar({ me, narrow, theme, onTheme, onSignOut, onHide, onNewChat, clo
         <span>Do anything</span>
         <kbd className="sb-kbd">Ctrl K</kbd>
       </button>
+
+      {me.role === "admin" && talkSupported() && (
+        <button type="button" className="sb-item" onClick={() => {
+          openTalk();
+          if (narrow) onHide();
+        }}>
+          <IconTalk size={20} />
+          <span>Talk with Atlas</span>
+        </button>
+      )}
 
       {chats.chats.length > 0 && (
         <div className="sb-search">
@@ -518,6 +531,13 @@ function Frame({ auth, me }: { auth: AuthClient; me: Me }) {
     writeCollapsed(false);
     window.setTimeout(() => closeBtn.current?.focus(), 0);
   };
+  const talking = useTalkOpen();
+  const canTalk = me.role === "admin" && talkSupported(); // the owner wants talk and the briefing for admins only
+  useEffect(() => closeTalk, []); // signing out ends it
+  const setThemeTo = (t: ThemeChoice) => {
+    setTheme(t);
+    applyTheme(t);
+  };
   const sidebarHidden = narrow ? !menuOpen : collapsed;
 
   return (
@@ -574,7 +594,9 @@ function Frame({ auth, me }: { auth: AuthClient; me: Me }) {
             applyTheme(next);
           }}
           onNewChat={newChat}
+          onTalk={canTalk ? openTalk : undefined}
         />
+        {canTalk && talking && <TalkMode nav={navFor(me)} onTheme={setThemeTo} onNewChat={newChat} onClose={closeTalk} />}
         {narrow && menuOpen && <div className="scrim" aria-hidden="true" onClick={() => setMenuOpen(false)} />}
         <aside id="sidebar" className="sidebar" aria-label="Sidebar" hidden={sidebarHidden}>
           <Sidebar

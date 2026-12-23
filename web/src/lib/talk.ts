@@ -1,21 +1,31 @@
-import type { AskResponse } from "../api";
+import type { AiStats, AskResponse } from "../api";
+import { REFUSALS } from "./refusals";
 import { cleanForSpeech } from "./speech";
 
 const MAX_SPOKEN = 420;
 
+function sources(resp: AskResponse): string[] {
+  return [...new Set(resp.sources.map((s) => (s.page != null ? `${s.title}, page ${s.page}` : s.title)))];
+}
+
 /** What Atlas says aloud: the start of the answer, where it comes from, and when to look at the screen instead. */
 export function spokenAnswer(resp: AskResponse): string {
-  if (resp.refused || !resp.answer) return "I could not find that in the documents you can read, so I will not guess.";
+  const joined = resp.standalone_question ? "Taken together with your last question. " : "";
+  if (resp.refused || !resp.answer) {
+    const why = REFUSALS[resp.reason ?? ""] ?? REFUSALS.no_evidence;
+    return `${joined}${why.lead ?? "I will not guess."} ${why.line}`;
+  }
   const full = cleanForSpeech(resp.answer);
   let said = "";
   for (const s of full.match(/[^.!?]+(?:[.!?](?!\s|$)[^.!?]*)*[.!?]?\s*/g) ?? [full]) {
     if (said && said.length + s.length > MAX_SPOKEN) break;
     said += s;
   }
+  if (said.length > MAX_SPOKEN * 1.5) said = said.slice(0, MAX_SPOKEN).replace(/\s+\S*$/, "") + ".";
   said = said.trim();
-  const from = [...new Set(resp.sources.map((s) => s.title))].slice(0, 2);
+  const from = sources(resp).slice(0, 2);
   return [
-    said,
+    joined + said,
     said.length < full.length ? "The rest is on the screen." : "",
     from.length ? `That is from ${from.join(" and ")}.` : "",
     resp.sources.some((s) => s.review === "overdue") ? "Careful, a document behind this is past its review day." : "",
@@ -24,13 +34,72 @@ export function spokenAnswer(resp: AskResponse): string {
     .join(" ");
 }
 
-export type TalkCommand = "stop" | "briefing" | "repeat" | null;
+export function spokenSources(resp: AskResponse | null): string {
+  const from = resp ? sources(resp) : [];
+  return from.length ? `The last answer is from ${from.join(", and ")}.` : "The last answer had no source.";
+}
 
-/** Only the whole sentence counts, so "how do I stop my pension" stays a question. */
-export function talkCommand(heard: string): TalkCommand {
-  const t = heard.toLowerCase().replace(/[^\p{L}\p{N}' ]/gu, " ").replace(/\b(please|atlas|okay|ok|hey)\b/g, " ").replace(/\s+/g, " ").trim();
-  if (/^(stop|stop listening|goodbye|good bye|bye|that's all|that is all|thank you|thanks|close|exit)$/.test(t)) return "stop";
-  if (/^(what's new|what is new|briefing|my briefing|give me (my|the) briefing|good morning|what needs my attention)$/.test(t)) return "briefing";
-  if (/^(repeat|repeat that|say that again|say it again|again)$/.test(t)) return "repeat";
+export function spokenStats(s: AiStats): string {
+  if (!s.totals.ask) return `Nobody asked a question in the last ${s.days} days.`;
+  return `In the last ${s.days} days people asked ${s.totals.ask} questions. Atlas answered ${s.answered} and refused ${s.refused}.${s.errors ? ` ${s.errors} failed with an error.` : " No errors."}`;
+}
+
+export type TalkCommand =
+  | { do: "stop" | "pause" | "briefing" | "repeat" | "full" | "sources" | "stats" | "documents" | "help" | "new-chat" | "slower" | "faster" | "british" | "time" | "date" | "search-all" | "wake-on" | "wake-off" }
+  | { do: "go"; to: string; label: string }
+  | { do: "theme"; theme: "light" | "dark" }
+  | { do: "search-in"; name: string };
+
+const plain = (t: string) =>
+  t
+    .toLowerCase()
+    .replace(/[’‘]/g, "'")
+    .replace(/[^\p{L}\p{N}' ]/gu, " ")
+    .replace(/\b(please|okay|ok|now|could you|can you)\b/g, " ")
+    .replace(/^\s*(hey |hello |hi )?atlas\b/, " ")
+    .replace(/\batlas\s*$/, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+const FIXED: [RegExp, TalkCommand][] = [
+  [/^(stop|stop talking|goodbye|good bye|bye|that's all|that is all|close|exit|quit|end|cancel)$/, { do: "stop" }],
+  [/^(pause|go to sleep|sleep|stop listening|microphone off|mute)$/, { do: "pause" }],
+  [/^(what's new|whats new|what is new|briefing|my briefing|(give|read) me (my|the) briefing|good (morning|afternoon|evening)|what needs my attention)$/, { do: "briefing" }],
+  [/^(repeat|repeat that|say (that|it) again|again)$/, { do: "repeat" }],
+  [/^(read (it|that) all|read (me )?(the )?(full|whole) answer|read everything)$/, { do: "full" }],
+  [/^(where is that from|where does that come from|what (is|are) the sources?|which document is that|sources?)$/, { do: "sources" }],
+  [/^(how is it going|how are we doing|status|status report|how many questions did people ask|show me the numbers)$/, { do: "stats" }],
+  [/^(how many documents (do we have|are there)|how many documents)$/, { do: "documents" }],
+  [/^(help|what can i say|what can you do|commands)$/, { do: "help" }],
+  [/^(start (a )?)?new chat$/, { do: "new-chat" }],
+  [/^(speak |talk )?(slower|more slowly)$/, { do: "slower" }],
+  [/^(speak |talk )?faster$/, { do: "faster" }],
+  [/^(use (a |the )?)?british voice$/, { do: "british" }],
+  [/^what time is it$|^what's the time$/, { do: "time" }],
+  [/^(what's the date|what is the date|what day is it|what's today's date)( today)?$/, { do: "date" }],
+  [/^(search (in )?(everywhere|all documents|everything))$/, { do: "search-all" }],
+  [/^(wait for (hey )?atlas|wait for me|stand by|standby)$/, { do: "wake-on" }],
+  [/^(stop waiting|don't wait|do not wait)$/, { do: "wake-off" }],
+];
+
+/** Only a whole sentence counts, so "how do I stop my pension" stays a question. No command deletes, sends or approves anything. */
+export function talkCommand(heard: string, pages: { to: string; label: string }[] = []): TalkCommand | null {
+  const t = plain(heard);
+  for (const [rx, cmd] of FIXED) if (rx.test(t)) return cmd;
+  const theme = /^(?:switch to |turn on |use )?(?:the )?(dark|light) (?:mode|theme)$/.exec(t);
+  if (theme) return { do: "theme", theme: theme[1] as "light" | "dark" };
+  const only = /^(?:search|look) only in (?:the )?(.{3,80})$/.exec(t);
+  if (only) return { do: "search-in", name: only[1] };
+  const go = /^(?:open|go to|show me|show|take me to)(?: the)? (.+?)(?: page)?$/.exec(t);
+  if (go) {
+    const page = [{ to: "/ask", label: "Ask" }, { to: "/ask", label: "home" }, { to: "/ask", label: "chat" }, ...pages].find((p) => p.label.toLowerCase() === go[1]);
+    if (page) return { do: "go", to: page.to, label: page.label };
+  }
   return null;
+}
+
+/** What comes after "Hey Atlas". null: Atlas was not called. "" : called, nothing asked yet. */
+export function afterWakeWord(heard: string): string | null {
+  const m = /^\s*(?:(?:hey|hi|hello|ok|okay)[\s,]+)?(?:atlas|at last|atlus)\b[\s,.!?]*(.*)$/i.exec(heard);
+  return m ? m[1].trim() : null;
 }

@@ -39,6 +39,7 @@ export interface UseVoice {
   setPrefs: (p: Partial<VoicePrefs>) => void;
   listen: () => void;
   stopListening: () => void;
+  cancelListening: () => void;
   speak: (text: string) => Promise<void>;
   stopSpeaking: () => void;
 }
@@ -86,6 +87,15 @@ export function useVoice(opts: {
     recRef.current?.stop();
   }, []);
 
+  /** Microphone off now; what was heard so far is dropped. */
+  const cancelListening = useCallback(() => {
+    const rec = recRef.current;
+    recRef.current = null;
+    rec?.abort();
+    setListening(false);
+    setInterim("");
+  }, []);
+
   const listen = useCallback(() => {
     const Ctor = recognitionCtor();
     if (!Ctor) {
@@ -100,7 +110,10 @@ export function useVoice(opts: {
     rec.continuous = false;
     rec.interimResults = true;
     let finalText = "";
+    // Browsers can report an old recogniser late: only the current one may change anything.
+    const mine = () => recRef.current === rec;
     rec.onresult = (e) => {
+      if (!mine()) return;
       let live = "";
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const r = e.results[i];
@@ -110,21 +123,27 @@ export function useVoice(opts: {
       setInterim((finalText + " " + live).trim());
     };
     rec.onerror = (e) => {
+      if (!mine()) return;
       if (e.error === "no-speech") return; // hands-free: silence is not an error
       setError(dictationErrorMessage(e.error));
     };
     rec.onend = () => {
+      if (!mine()) return;
       setListening(false);
       setInterim("");
       recRef.current = null;
       const t = finalText.trim();
       if (t) onFinalRef.current(t);
     };
+    const old = recRef.current;
     recRef.current = rec;
+    old?.abort();
     try {
       rec.start();
       setListening(true);
     } catch {
+      recRef.current = null;
+      setListening(false);
       setError("Voice input could not start.");
     }
   }, [lang, synth]);
@@ -183,7 +202,9 @@ export function useVoice(opts: {
   );
 
   useEffect(() => () => {
-    recRef.current?.abort();
+    const rec = recRef.current;
+    recRef.current = null;
+    rec?.abort();
     synth?.cancel();
   }, [synth]);
 
@@ -200,6 +221,7 @@ export function useVoice(opts: {
     setPrefs,
     listen,
     stopListening,
+    cancelListening,
     speak,
     stopSpeaking,
   };

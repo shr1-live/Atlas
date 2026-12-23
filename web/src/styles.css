@@ -802,17 +802,16 @@ mark { background: var(--mark-bg); color: var(--mark-text); padding: .08em 0; bo
 .topic-ask { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); margin: var(--s-3) 0; }
 .topic-ask .btn { min-height: 44px; }
 
-/* Talk with Atlas */
-.talk { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--s-2) var(--s-4); margin: var(--s-4) 0; padding: var(--s-4); border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--border-strong); position: sticky; bottom: 170px; z-index: 5; }
+/* Talk with Atlas: a small panel that stays while the person moves between pages */
+.talk { position: fixed; right: var(--s-4); bottom: var(--s-4); z-index: 30; width: 360px; max-width: calc(100vw - 2 * var(--s-4)); display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--s-2) var(--s-3); padding: var(--s-4); border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--border-strong); box-shadow: 0 12px 32px rgb(13 18 33 / .22); }
 .talk p { margin: 0; }
 .talk-state { font-weight: var(--fw-title); }
 .talk-heard { color: var(--text-2); overflow-wrap: anywhere; }
-.talk-actions { display: flex; align-items: center; gap: var(--s-2); }
-.talk-actions .btn, .talk-actions .icon-btn { min-height: 44px; min-width: 44px; }
+.talk .icon-btn { min-height: 44px; min-width: 44px; }
 .talk-note { grid-column: 1 / -1; }
 .talk-bars { display: inline-flex; align-items: center; gap: 4px; height: 32px; width: 40px; }
 .talk-bars span { flex: 1; height: 20%; border-radius: 2px; background: var(--accent); }
-.talk-paused .talk-bars span { background: var(--text-2); }
+.talk-paused .talk-bars span, .talk-waiting .talk-bars span { background: var(--text-2); }
 @media (prefers-reduced-motion: no-preference) {
   .talk-listening .talk-bars span { animation: talk-bar 1.1s ease-in-out infinite; }
   .talk-speaking .talk-bars span { animation: talk-bar .6s ease-in-out infinite; }
@@ -823,10 +822,16 @@ mark { background: var(--mark-bg); color: var(--mark-text); padding: .08em 0; bo
   .talk-bars span:nth-child(5) { animation-delay: .6s; }
 }
 @keyframes talk-bar { 50% { height: 90%; } }
-@media (max-width: 640px) {
-  .talk { grid-template-columns: auto minmax(0, 1fr); }
-  .talk-actions { grid-column: 1 / -1; justify-content: space-between; }
-}
+.talk-more { grid-column: 1 / -1; }
+.talk-more summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: var(--fw-control); }
+.talk-more summary::after { content: "+"; margin-left: auto; font-size: var(--fs-lg); }
+.talk-more[open] summary::after { content: "\2212"; }
+.talk-more ul { margin: 0 0 var(--s-3); padding-left: var(--s-5); }
+.talk-more .field { margin-bottom: var(--s-3); }
+.talk-main { grid-column: 1 / -1; display: flex; }
+.talk-main .btn { flex: 1; min-height: 44px; }
+.talk { max-height: calc(100vh - 2 * var(--s-4)); overflow: auto; }
+@media (max-width: 760px) { .talk { top: 64px; bottom: auto; max-height: calc(100vh - 80px); } }
 
 /* Briefing on the home screen, and the follow-up line */
 .briefing { margin: var(--s-5) 0; padding: var(--s-4) 0 0; border-top: 1px solid var(--border); text-align: left; }
@@ -834,4 +839,5 @@ mark { background: var(--mark-bg); color: var(--mark-text); padding: .08em 0; bo
 .briefing-head h2 { margin: 0; font-size: var(--fs-lg, 17px); }
 .briefing ul { margin: var(--s-2) 0 0; padding: 0; list-style: none; display: grid; gap: var(--s-2); }
 .briefing li { overflow-wrap: anywhere; }
-.read-with { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-3); margin: 0 0 var(--s-3); color: var(--text-2); }
+.read-with { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-1) var(--s-3); margin: 0 0 var(--s-3); color: var(--text-2); }
+.chat-page:not(.is-empty) .msg > .notice.review-note { width: auto; }

@@ -20,7 +20,6 @@ import type {
   DocumentUploadInput,
   DocumentUploadResult,
   Invite,
-  Briefing,
   KnowledgeGap,
   ReviewState,
   Me,
@@ -848,19 +847,18 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
       },
       briefing: async (o) => {
         await wait(delayMs / 2, o?.signal);
+        requireAdmin();
         const part = (items: string[]) => ({ count: items.length, titles: items.slice(0, 3) });
-        const mine = documents.filter(canRead);
+        const ready = documents.filter((d) => d.status === "ready");
         const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
-        const out: Briefing = {
+        return {
           days: 7,
-          new_documents: part(mine.filter((d) => d.status === "ready" && d.created_at >= since).map((d) => d.title)),
-          overdue: part(mine.filter((d) => d.status === "ready" && reviewOf(d) === "overdue").map((d) => d.title)),
+          documents: ready.length,
+          new_documents: part(ready.filter((d) => d.created_at >= since).map((d) => d.title)),
+          overdue: part(ready.filter((d) => reviewOf(d) === "overdue").map((d) => d.title)),
+          flagged: part(documents.filter((d) => d.status === "flagged").map((d) => d.title)),
+          missing_topics: part(gaps.filter((g) => !g.done).map((g) => g.question)),
         };
-        if (me().role === "admin") {
-          out.flagged = part(documents.filter((d) => d.status === "flagged").map((d) => d.title));
-          out.missing_topics = part(gaps.filter((g) => !g.done).map((g) => g.question));
-        }
-        return out;
       },
       reviewDocument: async (id, body, o) => {
         await wait(delayMs / 2, o?.signal);

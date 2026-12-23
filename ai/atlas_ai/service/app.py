@@ -853,27 +853,24 @@ def create_app(svc: Services) -> FastAPI:
 
     # ---------- briefing: plain facts, counted by code (no AI writes them) ----------
     @app.get("/v1/briefing")
-    def briefing(c: Caller = Depends(caller_of)):
-        """What changed for this person: only documents they may read. Missing topics and flagged files are for admins."""
+    def briefing(c: Caller = Depends(admin_of)):
+        """What needs an admin's attention. Admins only (owner's decision, 2026-12-23)."""
         limited(c, "briefing", 20)
         docs = svc.store.list_all(s.org_id)
-        scope = AccessScope(c.departments, s.org_id)
-        mine = [d for d in docs if visible_to(d, scope)]
+        ready = [d for d in docs if d.status == "ready"]
         since = (datetime.now(timezone.utc) - timedelta(days=BRIEFING_DAYS)).isoformat()
-        new = sorted((d for d in mine if d.created_at >= since), key=lambda d: d.created_at, reverse=True)
-        watched = [d for d in docs if d.status == "ready"] if c.is_admin else mine
-        late = sorted((d for d in watched if d.review_state() == "overdue"), key=lambda d: d.review_by or "")
 
         def some(items):
             return {"count": len(items), "titles": [d.title for d in items[:3]]}
-        out = {"days": BRIEFING_DAYS, "new_documents": some(new), "overdue": some(late)}
-        if c.is_admin:
-            out["flagged"] = some([d for d in docs if d.status == "flagged"])
-            try:
-                open_gaps = [g for g in svc.gaps.list(s.org_id) if not g.done]
-                out["missing_topics"] = {"count": len(open_gaps), "titles": [g.question for g in open_gaps[:3]]}
-            except ApiError:
-                pass                       # sql/005 has not been run: the rest of the briefing still works
+        out = {"days": BRIEFING_DAYS, "documents": len(ready),
+               "new_documents": some(sorted((d for d in ready if d.created_at >= since), key=lambda d: d.created_at, reverse=True)),
+               "overdue": some(sorted((d for d in ready if d.review_state() == "overdue"), key=lambda d: d.review_by or "")),
+               "flagged": some([d for d in docs if d.status == "flagged"])}
+        try:
+            open_gaps = [g for g in svc.gaps.list(s.org_id) if not g.done]
+            out["missing_topics"] = {"count": len(open_gaps), "titles": [g.question for g in open_gaps[:3]]}
+        except ApiError:
+            pass                           # sql/005 has not been run: the rest of the briefing still works
         return out
 
     # ---------- knowledge gaps: stored only when a person presses "Ask for this to be added" ----------
