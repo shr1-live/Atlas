@@ -749,8 +749,8 @@ mark { background: var(--mark-bg); color: var(--mark-text); padding: .08em 0; bo
 .docs-add .btn-primary { width: 100%; }
 .docs-page .document-list { gap: 0; border-top: 2px solid var(--text); }
 .docs-page .document-item { padding: var(--s-4) 0; border: 0; border-bottom: 1px solid var(--border); background: transparent; box-shadow: none; }
-.docs-page .document-actions .btn-danger { background: transparent; border-color: transparent; color: var(--danger); }
-.docs-page .document-actions .btn-danger:hover:not(:disabled) { background: var(--danger-soft); border-color: transparent; }
+.docs-page .document-actions .btn-danger, .gap .btn-danger { background: transparent; border-color: transparent; color: var(--danger); }
+.docs-page .document-actions .btn-danger:hover:not(:disabled), .gap .btn-danger:hover:not(:disabled) { background: var(--danger-soft); border-color: transparent; }
 .docs-page .docs-jump { justify-self: start; margin-bottom: var(--s-5); }
 @media (min-width: 1180px) { .docs-page .docs-jump { display: none; } }
 .docs-page .docs-add { scroll-margin-top: var(--s-6); }
@@ -793,3 +793,11 @@ mark { background: var(--mark-bg); color: var(--mark-text); padding: .08em 0; bo
   .chat-page:not(.is-empty) .composer-wrap, .msg-system, .msg-refusal, .msg-live, .chat-page:not(.is-empty) .msg > .notice { width: calc(100% - 344px); }
   .msg-atlas.has-evidence { grid-template-columns: minmax(0, 1fr) 312px; column-gap: 32px; }
 }
+
+/* Checked documents, asking for a missing topic, searching again */
+.slip-page + .slip-page { margin-left: 0; }
+.slip-overdue { color: var(--warning); }
+.review-note { margin: var(--s-3) 0 0; }
+.trail-lead { font-weight: var(--fw-control); color: var(--text); }
+.topic-ask { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); margin: var(--s-3) 0; }
+.topic-ask .btn { min-height: 44px; }

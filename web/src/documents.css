@@ -11,3 +11,5 @@
 .docs-empty p { margin: 0; }
 #doc-search { width: 100%; min-height: 44px; }
 .document-actions .btn { min-height: 44px; min-width: 44px; }
+.review-form { display: grid; gap: var(--s-3); margin-top: var(--s-3); padding-top: var(--s-4); border-top: 1px solid var(--border); }
+.review-form input { min-height: 44px; }

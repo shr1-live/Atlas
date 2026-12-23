@@ -135,6 +135,11 @@ export function createRealApi(
       );
     },
     deleteDocument: (id, o) => ai("DELETE", `/v1/documents/${encodeURIComponent(id)}`, o),
+    reviewDocument: (id, body, o) => ai("PUT", `/v1/documents/${encodeURIComponent(id)}/review`, { body, ...o }),
+    addGap: (question, o) => ai("POST", "/v1/gaps", { body: { question }, ...o }),
+    listGaps: (o) => ai("GET", "/v1/admin/gaps", o),
+    setGapDone: (key, done, o) => ai("PATCH", `/v1/admin/gaps/${encodeURIComponent(key)}`, { body: { done }, ...o }),
+    deleteGap: (key, o) => ai("DELETE", `/v1/admin/gaps/${encodeURIComponent(key)}`, o),
     adminStats: (days, o) => ai("GET", `/v1/admin/stats?days=${encodeURIComponent(String(days))}`, o),
     listApps: (o) => ai("GET", "/v1/admin/apps", o),
     createApp: (body, o) => ai("POST", "/v1/admin/apps", { body, ...o }),

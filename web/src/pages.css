@@ -86,3 +86,11 @@
   color: var(--text-2);
   border-color: var(--border, #c9ced3);
 }
+
+/* Missing topics */
+.gap-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); }
+.gap { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-3); padding: var(--s-4) 0; border-bottom: 1px solid var(--border); }
+.gap-text { flex: 1 1 280px; min-width: 0; }
+.gap-text p { margin: 0; overflow-wrap: anywhere; }
+.gap-q { font-weight: var(--fw-control); }
+.gap .btn { min-height: 44px; }

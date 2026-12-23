@@ -225,6 +225,8 @@ class AskOutcome:
             b["generation"] = self.generation
         if self.searches:
             b["searches"] = self.searches
+        if self.extra_model_calls and self.searches:
+            b["reworded"] = True       # the searches are other wordings of one question, not its parts
         return b
 
 

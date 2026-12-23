@@ -1,5 +1,6 @@
 // Built-in mock mode (VITE_MOCK=1): fake data from the seed names, example.com addresses only.
 import { ApiError } from "./errors";
+import { todayIso } from "../lib/format";
 import { createMockLocalAgent } from "./mockLocal";
 import { DOCUMENT_EXTENSIONS, MAX_DOCUMENT_BYTES, MAX_PDF_BYTES } from "./types";
 import type {
@@ -19,6 +20,8 @@ import type {
   DocumentUploadInput,
   DocumentUploadResult,
   Invite,
+  KnowledgeGap,
+  ReviewState,
   Me,
   Role,
   LlmStatus,
@@ -179,6 +182,24 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
     },
   ];
 
+  documents[0].owner = "Finance team";
+  documents[0].review_by = "2027-06-30";
+  documents[0].verified_at = "2026-12-01T09:00:00Z";
+  documents[2].owner = "Legal team";
+  documents[2].review_by = "2026-11-30";
+  documents[2].verified_at = "2026-03-18T14:15:00Z";
+  const reviewOf = (d: DocumentRecord): ReviewState =>
+    d.review_by && d.review_by < todayIso() ? "overdue" : d.verified_at ? "verified" : "none";
+  const sourceReview = (d: DocumentRecord) => {
+    const review = reviewOf(d);
+    return review === "none" ? {} : { review };
+  };
+  const gaps: KnowledgeGap[] = [
+    { key: "g1", question: "Can I bring my dog to the office?", people: 4, last_asked: "2026-12-21T10:00:00Z", done: false },
+    { key: "g2", question: "What is the dress code for customer visits?", people: 2, last_asked: "2026-12-18T15:30:00Z", done: false },
+    { key: "g3", question: "How do I get a second monitor?", people: 1, last_asked: "2026-12-09T08:20:00Z", done: true },
+  ];
+
   const person = (id: string, name: string, role: Role, depts: typeof ADMIN_DEPARTMENTS, mgr: string | null): AdminUser => ({
     id,
     display_name: name,
@@ -282,7 +303,7 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
         reason: null,
         cited: picked.length,
         generator: "extractive",
-        sources: picked.map((t, i) => ({ n: i + 1, document_id: d.id, title: d.title, excerpt: t, similarity: null })),
+        sources: picked.map((t, i) => ({ n: i + 1, document_id: d.id, title: d.title, excerpt: t, similarity: null, ...sourceReview(d) })),
       };
     }
 
@@ -314,7 +335,7 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
       reason: null,
       cited: 1,
       generator: "extractive",
-      sources: [{ n: 1, document_id: best.d.id, title: best.d.title, excerpt: best.text, similarity: Math.round(best.score * 100) / 100 }],
+      sources: [{ n: 1, document_id: best.d.id, title: best.d.title, excerpt: best.text, similarity: Math.round(best.score * 100) / 100, ...sourceReview(best.d) }],
     };
   };
 
@@ -818,7 +839,42 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
       },
       listDocuments: async (o) => {
         await wait(delayMs / 2, o?.signal);
-        return documents.filter(canRead).map(copyDocument);
+        return documents.filter(canRead).map((d) => ({ ...copyDocument(d), review: reviewOf(d) }));
+      },
+      reviewDocument: async (id, body, o) => {
+        await wait(delayMs / 2, o?.signal);
+        requireAdmin();
+        const d = documents.find((x) => x.id === id);
+        if (!d) throw new ApiError({ status: 404, code: "not_found", message: "Document not found." });
+        d.owner = body.owner;
+        d.review_by = body.review_by;
+        if (body.confirm) d.verified_at = new Date().toISOString();
+        return { ...copyDocument(d), review: reviewOf(d) };
+      },
+      addGap: async (question, o) => {
+        await wait(delayMs / 2, o?.signal);
+        const same = gaps.find((g) => mockNorm(g.question) === mockNorm(question));
+        if (same) Object.assign(same, { people: same.people + 1, done: false, last_asked: new Date().toISOString() });
+        else gaps.unshift({ key: `g${++seq}`, question, people: 1, last_asked: new Date().toISOString(), done: false });
+      },
+      listGaps: async (o) => {
+        await wait(delayMs / 2, o?.signal);
+        requireAdmin();
+        return gaps.map((g) => ({ ...g })).sort((a, b) => Number(a.done) - Number(b.done) || b.people - a.people);
+      },
+      setGapDone: async (key, done, o) => {
+        await wait(delayMs / 2, o?.signal);
+        requireAdmin();
+        const g = gaps.find((x) => x.key === key);
+        if (!g) throw new ApiError({ status: 404, code: "not_found", message: "Not found." });
+        g.done = done;
+      },
+      deleteGap: async (key, o) => {
+        await wait(delayMs / 2, o?.signal);
+        requireAdmin();
+        const i = gaps.findIndex((x) => x.key === key);
+        if (i < 0) throw new ApiError({ status: 404, code: "not_found", message: "Not found." });
+        gaps.splice(i, 1);
       },
       uploadDocument,
       deleteDocument,

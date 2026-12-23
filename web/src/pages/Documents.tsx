@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from "react";
-import type { DocumentRecord } from "../api";
+import type { DocumentRecord, ReviewInput } from "../api";
 import { Link } from "react-router-dom";
 import { ErrorNotice } from "../components/ErrorNotice";
 import { useApp } from "../context";
 import { canAsk } from "../lib/askable";
-import { formatDate, formatSize } from "../lib/format";
+import { formatDate, formatSize, todayIso } from "../lib/format";
 import { ACCEPT, ALLOWED_TEXT, uploadDepartments, uploadErrorMessage, validateUpload } from "../lib/upload";
 import "../documents.css";
 
@@ -16,6 +16,67 @@ const STATUS_LABEL: Record<string, string> = {
   processing: "Processing",
   failed: "Failed",
 };
+
+/** Admin: who keeps the document right, until when it holds, and "I checked it today". */
+function ReviewForm({ doc, onSave, onClose }: { doc: DocumentRecord; onSave: (b: ReviewInput) => Promise<void>; onClose: () => void }) {
+  const [owner, setOwner] = useState(doc.owner ?? "");
+  const [by, setBy] = useState(doc.review_by ?? "");
+  const [confirm, setConfirm] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const past = confirm && by !== "" && by < todayIso();
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    if (past) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await onSave({ owner: owner.trim() || null, review_by: by || null, confirm });
+    } catch (err) {
+      setError(err);
+      setSaving(false);
+    }
+  }
+  return (
+    <form className="review-form" aria-label={`Review ${doc.title}`} onSubmit={(e) => void save(e)}>
+      <div className="row row-wide">
+        <div className="field">
+          <label htmlFor={`owner-${doc.id}`}>Owner</label>
+          <input id={`owner-${doc.id}`} value={owner} maxLength={80} autoFocus placeholder="A person or a team" onChange={(e) => setOwner(e.target.value)} />
+        </div>
+        <div className="field">
+          <label htmlFor={`by-${doc.id}`}>Check again by</label>
+          <input
+            id={`by-${doc.id}`}
+            type="date"
+            value={by}
+            onChange={(e) => setBy(e.target.value)}
+            aria-invalid={past ? true : undefined}
+            aria-describedby={past ? `by-err-${doc.id}` : undefined}
+          />
+          {past && (
+            <span id={`by-err-${doc.id}`} className="field-error" role="alert">
+              Choose today or a later day.
+            </span>
+          )}
+        </div>
+      </div>
+      <label className="check">
+        <input type="checkbox" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} />
+        I read this document and it is right today
+      </label>
+      {error !== null && <ErrorNotice error={error} />}
+      <div className="document-actions">
+        <button type="submit" className="btn btn-small btn-primary" disabled={saving}>
+          {saving ? "Saving" : "Save review"}
+        </button>
+        <button type="button" className="btn btn-small" onClick={onClose}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
 
 export function Documents() {
   const { api, me } = useApp();
@@ -30,6 +91,7 @@ export function Documents() {
   const [notice, setNotice] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const [removeError, setRemoveError] = useState<unknown>(null);
+  const [reviewing, setReviewing] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [query, setQuery] = useState("");
   const [org, setOrg] = useState(false);
@@ -103,10 +165,13 @@ export function Documents() {
         title: title.trim() || undefined,
         visibility: isAdmin && org ? "org" : "department",
       });
+      const scanned = result.scanned_pages
+        ? ` ${result.scanned_pages === 1 ? "1 page was a picture" : `${result.scanned_pages} pages were pictures`}, so Atlas read the text from the image. Open the answer's source and check names and numbers.`
+        : "";
       setNotice(
         result.status === "flagged"
           ? `Uploaded ${result.title}. Flagged for review and excluded from answers.`
-          : `Uploaded ${result.title}.`,
+          : `Uploaded ${result.title}.${scanned}`,
       );
       setTitle("");
       setDepartment(departments.length === 1 ? departments[0].slug : "");
@@ -219,6 +284,11 @@ export function Documents() {
                       <span className="chip docs-dept">{doc.department}</span>
                       {typeof doc.size_bytes === "number" && <span>{formatSize(doc.size_bytes)}</span>}
                       <span>Added {formatDate(doc.created_at.slice(0, 10))}</span>
+                      {doc.owner && <span>Owner: {doc.owner}</span>}
+                      {doc.verified_at && <span>Checked {formatDate(doc.verified_at.slice(0, 10))}</span>}
+                      {doc.review === "overdue" && doc.review_by && (
+                        <span className="chip chip-warning">Review was due {formatDate(doc.review_by)}</span>
+                      )}
                     </p>
                     {doc.status === "flagged" && doc.flag_reasons && doc.flag_reasons.length > 0 && (
                       <p className="muted small">Review reasons: {doc.flag_reasons.join(", ")}</p>
@@ -234,6 +304,17 @@ export function Documents() {
                           Ask about this
                         </Link>
                       )}
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          className="btn btn-small"
+                          aria-expanded={reviewing === doc.id}
+                          onClick={() => setReviewing((cur) => (cur === doc.id ? null : doc.id))}
+                          aria-label={`Review ${doc.title}`}
+                        >
+                          Review
+                        </button>
+                      )}
                       {(isAdmin || doc.mine) && (
                       <button
                         type="button"
@@ -246,6 +327,18 @@ export function Documents() {
                       </button>
                       )}
                     </div>
+                    )}
+                    {isAdmin && reviewing === doc.id && (
+                      <ReviewForm
+                        doc={doc}
+                        onClose={() => setReviewing(null)}
+                        onSave={async (body) => {
+                          await api.ai.reviewDocument(doc.id, body);
+                          setReviewing(null);
+                          setNotice(`Saved the review of ${doc.title}.`);
+                          await load();
+                        }}
+                      />
                     )}
                   </li>
                 ))}

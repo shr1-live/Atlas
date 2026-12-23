@@ -19,6 +19,7 @@ import {
   IconClose,
   IconCompose,
   IconDoc,
+  IconList,
   IconLog,
   IconLogout,
   IconPencil,
@@ -42,6 +43,7 @@ import type { CodeClient } from "./code/types";
 // The Code page loads only when opened, so the rest of Atlas starts faster.
 const Code = lazy(() => import("./pages/Code").then((m) => ({ default: m.Code })));
 import { Documents } from "./pages/Documents";
+import { Gaps } from "./pages/Gaps";
 import { RequestAccess } from "./pages/RequestAccess";
 import { Setup } from "./pages/Setup";
 import { SignIn } from "./pages/SignIn";
@@ -108,6 +110,7 @@ export function navFor(me: Me): NavItem[] {
     items.push({ to: "/admin/users", label: "Users", group: "admin" });
     items.push({ to: "/admin/audit", label: "Audit log", group: "admin" });
     items.push({ to: "/admin/stats", label: "AI quality", group: "admin" });
+    items.push({ to: "/admin/gaps", label: "Missing topics", group: "admin" });
     items.push({ to: "/apps", label: "Apps", group: "admin" });
   }
   return items;
@@ -121,6 +124,7 @@ const NAV_ICON: Record<string, ReactNode> = {
   "/admin/users": <IconUsers />,
   "/admin/audit": <IconLog />,
   "/admin/stats": <IconCheck />,
+  "/admin/gaps": <IconList />,
   "/apps": <IconApps />,
 };
 
@@ -609,6 +613,7 @@ function Frame({ auth, me }: { auth: AuthClient; me: Me }) {
             <Route path="/admin/users" element={<AdminUsers />} />
             <Route path="/admin/audit" element={<AuditLog />} />
             <Route path="/admin/stats" element={<AiStatsPage />} />
+            <Route path="/admin/gaps" element={<Gaps />} />
             <Route path="/apps" element={<AppsPage />} />
             <Route path="*" element={<Navigate to="/ask" replace />} />
           </Routes>

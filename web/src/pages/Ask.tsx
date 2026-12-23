@@ -91,6 +91,7 @@ const MODEL_LABEL: Record<LlmProviderId, string> = {
   gemini: "Gemini",
   claude: "Claude",
   ollama: "Laptop model (Ollama)",
+  llamacpp: "Local model (llama.cpp)",
 };
 const PHASE_TEXT: Record<Phase, string> = {
   searching: "Searching your documents",
@@ -152,6 +153,7 @@ function Evidence({ resp, openN, onToggle }: { resp: AskResponse; openN: number 
             <button type="button" className="source-chip" aria-expanded={openN === s.n} onClick={() => onToggle(s.n)}>
               <span className="n">[{s.n}]</span> {s.title}
               {s.page != null && <span className="slip-page">page {s.page}</span>}
+              {s.review && <span className={`slip-page slip-${s.review}`}>{s.review === "verified" ? "checked" : "past its review day"}</span>}
             </button>
             {openN === s.n && (
               <blockquote className="passage" aria-label={`Passage from ${s.title}`}>
@@ -169,9 +171,10 @@ function Evidence({ resp, openN, onToggle }: { resp: AskResponse; openN: number 
 }
 
 /** Which parts of a question were searched, and which found nothing. */
-function SearchTrail({ searches }: { searches: NonNullable<AskResponse["searches"]> }) {
+function SearchTrail({ searches, reworded }: { searches: NonNullable<AskResponse["searches"]>; reworded?: boolean }) {
   return (
-    <ul className="trail" aria-label="Searches for this question">
+    <ul className="trail" aria-label={reworded ? "Atlas searched again in other words" : "Searches for this question"}>
+      {reworded && <li className="trail-lead">Searched again in other words</li>}
       {searches.map((s) => (
         <li key={s.query} className={s.found ? "trail-hit" : "trail-miss"}>
           {s.found ? <IconCheckSmall size={14} /> : <IconInfo size={14} />}
@@ -185,8 +188,46 @@ function SearchTrail({ searches }: { searches: NonNullable<AskResponse["searches
   );
 }
 
+/** A refusal can become a request: the question is kept for the admins only when the person presses the button. */
+function AskForTopic({ question }: { question: string }) {
+  const { api } = useApp();
+  const [state, setState] = useState<"idle" | "sending" | "sent" | "failed">("idle");
+  if (state === "sent")
+    return (
+      <p role="status" className="msg-quiet">
+        <IconCheckSmall size={14} />
+        <span>Sent. An admin can see the question, not your name.</span>
+      </p>
+    );
+  return (
+    <div className="topic-ask">
+      <button
+        type="button"
+        className="btn btn-small"
+        disabled={state === "sending"}
+        onClick={() => {
+          setState("sending");
+          api.ai.addGap(question.slice(0, 500)).then(
+            () => setState("sent"),
+            () => setState("failed"),
+          );
+        }}
+      >
+        {state === "sending" ? "Sending" : "Ask for this to be added"}
+      </button>
+      <span className="muted small">Your question goes to the admins, without your name.</span>
+      {state === "failed" && (
+        <span role="alert" className="field-error">
+          Could not send. Try again in a minute.
+        </span>
+      )}
+    </div>
+  );
+}
+const CAN_REQUEST = new Set(["no_evidence", "low_evidence", "no_documents"]);
+
 /** One Atlas reply: the answer with its sources, or a calm refusal. Each has its own Helpful buttons. */
-function AnswerMessage({ resp, onRegenerate }: { resp: AskResponse; onRegenerate?: () => void }) {
+function AnswerMessage({ resp, question, onRegenerate }: { resp: AskResponse; question: string | null; onRegenerate?: () => void }) {
   const { api } = useApp();
   const [openN, setOpenN] = useState<number | null>(() => (isWide() && resp.sources[0]?.excerpt ? resp.sources[0].n : null));
   const [vote, setVote] = useState<"none" | "sending" | "sent" | "failed">("none");
@@ -228,7 +269,7 @@ function AnswerMessage({ resp, onRegenerate }: { resp: AskResponse; onRegenerate
   const withSources = !refusal && done && resp.sources.length > 0;
   return (
     <article className={`msg msg-atlas${refusal ? " msg-refusal" : ""}${withSources ? " has-evidence" : ""}`} aria-label="Atlas answer" aria-busy={!refusal && !done ? true : undefined}>
-      {resp.searches && resp.searches.length > 1 && <SearchTrail searches={resp.searches} />}
+      {resp.searches && (resp.reworded ? resp.searches.length > 0 : resp.searches.length > 1) && <SearchTrail searches={resp.searches} reworded={resp.reworded} />}
       {refusal ? (
         <>
           <p>
@@ -241,10 +282,16 @@ function AnswerMessage({ resp, onRegenerate }: { resp: AskResponse; onRegenerate
               "Try words that appear in the document, choose one document in the Search in box, or attach a document that covers it."}{" "}
             Your documents are on the <Link to="/documents">Documents</Link> page.
           </p>
+          {question && CAN_REQUEST.has(resp.reason ?? "no_evidence") && <AskForTopic question={question} />}
         </>
       ) : (
         <>
           <AnswerText text={shown} sources={resp.sources} onOpen={toggle} openN={openN} />
+          {done && resp.sources.some((s) => s.review === "overdue") && (
+            <p className="notice notice-warning review-note">
+              {resp.sources.length > 1 ? "A document behind this answer" : "The document behind this answer"} is past its review day. Check with its owner before you rely on it.
+            </p>
+          )}
           {done && caption && <p className="gen-caption">{caption}</p>}
           {done && quoted && !caption && (
             <p className="msg-quiet">
@@ -827,6 +874,7 @@ export function Ask() {
           <AnswerMessage
             key={it.id}
             resp={it.resp}
+            question={question}
             onRegenerate={last && question && !runningHere ? () => void run(question, { answerId: it.id }) : undefined}
           />
         );

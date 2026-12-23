@@ -35,6 +35,27 @@ export interface DocumentRecord {
   size_bytes?: number | null;
   /** True when the signed-in person uploaded this document (they may remove it). Older services leave it out. */
   mine?: boolean;
+  /** Who keeps this document right, the next review day (YYYY-MM-DD) and when it was last checked. Older services leave them out. */
+  owner?: string | null;
+  review_by?: string | null;
+  verified_at?: string | null;
+  review?: ReviewState;
+}
+/** none: nobody checks it. overdue: its review day has passed. */
+export type ReviewState = "none" | "verified" | "overdue";
+export interface ReviewInput {
+  owner: string | null;
+  review_by: string | null;
+  /** The admin read it and it is right today. */
+  confirm: boolean;
+}
+/** A topic people asked for and no document covers. Only stored when a person pressed the button. */
+export interface KnowledgeGap {
+  key: string;
+  question: string;
+  people: number;
+  last_asked: string;
+  done: boolean;
 }
 
 export interface DocumentUploadInput {
@@ -52,6 +73,8 @@ export interface DocumentUploadResult {
   flag_reasons: string[];
   warning: string | null;
   size_bytes?: number | null;
+  /** Pages that were pictures and were read by the text reader. */
+  scanned_pages?: number;
 }
 
 export interface Source {
@@ -63,6 +86,8 @@ export interface Source {
   similarity: number | null;
   /** Page of the passage in the original PDF. Only present for PDF documents. */
   page?: number;
+  /** Set only when a person checks the document. */
+  review?: "verified" | "overdue";
 }
 
 export interface AskResponse {
@@ -78,11 +103,13 @@ export interface AskResponse {
   timing_ms?: { retrieve: number; generate: number; total: number };
   /** The parts of a question that were searched on their own ("compare A and B"). Absent for a normal question. */
   searches?: { query: string; found: boolean }[];
+  /** True when `searches` are other wordings of the same question (the first search found too little). */
+  reworded?: boolean;
   /** Who wrote the answer and how fast (AI service; absent on older servers). */
   generation?: Generation;
 }
 
-export type LlmProviderId = "extractive" | "gemini" | "claude" | "ollama";
+export type LlmProviderId = "extractive" | "gemini" | "claude" | "ollama" | "llamacpp";
 
 export interface Generation {
   provider: LlmProviderId | string;
@@ -405,6 +432,14 @@ export interface AiApi {
   listDocuments(o?: CallOptions): Promise<DocumentRecord[]>;
   uploadDocument(input: DocumentUploadInput, o?: CallOptions): Promise<DocumentUploadResult>;
   deleteDocument(id: string, o?: CallOptions): Promise<void>;
+  /** Admin only. */
+  reviewDocument(id: string, body: ReviewInput, o?: CallOptions): Promise<DocumentRecord>;
+  /** The person asks for a topic to be covered. This is the only way a question is kept. */
+  addGap(question: string, o?: CallOptions): Promise<void>;
+  /** Admin only. */
+  listGaps(o?: CallOptions): Promise<KnowledgeGap[]>;
+  setGapDone(key: string, done: boolean, o?: CallOptions): Promise<void>;
+  deleteGap(key: string, o?: CallOptions): Promise<void>;
   /** Admin only. days: 1 to 30. */
   adminStats(days: number, o?: CallOptions): Promise<AiStats>;
   /** Admin only: apps registered to use Atlas. */
