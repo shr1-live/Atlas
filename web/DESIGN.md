@@ -88,3 +88,11 @@ The "Laptop model (Ollama)" entry comes from the local agent's health, not the h
 - The first two actions are what to do with the sentence you typed (ask your documents, or code it). The rest are pages and everyday actions. Typing filters the pages but never hides those first two.
 - Clicking the scrim or pressing Escape closes it and gives focus back to whatever had it.
 - Movement is a 120 ms slide, skipped under `prefers-reduced-motion`.
+
+## Colour and depth (2026-12-23, owner: "not stylish, just plain borders")
+
+- Sheets are lifted by a soft shadow (`--sheet`), not drawn with a line. Only controls you can type in or choose keep a visible outline (3:1 contrast).
+- Home: a navy chart with contour lines fills the top; the question box lies across its edge.
+- Documents have covers. Each department keeps one of five colours (`lib/cover.ts`): blue, violet, raspberry, rust, slate. No green. White text on them is at least 4.5:1.
+- The question is a navy bar, the answer follows, the open source has a yellow top edge. Yellow still means "evidence", and it is also the pin in the logo and the voice panel.
+- Talk: always a night chart. Contour rings around the yellow pin move while Atlas listens, thinks or speaks, and stand still when paused or when the person prefers less motion.

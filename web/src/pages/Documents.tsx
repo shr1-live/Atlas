@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { ErrorNotice } from "../components/ErrorNotice";
 import { useApp } from "../context";
 import { canAsk } from "../lib/askable";
+import { coverOf } from "../lib/cover";
 import { formatDate, formatSize, todayIso } from "../lib/format";
 import { ACCEPT, ALLOWED_TEXT, uploadDepartments, uploadErrorMessage, validateUpload } from "../lib/upload";
 import "../documents.css";
@@ -284,6 +285,7 @@ export function Documents() {
                 {visibleDocs.map((doc) => (
                   <li key={doc.id} className="document-item">
                     <div className="document-head">
+                      <span className={`cover-chip cover-${coverOf(doc.department)}`} aria-hidden="true" />
                       <h3 className="document-title">{doc.title}</h3>
                       <span className={`chip chip-${doc.status}`}>
                         Status: {STATUS_LABEL[doc.status] ?? "Ready"}

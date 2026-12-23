@@ -25,6 +25,17 @@ const MAX_Q = 500;
 const HELP = "Ask me anything about your documents. You can also say: what's new. Status report. Open documents. New chat. Search only in, and a document name. Where is that from. Read it all. Slower, or faster. Dark mode. Or stop.";
 const round = (n: number) => Math.round(n * 10) / 10;
 
+/** One closed contour line: a circle with a slow wobble, a little different for each ring. */
+function ring(r: number, i: number): string {
+  const p: string[] = [];
+  for (let a = 0; a < 360; a += 6) {
+    const t = (a * Math.PI) / 180;
+    const w = r * (1 + 0.055 * Math.sin(3 * t + i * 0.9) + 0.035 * Math.sin(5 * t - i * 1.3));
+    p.push(`${(w * Math.cos(t)).toFixed(1)} ${(w * Math.sin(t)).toFixed(1)}`);
+  }
+  return `M${p.join("L")}Z`;
+}
+
 /**
  * Hands-free talk, for admins: Atlas listens, answers aloud, then listens again, on every page. A question goes through the
  * Ask page like a typed one, so the answer, sources, refusals and limits are the same. Commands only open things or change how
@@ -243,19 +254,19 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   const button = { listening: "Pause", waiting: "Pause", thinking: "Stop and ask something else", speaking: "Interrupt", paused: "Start listening" }[phase];
   return (
     <section className={`talk talk-${phase}`} aria-label="Talk with Atlas">
-      <span className="talk-bars" aria-hidden="true">
-        <span />
-        <span />
-        <span />
-        <span />
-        <span />
-      </span>
+      <button type="button" className="icon-btn talk-close" aria-label="End talk" title="End talk (Escape)" onClick={onClose}>
+        <IconClose />
+      </button>
+      {/* The mark's yellow pin with contour lines around it, like a hill on a map: they move while Atlas listens or speaks */}
+      <svg className="talk-orb" viewBox="-100 -100 200 200" aria-hidden="true">
+        {[34, 48, 62, 76, 90].map((r, i) => (
+          <path key={r} style={{ animationDelay: `${i * -0.35}s` }} d={ring(r, i)} />
+        ))}
+        <circle r="15" />
+      </svg>
       <p className="talk-state" role="status">
         {LABEL[phase]}
       </p>
-      <button type="button" className="icon-btn" aria-label="End talk" title="End talk (Escape)" onClick={onClose}>
-        <IconClose />
-      </button>
       <p className="talk-heard talk-more">{(phase !== "waiting" && voice.interim) || heard || "Ask a question, or say “help”."}</p>
       {voice.error && (
         <p className="field-error talk-more" role="alert">

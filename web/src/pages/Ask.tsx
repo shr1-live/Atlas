@@ -32,6 +32,7 @@ import { markEvidence } from "../lib/evidence";
 import { cleanForSpeech } from "../lib/speech";
 import { Briefing } from "../components/Briefing";
 import { REFUSALS } from "../lib/refusals";
+import { coverOf } from "../lib/cover";
 import { openTalk, setAskHandler, talkOpen, talkSupported, useTalkOpen, type AskResult } from "../lib/talkState";
 import { ACCEPT, uploadErrorMessage, validateUpload } from "../lib/upload";
 
@@ -390,7 +391,7 @@ function previousQuestion(items: ThreadItem[], doc: string | undefined, answerId
   return undefined;
 }
 
-const SHELF_MAX = 5;
+const SHELF_MAX = 6;
 /** The documents this person can ask about, on the empty home screen: pick one, or get its summary at once. */
 function Shelf({ docs, onAsk, onSummarise }: { docs: DocumentRecord[]; onAsk: (d: DocumentRecord) => void; onSummarise: (d: DocumentRecord) => void }) {
   return (
@@ -405,8 +406,10 @@ function Shelf({ docs, onAsk, onSummarise }: { docs: DocumentRecord[]; onAsk: (d
         <ul>
           {docs.slice(0, SHELF_MAX).map((d) => (
             <li key={d.id}>
-              <IconDoc size={20} />
-              <span className="shelf-title">{d.title}</span>
+              <span className={`cover cover-${coverOf(d.department)}`}>
+                <span className="cover-dept">{d.department}</span>
+                <span className="cover-title">{d.title}</span>
+              </span>
               <button type="button" className="btn btn-small" aria-label={`Summarise ${d.title}`} onClick={() => onSummarise(d)}>
                 Summarise
               </button>

@@ -27,7 +27,8 @@ export function Briefing() {
       </div>
       <ul>
         {lines.map((l) => (
-          <li key={l.text}>
+          <li key={l.text} className={`brief brief-${l.kind}`}>
+            <b aria-hidden="true">{l.count}</b>
             <span>{l.text}</span> <Link to={l.to}>{l.link}</Link>
           </li>
         ))}

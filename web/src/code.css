@@ -195,7 +195,7 @@ kbd { font-family: var(--font-mono); font-size: 12px; padding: 1px 6px; border: 
 .code-cards { list-style: none; margin: var(--s-5) 0 var(--s-4); padding: 0; display: grid; gap: var(--s-3); }
 @media (min-width: 720px) { .code-cards { grid-template-columns: 1fr 1fr; } }
 .code-card {
-  border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface);
+  border: 0; box-shadow: var(--sheet); border-radius: var(--r-md); background: var(--surface);
   padding: var(--s-4); display: grid; gap: var(--s-1); align-content: start; text-align: left;
 }
 .code-card h3 { margin: 0; font-size: var(--fs-h-s); line-height: var(--lh-h-s); }
