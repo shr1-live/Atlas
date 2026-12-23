@@ -30,6 +30,7 @@ Each version is a git tag on `main`: https://github.com/shr1-live/Atlas/tags
 - Fix: bullets after a new heading were added to the list above it. `styles.css` contained itself twice.
 - Default Gemini model is `gemini-3.5-flash-lite` (Google already sends `gemini-2.5-flash` calls there).
 
+## v0.10.1 (2026-12-23)
 - Fix: the `<atlas-assist>` widget now supports light and dark mode properly. It follows the host page's theme (not only the operating system), accepts `theme="light|dark"`, and has a sun/moon button whose choice is remembered.
 - Docs: CLAUDE.md rules 12 to 16 (use your tools, analyse first, test with real inputs, durable integrations, watch long-running work) and the branch flow (feature, develop01, main).
 
