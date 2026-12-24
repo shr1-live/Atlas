@@ -127,6 +127,7 @@ export function createMockLocalAgent(delayMs = 350): LocalAgentApi {
         await emit({ type: "step", name: "clone", status: "running" });
         await emit({ type: "step", name: "clone", status: "done" });
         await emit({ type: "step", name: "plan", status: "running" });
+        await emit({ type: "team", agents: [{ id: "lead", name: "Task manager", state: "done", note: "small enough for one", seconds: 3 }] });
         if (task.includes("slow")) await sleep(60_000, s);
         await emit({ type: "token", text: "Mock plan: change the greeting " });
         await emit({ type: "stats", tokens: 12, tokens_per_s: 42, engine: "ollama", model: "qwen2.5-coder:7b" });
@@ -197,7 +198,11 @@ export function createMockLocalAgent(delayMs = 350): LocalAgentApi {
       if (build?.id === id) {
         const s = (Date.now() - build.t0) / 1000;
         const agent = (id: string, name: string, from: number, to: number) => ({ id, name, note: id === "qa" && s > to ? "2 findings" : "", state: s < from ? ("waiting" as const) : s < to ? ("working" as const) : ("done" as const), seconds: Math.max(0, Math.round(Math.min(s, to) - from)) });
-        const team = [agent("planner", "Planner", 0, 1), agent("designer", "UI/UX designer", 1, 4), agent("logic", "Developer, calculations", 1, 4), agent("screen", "Developer, screen", 1, 5), agent("tester", "Tester", 1, 3), ...(s < 5 ? [] : [agent("qa", "QA reviewer", 5, 7), agent("ux", "UX reviewer", 5, 8), agent("security", "Security reviewer", 5, 7)])];
+        const team = [
+          agent("lead", "Task manager", 0, 1), agent("architect", "Architect", 1, 2.2), agent("ui-ux-designer", "UI/UX designer", 2.2, 5), agent("frontend-dev", "Frontend developer", 2.2, 5.4),
+          agent("calculations", "Developer, calculations", 2.2, 4.4), agent("data-engineer", "Data engineer", 2.2, 4), agent("qa-engineer", "QA engineer", 2.2, 5), agent("docs-writer", "Docs writer", 2.2, 3.6),
+          ...(s < 5.4 ? [] : [agent("review-code", "Code reviewer", 5.4, 7), agent("qa", "QA reviewer", 5.4, 7), agent("review-ux", "UX designer", 5.4, 7.6), agent("review-security", "Security reviewer", 5.4, 7)]),
+        ];
         const base = { title: build.title, seconds: Math.round(s), agents: team };
         if (build.off) return { ...base, status: "cancelled" };
         if (s < 9) return { ...base, status: "running", step: s < 1 ? "plan" : s < 5 ? "edit" : s < 8 ? "test" : "review" };

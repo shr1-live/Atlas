@@ -98,9 +98,9 @@ export function answer(d: Draft, said: string): Draft {
   }
 }
 
-const YES = /^(?:(?:yes|yeah|yep|ya|haan|sure|go ahead|do it|build it|make it|change it|start it|start|confirm)(?:[, ]+(?:yes|please|sure|go ahead|do it|do that|build it|make it|change it|start it|start|confirm|thanks|thank you))*|(?:ok|okay)(?:[, ]+(?:go ahead|do it|build it|make it|change it|start(?: it)?))*)$/i;
+const YES = /^(?:(?:yes|yeah|yep|ya|haan|sure|go ahead|do it|build it|make it|change it|start it|start|confirm)(?:[, ]+(?:yes|please|sure|go ahead|do it|do that|build it|make it|change it|start it|start|confirm|thanks|thank you))*|(?:that'?s |that is )?(?:right|correct|fine|perfect)|(?:ok|okay)(?:[, ]+(?:yes|sure|please|go ahead|do it|build it|make it|change it|start(?: it)?))*)$/i;
 /** For the computer only a clear yes counts: "okay thanks" or "right" is what people say to each other. */
-const CLEAR_YES = /^(?:yes|yeah|haan|confirm|go ahead|do it)(?:[, ]+(?:yes|please|sure|go ahead|do it|confirm|close it|close them|move it|shut (?:it )?down|restart(?: it)?|sleep))*$/i;
+const CLEAR_YES = /^(?:yes|yeah|haan|confirm|go ahead|do it)(?:[, ]+(?:yes|please|sure|go ahead|do it|confirm|close it|close them|move it|(?:shut (?:it )?down|restart|sleep)(?: (?:it|the computer|my computer))?))*$/i;
 const NO = /^(?:(?:no|nope|don'?t|do not|cancel|stop|never mind|leave it|forget it|no thanks)(?:[, ]+(?:no|please|thanks|don'?t|do not|stop|cancel|leave it))*(?:[, ]*(?:build|do|change|make|start|close|delete|shut down)?(?: (?:it|that|this|down))?)?)$/i;
 export const clearYes = (said: string) => CLEAR_YES.test(said.trim().replace(/^(?:(?:hey )?(?:atlas|jarvis)[, ]+)/i, "").replace(/[.!?]+$/, ""));
 /** What a sentence means while Atlas waits for a yes. A correction is kept word for word. */

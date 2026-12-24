@@ -530,7 +530,7 @@ export interface LocalJobRequest {
   trust_repo?: boolean;
   /** Which Claude model the Claude engine uses: sonnet, opus, haiku, or null for your account default. */
   claude_model?: "sonnet" | "opus" | "haiku" | null;
-  /** Three reviewers (QA, UX, security) read the finished change at the same time. Claude only. */
+  /** false: always one agent alone. Left out: Atlas decides how many agents it needs and which ones. */
   team?: boolean;
 }
 /** One agent of the team that works on a job. */
@@ -584,6 +584,7 @@ export type LocalStepName = "clone" | "plan" | "edit" | "test" | "review";
 export type LocalJobEvent =
   | { type: "step"; name: LocalStepName; status: "running" | "done" | "failed" }
   | { type: "token"; text: string }
+  | { type: "team"; agents: TeamAgent[] }
   | { type: "stats"; tokens: number; tokens_per_s: number | null; engine?: string; model?: string | null }
   | { type: "file"; path: string; action: string }
   | { type: "test"; command: string; passed: boolean; output_tail: string }

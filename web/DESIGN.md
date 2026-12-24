@@ -1,13 +1,13 @@
 # Atlas design
 
-An atlas is a book you check things in. The app looks like one: a navy cover down the side, pale paper to read on, and a yellow marker for the line that proves the answer. Rewritten 2026-12-23; it replaces the black and white, ChatGPT-like design.
+An atlas is a book you check things in. The app looks like one: a navy cover down the side, pale paper to read on, and a blue marker for the line that proves the answer. Rewritten 2026-12-23; it replaces the black and white, ChatGPT-like design.
 
 The values live once, as tokens, at the top of `src/styles.css`. Pages use tokens and shared classes; they never pick their own colours. Change the token, not the page.
 
 ## Principles
 
-1. **Yellow means evidence, and nothing else.** Citation numbers and the marked sentence in a source are yellow. So is the marker on the current page and the focus ring inside the navy sidebar. Never a button, a status or a decoration.
-2. **No green** (owner's decision, 2026-12-23). "Good" is blue, "waiting" is burnt orange, "wrong" is red, and the word is always there too.
+1. **One pale blue marks evidence.** Citation numbers and the marked sentence in a source have it; the marked sentence also has a blue line under it. On navy the same pale blue marks the current page. Agents that work right now are bright blue.
+2. **No green and no yellow** (owner's decisions, 2026-12-23 and 2026-12-24). "Good" is blue, "waiting" is burnt orange, "wrong" is red, and the word is always there too.
 3. **The source lies beside the answer.** On screens from 1200 px the first source is open next to the answer; below that the sources follow the answer, closed.
 4. **Your question is the heading** of its answer, not a chat bubble.
 5. **Content before forms.** Home lists the documents you can ask about; Documents shows the library first and the upload form beside it.
@@ -28,8 +28,8 @@ The values live once, as tokens, at the top of `src/styles.css`. Pages use token
 | Quiet text | `--text-3` | #565F7B | #98A2BF |
 | Links | `--accent` | #1F3FA8 | #A9BEFF |
 | Primary button | `--accent-bg` | #2347B8 | #8FA9FF |
-| Evidence: citation numbers | `--evidence` | #FFE070 | #F2CF5B |
-| Evidence: marked sentence | `--mark-bg` | #FFE98F | #5A4C17 |
+| Evidence: citation numbers | `--evidence` | #CBDAFF | #A9BEFF |
+| Evidence: marked sentence | `--mark-bg` | #D3E0FF | #2F4792 |
 | Good (ready, active, added line) | `--success` | #1F47AE | #9DB6FF |
 | Waiting or flagged | `--warning` | #96400A | #F5B27A |
 | Error, remove | `--danger` | #AF1F1F | #FFA9A1 |
@@ -94,5 +94,5 @@ The "Laptop model (Ollama)" entry comes from the local agent's health, not the h
 - Sheets are lifted by a soft shadow (`--sheet`), not drawn with a line. Only controls you can type in or choose keep a visible outline (3:1 contrast).
 - Home: a navy chart with contour lines fills the top; the question box lies across its edge.
 - Documents have covers. Each department keeps one of five colours (`lib/cover.ts`): blue, violet, raspberry, rust, slate. No green. White text on them is at least 4.5:1.
-- The question is a navy bar, the answer follows, the open source has a yellow top edge. Yellow still means "evidence", and it is also the pin in the logo and the voice panel.
-- Talk: always a night chart. Contour rings around the yellow pin move while Atlas listens, thinks or speaks, and stand still when paused or when the person prefers less motion.
+- The question is a navy bar, the answer follows, the open source has a pale blue top edge. The same blue is the pin in the logo and the voice panel.
+- Talk: always a night chart. Contour rings around the pale pin move while Atlas listens, thinks or speaks, and stand still when paused or when the person prefers less motion.

@@ -354,6 +354,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     const run = (action: ComputerWish["action"], name: string, yes = false) => local.computerDo!(action, name, yes);
     const failed = (e: unknown) => (e instanceof ApiError && e.message ? (e.code === "local_unreachable" ? "Atlas Fixer does not answer. Start it on this computer." : e.message) : "That did not work.");
     if (!pc.current?.on && local.computer) pc.current = await within(local.computer(), 3000); // it may have been switched on a moment ago
+    if (mine !== turn.current || !alive.current) return; // stopped meanwhile
     if (pc.current && !pc.current.on) return say("Control of this computer is off. The guide shows how to switch it on, at the computer.", mine);
     if (w.ask) {
       setPending({
@@ -369,6 +370,8 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     }
     try {
       const r = await run(w.action, w.name);
+      if (w.action === "cancel-shutdown") goingDown.current = 0;
+      if (mine !== turn.current || !alive.current) return; // stopped meanwhile: ask nothing, open nothing
       if (!r.files?.length) return say(courtesy(r.say, call()), mine);
       if (r.files.length === 1 && w.then) return onFile(r.files[0], w.then, mine);
       files.current = { list: r.files, then: w.then };
@@ -405,7 +408,6 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     if (!q) return say(courtesy("Yes?", call()), mine);
     let cmd = talkCommand(q, nav);
     if (Date.now() < goingDown.current && /^(?:(?:hey )?(?:atlas|jarvis)[, ]+)?(?:no|stop|cancel|abort|wait|don'?t|do not)\b/i.test(q)) {
-      goingDown.current = 0;
       return onComputer({ action: "cancel-shutdown", name: "" }, mine);
     }
     const waits = pendingRef.current;
@@ -417,6 +419,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
         return confirmYes();
       }
       if (verdict(q) === "no") return say(courtesy("Okay, I did nothing.", call()), mine);
+      if (Date.now() < waits.until && verdict(q) === "yes") return say("For the computer I need a clear yes, so I did nothing. Say it again, then say yes.", mine);
       if (clearYes(q)) return say("That took too long, so I did nothing. Say it again.", mine);
     }
     if (waits?.voice && !(cmd && ["pause", "repeat", "help", "stop", "time", "date"].includes(cmd.do))) {
@@ -533,7 +536,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   useEffect(() => {
     if ((phase !== "listening" && phase !== "waiting") || voice.interim || myTurn.current) return;
     if (phaseRef.current === "speaking" || phaseRef.current === "thinking") return; // the screen is one step behind: do not cut in
-    if (pendingRef.current?.voice || pendingRef.current?.until || draft.current) return; // a question is open: news waits, so that nobody says yes to the wrong thing
+    if ((pendingRef.current?.until ?? 0) > Date.now() || pendingRef.current?.voice || draft.current) return; // a question is open: news waits, so that nobody says yes to the wrong thing
     const n = nextToSay();
     if (!n) return;
     setPhase("speaking");
@@ -545,7 +548,14 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     v.current.cancelListening();
     void say(`${callOut(who(), n.text)}${n.project ? " Say open it." : !n.alert ? "" : n.ip ? " Say show me, or block it." : " Say show me."}`, mine);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase, voice.interim, voice.listening, news]);
+  }, [phase, voice.interim, voice.listening, news, pending]);
+
+  // A question about the computer goes away by itself, so that news can be told again
+  useEffect(() => {
+    if (!pending?.until) return;
+    const t = window.setTimeout(() => setPending((p) => (p === pending ? null : p)), pending.until - Date.now());
+    return () => window.clearTimeout(t);
+  }, [pending]);
 
   async function confirmYes() {
     const p = pendingRef.current;
@@ -670,6 +680,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     if (phase === "thinking") askHandler()?.cancel();
     const mine = ++turn.current;
     silent.current = 0;
+    if (pendingRef.current?.until) setPending(null);
     if (phase === "paused" && draft.current) return void askNext(mine); // the question again: nobody remembers it after a break
     myTurn.current = phase === "speaking";
     cutOff.current = v.current.stopSpeaking() || cutOff.current;

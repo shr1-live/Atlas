@@ -30,6 +30,9 @@ const FIXED: [RegExp, ComputerAction, string?][] = [
 ];
 const simple = (t: string) => t.toLowerCase().replace(/[’‘]/g, "'").replace(/[^\p{L}\p{N}'.+#/ -]/gu, " ").replace(/\.(?=\s|$)/g, " ").replace(/\b(?:please|for me|now|yaar)\b/g, " ").replace(/ (?:na|a bit|a little|once)\s*$/, " ").replace(/\s+/g, " ").trim();
 
+/** These words belong to Atlas itself: "find my leave balance" is no file. */
+const ATLAS = /\b(?:leave|request|requests|policy|policies|balance|manager|report|reports|approval|documents?)\b/;
+
 /**
  * `said`: without "hey Atlas". `info`: what this computer offers; a program counts only when it is in its Start menu, so "open the
  * leave policy" stays what it was. null: nothing for the computer.
@@ -49,8 +52,8 @@ export function computerWish(said: string, info: ComputerInfo | null): ComputerW
     const what = rest.replace(/ (?:on|in) (?:my|this) (?:computer|laptop|pc)$/, "");
     const file = /^(?:my |the |a )?file (?:called |named )?(.{2,80})$/.exec(what) ?? /^(?:my |the |a )?(?:document|sheet|presentation|picture|photo) (?:called|named) (.{2,80})$/.exec(what) ?? /^my (.{2,80}?) (?:file|sheet|presentation|document|picture|photo)$/.exec(what) ?? /^my ((?:excel|word|pdf) .{2,80})$/.exec(what);
     const then = /^(?:delete|remove)/.test(verb) ? ("recycle" as const) : /^(?:open|show)/.test(verb) ? ("open" as const) : undefined;
-    if (file && (info?.on || here)) return { action: "find-file", name: file[1].trim(), then };
-    if (/^find|^look|^search/.test(verb) && ((here && what.length > 1) || (info?.on && /^my \S+(?: \S+){0,2}$/.test(what)))) return { action: "find-file", name: what.replace(/^(?:my|the) /, ""), then };
+    if (file && (here || (info?.on && (/\bfile\b|called|named/.test(what) || !ATLAS.test(what))))) return { action: "find-file", name: file[1].trim(), then };
+    if (/^find|^look|^search/.test(verb) && ((here && what.length > 1) || (info?.on && !ATLAS.test(what) && /^my \S+(?: \S+){0,2}$/.test(what)))) return { action: "find-file", name: what.replace(/^(?:my|the) /, ""), then };
   }
   const two = /^(?:open|start|launch) .{2,40} and (?:go to|open) (.{2,60})$/.exec(t);
   if (two) return computerWish(`open ${two[1]}`, info);
@@ -68,7 +71,7 @@ export function computerWish(said: string, info: ComputerInfo | null): ComputerW
   if (SITES.includes(name)) return { action: "open-site", name };
   if (/^(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/[\w./-]*)?$/.test(address) && !/\.(?:pdf|docx?|xlsx?|pptx?|txt|csv|zip|png|jpe?g|gif|md|mp[34]|json|html?)$/.test(address) && !(/\./.test(name) && / /.test(name))) return { action: "open-site", name: address };
   // Clearly for the computer, but not known: said here, not sent to the server
-  return here || (info?.on && verb !== "go to" && (/^(?:start|launch|run)$/.test(verb) || /\b(?:app|program|browser)$/.test(t))) ? { action: "open-program", name } : null;
+  return here || (info?.on && verb !== "go to" && !ATLAS.test(name) && (/^(?:start|launch|run)$/.test(verb) || /\b(?:app|program|browser)$/.test(t))) ? { action: "open-program", name } : null;
 }
 
 /** "Delete the second one", after Atlas read several files. The verb that is said now counts, not the one from before. */

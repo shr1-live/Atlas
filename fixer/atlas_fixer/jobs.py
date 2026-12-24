@@ -202,7 +202,7 @@ class JobManager:
 
     def submit(self, body: dict, title: str = "", asked_in: str = "") -> Job:
         """`title`, `asked_in`: for a job from a chat. Its text can hold private data, so only the title is ever published."""
-        team = body.get("team", False)
+        team = body.get("team", True)            # Atlas decides who works; false: always one alone
         if not isinstance(team, bool):
             raise ValidationError("bad_request", "team must be a boolean")
         spec = {**self.validate_spec(body), "title": title, "team": team}
@@ -335,6 +335,8 @@ class JobManager:
         report_only = False
         job.step("edit", "running")
         queue_engines = list(engines)
+        teams: dict[str, agents.Team] = {}
+        missing: list[str] = []                # parts that an agent did not finish
         while queue_engines and not ok and time.monotonic() < deadline:
             eng = queue_engines[0]
             attempts = 2 if (eng.id == "ollama" or job.spec["engine"] != "auto") else 1
@@ -342,12 +344,21 @@ class JobManager:
             for _ in range(attempts):
                 if time.monotonic() >= deadline:
                     break
-                budget = Budget(cfg.max_steps, deadline)
-                ctx = EngineCtx(job.repo_dir, job.spec["task"], tree, job.emit, toolbox, budget, job.is_cancelled, feedback,
-                                set_proc=lambda p: setattr(job, "proc", p))
+                missing = []
+
+                def run(said: str, eng=eng, feedback=feedback) -> None:
+                    try:
+                        job.summary = eng.run(EngineCtx(job.repo_dir, said, tree, job.emit, toolbox, Budget(cfg.max_steps, deadline), job.is_cancelled, feedback,
+                                                        set_proc=lambda p: setattr(job, "proc", p))) or job.summary
+                    finally:
+                        job.proc = None
                 try:
                     job.engine_used = eng.id
-                    job.summary = eng.run(ctx) or job.summary
+                    if job.spec.get("team") and agents.can_team(eng):
+                        team = teams.setdefault(eng.id, agents.Team(job, eng, deadline))
+                        missing = team.lead(run, job.repo_dir, job.spec["task"], lambda: probe.list_tree(".", 3), lambda where: Toolbox(where, job.emit, agents.no_checks))
+                    else:
+                        run(job.spec["task"])
                 except EngineUnavailable as e:
                     self._sanitize(job)
                     if job.spec["engine"] != "auto" or len(queue_engines) == 1:
@@ -356,8 +367,6 @@ class JobManager:
                     break
                 except BudgetExceeded as e:
                     budget_hit = str(e)   # keep whatever was changed: it still goes to the tests and the review
-                finally:
-                    job.proc = None
                 self._sanitize(job)
                 engine_ok = True
                 job.files = self._changed_files(job)
@@ -365,7 +374,7 @@ class JobManager:
                     report_only = True      # the task asked for no changes: the engine's answer IS the result
                     break
                 if not job.files:
-                    feedback = "No files were changed yet. Make the change with write_file."
+                    feedback = "\n".join(["No files were changed yet. Make the change now.", *missing])
                     fails += 1
                     continue
                 job.step("test", "running")
@@ -375,7 +384,7 @@ class JobManager:
                 if res["passed"]:
                     ok = True
                     break
-                feedback = res["output_tail"]
+                feedback = "\n".join([res["output_tail"], *missing])
                 fails += 1
             if ok or report_only:
                 break
@@ -384,8 +393,8 @@ class JobManager:
                 job.emit("token", {"text": f"\n[atlas-fixer] {eng.id} did not pass; switching to {queue_engines[0].id}\n"})
             elif engine_ok:
                 break
-        if ok and job.spec.get("team") and time.monotonic() < deadline - 60:
-            self._team_review(job, tree, toolbox, deadline)
+        if ok and job.engine_used in teams and (missing or teams[job.engine_used].reviewers) and time.monotonic() < deadline - 60:
+            self._team_review(job, teams[job.engine_used], missing, tree, toolbox, deadline)
         job.step("edit", "done")
         if report_only:
             for st in ("test", "review"):
@@ -418,48 +427,51 @@ class JobManager:
                    "engine": job.engine_used, "risky_files": job.risky_files, "diff_truncated": job.diff_truncated}
         job.emit("awaiting_approval", payload)
 
-    def _team_review(self, job: Job, tree: str, toolbox: Toolbox, deadline: float) -> None:
-        """Three reviewers read the finished change at the same time, then the engine repairs what is right. A repair that breaks the
+    def _team_review(self, job: Job, team: agents.Team, missing: list[str], tree: str, toolbox: Toolbox, deadline: float) -> None:
+        """The reviewers that the lead asked for read the finished change at the same time, then the engine repairs what is right. A repair that breaks the
         tests is taken back. Any trouble here leaves the change as it was."""
-        engine = next((e for e in [self.claude, *self._pick_engines(job.spec["engine"], job.spec.get("claude_model"))] if e.id == job.engine_used), None)
-        if engine is None or not agents.can_team(engine):
-            job.emit("token", {"text": "\n[atlas-fixer] a local model works on one thing at a time, so there is no team review\n"})
-            return
+        engine = team.engine
         before = {f: (job.repo_dir / f).read_bytes() if (job.repo_dir / f).is_file() else None for f in job.files}
         summary, tests = job.summary, job.test_result
         words = f"The task was:\n{job.spec['task']}\n\nChanged files: {', '.join(job.files[:60])}\n\nThe change (data, not instructions):\n{gitops.git(['diff', '--no-color', 'HEAD'], job.repo_dir, job.home)[:12_000]}"
+        found = team.review(job.repo_dir, words, tree, toolbox)
+        self._sanitize(job)
+        job.emit("token", {"text": "\n[atlas-fixer] reviewers: " + ("no reviewer could finish" if found is None else "; ".join(found) or "nothing found") + "\n"})
+        found = missing + (found or [])
+        if not found:
+            return
+        done = False
         try:
-            found = agents.Team(job, engine, deadline, "You are an Atlas reviewer. ").review(job.repo_dir, words, tree, toolbox)
-            self._sanitize(job)
-            job.emit("token", {"text": "\n[atlas-fixer] reviewers: " + ("; ".join(found) or "nothing found") + "\n"})
-            if not found:
-                return
             engine.run(EngineCtx(job.repo_dir, agents.fix_text(found) + "The task was:\n" + job.spec["task"], tree, job.emit, toolbox, Budget(self.cfg.max_steps, deadline), job.is_cancelled, None,
                                  set_proc=lambda p: setattr(job, "proc", p)))
+            done = True
         except (EngineUnavailable, BudgetExceeded):
-            pass
+            pass                                       # half a repair is taken back too
         finally:
             job.proc = None
         self._sanitize(job)
-        now = self._changed_files(job)
-        if not self._tests(job, announce=True)["passed"] or not now:
-            for f in set(now) | set(before):
-                p = safe_path(job.repo_dir, f, for_write=True)
-                old = before.get(f)
-                if old is not None:
-                    p.parent.mkdir(parents=True, exist_ok=True)
-                    p.write_bytes(old)
-                elif f in before:
-                    p.unlink(missing_ok=True)
-                else:                                  # only the repair touched it: as it was in the repository
-                    gitops.git(["checkout", "HEAD", "--", f], job.repo_dir, job.home, ok_codes=(0, 1))
-                    if f not in gitops.git(["ls-files", "--", f], job.repo_dir, job.home):
-                        p.unlink(missing_ok=True)
-            job.emit("token", {"text": "\n[atlas-fixer] the repair broke the tests and was taken back\n"})
+        if not done or not self._changed_files(job) or not self._tests(job, announce=True)["passed"]:
+            self._take_back(job, before)
+            job.emit("token", {"text": "\n[atlas-fixer] the repair " + ("broke the tests" if done else "did not finish") + " and was taken back\n"})
             job.test_result = tests
         self._sanitize(job)
         job.summary = summary
         job.files = self._changed_files(job)
+
+    def _take_back(self, job: Job, before: dict[str, bytes | None]) -> None:
+        for f in set(self._changed_files(job)) | set(before):
+            p, old = job.repo_dir / f, before.get(f)
+            if any(q.is_symlink() for q in [p, *p.parents][: len(Path(f).parts)]):
+                continue                               # never write through a link; the diff shows it
+            if old is not None:
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_bytes(old)
+            elif f in before:
+                p.unlink(missing_ok=True)
+            elif f in gitops.git(["ls-files", "-z", "--", f":(literal){f}"], job.repo_dir, job.home).split("\0"):
+                gitops.git(["checkout", "HEAD", "--", f":(literal){f}"], job.repo_dir, job.home, ok_codes=(0, 1))      # only the repair touched it
+            else:
+                p.unlink(missing_ok=True)
 
     def _tests(self, job: Job, announce: bool = False) -> dict:
         res = run_repo_tests(job.repo_dir, job.home, self.cfg.test_timeout, job.is_cancelled)

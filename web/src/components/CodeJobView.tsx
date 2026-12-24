@@ -1,3 +1,4 @@
+import { TeamList } from "./TeamList";
 import { useEffect, useState } from "react";
 import { useApp } from "../context";
 import { approveCodeJob, retryCodeJob, STEP_ORDER, stopCodeJob, useCodeJob, type CodeJob } from "../lib/codeJobs";
@@ -133,6 +134,7 @@ export function CodeJobView({ jobId }: { jobId: string }) {
         {announce(j)}
       </p>
 
+      <TeamList agents={j.team ?? []} />
       <details className="job-steps-wrap">
         <summary className="job-status-line">
           {busy ? <IconSpinner size={14} /> : null}

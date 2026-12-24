@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { ApiError, isAbort, type Api, type LocalJobEvent, type LocalJobRequest, type LocalStepName } from "../api";
+import { ApiError, isAbort, type Api, type LocalJobEvent, type LocalJobRequest, type LocalStepName, type TeamAgent } from "../api";
 
 /**
  * Live state of Atlas Fixer code jobs. It lives in memory only: it is never saved to the account chats, and the tab
@@ -18,6 +18,8 @@ export interface CodeJob {
   status: JobStatus;
   steps: Record<LocalStepName, StepState>;
   current: LocalStepName | null;
+  /** Who works on it, when the agent says so. */
+  team?: TeamAgent[];
   text: string;
   stats: { tokens: number; tokens_per_s: number | null; engine?: string; model?: string | null } | null;
   files: string[];
@@ -102,6 +104,8 @@ function apply(id: string, e: LocalJobEvent) {
           current: e.status === "running" ? e.name : j.current,
           steps: { ...j.steps, [e.name]: e.status },
         };
+      case "team":
+        return { ...j, team: Array.isArray(e.agents) ? e.agents : j.team };
       case "token":
         return { ...j, text: (j.text + e.text).slice(-TEXT_MAX) };
       case "stats":

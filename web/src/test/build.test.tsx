@@ -1,3 +1,4 @@
+import { verdict } from "../lib/buildTalk";
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
@@ -251,7 +252,7 @@ describe("the computer by voice", () => {
     expect([w?.action, w?.name]).toEqual([action, name]);
     expect(!!w?.ask).toBe(["close-program", "shutdown", "restart"].includes(action));
   });
-  it.each(["open the leave policy", "how do I lock my account", "what is the shutdown policy", "close the ticket", "find the notice period", "who may restart the server", "open documents", "play time rules", "open the leave policy file", "show me the travel policy file", "find the document about maternity leave", "search for document retention rules", "show me the balance sheet", "delete the document retention policy", "open travel policy.pdf", "open report.docx", "how much leave is left"])("no order for the computer: %s", (t) =>
+  it.each(["open the leave policy", "how do I lock my account", "what is the shutdown policy", "close the ticket", "find the notice period", "who may restart the server", "open documents", "play time rules", "open the leave policy file", "find my leave balance", "find my manager", "look for my last request", "open my leave policy document", "start the leave request", "run the report", "show me the travel policy file", "find the document about maternity leave", "search for document retention rules", "show me the balance sheet", "delete the document retention policy", "open travel policy.pdf", "open report.docx", "how much leave is left"])("no order for the computer: %s", (t) =>
     expect(computerWish(t, PC)).toBeNull());
   it("understands the second one", () => expect([pick("the second one", 3), pick("open number three", 3), pick("delete the last one", 3), pick("fourth", 3), pick("yes", 3)]).toEqual([{ at: 1, then: undefined }, { at: 2, then: "open" }, { at: 2, then: "recycle" }, null, null]));
 
@@ -298,6 +299,45 @@ describe("the computer by voice", () => {
     await hear("shut down the computer", /Save your work first/);
     await hear("Yes, shut down.", /Did shutdown/);
     await hear("cancel", /Did cancel-shutdown/); // and Talk stays open
+  });
+  it("asks nothing and opens nothing after Stop", async () => {
+    let done: (v: unknown) => void = () => undefined;
+    const run = vi.fn((a: string) => (a === "find-file" ? new Promise((r) => (done = r)) : Promise.resolve({ say: `Did ${a}.` })));
+    on(run as never);
+    await open();
+    await hear("delete my file budget", /./);
+    await waitFor(() => expect(run).toHaveBeenCalled());
+    await userEvent.click(screen.getByRole("button", { name: "Stop and ask something else" }));
+    await act(async () => done({ say: "", files: [{ id: "i1", name: "b.xlsx", folder: "Desktop" }] }));
+    expect(screen.queryByRole("group", { name: "Confirm" })).toBeNull();
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+  it("a second cancel works when the first one failed", async () => {
+    let bad = true;
+    const run = vi.fn(async (a: string) => {
+      if (a === "cancel-shutdown" && bad) {
+        bad = false;
+        throw new ApiError({ status: 429, code: "rate_limited", message: "One at a time." });
+      }
+      return { say: `Did ${a}.` };
+    });
+    on(run as never);
+    await open();
+    await hear("shut down the computer", /Save your work first/);
+    await hear("yes", /Did shutdown/);
+    await hear("cancel", /One at a time/);
+    await hear("stop", /Did cancel-shutdown/);
+  });
+  it("says that it needs a clear yes, and keeps the words here", async () => {
+    const run = vi.fn();
+    const s = on(run as never);
+    await open();
+    for (const t of ["sure", "okay yes", "right"]) {
+      await hear("shut down the computer", /Save your work first/);
+      await hear(t, /clear yes/);
+    }
+    expect(run).not.toHaveBeenCalled();
+    expect(s.command).not.toHaveBeenCalled();
   });
   it("keeps news back while a question is open", async () => {
     on(vi.fn() as never);
@@ -350,6 +390,12 @@ describe("the computer by voice", () => {
 });
 
 const TEAM = [{ id: "planner", name: "Planner", state: "done", note: "", seconds: 20 }, { id: "designer", name: "UI/UX designer", state: "working", note: "", seconds: 5 }, { id: "tester", name: "Tester", state: "working", note: "", seconds: 65 }] as const;
+describe("a yes for a build", () => {
+  it("takes the usual words", () => {
+    for (const t of ["okay yes", "okay sure", "correct", "right", "that's right", "yes please"]) expect(verdict(t), t).toBe("yes");
+    expect(verdict("okay but in blue")).toEqual({ more: "in blue" });
+  });
+});
 describe("the team", () => {
   it("shows who is working, and says it", async () => {
     const s = setup();

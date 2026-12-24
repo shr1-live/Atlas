@@ -439,7 +439,6 @@ export function Ask() {
   const [issueNo, setIssueNo] = useState("");
   const [llm, setLlm] = useState<LlmStatus | null>(null);
   const [trust, setTrust] = useState(false);
-  const [team, setTeam] = useState(false);
   // After the first send the repository, engine and trust box fold into one line; trust is remembered for that repository only.
   const [setupOpen, setSetupOpen] = useState(true);
   const [trustedRepo, setTrustedRepo] = useState("");
@@ -770,7 +769,6 @@ export function Ask() {
         engine,
         claude_model: engine === "ollama" || !claudeModel ? null : claudeModel,
         base_branch: null,
-        team: team && engine !== "ollama",
         trust_repo: true,
         task_ref: updateTask ? { kind: taskKind, ref: taskKind === "tasks_md" ? "TASKS.md" : issueNo.trim() } : { kind: "none", ref: "" },
       },
@@ -1169,13 +1167,6 @@ export function Ask() {
                     </div>
                   )}
                 </div>
-                {engine !== "ollama" && (
-                  <div className="field field-check">
-                    <label htmlFor="code-team">
-                      <input id="code-team" type="checkbox" checked={team} onChange={(e) => setTeam(e.target.checked)} /> Team review: QA, UX and security read the change at the same time
-                    </label>
-                  </div>
-                )}
                 <div className="field field-check">
                   <label htmlFor="code-trust">
                     <input id="code-trust" type="checkbox" required checked={trust} onChange={(e) => setTrust(e.target.checked)} aria-describedby="code-trust-hint" /> I trust this

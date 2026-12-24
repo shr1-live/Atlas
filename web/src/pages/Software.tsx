@@ -1,3 +1,4 @@
+import { TeamList } from "../components/TeamList";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import type { LocalProject } from "../api";
@@ -6,7 +7,6 @@ import { useApp } from "../context";
 import { checkedLine, refreshProjects, startBuild, STEPS, stopBuild, useBuilds, whyNotBuild } from "../lib/builds";
 import "../pages.css";
 
-const STATE = { waiting: "Waiting", working: "Working", done: "Done", stopped: "Stopped" } as const;
 const ORDER = ["plan", "edit", "test", "review"];
 
 /** Small apps that Atlas Fixer builds on this computer. The same thing by voice: "build me a sales dashboard". */
@@ -81,20 +81,7 @@ export function Software() {
           <p role="status">
             {STEPS[b.building.step] ?? "Starting"}, {Math.floor(b.building.seconds / 60)} min. It stops by itself after about 25 minutes. You can leave this page.
           </p>
-          {b.building.agents.length > 0 && (
-            <ul className="sw-team" aria-label="The team">
-              {b.building.agents.map((a) => (
-                <li key={a.id} className={`sw-agent sw-${a.state}`}>
-                  <b>{a.name}</b>
-                  <span>
-                    {STATE[a.state]}
-                    {a.note && `, ${a.note}`}
-                    {a.state !== "waiting" && `, ${a.seconds < 60 ? `${a.seconds} s` : `${Math.floor(a.seconds / 60)} min`}`}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
+          <TeamList agents={b.building.agents} />
           <button type="button" className="btn" disabled={busy} onClick={() => void act(() => stopBuild(api), "Stopping. Nothing is saved.")}>
             Stop
           </button>
@@ -131,7 +118,7 @@ export function Software() {
             <label htmlFor="sw-extra">Anything else? (optional)</label>
             <input id="sw-extra" name="extra" maxLength={1000} />
           </div>
-          <p className="muted small">Your words go to the AI on this computer (Claude or your local model). Write no passwords or customer data here. With Claude a team works at the same time: planner, UI/UX designer, two developers and a tester, then three reviewers. That is faster, and it uses more of your Claude limit.</p>
+          <p className="muted small">Your words go to the AI on this computer (Claude or your local model). Write no passwords or customer data here. With Claude, Atlas decides who works on it: one developer, or a team at the same time. A team uses more of your Claude limit.</p>
           <button type="submit" className="btn btn-primary" disabled={busy || !!why}>
             Build it
           </button>

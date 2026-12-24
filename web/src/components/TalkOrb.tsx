@@ -14,7 +14,7 @@ function ring(r: number, i: number, t = 0, push = 0): string {
   return `M${p.join("L")}Z`;
 }
 
-/** The mark's yellow pin with contour lines around it, like a hill on a map. The lines follow the real loudness of the voice. */
+/** The mark's light pin with contour lines around it, like a hill on a map. The lines follow the real loudness of the voice. */
 export function TalkOrb({ level, big }: { level: () => number; big: boolean }) {
   const svg = useRef<SVGSVGElement>(null);
   const get = useRef(level);

@@ -3,7 +3,7 @@ import { readSse } from "./http";
 import { readLocalConfig, normalizeLocalUrl } from "../lib/localAgent";
 import type { ComputerInfo, FoundFile, GithubStatus, LocalAgentApi, LocalCallOptions, LocalGenEvent, LocalHealth, LocalJobEvent, LocalJobInfo, LocalProject, OllamaStartResult, OpenPrs } from "./types";
 
-const EVENTS = new Set(["step", "token", "stats", "file", "test", "diff", "awaiting_approval", "approve_failed", "done", "error"]);
+const EVENTS = new Set(["step", "team", "token", "stats", "file", "test", "diff", "awaiting_approval", "approve_failed", "done", "error"]);
 
 /** Client for Atlas Fixer on this laptop. The token goes only in X-Atlas-Local-Token, only to 127.0.0.1 or localhost. */
 export function createLocalAgent(fetchImpl?: typeof fetch): LocalAgentApi {

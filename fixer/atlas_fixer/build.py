@@ -438,16 +438,28 @@ def run_build(mgr, job) -> None:
     engines = mgr._pick_engines(spec["engine"])
     last: dict | None = None
 
-    def ask(engine, words: str, feedback: str | None) -> None:
+    teams: dict[str, agents.Team] = {}                 # one for each engine that can have a team
+
+    def ask(engine, words: str, feedback: str | None) -> list[str]:
+        """One developer, or the team that he asks for. Returns what is not finished."""
         job.engine_used = engine.id
-        ctx = EngineCtx(folder, words, box.list_tree(".", 3), job.emit, box, Budget(MAX_STEPS, deadline), job.is_cancelled, feedback,
-                        set_proc=lambda p: setattr(job, "proc", p), system=SYSTEM)
+
+        def run(said: str) -> None:
+            ctx = EngineCtx(folder, said, box.list_tree(".", 3), job.emit, box, Budget(MAX_STEPS, deadline), job.is_cancelled, feedback,
+                            set_proc=lambda p: setattr(job, "proc", p), system=SYSTEM)
+            try:
+                job.summary = engine.run(ctx) or job.summary
+            except BudgetExceeded:
+                pass                                   # what is there is still checked
+            finally:
+                job.proc = None
         try:
-            job.summary = engine.run(ctx) or job.summary
-        except BudgetExceeded:
-            pass                                       # what is there is still checked
+            if not agents.can_team(engine):
+                run(words)
+                return []
+            team = teams.setdefault(engine.id, agents.Team(job, engine, deadline, SYSTEM))
+            return team.lead(run, folder, words, lambda: box.list_tree(".", 3), lambda where: Toolbox(where, job.emit, agents.no_checks))
         finally:
-            job.proc = None
             _restore_kit(folder)
 
     def now() -> dict | None:
@@ -459,56 +471,26 @@ def run_build(mgr, job) -> None:
     def changed() -> bool:
         return now() != before
 
-    def together(engine) -> dict | None:
-        """A new app by the whole team. None: the plan or the parts did not come, so one developer does it alone."""
-        team = agents.Team(job, engine, deadline, SYSTEM)
-        plan = f"THE WISH\n{task}"
-        blind = lambda where: Toolbox(where, job.emit, lambda: {"command": "", "passed": False, "output_tail": "The checks run when all parts are joined."})  # noqa: E731
-        try:
-            team.write((agents.PLANNER,), folder, plan, box.list_tree(".", 3), blind)
-            if not (folder / "PLAN.md").is_file():
-                return None
-            said = team.write(agents.BUILDERS, folder, plan, box.list_tree(".", 3), blind)
-        except EngineUnavailable:
-            return None                                # perhaps only too many at once: one alone may still work, and says why when not
-        finally:
-            _restore_kit(folder)
-        if not changed():
-            return None
-        job.summary = said.get("screen") or job.summary
-        job.engine_used = engine.id
-        job.step("test", "running")
-        r = tests()["check"]
-        job.step("test", "done" if r["ok"] else "failed")
-        return r
-
     # 1. write and repair
     job.step("edit", "running")
     why, used = "", None
     for engine in engines:
         feedback = None
         try:
-            if agents.can_team(engine) and not old and last is None:
-                last = together(engine)
-                if last:
-                    used = engine
-                    if last["ok"]:
-                        break
-                    feedback = "Several agents wrote the parts at the same time from PLAN.md. Make them fit together.\n" + "\n".join(last["problems"])
             for _ in range(TRIES):
                 if time.monotonic() >= deadline:
                     break
-                ask(engine, task, feedback)
+                missing = ask(engine, task, feedback)
                 used = engine
                 job.step("test", "running")
                 last = tests()["check"]
                 if last["ok"] and not changed():
-                    last, feedback = None, "No file was changed yet. Write the files now with write_file."
+                    last, feedback = None, "\n".join(["No file was changed yet. Write the files now.", *missing])
                     continue
                 job.step("test", "done" if last["ok"] else "failed")
-                if last["ok"]:
+                if last["ok"] and not missing:
                     break
-                feedback = "\n".join(last["problems"])
+                feedback = "\n".join(last["problems"] + missing)
         except EngineUnavailable as e:
             why = str(e)
         if last and last["ok"]:
@@ -520,8 +502,8 @@ def run_build(mgr, job) -> None:
         good, summary = now() or {}, job.summary
         try:
             found = None
-            if agents.can_team(used):
-                found = agents.Team(job, used, deadline, SYSTEM).review(folder, task, box.list_tree(".", 3), box)
+            if used.id in teams and teams[used.id].reviewers:
+                found = teams[used.id].review(folder, task, box.list_tree(".", 3), box)
                 _restore_kit(folder)
             if found:
                 ask(used, agents.fix_text(found) + task, None)
@@ -544,7 +526,6 @@ def run_build(mgr, job) -> None:
     job.step("edit", "done")
     if old and len(last["problems"]) > len(old["problems"]):
         return mgr._fail(job, "change_failed", "the change did not pass its checks, so the app stays as it was. The first problem: " + last["problems"][0][:300])
-    (folder / "PLAN.md").unlink(missing_ok=True)          # it was only for the team
     # 3. save
     if job.is_cancelled():
         raise Cancelled()
@@ -656,6 +637,9 @@ def go_back(root: Path, name) -> str:
     try:
         _put(kept[-1], target, files, [f for f in p["files"] if f not in files], json.dumps(m, ensure_ascii=False, indent=1))
     except OSError:
+        for f in files:
+            if f not in now and not linked(target, f):
+                (target / f).unlink(missing_ok=True)
         for f, data in now.items():
             (target / f).write_bytes(data)
         raise ValidationError("could_not_save", "the older version could not be put back; nothing was changed") from None

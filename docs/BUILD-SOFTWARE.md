@@ -1,6 +1,6 @@
 Owner: shr1-live (repo owner)
 Last updated: 2026-12-24
-Update when: `fixer/atlas_fixer/build.py`, `fixer/atlas_fixer/agents.py`, `fixer/atlas_fixer/kit/` or `web/src/lib/buildTalk.ts` changes.
+Update when: `fixer/atlas_fixer/build.py`, `fixer/atlas_fixer/kit/` or `web/src/lib/buildTalk.ts` changes.
 
 # "Build me a sales dashboard"
 
@@ -39,29 +39,11 @@ You can put your own files there. Atlas never reads, sends, changes or deletes t
 
 ## The team
 
-With Claude, a new app is made by a team that works at the same time. You see on the Software page who is working. You can also ask "who is working?".
-
-| Agent | Job | May write |
-|---|---|---|
-| Planner | A short, exact plan. First, alone | The plan |
-| UI/UX designer | The look, phone and computer | The style file |
-| Developer, calculations | Numbers and example data | The logic and data files |
-| Developer, screen | The page and its buttons | The page files |
-| Tester | Tests from the plan, not from the code | The tests |
-| QA, UX and security reviewers | Read the finished work, all three at once | Nothing |
-
-- Each one works in its own copy and may only hand in its own files, so nobody overwrites anybody.
-- After that the parts are joined and checked. A developer repairs what the reviewers proved. If the repair makes it worse, it is thrown away.
-- A change to an existing app: one developer, then the three reviewers.
-- **Code jobs** (Code page): tick "Team review". The three reviewers read the change before the pull request.
-- **It uses more of your Claude plan.** A new app is about eight runs instead of two. You can reach your limit sooner.
-- A local model (Ollama) works alone. Your computer can run one at a time, so a team would only be slower.
-
-How much faster it is has not been measured with the real Claude yet. The code is `fixer/atlas_fixer/agents.py`.
+With Claude, Atlas decides who works on it: one developer, or a team at the same time. You see it on the Software page, and you can ask "who is working?". See `docs/AGENTS-TEAM.md`.
 
 ## How it is made
 
-`fixer/atlas_fixer/build.py`: copy the starter kit, let the engine write the files, check, send mistakes back (up to 4 tries), read it once more against your wish, check again, save.
+`fixer/atlas_fixer/build.py`: copy the starter kit, let the developer or the team write the files, check, send mistakes back (up to 4 tries), read it once more against your wish (the reviewers, or the developer himself), check again, save.
 A second version that is worse is thrown away, and a change that breaks an app is not saved. What still does not work in a new app is said and shown. It stops after about 25 minutes.
 
 **Checks:** all files are there; no internet address; tests of the calculations in Node (`node --permission`: no files, no other programs); the page in Edge or Chrome without a window, on computer and phone size, with every button pressed once. What your computer cannot run is not claimed.

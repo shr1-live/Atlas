@@ -1,4 +1,4 @@
-/** The Atlas mark: a folded map with one place marked. Yellow means "evidence" everywhere in Atlas. Decorative. */
+/** The Atlas mark: a folded map with one place marked. Decorative. */
 export function Mark({ size = 28 }: { size?: number }) {
   return (
     <svg className="mark" width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" focusable="false">

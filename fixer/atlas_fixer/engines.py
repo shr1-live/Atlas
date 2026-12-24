@@ -403,8 +403,8 @@ class ClaudeEngine:
             raise EngineUnavailable("claude CLI not found")
         if not guard_selftest():
             raise EngineUnavailable("the safety guard for Claude did not start, so Claude was not run (fail closed)")
-        via_stdin = uses_shim(exe)
         prompt = build_user_prompt(ctx)
+        via_stdin = uses_shim(exe) or len(prompt) > 15_000      # Windows allows 32,000 characters in a command line
         cmd = claude_command(exe, prompt, self.model, settings_path=write_guard_settings(ctx.root.parent), system=ctx.system, read_only=ctx.read_only, **({"via_stdin": True} if via_stdin else {}))
         p = subprocess.Popen(cmd, cwd=str(ctx.root), env=claude_env(), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                              stdin=subprocess.PIPE if via_stdin else subprocess.DEVNULL, shell=False, text=True,
