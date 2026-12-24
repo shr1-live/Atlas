@@ -376,6 +376,8 @@ class JobManager:
         job.status = "running"
         cfg = self.cfg
         work = sandbox.settings(cfg.home)
+        if work["sandbox"] == "on" and not sandbox.docker_runs():
+            return self._fail(job, "no_sandbox", "Tests may run only in the sandbox, and Docker does not run on this computer. Start Docker, or change it in Atlas under Health.")
         job.box = sandbox.Box(job.dir, job.home, cfg.home / "cache", work["sandbox"])
         job.dir.mkdir(parents=True, exist_ok=True)
         (job.dir / JOB_MARKER).touch()
@@ -388,6 +390,8 @@ class JobManager:
                 job.base_branch = gitops.auto_base(source, job.dir, job.home)
             gitops.clone(source, job.repo_dir, job.home, job.base_branch, job.is_cancelled)
             gitops.snapshot_git_config(job.repo_dir, job.home)
+            with open(job.repo_dir / ".git" / "info" / "exclude", "a", encoding="utf-8") as f:      # the packages are installed here, and not every project ignores them
+                f.write("\nnode_modules/\n.venv/\n")
             gitops.git(["checkout", "-B", job.branch], job.repo_dir, job.home)
             job.start = gitops.git(["rev-parse", "HEAD"], job.repo_dir, job.home).strip()
         except gitops.GitError as e:
@@ -430,7 +434,7 @@ class JobManager:
         job.step("plan", "done")
         # edit + test loop. The step budget is per attempt per engine; the wall clock is shared.
         toolbox = Toolbox(job.repo_dir, job.emit, lambda: self._tests(job))
-        deadline = time.monotonic() + cfg.max_job_seconds
+        deadline = job.box.deadline = time.monotonic() + cfg.max_job_seconds
         engines = self._pick_engines(job.spec["engine"], job.spec.get("claude_model"))
         cheap = None
         if small and self.budget.route and not job.spec.get("claude_model") and engines and type(engines[0]) is ClaudeEngine:
@@ -657,7 +661,7 @@ class JobManager:
         return res
 
     def _changed_files(self, job: Job) -> list[str]:
-        out = gitops.git(["status", "--porcelain", "-z", "--untracked-files=all"], job.repo_dir, job.home)
+        out = gitops.git(["status", "--porcelain", "-z", "--untracked-files=all"], job.repo_dir, job.home, keep=50_000_000)
         files = gitops.parse_porcelain_z(out)
         job.files_overflow = len(files) > MAX_FILES
         return files[:MAX_FILES]
@@ -758,7 +762,7 @@ class JobManager:
                 body = (f"Produced by **Atlas Fixer** with the `{job.engine_used}` engine. {job.asked_in or 'A human approved this push.'}\n\n"
                         f"{said}"
                         f"Test command: `{_plain(str(tr.get('command', 'n/a')))}`\n"
-                        f"Test result: {('passed' if tr.get('passed') else 'FAILED') if tr.get('ran') else 'NOT RUN (no test command was found, so nothing here is verified)'}{', in a sandbox without internet' if tr.get('where') == 'sandbox' else ''}\n\n"
+                        f"Test result: {('passed' if tr.get('passed') else 'FAILED') if tr.get('ran') else 'NOT RUN (' + _plain(tr.get('why') or 'no test command was found') + ', so nothing here is verified)'}{', in a sandbox without internet' if tr.get('where') == 'sandbox' else ''}\n\n"
                         f"{self._second_line(job)}{self._pages_line(job)}{summary}")
                 out = gitops.gh(["pr", "create", "--repo", slug, "--head", head, "--base", base,
                                  "--title", f"Atlas Fixer: {_plain(_title(job))}", "--body-file", "-"],

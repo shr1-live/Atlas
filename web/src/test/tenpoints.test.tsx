@@ -4,7 +4,7 @@ import { vi } from "vitest";
 import { ApiError, type Api, type AskResponse, type LocalAgentApi, type LocalJobEvent } from "../api";
 import { backCodeJob, getCodeJob, resetCodeJobs, startCodeJob } from "../lib/codeJobs";
 import { isOrder } from "../lib/order";
-import { talkCommand } from "../lib/talk";
+import { spokenAnswer, talkCommand } from "../lib/talk";
 import { closeTalk } from "../lib/talkState";
 import { renderApp } from "./utils";
 
@@ -35,14 +35,36 @@ describe("orders", () => {
     ["is the deploy done", { do: "account", text: "deploys" }],
     ["back up the database", { do: "backup" }],
     ["show me the log", { do: "hub", tab: "log" }],
+    ["search online for a cheap flight to Goa on the web", { do: "lookup", text: "online for a cheap flight to Goa" }],
+    ["How many orders came in this week in my database?", { do: "database", text: "How many orders came in this week" }],
+    ["Ask our db how many users signed up", { do: "database", text: "how many users signed up" }],
+    ["Search my database for customers named Raj", { do: "database", text: "customers named Raj" }],
+    ["Check my emails from Raj", { do: "account", text: "gmail" }],
+    ["Do I have a mail from Priya about my salary?", { do: "account", text: "gmail" }],
+    ["Read my last mail", { do: "account", text: "gmail" }],
     ["open my accounts", { do: "hub", tab: "accounts" }],
   ])("%s", (said, want) => {
     expect(talkCommand(said)).toEqual(want);
     expect(isOrder(said, [], "u")).toBe(true);
   });
-  it.each(["look up the travel policy", "look up my leave balance", "What does the policy say about mail?", "Can I work online?", "how do I check my mail abroad", "what is the backup policy", "is online training paid", "search the web for shoes"])("a question about documents stays one: %s", (said) =>
+  it.each(["look up the travel policy", "look up my leave balance", "What does the policy say about mail?", "Can I work online?", "how do I check my mail abroad", "what is the backup policy", "is online training paid", "search the web for shoes",
+    "What does the policy say about posting on the internet?", "What does the travel policy say about booking hotels online?", "Am I allowed to share customer data on the web?", "How do I submit my expenses online?", "Where can I request leave online?", "Are the payslips online?",
+    "Look up the notice period", "look up the hotel limit in London", "look up the vacation days", "look up the dress code", "look up our security guidelines", "look up who approves expenses", "look up Raj's salary",
+    "Check the database backup policy", "Check the database retention rules", "Query the database policy", "What does the policy say about backups?", "make a copy", "create a copy", "new email", "are there any rules about mails"])("a question about documents stays one: %s", (said) =>
     expect(["lookup", "database", "account", "backup"]).not.toContain(talkCommand(said)?.do),
   );
+});
+
+describe("private sentences stay what they were", () => {
+  it.each([
+    ["Remind me to look up flights to Goa on the internet", "remind"],
+    ["Remember that I sold the car on the internet", "remember"],
+    ["Write an email to Raj about the salary list we found on the internet", "mail"],
+    ["Send a mail to Priya that her medical file is on the internet", "mail"],
+    ["Write an email to Raj that the numbers are in my database", "mail"],
+    ["Remind me to back up the database", "remind"],
+  ])("%s", (said, kind) => expect(talkCommand(said)?.do).toBe(kind));
+  it("a doubt of the second model is said aloud", () => expect(spokenAnswer({ request_id: "r", answer: "It is 5 [1].", refused: false, reason: null, cited: 1, generator: "llm", fallback_reason: null, sources: [], second: { provider: "x", verdict: "doubts" } })).toContain("I am not sure"));
 });
 
 describe("accounts", () => {

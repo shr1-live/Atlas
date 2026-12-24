@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -26,7 +27,8 @@ from .security import clean_env, redact
 FILE = "work.json"
 MODES = ("auto", "on", "off")
 INSTALL_S = 900
-IMAGES = {"npm": "node:22-slim", "python": "python:3.12-slim", "dotnet": "mcr.microsoft.com/dotnet/sdk:8.0", "go": "golang:1.23"}
+IMAGES = {"npm": ("node:{}-slim", "22"), "python": ("python:{}-slim", "3.12"), "dotnet": ("mcr.microsoft.com/dotnet/sdk:{}.0", "8"), "go": ("golang:{}", "1.23")}
+_NO_BOX = 125                   # docker itself could not start the container
 _seen: tuple[float, bool] = (0.0, False)
 _lock = threading.Lock()
 
@@ -62,6 +64,44 @@ def docker_runs() -> bool:
         return ok
 
 
+def _text(f: Path) -> str:
+    try:
+        return f.read_text("utf-8", "replace")[:100_000] if f.is_file() and not f.is_symlink() else ""
+    except OSError:
+        return ""
+
+
+def image(kind: str, root: Path) -> str:
+    """The version that the project asks for, else a common one."""
+    name, usual = IMAGES[kind]
+    if kind == "npm":
+        m = re.match(r"\s*v?(\d{2})\b", _text(root / ".nvmrc") or _text(root / ".node-version")) or re.search(r'"node"\s*:\s*"[^\d"]*(\d{2})', _text(root / "package.json"))
+    elif kind == "python":
+        m = re.match(r"\s*(3\.\d{1,2})\b", _text(root / ".python-version")) or re.search(r"requires-python\s*=\s*[\"'](?:==|~=)\s*(3\.\d{1,2})", _text(root / "pyproject.toml"))
+    elif kind == "go":
+        m = re.search(r"^go (1\.\d{1,2})", _text(root / "go.mod"), re.MULTILINE)
+    else:
+        found = [int(x) for f in _dotnet(root) for x in re.findall(r"<TargetFrameworks?>[^<]*?net(\d{1,2})\.0", _text(f))]
+        m = re.match(r"(\d+)", str(max(found))) if found else None
+    return name.format(m.group(1) if m else usual)
+
+
+def _dotnet(root: Path) -> list[Path]:
+    return sorted(f for p in ("*.csproj", "Directory.*.props", "packages.lock.json", "global.json") for f in root.rglob(p) if not any(x in ("bin", "obj", "node_modules") for x in f.parts))[:200]
+
+
+def _python_wants(root: Path) -> list[str]:
+    """The packages that pyproject.toml names. The project itself is not built: that would write into the copy."""
+    try:
+        import tomllib
+        d = tomllib.loads(_text(root / "pyproject.toml")).get("project") or {}
+        more = d.get("optional-dependencies") or {}
+        out = [*(d.get("dependencies") or []), *[x for k in ("test", "tests", "dev") for x in more.get(k) or []]]
+        return [x for x in out if isinstance(x, str) and re.match(r"[A-Za-z0-9]", x)]
+    except (ImportError, ValueError, AttributeError, TypeError):
+        return []
+
+
 def container(kind: str, root: Path, deps: Path, args: list[str], net: bool, name: str) -> list[str]:
     """The project is the only folder it sees. The history (.git) can be read, not changed. No internet unless packages are installed."""
     cmd = ["docker", "run", "--rm", "--init", "--name", name, "--network", "bridge" if net else "none", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--pids-limit", "512", "--memory", "3g", "--cpus", "2",
@@ -71,7 +111,7 @@ def container(kind: str, root: Path, deps: Path, args: list[str], net: bool, nam
         cmd += ["-v", f"{root / '.git'}:/work/.git:ro"]
     if os.name != "nt":
         cmd += ["--user", f"{os.getuid()}:{os.getgid()}"]
-    return [*cmd, IMAGES[kind], *args]
+    return [*cmd, image(kind, root), *args]
 
 
 def needs(root: Path) -> tuple[str, list[Path]]:
@@ -80,7 +120,9 @@ def needs(root: Path) -> tuple[str, list[Path]]:
     if not cmd:
         return "", []
     kind = "python" if cmd[0] == sys.executable else cmd[0]
-    names = {"npm": ("package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock"), "python": ("requirements.txt", "requirements-dev.txt", "requirements-test.txt"), "dotnet": (), "go": ("go.mod", "go.sum")}.get(kind, ())
+    names = {"npm": ("package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock"), "python": ("pyproject.toml", "requirements.txt", "requirements-dev.txt", "requirements-test.txt"), "dotnet": (), "go": ("go.mod", "go.sum")}.get(kind, ())
+    if kind == "dotnet":
+        return kind, _dotnet(root)
     return kind, [root / n for n in names if (root / n).is_file() and not (root / n).is_symlink()]
 
 
@@ -92,10 +134,12 @@ class Box:
         self.done = ""
         self.trouble = ""
         self.name = f"atlas-{folder.name}"
+        self.deadline: float | None = None
+        self.no_box = ""                                # why the container could not be used
 
     @property
     def inside(self) -> bool:
-        return self.mode != "off" and docker_runs()
+        return self.mode != "off" and not (self.no_box and self.mode == "auto") and docker_runs()
 
     def _run(self, kind: str, root: Path, args: list[str], net: bool, timeout: float, cancelled: Callable[[], bool], inside: bool) -> tuple[int | None, str, bool]:
         if not inside:
@@ -130,33 +174,55 @@ class Box:
                 steps = [["npm", "ci", *quiet]]
             else:
                 steps = [["npm", "install", "--no-package-lock", *quiet]]
-        elif kind == "python" and (names or inside):
+        elif kind == "python" and (wants := _python_wants(root), reqs := sorted(n for n in names if n.startswith("requirements"))) and (wants or reqs or inside):
             py = self._python(inside)
-            steps = [["python" if inside else sys.executable, "-m", "venv", "/deps/venv" if inside else str(self.deps / "venv")],
-                     [py, "-m", "pip", "install", "-q", "--disable-pip-version-check", "pytest", *[x for f in files for x in ("-r", f.name)]]]
+            steps = [["python" if inside else sys.executable, "-m", "venv", *([] if inside else ["--system-site-packages"]), "/deps/venv" if inside else str(self.deps / "venv")],
+                     [py, "-m", "pip", "install", "-q", "--disable-pip-version-check", "pytest", *wants, *[x for n in reqs for x in ("-r", n)]]]
         elif kind == "dotnet" and inside:
             steps = [["dotnet", "restore"]]
         elif kind == "go" and inside:
             steps = [["go", "mod", "download"]]
-        end = time.monotonic() + INSTALL_S
+        end = time.monotonic() + (INSTALL_S if self.deadline is None else max(30.0, min(INSTALL_S, (self.deadline - time.monotonic()) / 3)))
         for i, s in enumerate(steps):
             rc, out, late = self._run(kind, root, s, True, max(5, end - time.monotonic()), cancelled, inside)
             if rc != 0 and s[:2] == ["npm", "ci"]:      # the change added a package: the lock file does not fit yet
                 rc, out, late = self._run(kind, root, ["npm", "install", "--no-package-lock", *s[2:]], True, max(5, end - time.monotonic()), cancelled, inside)
+            if rc == _NO_BOX and inside:
+                self.no_box = cap_tail(redact(out).strip(), 300) or "docker could not start it"
+                self.done = ""
+                return
             if rc != 0:
                 self.trouble = f"The packages of the project could not be installed ({'too slow' if late else s[0] if i or kind != 'python' else 'venv'}):\n{cap_tail(redact(out), 1200)}\n"
-                self.done = ""                          # try again at the next run
+                self.done = mark if late else ""        # one that was too slow would be too slow again
                 return
 
     def test(self, root: Path, timeout: int, cancelled: Callable[[], bool]) -> dict:
         cmd = detect_test_command(root)
         if cmd is None:
-            return {"command": "(none detected)", "passed": True, "output_tail": "No test command detected; nothing was run.", "ran": False, "where": ""}
-        inside = self.inside
-        if self.mode == "on" and not inside:
-            return {"command": "(not run)", "passed": False, "output_tail": "The tests may run only in the sandbox, and Docker does not run on this computer. Start Docker, or change it in Atlas under Health.", "ran": False, "where": ""}
+            return {"command": "(none detected)", "passed": True, "output_tail": "No test command detected; nothing was run.", "ran": False, "where": "", "why": "no test command was found"}
         self.home.mkdir(parents=True, exist_ok=True)
+        said = ""
+        if self.inside:
+            res = self._once(root, cmd, timeout, cancelled, True)
+            # "auto": when the container cannot be used for this project, the computer does it, as without Docker. A test that fails is a result, not a reason.
+            if res is not None and (self.mode == "on" or not self.trouble):
+                return res
+            self.no_box = self.no_box or "the packages could not be installed in it"
+            said = f"[the sandbox could not be used: {self.no_box}]\n"
+            self.done, self.trouble = "", ""
+        if self.mode == "on":
+            why = self.no_box or "Docker does not run on this computer"
+            return {"command": "(not run)", "passed": False, "output_tail": f"The tests may run only in the sandbox, and that did not work: {why}. You can change it in Atlas under Health.", "ran": False, "where": "", "why": "the sandbox could not be used"}
+        res = self._once(root, cmd, timeout, cancelled, False)
+        assert res is not None
+        res["output_tail"] = said + res["output_tail"]
+        return res
+
+    def _once(self, root: Path, cmd: list[str], timeout: int, cancelled: Callable[[], bool], inside: bool) -> dict | None:
+        """None: the container could not be started."""
         self.prepare(root, cancelled, inside)
+        if inside and self.no_box or inside and self.trouble and self.mode == "auto":
+            return None
         kind = "python" if cmd[0] == sys.executable else cmd[0]
         shown = " ".join(["python" if a == sys.executable else a for a in cmd])
         if kind == "python" and not self.trouble and (inside or Path(self._python(False)).is_file()):
@@ -165,7 +231,12 @@ class Box:
             cmd = ["python", *cmd[1:]]
         if kind == "dotnet" and inside:
             cmd = [*cmd, "--no-restore"]
+        if self.deadline is not None:
+            timeout = int(min(timeout, max(60, self.deadline - time.monotonic())))
         rc, out, late = self._run(kind, root, cmd, False, timeout, cancelled, inside)
+        if inside and rc == _NO_BOX:
+            self.no_box = cap_tail(redact(out).strip(), 300) or "docker could not start it"
+            return None
         tail = cap_tail(redact(out), 4000)
         if late:
             tail = f"[timed out after {timeout}s]\n" + tail

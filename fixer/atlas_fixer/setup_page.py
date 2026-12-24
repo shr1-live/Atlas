@@ -68,7 +68,12 @@ class SetupPage:
     def _accounts(self, form) -> str:
         """Gmail, Jira, Figma, database, Render, Vercel. A key that is saved is never shown again."""
         e, out = html.escape, []
-        for x in self.srv.links.view():
+        try:
+            have = self.srv.links.view()
+        except connections.ConnectionFailed:                 # the file is damaged: connecting again repairs it
+            have = [{"id": k, "name": n, "on": False} for k, (n, _) in connections.KINDS.items()]
+            out.append("<p class=soft>The saved keys could not be read. Connect the accounts again.</p>")
+        for x in have:
             fields = "".join(f'<label for="{x["id"]}-{f}">{e(label)}</label><input id="{x["id"]}-{f}" name="{f}"{" type=password" if secret else ""} required>' for f, label, secret in connections.KINDS[x["id"]][1])
             out.append(f"<details><summary>{x['name']}: {'connected' if x['on'] else 'not connected'}</summary>" + (form(f"off-{x['id']}", "<button class=quiet>Remove the key</button>") if x["on"] else form(f"link-{x['id']}", fields + "<button>Connect</button>")) + "</details>")
         return ("<section><h2>Your other accounts</h2><p>Atlas only reads there. It changes nothing.</p><p class=soft>Each key goes only to the service it belongs to. Use a key that may only read, when the service offers one.</p>"

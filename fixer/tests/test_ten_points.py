@@ -260,7 +260,7 @@ def hub(tmp_path, monkeypatch):
         else:
             sh(["git", "merge", "-q", "--squash", "atlas-fixer/x"], far), sh(["git", *ID, "commit", "-qm", "s"], far)
         oid = subprocess.run(["git", "rev-parse", "HEAD"], cwd=far, capture_output=True, text=True).stdout.strip()
-        state.update(state="MERGED", title="Repair", headRefName="atlas-fixer/x", baseRefName="main", mergeCommit={"oid": oid}, files=[{"path": "a.txt"}], isCrossRepository=False)
+        state.update(state="MERGED", title="Repair", headRefName="atlas-fixer/x", baseRefName="main", mergeCommit={"oid": oid}, files=[{"path": "a.txt"}], isCrossRepository=False, additions=1, deletions=1)
 
     def gh(args, cwd, home, timeout=90, stdin_text=None):
         calls.append(args)
@@ -427,3 +427,128 @@ def test_routes(make_api):
     assert [a["on"] for a in call("GET", "/v1/connections")[1]["accounts"]] == [False] * 6
     assert call("POST", "/v1/connections/read", {"id": "jira"})[0] == 409 and call("POST", "/v1/connections/read", {"id": ["x"]})[0] in (400, 404)
     assert call("GET", "/v1/backups")[1]["on"] is False and call("POST", "/v1/backups", {"on": True})[0] == 409
+
+
+@pytest.mark.skipif(not os.environ.get("ATLAS_TEST_DOCKER"), reason="ATLAS_TEST_DOCKER is not set (it needs Docker and the image python:3.12-slim)")
+def test_a_real_container_keeps_the_project_in(tmp_path, monkeypatch):
+    monkeypatch.undo()
+    r = tmp_path / "job" / "repo"
+    (r / "tests").mkdir(parents=True)
+    sh(["git", "init", "-q", str(r)], tmp_path)
+    (r / "tests" / "test_a.py").write_text(
+        "import os, pathlib, socket\n\n\n"
+        "def test_no_internet():\n    try:\n        socket.create_connection(('1.1.1.1', 443), 3)\n    except OSError:\n        return\n    raise AssertionError('reached the internet')\n\n\n"
+        "def test_no_history_change():\n    try:\n        pathlib.Path('.git/hooks/x').write_text('evil')\n    except OSError:\n        return\n    raise AssertionError('wrote into .git')\n\n\n"
+        f"def test_only_the_project():\n    assert not pathlib.Path({str(tmp_path)!r}).exists()\n\n\n"
+        "def test_no_rights():\n    assert 'CapEff:\\t0000000000000000' in pathlib.Path('/proc/self/status').read_text()\n")
+    res = box(tmp_path, "on").test(r, 60, lambda: False)
+    assert res["passed"] and res["where"] == "sandbox", res["output_tail"]
+
+
+# ---- found by the review of 2026-12-24
+@pytest.mark.parametrize("text", ["https://learn.microsoft.com/en-us/aspnet/core/fundamentals/minimal-apis", "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/map", "https://pypi.org/project/flask-login/",
+                                  "https://docs.github.com/en/actions/writing-workflows/workflow-syntax-for-github-actions", "https://supabase.com/docs/guides/database/postgres/row-level-security"])
+def test_normal_pages_of_docs_are_open(text):
+    assert claude_guard.check("WebFetch", {"url": text}, "/tmp") is None
+
+
+@pytest.mark.parametrize("q", ["flask-login 0.7 user_loader", "celery task-queue docs"])
+def test_normal_searches_are_open(q):
+    assert claude_guard.check("WebSearch", {"query": q}, "/tmp") is None
+
+
+def test_packages_never_hide_the_change(go, monkeypatch):  # noqa: F811
+    real = sandbox.Box.test
+
+    def with_packages(self, root, *a):
+        for i in range(3000):
+            f = root / "node_modules" / f"some-long-package-name-{i}" / "dist" / "esm" / "file.js"
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text("x")
+        return real(self, root, *a)
+    monkeypatch.setattr(sandbox.Box, "test", with_packages)
+    j = go(second=False)
+    assert j.status == "awaiting_approval" and j.files == ["calc.py"]
+
+
+@pytest.mark.parametrize("file,text,kind,want", [("a/x.csproj", "<TargetFramework>net10.0</TargetFramework>", "dotnet", "sdk:10.0"), (".nvmrc", "v20.1", "npm", "node:20-slim"), ("go.mod", "module x\n\ngo 1.24\n", "go", "golang:1.24"),
+                                                 ("pyproject.toml", 'requires-python = "==3.11.*"', "python", "python:3.11-slim"), ("pyproject.toml", 'requires-python = ">=3.9"', "python", "python:3.12-slim"), (".nvmrc", "$(evil)", "npm", "node:22-slim")])
+def test_the_container_has_the_version_of_the_project(tmp_path, file, text, kind, want):
+    (tmp_path / file).parent.mkdir(exist_ok=True)
+    (tmp_path / file).write_text(text)
+    assert sandbox.image(kind, tmp_path).endswith(want)
+
+
+def test_packages_of_pyproject_and_a_changed_csproj(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(sandbox, "docker_runs", lambda: True)
+    monkeypatch.setattr(sandbox.subprocess, "run", lambda *a, **k: None)
+    monkeypatch.setattr(sandbox, "run", lambda args, *a, **k: (calls.append(args), (0, "", False))[1])
+    p = tmp_path / "p"
+    (p / "tests").mkdir(parents=True)
+    (p / "tests" / "test_x.py").write_text("")
+    (p / "pyproject.toml").write_text('[project]\nname = "x"\ndependencies = ["httpx>=0.27", "--index-url=evil"]\n[project.optional-dependencies]\ntest = ["respx"]\n')
+    box(tmp_path, "auto").test(p, 30, lambda: False)
+    pip = next(c for c in calls if "pip" in c)
+    assert "httpx>=0.27" in pip and "respx" in pip and "--index-url=evil" not in pip
+    calls.clear()
+    d = tmp_path / "d"
+    d.mkdir()
+    (d / "x.csproj").write_text("<TargetFramework>net10.0</TargetFramework>")
+    b = box(tmp_path, "auto")
+    b.test(d, 30, lambda: False), b.test(d, 30, lambda: False)
+    (d / "x.csproj").write_text("<TargetFramework>net10.0</TargetFramework><PackageReference/>")
+    b.test(d, 30, lambda: False)
+    assert sum("restore" in c for c in calls) == 2
+
+
+@pytest.mark.parametrize("mode", ["auto", "on"])
+def test_a_fault_of_docker_is_not_a_failed_test(tmp_path, demo_repo, monkeypatch, mode):
+    calls = []
+    monkeypatch.setattr(sandbox, "docker_runs", lambda: True)
+    monkeypatch.setattr(sandbox.subprocess, "run", lambda *a, **k: None)
+    monkeypatch.setattr(sandbox, "run", lambda args, *a, **k: (calls.append(args[0]), (125, "cannot pull image", False) if args[0] == "docker" else (0, "1 passed", False))[1])
+    r = box(tmp_path, mode).test(demo_repo[1], 30, lambda: False)
+    if mode == "auto":
+        assert r["passed"] and r["where"] == "computer" and "cannot pull image" in r["output_tail"]
+    else:
+        assert not r["ran"] and "cannot pull image" in r["output_tail"] and set(calls) == {"docker"}
+
+
+def test_a_slow_install_leaves_time_and_is_not_repeated(tmp_path, monkeypatch):
+    waits = []
+    monkeypatch.setattr(sandbox, "run", lambda args, cwd, env, timeout, *a, **k: (waits.append((args[1], timeout)), (None, "", True) if args[1] != "test" else (1, "x", False))[1])
+    r, b = npm_repo(tmp_path, dependencies={"a": "1"}), box(tmp_path)
+    b.deadline = time.monotonic() + 600
+    b.test(r, 3000, lambda: False), b.test(r, 3000, lambda: False)
+    assert [w for w, _ in waits] == ["install", "test", "test"] and waits[0][1] <= 200 and waits[1][1] <= 600
+
+
+def test_without_docker_a_must_stops_before_it_costs(go):  # noqa: F811
+    sandbox.save(go.m.cfg.home, True, "on")
+    j = go()
+    assert j.status == "error" and go.runs == [] and "Docker" in [d for _, k, d in j.events if k == "error"][0]["message"]
+
+
+def test_a_private_project_starts_from_the_right_branch(tmp_path, monkeypatch):
+    seen = []
+
+    def git(args, cwd, home, timeout=120, cancelled=None, ok_codes=(0,), env=None, keep=0):
+        seen.append(args)
+        if not any("gh auth" in a for a in args):
+            raise gitops.GitError("git_failed", "git ls-remote failed: fatal: could not read Username for 'https://github.com'")
+        return "x"
+    monkeypatch.setattr(gitops, "git", git)
+    monkeypatch.setattr(gitops.shutil, "which", lambda n, **k: "gh")
+    assert gitops.auto_base("https://github.com/me/private.git", tmp_path, tmp_path) == "develop01"
+    monkeypatch.setattr(gitops.shutil, "which", lambda n, **k: None)
+    with pytest.raises(gitops.GitError):
+        gitops.auto_base("https://github.com/me/private.git", tmp_path, tmp_path)
+
+
+def test_a_change_in_several_commits_is_never_half_undone(hub):
+    hub.merge("squash")
+    hub.state.update(additions=2, deletions=1)
+    with pytest.raises(ValidationError) as e:
+        hub.back()
+    assert e.value.code == "several" and not hub.pushed

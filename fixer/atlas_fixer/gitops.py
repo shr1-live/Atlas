@@ -134,6 +134,20 @@ def fork_repo(slug: str, cwd: Path, home: Path, tries: int = 10, wait: float = 3
     return login
 
 
+_SIGN_IN = re.compile(r"could not read Username|Authentication failed|Repository not found|terminal prompts disabled|HTTP Basic", re.IGNORECASE)
+
+
+def far(args: list[str], cwd: Path, home: Path, timeout: float = 120, cancelled: Callable[[], bool] = lambda: False, again: Callable[[], None] = lambda: None) -> str:
+    """A git command that reads from GitHub. A private repository: once more with the sign-in of the gh program."""
+    try:
+        return git(args, cwd, home, timeout=timeout, cancelled=cancelled)
+    except GitError as e:
+        if not _SIGN_IN.search(e.message) or not shutil.which("gh"):
+            raise
+        again()
+        return git(["-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential", *args], cwd, home, timeout=timeout, cancelled=cancelled, env=push_env())
+
+
 def clone(source: str, dest: Path, home: Path, base_branch: str | None, cancelled: Callable[[], bool]) -> None:
     args = ["clone", "--no-hardlinks"]
     if source.startswith("https://"):
@@ -141,14 +155,7 @@ def clone(source: str, dest: Path, home: Path, base_branch: str | None, cancelle
     if base_branch:
         args += ["--branch", validate_branch_name(base_branch)]
     args += ["--", source, str(dest)]
-    try:
-        git(args, dest.parent, home, timeout=300, cancelled=cancelled)
-    except GitError as e:
-        # A private repository: once more with the sign-in of the gh program
-        if not source.startswith("https://github.com/") or not re.search(r"could not read Username|Authentication failed|not found|terminal prompts disabled", e.message, re.IGNORECASE) or not shutil.which("gh"):
-            raise
-        shutil.rmtree(dest, ignore_errors=True)
-        git(["-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential", *args], dest.parent, home, timeout=300, cancelled=cancelled, env=push_env())
+    far(args, dest.parent, home, timeout=300, cancelled=cancelled, again=lambda: shutil.rmtree(dest, ignore_errors=True))
 
 
 PREFERRED_BASE = "develop01"
@@ -158,15 +165,17 @@ def auto_base(source: str, cwd: Path, home: Path) -> str | None:
     """The branch a job starts from and a pull request goes into when the caller named none: `develop01` if the repo has
     it (Atlas flow is feature -> develop01 -> main), else None (the repo's default branch, as before)."""
     try:
-        git(["ls-remote", "--exit-code", "--heads", "--", source, PREFERRED_BASE], cwd, home, timeout=60)
+        far(["ls-remote", "--exit-code", "--heads", "--", source, PREFERRED_BASE], cwd, home, timeout=60)
         return PREFERRED_BASE
     except GitError as e:
         if str(e).strip().endswith("failed:"):
             return None                                   # the branch does not exist
         try:                                              # a network blip: try once more before falling back
-            git(["ls-remote", "--exit-code", "--heads", "--", source, PREFERRED_BASE], cwd, home, timeout=60)
+            far(["ls-remote", "--exit-code", "--heads", "--", source, PREFERRED_BASE], cwd, home, timeout=60)
             return PREFERRED_BASE
-        except GitError:
+        except GitError as e:
+            if _SIGN_IN.search(e.message):
+                raise                                     # not "there is no such branch": the work would start from the wrong one
             return None
 
 

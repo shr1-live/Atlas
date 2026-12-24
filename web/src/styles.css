@@ -1137,3 +1137,5 @@ main > h1, .docs-page > h1 { font-size: clamp(30px, 3.4vw, 42px); line-height: 1
 .answer-sums { margin: var(--s-3) 0; padding-left: var(--s-4); border-left: 3px solid var(--accent-bg); }
 .answer-sums p { margin: 0; color: var(--text-2); } .answer-sums ul { margin: 2px 0 0; padding: 0; list-style: none; font-variant-numeric: tabular-nums; }
 .job-estimate { margin: 0 0 var(--s-2); padding: 0 var(--s-2); }
+.hub-history > li > .hub-buttons { align-items: center; } .hub-answer { margin-top: var(--s-4); }
+@media (max-width: 640px) { .hub-history > li { flex-wrap: wrap; } .hub-history > li > span:first-child { flex-basis: 100%; } }

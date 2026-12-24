@@ -18,7 +18,9 @@ D = calc.Decimal
     ("900 - (450 - 120)", "450 120 900", ("570", "900 \u2212 (450 \u2212 120) = 570")),
     ("1,200 * 10 / 100", "1,200 10", ("120", "1,200 \u00d7 10 \u00f7 100 = 120")),
     ("0.1 * 3", "0.1 3", ("0.30", "0.1 \u00d7 3 = 0.30")),
-    ("100 / 3", "3", ("33.33", "100 \u00f7 3 \u2248 33.33")),
+    ("50 / 3", "3 50", ("16.67", "50 \u00f7 3 \u2248 16.67")),
+    ("12.5 * 1.01", "12.5 1.01", ("12.63", "12.5 \u00d7 1.01 \u2248 12.63")),
+    ("0.05 / 100", "0.05", ("0.00050", "0.05 \u00f7 100 = 0.00050")),
     ("25 - 07", "25 7", ("18", "25 \u2212 7 = 18")),
 ])
 def test_code_works_it_out(text, known, want):
@@ -32,7 +34,8 @@ def test_anything_else_is_refused(bad):
 
 
 @pytest.mark.parametrize("q,yes", [("How much is a hotel in London for 3 nights?", True), ("What is 10% of the budget?", True), ("How many days are left if I took 7?", True), ("Calculate the total for two trips of 100 km", True),
-                                   ("What is the hotel limit?", False), ("How many vacation days do I get?", False), ("What is the difference between sick leave and vacation?", False), ("Who approves expenses over 500?", False)])
+                                   ("What is the hotel limit?", False), ("How many vacation days do I get?", False), ("Do I need a doctor's note for 3 days of sickness?", False), ("Can I work from abroad for 10 days?", False), ("Who approves leave for 5 days?", False),
+                                   ("What will 3 nights in London cost?", True), ("What does a hotel cost for three nights?", True), ("If I took 8 of my 25 days, how many do I have?", True), ("I took 8 vacation days, what is left?", True), ("How much is mileage for a 250 km trip?", True), ("What is the difference between sick leave and vacation?", False), ("Who approves expenses over 500?", False)])
 def test_only_clear_questions_get_the_other_prompt(q, yes):
     assert calc.needs(q) is yes
 
@@ -57,7 +60,7 @@ def test_the_answer_has_the_result_and_shows_the_calculation():
     assert e.seen[0][0] == "ask-math-v1"
 
 
-@pytest.mark.parametrize("text", ["It is {{= 3 * 200 }} euro [1].", "It is 540 euro [1].", "It is {{= 3 * 180 euro [1].", "It is {{= 3 * 180 }} euro."])
+@pytest.mark.parametrize("text", ["It is {{= 3 * 200 }} euro [1].", "It is 540 euro [1].", "It is {{= 3 * 180 euro [1].", "It is {{= 3 * 180 }} euro.", "It is {{= 2 * 180 }} euro [1].", "It is {{= 100 * 7 }} euro [1].", "It is {{= 180 + 15 }} euro [1].", "It is {{= 3 * 3 }} euro [1].", "After 3 nights you must leave [1]."])
 def test_a_result_that_code_cannot_prove_is_not_shown(text):
     b = env([text]).ask(Q).json()
     assert b["generator"] == "extractive" and b["fallback_reason"] == "unverified" and "calculations" not in b and "{{" not in b["answer"]
@@ -109,3 +112,36 @@ def test_off_without_the_setting():
     e.ask("What is the hotel limit in London?")
     e.ask("What is the hotel limit in London?")
     assert len(e.seen) == 2
+
+
+def test_unit_changes_only_when_the_text_speaks_of_them():
+    assert calc.fill("{{= 50 * 12 }}", "50 euro per month", "What is that per year?")[0] == "600"
+    with pytest.raises(calc.BadSum):
+        calc.fill("{{= 50 * 12 }}", "50 euro each", "What is the total?")
+    with pytest.raises(calc.BadSum):
+        calc.fill("{{= 100 * 50 }}", "50 euro", "What is the total?")
+
+
+def test_a_question_in_two_parts_can_have_a_calculation():
+    e = env(["The difference is {{= 180 - 150 }} euro [1][2]."])
+    e.store.add(new_record("Paris hotel limit", "hr", "org", ["The hotel limit in Paris is 150 euro per night."], sha256="p", filename="p.md", mime="text/plain", uploaded_by="u"))
+    b = e.ask("What is the difference between the hotel limit in London and the hotel limit in Paris?").json()
+    assert b.get("calculations") == ["180 \u2212 150 = 30"] and "30 euro" in b["answer"]
+
+
+def test_a_local_answer_never_goes_to_a_cloud_model():
+    cloud = FakeModel(["SUPPORTED"])
+    e = env(["x"], others={"gemini": cloud, "ollama": FakeModel(["The limit is 180 euro [1]."])}, second_check=True)
+    b = e.ask("What is the hotel limit in London?", provider="ollama").json()
+    assert b["answer"] == "The limit is 180 euro [1]." and "second" not in b
+
+
+def test_a_check_that_failed_is_done_again_and_knows_the_calculation():
+    seen = []
+    other = FakeModel([ModelError("down"), "WRONG"])
+    real = other.generate
+    other.generate = lambda prompt, **k: seen.append(prompt) or real(prompt, **k)
+    e = env(["For 3 nights it is {{= 3 * 180 }} euro [1]."], others={"gemini": other}, second_check=True, keep_answers=True)
+    assert e.ask(Q).json()["second"]["verdict"] == "not_checked"
+    b = e.ask(Q).json()
+    assert b["reused"] and b["second"]["verdict"] == "doubts" and len(e.seen) == 1 and "3 \u00d7 180 = 540" in seen[0]

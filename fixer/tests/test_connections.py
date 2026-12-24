@@ -121,12 +121,12 @@ def test_the_password_is_never_an_argument():
             pg_env(bad)
 
 
-@pytest.mark.parametrize("sql", ["SELECT city FROM sales", "```sql\nSELECT 1;\n```", "with x as (select 1) select * from x", "select updated_at, 'drop table; --' from t"])
+@pytest.mark.parametrize("sql", ["SELECT city FROM sales", "```sql\nSELECT 1;\n```", "with x as (select 1) select * from x", "select updated_at from t where action = 'update'"])
 def test_a_select_is_fine(sql):
     assert only_select(sql).lower().startswith(("select", "with"))
 
 
-@pytest.mark.parametrize("sql", ["DELETE FROM sales", "select * from pg_authid", "SELECT 1; DROP TABLE sales", "with x as (delete from sales returning *) select * from x", "select pg_read_file('/etc/passwd')", "select dblink('a','b')", "select set_config('a','b',false)", "select 1 -- x", "\\! ls",
+@pytest.mark.parametrize("sql", ["DELETE FROM sales", r"SELECT E'\\'' ) AS a; COMMIT; DELETE FROM t; SELECT * FROM (SELECT 'x'", """SELECT "a'", pg_read_file('/etc/passwd') from t""", "select * from pg_authid", "SELECT 1; DROP TABLE sales", "with x as (delete from sales returning *) select * from x", "select pg_read_file('/etc/passwd')", "select dblink('a','b')", "select set_config('a','b',false)", "select 1 -- x", "\\! ls",
                                  "select 1 into x", "select lo_export(1,'/x')", "select pg_terminate_backend(1)", "NO", "", "select $$a$$", "explain analyze delete from sales", "copy sales to '/x'", "select nextval ('s')"])
 def test_everything_else_is_not_run(sql):
     with pytest.raises(ConnectionFailed):
@@ -224,3 +224,43 @@ def test_the_setup_page_takes_a_key_and_never_shows_it(make_api):
     assert "jira-key-1" not in page and "Jira: connected" in page and "Gmail: not connected" in page
     assert p.take(urlencode({"word": p.word, "do": "off-jira"}).encode())[1] is False and "Jira: not connected" in p.show().decode()
     assert p.take(urlencode({"word": p.word, "do": "link-nope"}).encode())[1] is True and connections.KINDS.keys() == {x["id"] for x in links.view()}
+
+
+@needs_db
+def test_nothing_ends_the_read_only_transaction(tmp_path, monkeypatch):
+    c = Connections(tmp_path)
+    c.save("database", {"key": DB})
+    m = SimpleNamespace(budget=Budget(tmp_path))
+    for evil in (r"SELECT E'\'' ) AS a; COMMIT; DELETE FROM public.sales; SELECT * FROM (SELECT 'x'", "SELECT 1) a; COMMIT; DELETE FROM public.sales; SELECT * FROM (SELECT 2", """SELECT "a'" ) x; COMMIT; DELETE FROM public.sales; SELECT * FROM (SELECT 'b'"""):
+        monkeypatch.setattr(ClaudeEngine, "run", lambda self, ctx, evil=evil: evil)
+        with pytest.raises(ConnectionFailed):
+            c.ask_database(m, "How many sales?")
+    assert c._sql(c.get("database"), "SELECT count(*) FROM public.sales")[1] == ["2"]
+
+
+def test_a_warning_of_the_server_is_no_row(tmp_path, monkeypatch):
+    monkeypatch.setattr(connections, "pg_tool", lambda n: n)
+    monkeypatch.setattr(connections.subprocess, "run", lambda *a, **k: SimpleNamespace(returncode=0, stdout=b"t,n\npublic.a,5\n", stderr=b"WARNING: collation version mismatch"))
+    assert Connections(tmp_path)._database({"key": "postgresql://u:p@h/d"})["rows"] == [{"title": "public.a", "note": "about 5 rows", "url": ""}]
+
+
+def test_a_damaged_file_stops_no_work_and_can_be_mended(tmp_path):
+    (tmp_path / "connections.json").write_text("{")
+    c = Connections(tmp_path, Web({"search/jql": ISSUES}))
+    assert c.words("fix the typo in UTF-8") == ""
+    with pytest.raises(ConnectionFailed):
+        c.view()
+    c.save("jira", JIRA)
+    assert c.get("jira")["key"] == "jira-key-1"
+
+
+def test_jira_that_does_not_answer_is_said_to_the_agent(tmp_path):
+    w = Web({"search/jql": ISSUES, "issue/": 500})
+    c = Connections(tmp_path, w)
+    c.save("jira", JIRA)
+    n = len(w.calls)
+    assert c.words("Read the file as UTF-8 and use SHA-256") == "" and len(w.calls) == n
+    w.answers["issue/"] = 0
+    real = c._json
+    c._json = lambda *a: (_ for _ in ()).throw(connections.bad("Jira did not answer.", "no_answer", 502))
+    assert "could not be read now" in c.words("do SHOP-7") and real

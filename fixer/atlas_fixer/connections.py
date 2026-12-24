@@ -14,6 +14,7 @@ import io
 import json
 import re
 import shutil
+import subprocess
 import tempfile
 import threading
 import time
@@ -24,7 +25,6 @@ from urllib.parse import parse_qsl, quote, unquote, urlencode, urlsplit
 
 from . import store
 from .engines import _NoRedirect, Budget, BudgetExceeded, ClaudeEngine, EngineCtx, EngineUnavailable
-from .procs import run
 from .security import clean_env, redact
 
 FILE = "connections.json"
@@ -39,6 +39,7 @@ KINDS = {
     "vercel": ("Vercel", (("key", "Access token (Account settings)", True),)),
 }
 _JIRA_KEY = re.compile(r"\b([A-Z][A-Z0-9]{1,9}-\d{1,6})\b")
+_NO_KEY = {"UTF", "SHA", "ISO", "GPT", "CVE", "RFC", "MD", "AES", "RSA", "HTTP", "TLS", "ES", "COVID", "ASCII", "BASE", "IEEE", "UTC", "GMT", "X", "WCAG", "CP", "KB", "PY", "H", "A", "B"}
 _FIGMA = re.compile(r"https://(?:www\.)?figma\.com/(?:design|file|proto)/([A-Za-z0-9]{10,64})(?:/[^\s?]*)?(?:\?[^\s]*?node-id=([\d]+[-:%][\dA-Fa-f]+))?")
 
 
@@ -80,6 +81,17 @@ def pg_tool(name: str) -> str | None:
     return None
 
 
+def _psql(args: list[str], cwd: str, env: dict[str, str]) -> tuple[int | None, str, str, bool]:
+    """Answer and messages apart: a warning of the server must not become a row."""
+    try:
+        r = subprocess.run(args, cwd=cwd, env=env, capture_output=True, stdin=subprocess.DEVNULL, timeout=40, shell=False)
+    except subprocess.TimeoutExpired:
+        return None, "", "", True
+    except OSError as e:
+        return 1, "", f"ERROR: {type(e).__name__}", False
+    return r.returncode, r.stdout[:4_000_000].decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace"), False
+
+
 class Connections:
     def __init__(self, home: Path, opener=None) -> None:
         self.home = home
@@ -93,6 +105,14 @@ class Connections:
         except store.Broken:
             raise bad("connections.json could not be read. Connect the account again on the page of this computer.", "broken", 500) from None
         return {k: v for k, v in (d or {}).items() if k in KINDS and isinstance(v, dict)}
+
+    def _mend(self) -> dict:
+        """Before writing: a file that cannot be read is put aside, else nobody could connect anything again."""
+        try:
+            return self._all()
+        except ConnectionFailed:
+            store.forget(self.home, FILE)
+            return {}
 
     def get(self, kind: str) -> dict:
         c = self._all().get(kind)
@@ -119,12 +139,12 @@ class Connections:
             c["key"] = c["key"].replace(" ", "")
         got = self._read(kind, c)
         with self._lock:
-            store.write(self.home, FILE, {**self._all(), kind: c})
+            store.write(self.home, FILE, {**self._mend(), kind: c})
         return got["say"]
 
     def remove(self, kind: str) -> None:
         with self._lock:
-            left = {k: v for k, v in self._all().items() if k != kind}
+            left = {k: v for k, v in self._mend().items() if k != kind}
             store.forget(self.home, FILE)              # also the good copy: it holds the key
             if left:
                 store.write(self.home, FILE, left)
@@ -232,9 +252,9 @@ class Connections:
         with tempfile.TemporaryDirectory(prefix="atlas-pg-") as d:
             env = {**clean_env(home=d), **pg_env(c["key"]), "PGCLIENTENCODING": "UTF8"}
             # One connection. The first line makes every later one unable to write, also through a pooler that ignores start options.
-            rc, out, late = run([exe, "-X", "-q", "--csv", "-v", "ON_ERROR_STOP=1", "-c", "BEGIN TRANSACTION READ ONLY", "-c", "SET LOCAL statement_timeout = '15s'", "-c", sql, "-c", "ROLLBACK"], Path(d), env, 40, keep=2_000_000)
+            rc, out, err, late = _psql([exe, "-X", "-q", "--csv", "-v", "ON_ERROR_STOP=1", "-c", "BEGIN TRANSACTION READ ONLY", "-c", "SET LOCAL statement_timeout = '15s'", "-c", sql, "-c", "ROLLBACK"], d, env)
         if rc != 0:
-            why = next((x for x in out.splitlines() if "ERROR" in x or "FATAL" in x or "failed" in x), "no answer")
+            why = next((x for x in err.splitlines() if "ERROR" in x or "FATAL" in x or "failed" in x), "no answer")
             raise bad("The database took too long." if late else f"The database says: {redact(why)[:200]}", "db", 502)
         csv.field_size_limit(10_000_000)
         return list(csv.reader(io.StringIO(out)))
@@ -242,7 +262,7 @@ class Connections:
     def _database(self, c: dict) -> dict:
         rows = self._sql(c, "SELECT n.nspname || '.' || c.relname, greatest(c.reltuples, 0)::bigint FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('r', 'p') "
                             "AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg_%' ORDER BY n.nspname <> 'public', 1 LIMIT 200")[1:]
-        return {"say": f"{len(rows)} {'table' if len(rows) == 1 else 'tables'} in the database.", "rows": [{"title": n, "note": f"about {int(k):,} rows", "url": ""} for n, k in rows]}
+        return {"say": f"{len(rows)} {'table' if len(rows) == 1 else 'tables'} in the database.", "rows": [{"title": r[0], "note": f"about {int(r[1]):,} rows" if len(r) == 2 and r[1].isdigit() else "", "url": ""} for r in rows if r]}
 
     def ask_database(self, manager, question) -> dict:
         """{"say", "sql", "columns", "table"}. Claude sees the names of tables and columns and writes one SELECT; the rows go only to the person."""
@@ -254,7 +274,7 @@ class Connections:
             raise bad("The limit for today is reached.", "budget", 402)
         cols = self._sql(c, "SELECT table_schema || '.' || table_name, string_agg(column_name || ' ' || data_type, ', ' ORDER BY ordinal_position) FROM information_schema.columns "
                             "WHERE table_schema NOT IN ('pg_catalog', 'information_schema') GROUP BY 1 ORDER BY min(table_schema) <> 'public', 1 LIMIT 150")[1:]
-        shape = "\n".join(f"{t}({x})"[:1500] for t, x in cols)[:40_000]
+        shape = "\n".join(f"{t}({x})"[:1500] for t, x in (r for r in cols if len(r) == 2))[:40_000]
         folder = Path(tempfile.mkdtemp(prefix="ask-db-"))
         (folder / "empty").mkdir()
 
@@ -279,16 +299,20 @@ class Connections:
     # ---- for a task
     def words(self, task: str) -> str:
         """What a Jira key or a Figma link in the task stands for, for the agent. "" when it names none."""
+        keys = [k for k in dict.fromkeys(_JIRA_KEY.findall(task)) if k.split("-")[0] not in _NO_KEY][:3]
+        if not keys and not _FIGMA.search(task):
+            return ""                                  # nothing is read for a task that names nothing
         have, out = self._all(), []
         if "jira" in have:
             c = have["jira"]
-            for key in list(dict.fromkeys(_JIRA_KEY.findall(task)))[:3]:
+            for key in keys:
                 try:
                     f = self._json(f"https://{c['site']}/rest/api/3/issue/{key}?fields=summary,description", self._basic(c), "Jira").get("fields") or {}
                 except ConnectionFailed as e:
                     if e.code == "refused":
                         continue                       # something like UTF-8 looks like a key too
-                    raise
+                    out.append(f"Jira task {key} could not be read now ({e.message}). When the work cannot be done without it, change nothing and say so.")
+                    continue
                 out.append(f"Jira task {key}: {f.get('summary')}\n{_adf(f.get('description'))[:5000]}")
         if "figma" in have:
             for m in list(_FIGMA.finditer(task))[:2]:
@@ -303,15 +327,22 @@ class Connections:
         return "\n\n".join(out)
 
 
+_REACHES = re.compile(r"(?:set_config|nextval|setval|dblink|lo_|pg_(?!catalog\b)|query_to_xml|table_to_xml|cursor_to_xml|database_to_xml|schema_to_xml|\$\w*\$)", re.IGNORECASE)
+
+
 def only_select(text: str) -> str:
-    """The one SELECT in an answer. The connection cannot write anyway; this also refuses functions that reach outside the tables."""
+    """The one SELECT in an answer. It runs in a read-only transaction; nothing in it may end that, or reach outside the tables."""
     m = re.search(r"```(?:sql)?\s*\n(.*?)```", text or "", re.DOTALL | re.IGNORECASE)
     sql = (m.group(1) if m else text or "").strip().rstrip(";").strip()
     if re.fullmatch(r"NO\b.*", sql, re.DOTALL) or not sql:
         raise bad("The tables of this database do not answer that.", "no_answer", 422)
+    # No ";" and no "\\" anywhere, not even inside a text: they are what could end the read-only transaction. Functions are looked for in the raw
+    # words, because a quote in a clever place could hide one.
+    if ";" in sql or "\\" in sql or _REACHES.search(sql):
+        raise bad("I wrote a question to the database that does more than read, so I did not run it. Ask it in other words.", "not_read_only", 422)
     bare = re.sub(r"'(?:[^']|'')*'", "''", sql)
-    if not re.match(r"(?:select|with)\b", bare, re.IGNORECASE) or ";" in bare or "\\" in bare or "--" in bare or "/*" in bare or "$$" in bare \
-            or re.search(r"\b(?:insert|update|delete|merge|truncate|drop|alter|create|grant|revoke|copy|call|do|into|set_config|nextval|setval|dblink\w*|lo_\w+|pg_(?!catalog\b)\w+|query_to_xml\w*|table_to_xml\w*)\s*(?:\(|\b)", bare, re.IGNORECASE):
+    if not re.match(r"(?:select|with)\b", bare, re.IGNORECASE) or "--" in bare or "/*" in bare or "$$" in bare \
+            or re.search(r"\b(?:insert|update|delete|merge|truncate|drop|alter|create|grant|revoke|copy|call|do|into)\b", bare, re.IGNORECASE):
         raise bad("I wrote a question to the database that does more than read, so I did not run it. Ask it in other words.", "not_read_only", 422)
     return sql
 

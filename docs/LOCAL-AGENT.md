@@ -187,6 +187,35 @@ It needs `gh` signed in and Claude Code, and this computer must be on. Settings:
 - **Second opinion**: another Claude model reads each change that nobody reads before it is pushed (self-repair, Teams, Slack). What it finds is repaired once and read again. The pull request says what it found, or "NOT CHECKED" when it could not read it.
 - **Watch in VS Code**: a button on a running code job. The folder of the job opens in VS Code; press Ctrl+Shift+G there. `POST /v1/jobs/{id}/vscode`.
 
+## Internet, sandbox, merging, going back
+
+- **Looking things up** (`lookup.py`, on by default): while Claude writes code it may search with a few words (up to 200 letters, never something that looks like a key) and open pages of known documentation sites. The list is `DOC_HOSTS` in `claude_guard.py`; every other address is refused before the call. The pages it opened are shown in Atlas and in the pull request. "Look up the newest React version" asks the internet directly: `POST /v1/lookup {question}` -> `{say, pages}`. The local model has no internet.
+- **Packages first**: a fresh copy of a project has no packages, so its tests could not start. Atlas now installs them: `npm ci` (or pnpm, yarn) without install scripts, or a Python environment from `requirements*.txt` in the job folder. When that fails, the test result says so.
+- **Sandbox** (`sandbox.py`): when Docker runs on this computer, the packages are installed and the tests run in a container. It sees only the copy of the project, has no internet during the tests, no rights and limited memory, and cannot change the history. Without Docker the tests run directly on this computer, as before; Atlas says which one it was. Atlas never installs Docker. Choice in Atlas under Health: automatic, only in the sandbox, or off. API: `GET/POST /v1/work {web, sandbox}`.
+- **Agents in the same file**: each agent works in a copy, like on a branch. The changes are merged line by line. When two agents changed the same lines, one more agent joins them; if it cannot, the first version stays and the job is told what is missing. The tests run after that.
+- **One step back**: while a change waits for you, "One step back" puts back the version from before the last repair by a reviewer. `POST /v1/jobs/{id}/back`.
+- **Take it back**: for a pull request that Atlas made. Not merged: it is closed. Merged: a new pull request turns it around, and you merge that. It refuses when later work changed the same lines, or when the change was merged as several commits. `POST /v1/undo {pr}`.
+- **Log** (`log.jsonl`): every order and action, when, who asked, and if it worked. Never the text you typed, a question or a key. `GET /v1/log`.
+- **In the terminal**: `python -m atlas_fixer watch` shows the change of the running job while it is made.
+- **Cost before a job**: Atlas shows what jobs of the same kind took (lowest, usual, highest of the last ten). With no earlier job it says that it does not know. `POST /v1/estimate {task}`.
+- **Your style** (`style.py`): spaces, quotes, names, test names and design values are counted from the code. Only what is clear (4 of 5) is kept, as one line in the memory that starts with "Code style:". Change that line, and yours is used from then on.
+
+## Your other accounts and backups
+
+Keys are typed on the setup page and stay in `connections.json`. Each key goes only to its own service. Atlas only reads.
+
+| Account | What Atlas reads | Key |
+|---|---|---|
+| Gmail | sender and subject of unread mails; the text is not opened | app password (needs 2-step verification) |
+| Jira | your open tasks; the text of a task that you name in a code task ("do SHOP-12") | API token |
+| Figma | sizes, colours and texts of a design whose link is in a code task | token that may read files |
+| Database (Postgres) | tables, and answers to a question | address; best is a user that may only read |
+| Render, Vercel | the last deploys | API key |
+
+- **Ask the database**: Claude gets the names of tables and columns and your question, never a row. It writes one `SELECT`. Atlas checks the words, and the connection itself is opened read-only. The rows go only to your screen. Needs `psql`. `POST /v1/database {question}`.
+- **Backups**: once a day `pg_dump` writes a copy into "Atlas Backups" in your home folder. Each copy is opened once to see that it is whole; the newest 14 stay. A copy holds all data of the database, so keep that folder private. Needs `pg_dump` in a version that is not older than the database. Atlas never puts a copy back by itself. By hand: `pg_restore --no-owner -d "<address of an EMPTY database>" "<file>"`. API: `GET/POST /v1/backups {on}`, `POST /v1/backups/now`.
+- Only your own code tasks open these accounts: a task from Teams, Slack, a phone or an issue does not.
+
 ## Atlas Fixer heals itself
 
 `python -m atlas_fixer keep` (the installer uses it) starts the program again after a crash, or when it does not answer for four minutes; the times are in `keep.log`. Every five minutes the program also checks itself: a part that stopped is started again, a settings file that cannot be read is put back from the last good copy (yours stays as `NAME.broken`), and old working folders are deleted. The list is in Atlas under Health. API: `GET /v1/doctor`, `POST /v1/doctor/heal`.

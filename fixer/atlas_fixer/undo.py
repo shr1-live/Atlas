@@ -7,11 +7,11 @@ from __future__ import annotations
 
 import json
 import re
-import shutil
 import uuid
 from pathlib import Path
 
 from . import gitops
+from .jobs import rm_tree
 from .security import ValidationError, assert_pushable
 
 _PR = re.compile(r"https://github\.com/([A-Za-z0-9][\w.-]{0,99}/[\w.-]{1,100})/pull/(\d{1,7})/?")
@@ -28,7 +28,7 @@ def take_back(url, workdir: Path) -> dict:
     folder.mkdir(parents=True)
     (folder / ".atlas-fixer-job").touch()
     try:
-        pr = json.loads(gitops.gh(["pr", "view", num, "--repo", slug, "--json", "state,title,headRefName,baseRefName,mergeCommit,files,isCrossRepository"], folder, home, timeout=60))
+        pr = json.loads(gitops.gh(["pr", "view", num, "--repo", slug, "--json", "state,title,headRefName,baseRefName,mergeCommit,files,isCrossRepository,additions,deletions"], folder, home, timeout=60))
         if not str(pr.get("headRefName")).startswith("atlas-fixer/") or pr.get("isCrossRepository"):
             raise ValidationError("not_mine", "I take back only pull requests that I made myself.")
         if pr["state"] == "CLOSED":
@@ -44,14 +44,16 @@ def take_back(url, workdir: Path) -> dict:
         try:
             g("cat-file", "-e", f"{commit}^{{commit}}")
         except gitops.GitError:
-            g("fetch", "-q", "--depth", "2", "origin", commit)
+            gitops.far(["fetch", "-q", "--depth", "2", "origin", commit], repo, home)
         parents = g("rev-list", "--parents", "-n", "1", commit).split()[1:]
         if not parents:
-            g("fetch", "-q", "--deepen", "50", "origin", base)
+            gitops.far(["fetch", "-q", "--deepen", "50", "origin", base], repo, home)
             parents = g("rev-list", "--parents", "-n", "1", commit).split()[1:]
         want = {f["path"] for f in pr.get("files") or []}
         got = {x for x in g("diff", "--name-only", "--no-renames", "-z", f"{commit}^1", commit).split("\0") if x}
-        if want and not want <= got:                   # "rebase and merge": the change is in several commits, this is only the last
+        rows = [x.split("\t")[:2] for x in g("diff", "--numstat", "-M", f"{commit}^1", commit).splitlines() if x]
+        lines = tuple(sum(int(r[i]) for r in rows if r[i].isdigit()) for i in (0, 1))
+        if want and (not want <= got or lines != (pr.get("additions"), pr.get("deletions"))):                   # "rebase and merge": the change is in several commits, this is only the last
             raise ValidationError("several", "This change was merged as several commits. Use the Revert button on GitHub.")
         branch = f"atlas-fixer/undo-{num}-{folder.name[:6]}"
         assert_pushable(branch)
@@ -67,4 +69,4 @@ def take_back(url, workdir: Path) -> dict:
         found = re.findall(r"https://github\.com/\S+/pull/\d+", out)
         return {"say": "It was merged already, so I opened a pull request that takes it back. Merge it when you agree.", "url": found[-1] if found else None}
     finally:
-        shutil.rmtree(folder, ignore_errors=True)
+        rm_tree(folder)

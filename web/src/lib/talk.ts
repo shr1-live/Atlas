@@ -43,6 +43,7 @@ export function spokenAnswer(resp: AskResponse): string {
     joined + said,
     said.length < full.length ? "The rest is on the screen." : "",
     from.length ? `That is from ${from.join(" and ")}.` : "",
+    resp.second?.verdict === "doubts" ? "I am not sure: a second model does not agree. Please read the source." : "",
     resp.sources.some((s) => s.review === "overdue") ? "Careful, a document behind this is past its review day." : "",
   ]
     .filter(Boolean)
@@ -105,10 +106,10 @@ const FIXED: [RegExp, TalkCommand][] = [
   [/^(open|show|show me) your (costs?|budget)$|^how much (did|do) (you|u) (cost|use)( today)?$/, { do: "hub", tab: "cost" }],
   [/^(open|show|show me) (the |your )?log$|^what (did|have) (you|u) (do|done)( today| so far)?$|^(open|show|show me) what (you|u) did$/, { do: "hub", tab: "log" }],
   [/^(open|show|show me|connect) (my )?(other )?accounts$/, { do: "hub", tab: "accounts" }],
-  [/^((do i have |any |show me |read |check )?(my )?(new |unread )(e ?mails?|mails?)|(check|read|show me) my (e ?mails?|mails?|inbox|gmail)|what is in my inbox)$/, { do: "account", text: "gmail" }],
+  [/^((do i have |any |show me |read |check )(my )?(new |unread )?(e ?mails?|mails?)|(my )?unread (e ?mails?|mails?)|(check|read|show me) my (inbox|gmail)|what is in my inbox)$/, { do: "account", text: "gmail" }],
   [/^((what are |show me |list |read |check )?my (open )?(jira )?(tickets|jira tasks|jira issues|jira tickets|jira)|what do i have in jira)$/, { do: "account", text: "jira" }],
   [/^((is|are) (the |my )?(last )?(deploys?|deployments?) (done|ready|finished|live|okay|fine)|(check|show me|how are|how is) (the |my )?(last )?(deploys?|deployments?)|did the (last )?(deploy|deployment) (work|fail)|(deploy|deployment) status)$/, { do: "account", text: "deploys" }],
-  [/^((make|create|start|do|take) (a |the )?(backup|copy)( of)?( the| my)?( database)?( now)?|back ?up (the|my) database( now)?)$/, { do: "backup" }],
+  [/^((make|create|start|do|take) (a |the )?(backup( of (the|my|our) database)?|(database )?(backup|copy) (of|from) (the|my|our) database|database backup|copy of (the|my|our) database)( now)?|back ?up (the|my|our) database( now)?)$/, { do: "backup" }],
   [/^(are (you|u) (healthy|all right|fine)|check yourself|(repair|heal|fix) yourself|(open|show|show me) your health)$/, { do: "hub", tab: "health" }],
   [/^(stop|cancel) (the )?(build|building)$/, { do: "build-stop" }],
   [/^call me sir$/, { do: "call-me", as: "sir" }],
@@ -155,14 +156,30 @@ function mailWords(t: string): string | null {
   if (m) return NO_MAIL.test(m[2]) || /\b(?:summary|report|list|policy|dashboard|tracker)\b/i.test(m[1]) ? null : /^(?:(?:me|a|an|the|short|quick|new|polite)\s+)*$/i.test(m[1]) && !m[2].trim() ? "" : t;
   return /^(?:e-?mail|mail)\s+(?!policy|rules|address)[\w'’.@+-]+(?: \w+)?\s+(?:that|about|and|to|saying)\b/i.test(t) || /^(?:write|reply)(?: back)? to (?!the documents)[\w'’.@+-]+(?: \w+)?\s+(?:that|about|and|saying)\b/i.test(t) ? t : null;
 }
-/** Clearly for the internet: "look up ...", or any question that ends with "on the internet". Everything about a policy or a document stays here. */
+/** Words of the company: such a sentence is a question for the documents. */
+const HOUSE = /\b(?:polic(?:y|ies)|handbook|guidelines?|rules?|documents?|we|our|us|my|i|allowed|must|leave|expenses?|salar(?:y|ies)|payslips?|vacation|holidays?|sick|notice|dress code|approv\w+|limits?|benefits?|submit|retention|procedures?|contracts?)\b/i;
+const OURS = /\b(?:polic(?:y|ies)|handbook|guidelines?|rules|our|we|my)\b/i;
+/** For the internet: "look up ...", or a question that names the internet. When it sounds like the company, the documents answer. */
 function lookupWords(t: string): string | null {
   const said = t.replace(/\?+$/, "").trim();
-  const end = /^(.{3,470}?)\s+(?:on|from|in) the (?:internet|web)$/i.exec(said) ?? /^((?:look|check|search|find|what|which|who|when|how|where|is|are)\b.{3,470}?)\s+online$/i.exec(said);
-  if (end && !/^(?:search|google|look)(?: up)?$/i.test(end[1])) return end[1].replace(/^(?:please )?(?:look up|look for|search for|check|find out|find)\s+/i, "");
+  const order = /^(?:look up|look for|search for|search|find out|find|check)\s+(.{3,470}?)\s+(?:(?:on|from|in) the (?:internet|web)|online)$/i.exec(said);
+  if (order) return OURS.test(order[1]) ? null : order[1];
+  const asks = /^((?:what|which|who|when|how|where|is|are|does|do|did)\b.{3,470}?)\s+on the (?:internet|web)$/i.exec(said);
+  if (asks) return HOUSE.test(asks[1]) ? null : asks[1];
   const up = /^look up (?!(?:the )?(?:web|internet|google|online)\b)(.{3,480})$/i.exec(said);
-  return up && !NO_LOOK.test(up[1]) && !/\b(?:documents?|leave|handbook|my)\b/i.test(up[1]) ? up[1] : null;
+  return up && !HOUSE.test(up[1]) ? up[1] : null;
 }
+/** Rows of the person's own database: never a question for the server. */
+function databaseWords(t: string): string | null {
+  if (/\b(?:polic(?:y|ies)|rules?|handbook|guidelines?|procedures?)\b/i.test(t)) return null;
+  const said = t.replace(/\?+$/, "").trim();
+  const ask = /^(ask|query|search|check|look in)\s+(?:(my|our)|the)?\s*(?:database|db)\b[\s,:]*(?:(for|about|if|whether)\s+)?(.{3,480})$/i.exec(said);
+  if (ask && (ask[2] || ask[3] || /^ask$/i.test(ask[1]))) return ask[4];
+  const end = /^(.{3,480}?)\s+(?:in|from)\s+(?:my|our)\s+(?:database|db)$/i.exec(said) ?? /^((?:how many|count|list|show)\b.{3,470}?)\s+(?:in|from)\s+the\s+(?:database|db)$/i.exec(said);
+  return end ? end[1] : null;
+}
+/** Anything that asks for one's own mails. Atlas reads only who wrote and the subject of the unread ones. */
+const MY_MAIL = /^(?:(?:check|read|show(?: me)?|open|see|search)\s+(?:my|the last|the latest)\b.*\b(?:e-?mails?|mails?|inbox|gmail)\b.*|(?:do i have|have i got|did i get|are there|is there|any)\b.*\b(?:e-?mails?|mails?)\b(?:\s+(?:from|about|today|yesterday|for me)\b.*)?|what(?:'s| is) in my inbox)$/i;
 const LEAD = /^\s*(?:(?:hey|hi|hello|ok|okay)[\s,]+)?(?:(?:atlas|atlus|at last|jarvis)\b[\s,.!?]*)?(?:(?:please|pls|kindly|now|and|so|also|just|okay|ok|yes|yeah|well|um+|uh+|can you|could you|would you|will you|i want you to|i need you to|i'd like you to|i would like you to|i want to|i need to|i have to|i must|let me(?! know)|let's|help me)[\s,]+)*/i;
 const REMIND = /\bremind me\b|^reminder(?=\s*[:,]|\s+(?:to|for|at|in|on|about|that|tomorrow)\b)|^(?:(?:create|add|make|schedule|put|set|give|i need|i want|i'd like|new|another)\b.{0,20}\breminder\b(?! (?:policy|policies|letters?|e?mails?|template)))/i;
 const TELL = /^(?:wake me(?: up)?|(?:let me know|tell me|alert me|ping me|notify me)(?= (?:in (?:about )?(?:\d+|an?|half an?|one|two|three|four|five|ten|fifteen|twenty|thirty) (?:sec|min|hour|day|week)|at \d|tomorrow|tonight)))\b/i;
@@ -203,10 +220,6 @@ export function talkCommand(heard: string, pages: { to: string; label: string }[
   if (wish && /\b(?:reminders?|notes?|note[- ]taking) \w+$/i.test(wish.title)) return { do: "build", ...wish };
   const raw = withoutLead(heard).trim().replace(/[.!]+$/, "");
   if (LOOK.test(raw) && !NO_LOOK.test(raw) && raw.split(/\s+/).length <= 25) return { do: "look", text: raw };
-  const db = /^(?:ask|check|look in|query) (?:the|my) database(?: for| about| if| how|,|:)?\s+(.{3,480})$/i.exec(raw);
-  if (db) return { do: "database", text: /^(?:ask|check|look in|query) (?:the|my) database how/i.test(raw) ? `how ${db[1]}` : db[1] };
-  const web = lookupWords(raw);
-  if (web) return { do: "lookup", text: web };
   const typing = TYPE.exec(raw);
   if (typing && !(/^write$/i.test(typing[1]) && NEW_WORDS.test(typing[2]))) return { do: "type", text: typing[2].replace(/^["“](.*)["”]$/, "$1"), where: typing[3].toLowerCase() };
   if (/^(?:type|dictate) (?!of\b)\S/i.test(raw)) return { do: "type", text: raw.replace(/^\S+ /, ""), where: "" };
@@ -230,6 +243,11 @@ export function talkCommand(heard: string, pages: { to: string; label: string }[
   if (LIKE.test(like) && !/\?$|\b(?:is (?:it|that|this)|can i|may i|should i|am i|do (?:i|we)|does|how|what|who|when|where|why|which|allowed)\b|, (?:do|does|can|is|are|will|may)\b|\bdo they\b|^i (?:(?:don'?t |do not )?like|love|hate) (?:to know|my)\b/i.test(like)) return { do: "prefer", text: like };
   const own = privateWords(heard);
   if (own) return own;
+  const db = databaseWords(raw);
+  if (db) return { do: "database", text: db };
+  if (MY_MAIL.test(raw.replace(/\?+$/, "")) && !NO_LOOK.test(raw) && !/\bretention\b/i.test(raw)) return { do: "account", text: "gmail" };
+  const web = lookupWords(raw);
+  if (web) return { do: "lookup", text: web };
   if (wish) return { do: "build", ...wish };
   const app = /^(?:(?:open|start|launch) (.{2,40}) on (?:my|this) (?:computer|laptop|pc)|launch (.{2,40}))$/.exec(t);
   if (app) return { do: "open-app", name: app[1] ?? app[2] };

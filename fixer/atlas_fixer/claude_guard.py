@@ -25,7 +25,14 @@ DOC_HOSTS = ("docs.python.org", "developer.mozilla.org", "react.dev", "learn.mic
              "vuejs.org", "angular.dev", "svelte.dev", "docs.djangoproject.com", "flask.palletsprojects.com", "docs.sqlalchemy.org", "docs.pytest.org", "numpy.org", "pandas.pydata.org", "go.dev", "pkg.go.dev",
              "docs.rs", "doc.rust-lang.org", "kotlinlang.org", "docs.oracle.com", "docs.spring.io", "www.php.net", "laravel.com", "docs.docker.com", "kubernetes.io", "playwright.dev", "jestjs.io", "eslint.org",
              "docs.npmjs.com", "api.nuget.org", "www.nuget.org", "code.claude.com", "platform.claude.com", "docs.claude.com", "ai.google.dev", "redis.io", "www.mongodb.com", "dev.mysql.com", "sqlite.org")
-_KEYLIKE = re.compile(r"gh[pousr]_|github_pat_|sk-|AIza|eyJ|-----BEGIN|\b[A-Za-z0-9+/_-]{40,}")
+_KEY_STARTS = re.compile(r"(?<![A-Za-z0-9])(?:gh[pousr]_[A-Za-z0-9]{10}|github_pat_|sk-[A-Za-z0-9_-]{16}|AIza[A-Za-z0-9_-]{16}|eyJ[A-Za-z0-9_-]{16}|AKIA[A-Z0-9]{12})|-----BEGIN")
+
+
+def keylike(text: str) -> bool:
+    """A known kind of key, or one long piece of letters and digits without words in it. "row-level-security" is words."""
+    return bool(_KEY_STARTS.search(text)) or any(len(p) >= 32 and re.search(r"\d", p) and re.search(r"[A-Za-z]", p) or len(p) >= 45 for p in re.split(r"[^A-Za-z0-9+]+", text))
+
+
 WRITE_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 READ_TOOLS = {"Read", "Grep", "Glob", "NotebookRead"}
 
@@ -59,7 +66,7 @@ def web_reason(tool: str, tool_input: dict) -> str | None:
     """The internet: a search with a few words, or a page of a known documentation site. The address must be too short and too plain to carry data out."""
     if tool == "WebSearch":
         q = str(tool_input.get("query") or "")
-        return "a search is up to 200 letters, without keys or code" if not q or len(q) > 200 or "\n" in q or _KEYLIKE.search(q) else None
+        return "a search is up to 200 letters, without keys or code" if not q or len(q) > 200 or "\n" in q or keylike(q) else None
     url = str(tool_input.get("url") or "")
     try:
         p = urlsplit(url)
@@ -68,7 +75,7 @@ def web_reason(tool: str, tool_input: dict) -> str | None:
         fine = False
     if not fine:
         return "only pages of known documentation sites may be read; use WebSearch for the rest"
-    if len(url) > 300 or len(p.query) > 80 or _KEYLIKE.search(url):
+    if len(url) > 300 or len(p.query) > 80 or keylike(url):
         return "that address is too long; open the plain page"
     return None
 
