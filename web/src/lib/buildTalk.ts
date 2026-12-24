@@ -6,33 +6,45 @@ export interface BuildWish {
   /** What was already said about it, or "". */
   what: string;
 }
-const THING = "software|softwares|app|apps|application|program|programme|tool|website|web ?site|web ?page|dash ?board|calculator|tracker|analy[sz]er|planner|converter|timer|stopwatch|quiz|game|counter|generator|viewer|board|to ?do list|report page|system|form";
+const CLEAR = "software|softwares|app|apps|application|website|web ?site|web ?page|dash ?board|calculator|tracker|analy[sz]er|planner|converter|stopwatch|quiz|game|to ?do list|crm|erp|billing system|portal";
+const LOOSE = `${CLEAR}|program|programme|tool|timer|counter|generator|viewer|board|report page|system|form|manager|organi[sz]er|calendar|register|log ?book`;
 const GENERIC = /^(?:(?:a|an|the|some|new|small|little|simple|web|computer) ?)*(?:software|softwares|app|apps|application|program|programme|tool|website|web ?site|web ?page|system|something|one)?$/i;
-const START = new RegExp(`^(?:build|create|make|develop|generate|design|program|code|write)\\b(?: me| us)?(?: up)?((?: (?:a|an|some|new|one|small|little|simple|another)\\b)+)?\\s*(.*)$`, "i");
+const ARTICLE = "((?: (?:a|an|some|new|one|small|little|simple|another|nice|good)\\b)+)?\\s*(.*)$";
+const MAKE = new RegExp(`^(?:build|create|make|develop|generate|design|program|code|write|prepare)\\b(?: me| us)?(?: up)?${ARTICLE}`, "i");
+/** "I need a manager" is a question for the documents, "I need a stock app" is not: here only clear words count. */
+const NEED = new RegExp(`^(?:(?:i|we) (?:need|want|would like|require)|i'?d like|give me|get me)\\b${ARTICLE}`, "i");
 const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 /** `said`: the sentence without "hey Atlas" and "please". null: no order to build. */
 export function buildWish(said: string): BuildWish | null {
-  const t = said.replace(/[’‘]/g, "'").replace(/\s+/g, " ").trim().replace(/[.!?]+$/, "");
-  const m = START.exec(t);
+  const t = said
+    .replace(/[’‘]/g, "'")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/[.!?]+$/, "")
+    .replace(/^(?:do one thing|one more thing|listen|see)[, ]+(?:please )?/i, "")
+    .replace(/^(?:i want you to|you have to|you should) /i, "")
+    .replace(/,? (?:for (?:me|us)|please|now|quickly|yaar|na)$/i, "");
+  const make = MAKE.exec(t);
+  const m = make ?? NEED.exec(t);
   if (!m) return null;
   const rest = m[2].replace(/\bdash board\b/gi, "dashboard");
-  const forMe = /^\w+ (?:me|us)\b/i.test(t);
-  // "make a request for leave" is no software: without "me" the thing must be named, and the sentence must say "a" or name it at once
-  const cut = /\s+(?:for|that|to|which|where|with|so that|and)\s+/i.exec(rest);
+  const forMe = !!make && /^\w+ (?:me|us)\b/i.test(t);
+  const cut = /,? (?:for|that|to|which|where|with|so that|and|of|from|about|on|by|showing|using|based on|tracking) /i.exec(rest.replace(/\bto do list\b/gi, "to_do list"));
   const head = (cut ? rest.slice(0, cut.index) : rest).trim();
-  if (!new RegExp(`\\b(?:${THING})$`, "i").test(head) || (!m[1] && !forMe && !/^(?:software|softwares|apps?)$/i.test(head))) return null;
-  if (/^(?:the|my|our|this|that)\b/i.test(head)) return null; // an app that exists already: see changeWish
-  const more = cut ? rest.slice(cut.index + cut[0].length).trim() : "";
+  if (/^(?:the|my|our|this|that)\b/i.test(head)) return null; // an app that exists already: see projectWish
+  if (!new RegExp(`\\b(?:${make ? LOOSE : CLEAR})$`, "i").test(head) || (!m[1] && !forMe && !new RegExp(`\\b(?:${CLEAR})$`, "i").test(head))) return null;
+  if (!make && /^(?:access|help|support)\b/i.test(head)) return null;
+  const more = cut ? rest.slice(cut.index).replace(/^,? (?:for|that|to|which|with|and) /i, "").trim() : "";
   if (GENERIC.test(head)) {
-    const words = more.replace(/^(?:tracking|track|showing|show|managing|manage|counting|count)\s+/i, "").split(" ").slice(0, 4).join(" ");
+    const words = more.replace(/^(?:tracking|track|showing|show|managing|manage|counting|count|about|using|of|on)\s+/i, "").split(" ").slice(0, 4).join(" ");
     return { title: words ? cap(words).slice(0, 60) : "", what: more };
   }
   return { title: cap(head).slice(0, 60), what: more };
 }
 
 const key = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(/\bdash board\b/g, "dashboard").trim();
-export type ProjectWish = { do: "open"; project: LocalProject } | { do: "change"; project: LocalProject; change: string };
+export type ProjectWish = { do: "open" | "undo"; project: LocalProject } | { do: "change"; project: LocalProject; change: string };
 
 /** An order about an app that exists: its name must be in the sentence. The longest name wins. */
 export function projectWish(said: string, projects: LocalProject[]): ProjectWish | null {
@@ -40,8 +52,12 @@ export function projectWish(said: string, projects: LocalProject[]): ProjectWish
   const project = [...projects].sort((a, b) => b.title.length - a.title.length).find((p) => key(p.title).length > 2 && t.includes(` ${key(p.title)} `));
   if (!project) return null;
   if (new RegExp(`^ (?:open|show|show me|start|launch|run)(?: the| my)? ${key(project.title)} (?:app )?$`).test(t)) return { do: "open", project };
-  if (!/^ (?:change|update|improve|add|remove|delete|take|make|put|fix|repair|use|sort|show|hide|move|rename|in|on|the|i want|i need|let)\b/.test(t)) return null;
-  if (/^ (?:delete|remove)(?: the| my)? /.test(t) && t.trim().endsWith(key(project.title)) && t.trim().split(" ").length <= key(project.title).split(" ").length + 2) return null; // "delete the sales dashboard": not by voice
+  const name = key(project.title);
+  // The sentence must order something ("add ...") or say where ("..., in the sales dashboard"). "Show me the numbers of March" is a question.
+  const orders = /^ (?:change|update|improve|add|remove|delete|take|make|put|fix|repair|use|sort|hide|move|rename)\b/.test(t) || new RegExp(`^ (?:in|on)(?: the| my)? ${name} (?:please )?(?:change|update|improve|add|remove|make|put|fix|use|sort|hide|show|move)\\b`).test(t) || new RegExp(`^ show .* (?:in|on)(?: the| my)? ${name} $`).test(t);
+  if (new RegExp(`^ (?:undo|reverse|go back)\\b.* ${name} $`).test(t)) return { do: "undo", project };
+  if (!orders) return null;
+  if (/^ (?:delete|remove)(?: the| my)? /.test(t) && t.trim().endsWith(name) && t.trim().split(" ").length <= name.split(" ").length + 2) return null; // "delete the sales dashboard": not by voice
   return { do: "change", project, change: said.trim().slice(0, 2000) };
 }
 
@@ -76,8 +92,18 @@ export function answer(d: Draft, said: string): Draft {
     case "what":
       return { ...d, what: free || NOTHING.test(t) ? `What is useful for a good ${d.title.toLowerCase()}. Choose it yourself.` : t, next: "data" };
     case "data":
-      return { ...d, data: free || NOTHING.test(t) ? "" : /example/i.test(t) && t.length < 30 ? "example data" : t, next: "extra" };
+      return { ...d, data: free || NOTHING.test(t) ? "" : /example/i.test(t) && t.length < 40 ? "example data" : t, next: "extra" };
     default:
       return { ...d, extra: free || NOTHING.test(t) ? "" : t, next: "yes" };
   }
+}
+
+const YES = /^(?:yes|yeah|yep|ya|haan|sure|correct|right|okay|ok|please|go ahead|do it|do that|build it|make it|change it|start it|start|confirm|thanks|thank you)(?:[, ]+(?:yes|please|sure|go ahead|do it|do that|build it|make it|change it|start it|start|confirm|thanks|thank you))*$/i;
+const NO = /^(?:no|nope|no thanks|cancel|cancel it|stop|stop it|don'?t|do not|never mind|leave it|forget it)$/i;
+/** What a sentence means while Atlas waits for a yes. A correction is kept word for word. */
+export function verdict(said: string): "yes" | "no" | { more: string } {
+  const t = said.trim().replace(/^(?:(?:hey )?(?:atlas|jarvis)[, ]+)/i, "").replace(/[.!?]+$/, "");
+  if (YES.test(t)) return "yes";
+  if (NO.test(t)) return "no";
+  return { more: t.replace(/^(?:(?:no|yes|yeah|but|and|also|okay|ok)[, ]+)+/i, "") };
 }

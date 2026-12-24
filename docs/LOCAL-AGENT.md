@@ -27,6 +27,7 @@ never the token. Every route except `GET /health` needs the header `X-Atlas-Loca
 | `FIXER_ALLOWED_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173,https://atlas-wheat-eta.vercel.app` | Browser origins allowed by CORS (comma list). **To use the hosted web app it must include the deployed web origin** (for example `https://your-app.example`). Any script that runs on an allowed origin (an XSS bug there) could drive the Fixer with a token the page holds: list only origins you control. |
 | `FIXER_TRUSTED_OWNERS` | none | GitHub owners (comma list) whose repos may run without `trust_repo:true`. Local folders always need `trust_repo:true`. |
 | `FIXER_NUM_CTX` | `8192` | Context window asked of Ollama (`options.num_ctx`, 1024-131072). A `step` note appears when a prompt fills more than 90% of it. |
+| `FIXER_PROJECTS` | `Atlas Projects` in your user folder | Where new apps are saved ("build me a sales dashboard"). |
 | `FIXER_LOCAL_ROOTS` | none | Folders (`;` or `:` list) in which a local `repo` path is accepted. Empty means local folders are refused. |
 | `OLLAMA_URL` | `http://127.0.0.1:11434` | Must be loopback. |
 | `OLLAMA_MODEL` | first installed model | Model for the ollama engine. |
@@ -64,6 +65,9 @@ If a push or PR step fails (network, permissions) the job keeps its workspace an
 `GET /v1/github/prs` -> `{"open":int or null,"items":[{repo,number,title,url}]}`: open pull requests of the projects in `chat.json`, kept for a minute. `null`: no project listed, or GitHub could not be read.
 
 ## Programs and folders (Talk with Atlas)
+`POST /v1/builds` `{"title","what","data","extra","engine"?}` or `{"project","change","engine"?}` -> 202 `{"id"}`: a new small app, or a change to one (`docs/BUILD-SOFTWARE.md`). 409 `build_running`: one at a time. Follow it with `GET /v1/jobs/{id}`, which then also has `kind`, `title`, `step`, `seconds`.
+`GET /v1/projects` -> `{"folder","running":id or null,"projects":[{name,title,at,checks,problems,summary}]}`; `POST /v1/projects/open` `{"name","folder"?}`; `GET /v1/projects/{name}/picture` -> `{"png":base64 or null}`. 404 `no_project`.
+
 `GET /v1/apps` -> `{"apps":[names]}`; `POST /v1/apps/open` `{"name":str}` -> `{"opened":name}`. Only names from `~/.atlas-fixer/apps.json`, which you write yourself (`docs/TALK.md`).
 No shell, exact arguments, no variables whose names contain KEY, TOKEN, SECRET or PASSWORD, one start per 2 seconds. No file means nothing can be opened.
 

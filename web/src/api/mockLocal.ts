@@ -98,6 +98,7 @@ export function createMockLocalAgent(delayMs = 350): LocalAgentApi {
       return { id: build.id };
     },
     openProject: async () => {},
+    undoProject: async () => {},
     projectPicture: async () => null,
     startJob: async (req) => {
       if (!/^https:\/\/github\.com\/[^/]+\/[^/]+$/.test(req.repo))

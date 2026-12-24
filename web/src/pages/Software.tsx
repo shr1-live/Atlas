@@ -176,6 +176,9 @@ function App({ p, busy, locked, act }: { p: LocalProject; busy: boolean; locked:
           <button type="button" className="btn" disabled={busy} aria-label={`Open the folder of ${p.title}`} onClick={() => void act(() => api.local!.openProject!(p.name, true))}>
             Open folder
           </button>
+          <button type="button" className="btn" disabled={busy || locked} aria-label={`Undo the last change of ${p.title}`} onClick={() => window.confirm(`Go back to the version of ${p.title} before the last change?`) && void act(() => api.local!.undoProject!(p.name).then(() => refreshProjects(api)), `${p.title} is as it was before.`)}>
+            Undo last change
+          </button>
         </div>
         <details>
           <summary>Change it</summary>

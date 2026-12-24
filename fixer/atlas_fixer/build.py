@@ -8,7 +8,8 @@ What comes out is a folder with a page that opens in the browser: no installatio
 - The new code is checked here: in Node without file, network or process access, and in a headless browser without internet.
 - Only then the files are copied to the projects folder. A change keeps the version before it. The person's own files there are never
   read, sent to the engine, changed or deleted.
-- The finished page has a rule in it (CSP) that stops it from loading or sending anything over the internet.
+- Every finished page has a rule in it (CSP) that stops it from loading or sending anything in the background, and code that leaves the
+  page for another address is refused. This stops mistakes; it is no wall against code that was written to cheat.
 """
 from __future__ import annotations
 
@@ -18,10 +19,14 @@ import json
 import os
 import re
 import shutil
+import secrets
 import subprocess
 import sys
+import threading
 import time
 from datetime import datetime, timezone
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from .engines import Budget, BudgetExceeded, EngineCtx, EngineUnavailable
@@ -107,11 +112,28 @@ def projects(root: Path) -> list[dict]:
             if d.is_symlink() or not (d / MARKER).is_file():
                 continue
             m = json.loads((d / MARKER).read_text("utf-8"))
+            if not all(plain_name(f) for f in m["files"]):       # the file can come from somebody else: only files inside this folder
+                continue
             out.append({"name": d.name, "title": str(m["title"])[:60], "at": str(m["at"]), "checks": m.get("checks") or {}, "problems": [str(x)[:300] for x in m.get("problems") or []],
                         "summary": str(m.get("summary") or "")[:2000], "files": [str(f) for f in m["files"]], "brief": m.get("brief") or []})
         except (OSError, ValueError, KeyError, TypeError):
             continue
     return sorted(out, key=lambda p: p["at"], reverse=True)
+
+
+def plain_name(f) -> bool:
+    """A file inside the app's own folder: no way out, no hidden part, a known kind."""
+    return isinstance(f, str) and len(f) < 200 and f.endswith(TYPES) and "\\" not in f and ":" not in f and all(p and not p.startswith(".") and not p.endswith((" ", ".")) for p in f.split("/"))
+
+
+def linked(folder: Path, rel: str) -> bool:
+    """Is a part of this path a link to somewhere else?"""
+    p = folder
+    for part in rel.split("/"):
+        p = p / part
+        if p.is_symlink() or (hasattr(p, "is_junction") and p.is_junction()):
+            return True
+    return False
 
 
 def project(root: Path, name) -> dict:
@@ -164,7 +186,9 @@ def own_files(folder: Path) -> list[str]:
 
 
 _ADDRESS = re.compile(r"(?:https?:)?//(?!www\.w3\.org/|schemas\.openxmlformats\.org/)[a-z0-9-]+(?:\.[a-z0-9-]+)+", re.IGNORECASE)
-_NET = re.compile(r"\b(?:fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|importScripts)\b\s*\(|\bimport\s*\(|^\s*import\s", re.MULTILINE)
+_NET = re.compile(r"\b(?:fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|importScripts|RTCPeerConnection)\b|\bimport\b\s*(?![\s:,;)\]}=.])")
+_LEAVE = re.compile(r"\blocation\s*(?:\.\s*(?:href|assign|replace)\b(?!\s*[=!]==?)|=(?!=)|\[)|\bwindow\s*\.\s*open\b|\.\s*submit\s*\(|javascript:", re.IGNORECASE)
+_QUOTED = re.compile(r"""//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'""", re.DOTALL)
 
 
 def read_checks(folder: Path, files: list[str]) -> list[str]:
@@ -175,9 +199,17 @@ def read_checks(folder: Path, files: list[str]) -> list[str]:
         t = (folder / f).read_text("utf-8", "replace")
         if f.endswith((".html", ".css")) and _ADDRESS.search(t) or f.endswith((".js", ".svg")) and re.search(r"""['"`(]\s*""" + _ADDRESS.pattern, t, re.IGNORECASE):
             bad.append(f"{f} uses an internet address; the app must work without internet")
-        if f.endswith(".js") and _NET.search(t):
-            bad.append(f"{f} tries to use the network or import; that is not possible in this app")
+        if f.endswith(".js"):
+            code = _QUOTED.sub(lambda m: " " if m.group(0)[0] == "/" else '""', t)
+            if _NET.search(code):
+                bad.append(f"{f} tries to use the network or import; that is not possible in this app")
+            if _LEAVE.search(code) or "javascript:" in t.lower():
+                bad.append(f"{f} opens another address or sends a form; the app must stay on its own page")
+        if f.endswith(".svg") and re.search(r"<\s*script|\son\w+\s*=|foreignObject", t, re.IGNORECASE):
+            bad.append(f"{f} has a script in it; a picture may not")
         if f.endswith(".html"):
+            if re.search(r"<\s*(?:iframe|object|embed|base)\b|http-equiv\s*=\s*[\"']?refresh|javascript:|<script\b[^>]*type\s*=\s*[\"']?module", t, re.IGNORECASE):
+                bad.append(f"{f} uses a frame, a redirect or a module; use plain script files")
             for src in re.findall(r"""(?:src|href)\s*=\s*["']([^"'#?]+)""", t):
                 if not re.match(r"(?:data|mailto):", src) and src.removeprefix("./") not in files and not _ADDRESS.search(src):
                     bad.append(f"{f} loads {src[:80]}, which does not exist")
@@ -217,44 +249,89 @@ PROBE = """(() => {
 })();"""
 
 
+_OURS = re.compile(r"""^\s*<!doctype html>\s*<meta http-equiv="Content-Security-Policy" content="[^"]*" />\s*(?:<script src="atlas-check\.js"></script>\s*)?""", re.IGNORECASE)
+
+
 def with_csp(page: str, probe: bool = False) -> str:
-    """The page with our own rule as the first thing in <head>; one that the engine wrote is taken out."""
-    page = re.sub(r"<meta[^>]+http-equiv[^>]*>\s*", "", page, flags=re.IGNORECASE)
-    add = f'<meta http-equiv="Content-Security-Policy" content="{html.escape(CSP, quote=True)}" />' + ('\n    <script src="atlas-check.js"></script>' if probe else "")
-    new, n = re.subn(r"(<head\b[^>]*>)", lambda m: m.group(1) + "\n    " + add, page, count=1, flags=re.IGNORECASE)
-    return new if n else f"<!doctype html><html><head>{add}</head>{page}</html>"
+    """The page with our rule as its very first tag. Browsers put a <meta> that comes before <html> into the head and then read on as
+    usual, so nothing the engine wrote (a comment, a script before <head>) can come before the rule."""
+    rest = re.sub(r"^\s*(?:<!--.*?-->\s*)*<!doctype[^>]*>\s*", "", _OURS.sub("", page), count=1, flags=re.IGNORECASE | re.DOTALL)
+    return f'<!doctype html>\n<meta http-equiv="Content-Security-Policy" content="{html.escape(CSP, quote=True)}" />\n' + ('<script src="atlas-check.js"></script>\n' if probe else "") + rest
 
 
-def _browse(exe: str, args: list[str], page: Path, work: Path, cancelled, size: str) -> str:
-    env = clean_env(home=str(work))
-    flags = ["--headless=new", "--disable-gpu", "--no-first-run", "--disable-extensions", "--disable-sync", "--disable-background-networking", "--host-resolver-rules=MAP * ~NOTFOUND",
-             f"--user-data-dir={work / 'browser'}", f"--window-size={size}", "--hide-scrollbars", "--virtual-time-budget=4000",
-             "--allow-file-access-from-files"]          # else an error in the page has no text; its rule (CSP) still forbids reading other files
+class _Quiet(SimpleHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def list_directory(self, path):
+        self.send_error(404)
+
+
+def _browse(exe: str, args: list[str], folder: Path, work: Path, cancelled, size: str) -> str:
+    """Opens index.html of a folder without a window. The browser gets the page from a small server that lives only for this moment and
+    gives out only this folder: so the page cannot read other files, and an error in it has a text."""
+    way = secrets.token_urlsafe(12)
+    top = work / "web"
+    shutil.rmtree(top, ignore_errors=True)
+    shutil.copytree(folder, top / way)
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), partial(_Quiet, directory=str(top)))
+    srv.daemon_threads = True
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    flags = ["--headless=new", "--disable-gpu", "--no-first-run", "--disable-extensions", "--disable-sync", "--disable-background-networking", "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1",
+             f"--user-data-dir={work / 'browser'}", f"--window-size={size}", "--hide-scrollbars", "--virtual-time-budget=4000"]
     if os.name != "nt" and hasattr(os, "geteuid") and os.geteuid() == 0:
         flags.append("--no-sandbox")
-    _, out, _ = run([exe, *flags, *args, page.as_uri()], work, env, 60, cancelled, keep=4_000_000)
-    return out
+    try:
+        return run([exe, *flags, *args, f"http://127.0.0.1:{srv.server_address[1]}/{way}/index.html"], work, clean_env(home=str(work)), 30, cancelled, keep=4_000_000)[1]
+    finally:
+        srv.shutdown()
+        srv.server_close()
 
 
-def check(folder: Path, work: Path, cancelled=lambda: False) -> dict:
-    """{ok, tests, browser, problems}. `tests` / `browser` are None when this computer cannot run them: then nothing is claimed."""
+def _seen(exe: str, folder: Path, work: Path, cancelled, size: str) -> dict | None:
+    """What the probe wrote down, or None when the page never got that far."""
+    copy = work / "check"
+    shutil.rmtree(copy, ignore_errors=True)
+    shutil.copytree(folder, copy)
+    (copy / "atlas-check.js").write_text(PROBE, "utf-8")
+    (copy / "index.html").write_text(with_csp((folder / "index.html").read_text("utf-8", "replace"), probe=True), "utf-8")
+    m = re.search(r'data-atlas-check="([^"]*)"', _browse(exe, ["--dump-dom"], copy, work, cancelled, size))
+    try:
+        return json.loads(html.unescape(m.group(1))) if m else None
+    except ValueError:
+        return None
+
+
+def browser_works(exe: str, work: Path, cancelled) -> bool:
+    good = work / "good"
+    good.mkdir(parents=True, exist_ok=True)
+    (good / "index.html").write_text("<!doctype html><title>x</title><p>A page that is known to be good.</p>", "utf-8")
+    return _seen(exe, good, work, cancelled, "800,600") is not None
+
+
+def check(folder: Path, work: Path, cancelled=lambda: False, taken: frozenset[str] = frozenset()) -> dict:
+    """{ok, tests, browser, problems}. `tests` / `browser` are None when this computer cannot run them: then nothing is claimed.
+    `taken`: names of the person's own files in the place where the app will be saved."""
     try:
         files = own_files(folder)
     except ValidationError as e:
-        return {"ok": False, "tests": None, "browser": None, "problems": [e.message]}
-    problems = read_checks(folder, files)
+        return {"ok": False, "tests": None, "browser": None, "problems": [e.message + ". Only .html .css .js .json .csv .svg .md and .txt files may be there"]}
+    problems = read_checks(folder, files) + [f"{f}: the person has an own file with this name; use another name" for f in files if f in taken]
     tests = browser = None
     node = shutil.which("node")
     if node and not problems:
         where = [str(folder.resolve()), str(KIT.resolve())]
         for flag in ("--permission", "--experimental-permission"):       # without this rule the new code is not run in Node at all
-            rc, out, _ = run([node, flag, *(f"--allow-fs-read={w}{os.sep}*" for w in where), "--no-warnings", str(KIT.resolve() / "runner.mjs"), str(folder.resolve())],
+            rc, out, _ = run([node, flag, *(f"--allow-fs-read={w}{os.sep}*" for w in where), "--no-warnings", "--unhandled-rejections=none", str(KIT.resolve() / "runner.mjs"), str(folder.resolve())],
                              folder, clean_env(home=str(work)), 60, cancelled)
-            at = out.rfind('{"passed"')
+            at = out.find('{"passed"')
             if at >= 0:
-                r = json.loads(out[at:])
-                tests = r["passed"]
-                problems += [f"test: {x}" for x in r["failed"][:8]]
+                try:
+                    r = json.JSONDecoder().raw_decode(out[at:])[0]
+                    tests = int(r["passed"])
+                    problems += [f"test: {str(x)[:300]}" for x in r["failed"][:8]]
+                except (ValueError, KeyError, TypeError):
+                    problems.append("the tests did not end in the right way")
                 break
             if rc == 9 or "bad option" in out:
                 continue
@@ -263,21 +340,16 @@ def check(folder: Path, work: Path, cancelled=lambda: False) -> dict:
     exe = find_browser()
     if exe and "index.html" in files:
         for size, name in (("1280,900", "on a computer"), ("390,844", "on a phone")):
-            copy = work / "check"
-            shutil.rmtree(copy, ignore_errors=True)
-            shutil.copytree(folder, copy)
-            (copy / "atlas-check.js").write_text(PROBE, "utf-8")
-            (copy / "index.html").write_text(with_csp((folder / "index.html").read_text("utf-8", "replace"), probe=True), "utf-8")
-            m = re.search(r'data-atlas-check="([^"]*)"', _browse(exe, ["--dump-dom"], copy / "index.html", work, cancelled, size))
-            if not m:
-                if browser:
-                    problems.append(f"the page did not finish loading {name}")
+            seen = _seen(exe, folder, work, cancelled, size)
+            if seen is None:
+                if browser or browser_works(exe, work, cancelled):       # the browser is fine, so it is the page
+                    browser = True
+                    problems.append(f"in the browser: the page did not finish loading {name}. Is there an endless loop?")
                 break
-            seen = json.loads(html.unescape(m.group(1)))
             browser = True
-            problems += [f"in the browser: {x}" for x in seen["errors"] if f"in the browser: {x}" not in problems]
+            problems += [x for x in dict.fromkeys(f"in the browser: {e}" for e in seen["errors"]) if x not in problems]
             if seen["shown"] < 20:
-                problems.append("in the browser: the page is nearly empty")
+                problems.append(f"in the browser: the page is nearly empty {name}")
             if name == "on a phone" and seen["wide"] > 8:
                 problems.append(f"in the browser: the page is {seen['wide']} pixels too wide on a phone")
     return {"ok": not problems, "tests": tests, "browser": browser, "problems": [redact(p) for p in problems]}
@@ -288,8 +360,9 @@ def take_picture(folder: Path, work: Path, cancelled) -> bytes | None:
     if not exe:
         return None
     f = work / "picture.png"
+    f.unlink(missing_ok=True)
     try:
-        _browse(exe, [f"--screenshot={f}"], folder / "index.html", work, cancelled, "1280,900")
+        _browse(exe, [f"--screenshot={f}"], folder, work, cancelled, "1280,900")
         return f.read_bytes() if f.is_file() else None
     except OSError:
         return None
@@ -312,6 +385,10 @@ def _copy(src: Path, dst: Path, files: list[str]) -> None:
 
 
 def _restore_kit(folder: Path) -> None:
+    """Our own kit files again, and nothing that does not belong into an app (the engine cannot delete a file itself)."""
+    for f in list(folder.rglob("*")):
+        if f.is_symlink() or (f.is_file() and f.suffix.lower() not in TYPES):
+            f.unlink(missing_ok=True)
     for f in KIT_FILES:
         shutil.copyfile(KIT / f, folder / f)
 
@@ -340,11 +417,12 @@ def run_build(mgr, job) -> None:
 
     def tests() -> dict:
         _restore_kit(folder)
-        r = check(folder, job.dir, job.is_cancelled)
+        r = check(folder, job.dir, job.is_cancelled, taken)
         out = {"command": "Atlas checks", "passed": r["ok"], "ran": True, "output_tail": "\n".join(r["problems"]) or "All checks passed."}
         job.emit("test", {k: out[k] for k in ("command", "passed", "output_tail")})
         return {**out, "check": r}
 
+    taken = frozenset(theirs(root / old["name"], old["files"])) if old else frozenset()
     box = Toolbox(folder, job.emit, tests)
     deadline = time.monotonic() + MAX_SECONDS
     task = task_text(spec, old["brief"] if old else [])
@@ -363,8 +441,14 @@ def run_build(mgr, job) -> None:
             job.proc = None
             _restore_kit(folder)
 
+    def now() -> dict | None:
+        try:
+            return {f: (folder / f).read_bytes() for f in own_files(folder)}
+        except ValidationError:
+            return None                                # too large, for example: the check says so to the engine
+
     def changed() -> bool:
-        return {f: (folder / f).read_bytes() for f in own_files(folder)} != before
+        return now() != before
 
     # 1. write and repair
     job.step("edit", "running")
@@ -394,14 +478,14 @@ def run_build(mgr, job) -> None:
         return mgr._fail(job, "engine_unavailable" if why else "no_changes", why or "nothing was written")
     # 2. read it once more against the wish. A worse second version is thrown away.
     if last["ok"] and used and time.monotonic() < deadline - 60:
-        good, summary = {f: (folder / f).read_bytes() for f in own_files(folder)}, job.summary
+        good, summary = now() or {}, job.summary
         try:
             ask(used, "Check the app that is in this folder against the wish below, as a strict reviewer. Read the files. Finish what is missing, repair what does not work, "
                       "and leave the rest alone. When nothing is missing, change nothing.\n\n" + task, None)
             second = tests()["check"]
         except EngineUnavailable:
             second = {"ok": False}
-        if second["ok"] and {f: (folder / f).read_bytes() for f in own_files(folder)} == good:
+        if second["ok"] and now() == good:
             job.summary = summary                     # nothing was missing: keep the words about the app
         elif second["ok"]:
             last = second
@@ -412,6 +496,8 @@ def run_build(mgr, job) -> None:
                 (folder / f).write_bytes(data)
             job.summary = summary
     job.step("edit", "done")
+    if old and len(last["problems"]) > len(old["problems"]):
+        return mgr._fail(job, "change_failed", "the change did not pass its checks, so the app stays as it was. The first problem: " + last["problems"][0][:300])
     # 3. save
     if job.is_cancelled():
         raise Cancelled()
@@ -420,7 +506,9 @@ def run_build(mgr, job) -> None:
         files = own_files(folder)
         if "index.html" not in files:
             return mgr._fail(job, "bad_files", "the page is missing")
-        (folder / "index.html").write_text(with_csp((folder / "index.html").read_text("utf-8", "replace")), "utf-8")
+        for f in files:
+            if f.endswith(".html"):
+                (folder / f).write_text(with_csp((folder / f).read_text("utf-8", "replace")), "utf-8")
         shot = take_picture(folder, job.dir, job.is_cancelled)
         name, title = _save(root, folder, files, old, spec["title"], {"at": _now(), "engine": job.engine_used, "summary": redact(job.summary)[:2000], "brief": brief[-20:],
                                                                       "checks": {"tests": last["tests"], "browser": last["browser"]}, "problems": last["problems"][:8]}, shot)
@@ -436,14 +524,37 @@ def run_build(mgr, job) -> None:
     job.status = "done"
 
 
+def theirs(target: Path, ours: list[str]) -> list[str]:
+    """Names of the person's own files beside the app. Only the names are looked at."""
+    return [f.relative_to(target).as_posix() for f in target.rglob("*") if not f.is_dir() and OLD not in f.parts and f.name not in (MARKER, ".picture.png")
+            and f.relative_to(target).as_posix() not in ours][:5000]
+
+
+def _put(src: Path, target: Path, files: list[str], gone: list[str], marker: str) -> None:
+    for f in files:
+        if linked(target, f):
+            raise ValidationError("own_file", f"{f} in the project is a link to another place. Remove the link, then try again")
+    _copy(src, target, files)
+    for f in gone:
+        if not linked(target, f):
+            (target / f).unlink(missing_ok=True)
+    tmp = target / (MARKER + ".new")
+    tmp.write_text(marker, "utf-8")
+    os.replace(tmp, target / MARKER)
+
+
 def _save(root: Path, folder: Path, files: list[str], old: dict | None, title: str, info: dict, shot: bytes | None) -> tuple[str, str]:
+    """All or nothing: when a copy fails halfway, the version before is put back (or the new folder is taken away)."""
     root.mkdir(parents=True, exist_ok=True)
     if shutil.disk_usage(root).free < MIN_FREE:
         raise ValidationError("disk_full", f"the disk with {root} is full. Free some space, then try again")
     if old:
         target = root / old["name"]
-        keep = target / OLD / re.sub(r"[^0-9T]", "", info["at"])[:15]
-        _copy(target, keep, [f for f in [*old["files"], MARKER] if (target / f).is_file()])
+        clash = [f for f in files if (target / f).exists() and f not in old["files"]]
+        if clash:
+            raise ValidationError("own_file", f"your own file {clash[0]} is in the way. Give it another name, then try again")
+        keep = target / OLD / (re.sub(r"[^0-9T]", "", info["at"])[:15] + "-" + secrets.token_hex(2))
+        _copy(target, keep, [f for f in [*old["files"], MARKER] if (target / f).is_file() and not linked(target, f)])
         for v in sorted((target / OLD).iterdir())[:-KEEP_OLD]:
             shutil.rmtree(v, ignore_errors=True)
     else:
@@ -456,16 +567,41 @@ def _save(root: Path, folder: Path, files: list[str], old: dict | None, title: s
             except FileExistsError:
                 n += 1
         title = title if n == 1 else f"{title} {n}"
-    clash = [f for f in files if (target / f).exists() and f not in (old["files"] if old else [])]
-    if clash:
-        raise ValidationError("own_file", f"your own file {clash[0]} is in the way. Give it another name, then try again")
-    _copy(folder, target, files)
-    for f in old["files"] if old else []:
-        if f not in files:
-            (target / f).unlink(missing_ok=True)
+    marker = json.dumps({"title": title, "files": files, **info}, ensure_ascii=False, indent=1)
+    try:
+        _put(folder, target, files, [f for f in old["files"] if f not in files] if old else [], marker)
+    except (OSError, ValidationError):
+        if not old:
+            shutil.rmtree(target, ignore_errors=True)
+        else:
+            for f in files:
+                if f not in old["files"] and not linked(target, f):
+                    (target / f).unlink(missing_ok=True)
+            _copy(keep, target, [f for f in [*old["files"], MARKER] if (keep / f).is_file()])
+        raise
     if shot:
-        (target / ".picture.png").write_bytes(shot)
-    tmp = target / (MARKER + ".new")
-    tmp.write_text(json.dumps({"title": title, "files": files, **info}, ensure_ascii=False, indent=1), "utf-8")
-    os.replace(tmp, target / MARKER)
+        try:
+            (target / ".picture.png").write_bytes(shot)
+        except OSError:
+            pass                                       # only the picture is missing
     return target.name, title
+
+
+def go_back(root: Path, name) -> str:
+    """The version before the last change, for "undo". The one that is there now is gone after that."""
+    p = project(root, name)
+    target = root / p["name"]
+    kept = sorted(v for v in (target / OLD).iterdir() if (v / MARKER).is_file() and not v.is_symlink()) if (target / OLD).is_dir() else []
+    if not kept:
+        raise ValidationError("no_version", "there is no older version of this app")
+    try:
+        m = json.loads((kept[-1] / MARKER).read_text("utf-8"))
+        files = m["files"]
+    except (OSError, ValueError, KeyError, TypeError):
+        files = [None]
+    if not all(plain_name(f) and (kept[-1] / f).is_file() for f in files):
+        raise ValidationError("no_version", "the older version cannot be read")
+    _put(kept[-1], target, files, [f for f in p["files"] if f not in files], json.dumps(m, ensure_ascii=False, indent=1))
+    (target / ".picture.png").unlink(missing_ok=True)
+    shutil.rmtree(kept[-1], ignore_errors=True)
+    return p["title"]

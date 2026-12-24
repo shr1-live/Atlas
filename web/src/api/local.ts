@@ -66,6 +66,7 @@ export function createLocalAgent(fetchImpl?: typeof fetch): LocalAgentApi {
     projects: async (o) => (await (await call("GET", "/v1/projects", o)).json()) as { folder: string; running: string | null; projects: LocalProject[] },
     startBuild: async (body, o) => (await (await call("POST", "/v1/builds", o, body)).json()) as { id: string },
     openProject: async (name, folder = false, o) => void (await call("POST", "/v1/projects/open", o, { name, folder })),
+    undoProject: async (name, o) => void (await call("POST", "/v1/projects/undo", o, { name })),
     projectPicture: async (name, o) => ((await (await call("GET", `/v1/projects/${encodeURIComponent(name)}/picture`, o)).json()) as { png: string | null }).png,
     startJob: async (body, o) => (await (await call("POST", "/v1/jobs", o, body)).json()) as { id: string },
     streamEvents: async (id, onEvent, o) => {

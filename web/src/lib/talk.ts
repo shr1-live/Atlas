@@ -149,9 +149,11 @@ export function talkCommand(heard: string, pages: { to: string; label: string }[
   if (theme) return { do: "theme", theme: theme[1] as "light" | "dark" };
   const only = /^(?:search|look) only in (?:the )?(.{3,80})$/.exec(t);
   if (only) return { do: "search-in", name: only[1] };
+  const wish = buildWish(withoutLead(heard));
+  // "create a reminder app" is an app, "create a reminder to call Raj" is a reminder
+  if (wish && /\b(?:reminders?|notes?|note[- ]taking) \w+$/i.test(wish.title)) return { do: "build", ...wish };
   const own = privateWords(heard);
   if (own) return own;
-  const wish = buildWish(heard.replace(LEAD, ""));
   if (wish) return { do: "build", ...wish };
   const app = /^(?:(?:open|start|launch) (.{2,40}) on (?:my|this) (?:computer|laptop|pc)|launch (.{2,40}))$/.exec(t);
   if (app) return { do: "open-app", name: app[1] ?? app[2] };

@@ -202,12 +202,16 @@ class Handler(BaseHTTPRequestHandler):
                                                       "message": "Ollama was started a moment ago. Wait 20 seconds."}},
                                       {"Retry-After": "20"})
                 return self._send(200, res)
-            if path in ("/v1/builds", "/v1/projects/open") and method == "POST":
+            if path in ("/v1/builds", "/v1/projects/open", "/v1/projects/undo") and method == "POST":
                 body = self._body()
                 if body is None:
                     return
                 if path == "/v1/builds":
                     return self._send(202, {"id": mgr.submit_build(body).id})
+                if path == "/v1/projects/undo":
+                    if any(j.spec.get("kind") == "build" and not j.finished() for j in list(mgr.jobs.values())):
+                        return self._err(409, "build_running", "an app is being built. Wait until it is ready")
+                    return self._send(200, {"title": build.go_back(self.server.cfg.projects, body.get("name"))})
                 return self._send(200, {"opened": build.open_project(self.server.cfg.projects, body.get("name"), folder=body.get("folder") is True)})
             if method == "GET" and path == "/v1/projects":
                 running = next((j.id for j in list(mgr.jobs.values()) if j.spec.get("kind") == "build" and not j.finished()), None)
@@ -270,7 +274,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(202, {"id": job.id, "status": job.status})
             return self._err(405, "method_not_allowed", "method not allowed")
         except ValidationError as e:
-            code = 409 if e.code in ("bad_state", "risky_files", "diff_too_large", "no_remote", "build_running") else 429 if e.code == "queue_full" else 404 if e.code == "no_project" else 400
+            code = 409 if e.code in ("bad_state", "risky_files", "diff_too_large", "no_remote", "build_running", "no_version") else 429 if e.code == "queue_full" else 404 if e.code == "no_project" else 400
             return self._err(code, e.code, e.message)
 
     def _open_prs(self) -> dict:

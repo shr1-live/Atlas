@@ -615,6 +615,8 @@ export interface LocalAgentApi {
   projects?(o?: LocalCallOptions): Promise<{ folder: string; running: string | null; projects: LocalProject[] }>;
   startBuild?(body: BuildRequest, o?: LocalCallOptions): Promise<{ id: string }>;
   openProject?(name: string, folder?: boolean, o?: LocalCallOptions): Promise<void>;
+  /** The version before the last change. */
+  undoProject?(name: string, o?: LocalCallOptions): Promise<void>;
   /** The first screen as PNG (base64), or null. */
   projectPicture?(name: string, o?: LocalCallOptions): Promise<string | null>;
   startJob(body: LocalJobRequest, o?: LocalCallOptions): Promise<{ id: string }>;

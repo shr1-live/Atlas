@@ -17,17 +17,25 @@ describe("understanding", () => {
     ["build me a sales dashboard", "Sales dashboard", ""], ["Hey Jarvis, can you please build me a sales analyzer dashboard?", "Sales analyzer dashboard", ""], ["create a leave tracker for my team", "Leave tracker", "my team"],
     ["build me software", "", ""], ["make me an app", "", ""], ["build me a software for tracking stock", "Stock", "tracking stock"], ["make a new todo list that shows what is late", "Todo list", "shows what is late"],
     ["build me a dash board", "Dashboard", ""], ["I want you to develop a small invoice generator", "Invoice generator", ""], ["design a website for my shop", "My shop", "my shop"],
+    ["I need an app for stock", "Stock", "stock"], ["I need a dashboard for my shop", "Dashboard", "my shop"], ["build a dashboard showing sales by region", "Dashboard", "showing sales by region"], ["build me a dashboard of monthly sales", "Dashboard", "of monthly sales"],
+    ["create a dashboard from my Excel file", "Dashboard", "from my Excel file"], ["build me a quiz about GST", "Quiz", "about GST"], ["please prepare a sales dashboard", "Sales dashboard", ""], ["do one thing, make a sales dashboard", "Sales dashboard", ""],
+    ["build me a CRM", "CRM", ""], ["create an expense manager", "Expense manager", ""], ["can you make one sales dashboard for me", "Sales dashboard", ""], ["create a reminder app", "Reminder app", ""], ["make a note taking app", "Note taking app", ""],
   ])("an order to build: %s", (said, title, what) => expect(talkCommand(said)).toEqual({ do: "build", title, what }));
   it.each([
     "how do I build a dashboard", "make a request for leave", "create a reminder to call the doctor", "what does the dashboard say", "make it dark", "build trust with customers", "write a summary of the leave policy", "make a note: build a dashboard", "make the sales dashboard blue",
-    "who builds the tool for sales",
+    "who builds the tool for sales", "I need a manager", "I want a form for leave", "I need access to the portal", "make a list of employees", "create a reminder to open the app", "I need help with the app",
   ])("no order to build: %s", (said) => expect(talkCommand(said)?.do).not.toBe("build"));
   it("finds an app that exists, and never deletes one by voice", () => {
     const two = [{ ...SALES, name: "x", title: "Sales" }, SALES];
     expect(projectWish("open the sales dashboard", two)).toEqual({ do: "open", project: SALES });
     expect(projectWish("add a filter by region to the sales dashboard", two)).toEqual({ do: "change", project: SALES, change: "add a filter by region to the sales dashboard" });
     expect(projectWish("make the sales dashboard blue", two)?.do).toBe("change");
-    for (const t of ["delete the sales dashboard", "remove my sales dashboard", "what is the sales dashboard", "how were sales last year"]) expect(projectWish(t, [SALES])).toBeNull();
+    for (const t of ["delete the sales dashboard", "remove my sales dashboard", "what is the sales dashboard", "show me the sales dashboard numbers for March", "in the sales dashboard document who is the owner", "how were sales last year"]) expect(projectWish(t, [SALES])).toBeNull();
+  });
+  it("undoes, and changes with the place named first", () => {
+    expect(projectWish("undo the last change in the sales dashboard", [SALES])?.do).toBe("undo");
+    expect(projectWish("in the sales dashboard add a chart", [SALES])?.do).toBe("change");
+    expect(projectWish("show the profit in the sales dashboard", [SALES])?.do).toBe("change");
   });
   it("asks only what was not said, and takes free answers", () => {
     let d = newDraft(buildWish("build me an app")!);
@@ -134,23 +142,54 @@ describe("by voice", () => {
     await hear("build me a sales dashboard", /What should it show or do/);
     await hear("total sales and best customers", /Which data/);
     await hear("remember my own excel file", /Anything else/); // sounds like a note, but it is an answer
-    await hear("that's all", /Here is the plan for Sales dashboard/);
-    expect(s.startBuild).not.toHaveBeenCalled();
-    await hear("yes", /./); // a voice cannot press it
-    expect(s.startBuild).not.toHaveBeenCalled();
+    await hear("that's all", /Here is the plan for Sales dashboard: total sales and best customers\. Shall I build it\?/);
     const ask = screen.getByRole("group", { name: "Confirm" });
     expect(ask).toHaveTextContent("Build “Sales dashboard” on this computer? total sales and best customers. Data: remember my own excel file.");
-    s.command.mockClear();
-    await userEvent.click(within(ask).getByRole("button", { name: "Yes" }));
-    await waitFor(() => expect(s.startBuild).toHaveBeenCalledWith({ title: "Sales dashboard", what: "total sales and best customers", data: "remember my own excel file", extra: "" }));
-    expect(JSON.stringify(s.command.mock.calls) + JSON.stringify(s.ask.mock.calls)).not.toMatch(/sales|excel/);
+    await hear("no, also add the profit of Mehta Traders", /Also: add the profit of Mehta Traders\. Shall I build it/);
+    expect(s.startBuild).not.toHaveBeenCalled();
+    await hear("Yes, build it.", /I have started/);
+    expect(s.startBuild).toHaveBeenCalledWith({ title: "Sales dashboard", what: "total sales and best customers", data: "remember my own excel file", extra: "add the profit of Mehta Traders" });
+    expect(JSON.stringify(s.command.mock.calls) + JSON.stringify(s.ask.mock.calls)).not.toMatch(/sales|excel|Mehta/);
+  });
+
+  it("does nothing after no, and a spoken yes never blocks an address or deletes notes", async () => {
+    const s = setup();
+    await open();
+    for (const [t, r] of [["build me a sales dashboard", /show or do/], ["totals", /Which data/], ["example data", /Anything else/], ["no", /Shall I build it/], ["no", /did nothing/]] as [string, RegExp][]) await hear(t, r);
+    expect(s.startBuild).not.toHaveBeenCalled();
+    localStorage.setItem("atlas-notebook:u-admin", JSON.stringify({ notes: [{ id: "a", text: "keep me" }], reminders: [] }));
+    await hear("forget everything", /Press Yes on the screen/);
+    await hear("yes", /./);
+    expect(localStorage.getItem("atlas-notebook:u-admin")).toContain("keep me");
+  });
+
+  it("asks the question again after a break", async () => {
+    setup();
+    await open();
+    await hear("build me a sales dashboard", /show or do/);
+    await act(async () => {
+      const r = recs[recs.length - 1];
+      r.onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: "pause" }], { isFinal: true })] });
+      r.onend?.();
+    });
+    const n = said.length;
+    await userEvent.click(screen.getByRole("button", { name: "Start listening" }));
+    await waitFor(() => expect(said.length).toBeGreaterThan(n));
+    expect(last()).toMatch(/show or do/);
+  });
+
+  it("tells the end also after a reload", async () => {
+    localStorage.setItem("atlas-build", JSON.stringify({ id: "b1", title: "Sales dashboard" }));
+    setup({ getJob: async () => ({ status: "done", title: "Sales dashboard", result: { project: "sales-dashboard", title: "Sales dashboard", checks: SALES.checks, problems: [] } }) });
+    expect(await screen.findByText(/The app Sales dashboard is ready/, {}, { timeout: 8000 })).toBeInTheDocument();
+    expect(localStorage.getItem("atlas-build")).toBeNull();
   });
 
   it("tells when it is ready, and open it opens that app", async () => {
     const s = setup();
     await open();
     await hear("build me a sales dashboard", /show or do/);
-    for (const [t, r] of [["totals", /Which data/], ["example data", /Anything else/], ["no", /plan/]] as [string, RegExp][]) await hear(t, r);
+    for (const [t, r] of [["totals", /Which data/], ["example data", /Anything else/], ["no", /Shall I/]] as [string, RegExp][]) await hear(t, r);
     await userEvent.click(screen.getByRole("button", { name: "Yes" }));
     await waitFor(() => expect(last()).toMatch(/I have started/));
     await finish();
@@ -164,7 +203,7 @@ describe("by voice", () => {
   it("changes an app after Yes, and says why it failed", async () => {
     const s = setup({}, [SALES]);
     await open();
-    await hear("Hey Jarvis, add a filter by region to the sales dashboard", /Press Yes/);
+    await hear("Hey Jarvis, add a filter by region to the sales dashboard", /Shall I\?/);
     await userEvent.click(screen.getByRole("button", { name: "Yes" }));
     await waitFor(() => expect(s.startBuild).toHaveBeenCalledWith({ project: "sales-dashboard", change: "add a filter by region to the sales dashboard" }));
     await waitFor(() => expect(last()).toMatch(/started/));

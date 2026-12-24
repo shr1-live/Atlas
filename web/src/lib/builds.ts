@@ -23,10 +23,28 @@ interface State {
 }
 export const STEPS: Record<string, string> = { plan: "Getting ready", edit: "Writing the app", test: "Testing it", review: "Saving it" };
 const POLL_MS = 3000;
+const KEY = "atlas-build"; // the build that is running, so that its end is told also after a reload
+function keep(b: Building | null) {
+  try {
+    if (b) localStorage.setItem(KEY, JSON.stringify({ id: b.id, title: b.title }));
+    else localStorage.removeItem(KEY);
+  } catch {
+    /* storage can be blocked: then it is only told while this page is open */
+  }
+}
+function kept(): Building | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(KEY) ?? "null");
+    return typeof v?.id === "string" && typeof v.title === "string" ? { id: v.id, title: v.title, step: "", seconds: 0 } : null;
+  } catch {
+    return null;
+  }
+}
 
 let state: State = { projects: null, folder: "", building: null, failed: "" };
 const listeners = new Set<() => void>();
 const set = (s: Partial<State>) => {
+  if ("building" in s && s.building?.id !== state.building?.id) keep(s.building ?? null);
   state = { ...state, ...s };
   listeners.forEach((l) => l());
 };
@@ -97,7 +115,11 @@ export function useBuildWatch(enabled: boolean) {
   const { api } = useApp();
   useEffect(() => {
     if (!enabled || !api.local?.projects) return;
-    if (readLocalConfig()) void refreshProjects(api).catch(() => {});
+    if (readLocalConfig()) {
+      const b = kept();
+      if (b) set({ building: b });
+      void refreshProjects(api).catch(() => {});
+    }
     let busy = false;
     const t = window.setInterval(() => {
       if (busy || !state.building) return;
@@ -106,7 +128,7 @@ export function useBuildWatch(enabled: boolean) {
     }, POLL_MS);
     return () => {
       window.clearInterval(t);
-      set({ projects: null, folder: "", building: null, failed: "" });
+      state = { projects: null, folder: "", building: null, failed: "" }; // signed out; the build goes on, and is remembered
     };
   }, [enabled, api]);
 }

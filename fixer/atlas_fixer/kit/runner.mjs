@@ -1,8 +1,22 @@
-// Runs the tests of a new app: node runner.mjs <folder>. The app's code gets no file, network, process or import access:
-// it runs in an empty context, and Node itself is started with its permission model on (see build.py).
+// Runs the tests of a new app: node runner.mjs <folder>. The code runs in an empty context. That alone is no wall, so Node itself is
+// started with its permission model (it can read only this app and the kit, write nothing, start nothing; see build.py), and the
+// ways to the network are taken away here before the first line of the app runs.
 import { readFileSync, existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import vm from "node:vm";
+import net from "node:net";
+import dgram from "node:dgram";
+import dns from "node:dns";
+
+const no = () => {
+  throw new Error("no network here");
+};
+net.Socket.prototype.connect = no;
+net.Server.prototype.listen = no;
+dgram.createSocket = dgram.Socket = no;
+dns.lookup = dns.resolve = no;
+for (const k of ["fetch", "WebSocket", "EventSource"]) Object.defineProperty(globalThis, k, { value: no, writable: false, configurable: false });
+process.binding = process.dlopen = no;
 
 const dir = process.argv[2];
 const out = { passed: 0, failed: [] };
@@ -25,7 +39,7 @@ if (!out.failed.length) {
     for (const f of ["kit.js", "data.js", "logic.js", "tests/tests.js"]) if (existsSync(join(dir, f))) run(read(f), f);
     const names = JSON.parse(run("JSON.stringify(__tests.map((t) => t[0]))", "names"));
     names.forEach((n, i) => {
-      const r = run(`(() => { try { __tests[${i}][1](); return ""; } catch (e) { return "x" + String((e && e.message) || e); } })()`, "test");
+      const r = run(`(() => { try { const p = __tests[${i}][1](); return p && typeof p.then === "function" ? "xtests must not be async" : ""; } catch (e) { return "x" + String((e && e.message) || e); } })()`, "test");
       if (typeof r === "string" && r === "") out.passed += 1;
       else fail(n, String(r).slice(1));
     });

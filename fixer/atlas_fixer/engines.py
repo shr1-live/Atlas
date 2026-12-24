@@ -415,6 +415,11 @@ class ClaudeEngine:
             except OSError:
                 pass
         summary, t0 = "", time.monotonic()
+        late = threading.Event()
+        # a silent claude sends no line, so the loop below would never look at the clock
+        alarm = threading.Timer(ctx.budget.time_left() + 2, lambda: (late.set(), kill_tree(p)))
+        alarm.daemon = True
+        alarm.start()
         try:
             assert p.stdout is not None
             for line in p.stdout:
@@ -431,10 +436,13 @@ class ClaudeEngine:
                     ctx.budget.take()
             if ctx.is_cancelled():
                 raise Cancelled()
+            if late.is_set():
+                raise BudgetExceeded("time limit reached")
         except (Cancelled, BudgetExceeded):
             kill_tree(p)
             raise
         finally:
+            alarm.cancel()
             if p.poll() is None:
                 kill_tree(p)
         if p.returncode not in (0, None) and not summary:

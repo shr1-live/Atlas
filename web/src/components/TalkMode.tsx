@@ -4,7 +4,7 @@ import type { AskResponse } from "../api";
 import type { NavItem } from "../App";
 import { useApp } from "../context";
 import { spokenBriefing } from "../lib/briefing";
-import { answer, newDraft, projectWish, QUESTIONS, type Draft, type ProjectWish } from "../lib/buildTalk";
+import { answer, newDraft, verdict, projectWish, QUESTIONS, type Draft, type ProjectWish } from "../lib/buildTalk";
 import { buildsNow, checkedLine, refreshProjects, startBuild, STEPS, stopBuild, whyNotBuild } from "../lib/builds";
 import { addressOf, callOut, courtesy, dry, greet, startLine, waitLine } from "../lib/butler";
 import { cleanForSpeech, stopSpeaking } from "../lib/speech";
@@ -84,11 +84,13 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   const told = useRef<{ ip: string | null; project?: string } | null>(null);
   /** An app that Atlas asks about before it builds. The answers stay on this computer. */
   const draft = useRef<Draft | null>(null);
+  const next = useRef<ProjectWish | null>(null); // a corrected change
   const lastResp = useRef<AskResponse | null>(null);
   const book = useNotebook(me.id);
   const news = useNews();
-  /** Something that changes a setting or blocks an address waits here for a press of Yes. A voice cannot press it. */
-  const [pending, setPending] = useState<{ label: string; run: () => Promise<string> } | null>(null);
+  /** Something that waits for a yes. With `more` (an app, the computer) a spoken yes is enough and other words correct it; without it
+   *  (block an address, delete the notes) only the button counts. */
+  const [pending, setPending] = useState<{ label: string; run: () => Promise<string>; more?: (words: string) => void } | null>(null);
   const pendingRef = useRef(pending);
   pendingRef.current = pending;
   const mainBtn = useRef<HTMLButtonElement>(null);
@@ -304,21 +306,33 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     if (d.next !== "yes") return say(QUESTIONS[d.next], mine);
     draft.current = null;
     setPending({
+      more: (words) => {
+        draft.current = { ...d, extra: [d.extra, words].filter(Boolean).join(". ").slice(0, 1000) };
+      },
       label: `Build “${d.title}” on this computer? ${[d.what, d.data ? `Data: ${d.data}` : "Starts with example data", d.extra].filter(Boolean).join(". ")}.`.replace(/\.\.$/, "."),
       run: async () => (await startBuild(api, { title: d.title, what: d.what, data: d.data, extra: d.extra }, d.title), "I have started. It can take up to half an hour. I will tell you when it is ready."),
     });
-    return say(`Here is the plan for ${d.title}. Press Yes on the screen, and I build it.`, mine);
+    return say(`Here is the plan for ${d.title}: ${d.what.slice(0, 160)}${d.extra ? `. Also: ${d.extra.slice(0, 160)}` : ""}. Shall I build it?`, mine);
   }
 
   async function ownApp(w: ProjectWish, mine: number): Promise<void> {
     if (w.do === "open") return say(courtesy(await openApp(w.project.name), call()), mine);
     const no = await whyNotBuild(api);
     if (no) return say(no, mine);
+    if (w.do === "undo") {
+      setPending({
+        more: () => void (next.current = w), // anything else: ask again
+        label: `Go back to the version of “${w.project.title}” before the last change?`,
+        run: async () => (await api.local!.undoProject!(w.project.name), await refreshProjects(api).catch(() => {}), `${w.project.title} is as it was before.`),
+      });
+      return say(`Shall I go back to the version of ${w.project.title} before the last change?`, mine);
+    }
     setPending({
+      more: (words) => void (next.current = { ...w, change: `${w.change}. ${words}`.slice(0, 2000) }),
       label: `Change “${w.project.title}”? ${w.change}. The version before is kept.`,
       run: async () => (await startBuild(api, { project: w.project.name, change: w.change }, w.project.title), "I have started. I will tell you when it is ready."),
     });
-    return say(`Press Yes on the screen, and I change ${w.project.title}.`, mine);
+    return say(`I will change ${w.project.title}: ${w.change.slice(0, 200)}. Shall I?`, mine);
   }
 
   async function onAskPage() {
@@ -343,7 +357,19 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     setHeard(q);
     if (!q) return say(courtesy("Yes?", call()), mine);
     let cmd = talkCommand(q, nav);
-    if (draft.current) {
+    const waits = pendingRef.current;
+    if (waits?.more && !(cmd && ["pause", "repeat", "help", "stop", "time", "date"].includes(cmd.do))) {
+      // Yes, no, or a correction. Everything said now is about this plan, so nothing of it goes to the server.
+      const v2 = verdict(q);
+      if (v2 === "yes") return confirmYes();
+      setPending(null);
+      if (v2 === "no") return say(courtesy("Okay, I did nothing.", call()), mine);
+      waits.more(v2.more);
+      const w2 = next.current;
+      next.current = null;
+      return w2 ? ownApp(w2, mine) : askNext(mine);
+    }
+    if (draft.current && !(cmd && ["pause", "repeat", "help"].includes(cmd.do))) {
       // An answer to Atlas' question about a new app: it stays on this computer, whatever it sounds like
       if (/^(cancel|stop|never mind|forget it|stop it|cancel it)[.!]?$/i.test(q)) {
         draft.current = null;
@@ -556,8 +582,9 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   function main() {
     if (phase === "listening" || phase === "waiting") return pause();
     if (phase === "thinking") askHandler()?.cancel();
-    turn.current += 1;
+    const mine = ++turn.current;
     silent.current = 0;
+    if (phase === "paused" && draft.current) return void askNext(mine); // the question again: nobody remembers it after a break
     myTurn.current = phase === "speaking";
     cutOff.current = v.current.stopSpeaking() || cutOff.current;
     listen();
@@ -665,7 +692,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
           <li>“Remind me in ten minutes to call Raj”</li>
           <li>“Remember that the audit is on Friday”, “My notes”</li>
           <li>“Open documents”, “Open users”, “New chat”</li>
-          <li>“Build me a sales dashboard”, “Add a filter to the sales dashboard”</li>
+          <li>“Build me a sales dashboard”, “Add a filter to the sales dashboard”, “Undo the change in the sales dashboard”</li>
           <li>“Open notepad on my computer” (needs Atlas Fixer)</li>
           <li>“Search only in travel policy”, “Search everywhere”</li>
           <li>“Where is that from”, “Read it all”, “Repeat”</li>

@@ -55,7 +55,7 @@ def test_a_wish_becomes_a_checked_app(go):
     d = api.root / "sales-dashboard"
     assert {f for f in FILES} | {"kit.js", "kit.css"} == set(build.own_files(d))
     page = (d / "index.html").read_text("utf-8")
-    assert page.count("Content-Security-Policy") == 1 and "connect-src &#x27;none&#x27;" in page and "atlas-check" not in page
+    assert page.count("Content-Security-Policy") == 1 and "connect-src &#x27;none&#x27;" in page and page.startswith("<!doctype html>\n<meta http-equiv") and "atlas-check" not in page
     code, listed, _ = api.call("GET", "/v1/projects")
     assert [p["title"] for p in listed["projects"]] == ["Sales dashboard"] and listed["running"] is None
     if shutil.which("node"):
@@ -85,6 +85,84 @@ def test_what_still_fails_is_said(go):
     bad = {**FILES, "logic.js": FILES["logic.js"].replace("n + r.amount", "n - r.amount")}
     r = start(go([*write(bad), ("text", "done")]))["result"]
     assert any("adds up" in p for p in r["problems"])
+
+
+@needs_node
+def test_a_broken_change_leaves_the_app_as_it_was_and_undo_brings_the_version_before(go):
+    api = go(GOOD + REVIEW + [*write({"logic.js": "globalThis.Logic = {"}), ("text", "Changed.")] + [("text", "x")] * 3)
+    start(api)
+    d = api.root / "sales-dashboard"
+    job = start(api, {"project": "sales-dashboard", "change": "x", "engine": "ollama"})
+    assert job["status"] == "error" and "stays as it was" in job["error"]["message"] and (d / "logic.js").read_text() == FILES["logic.js"]
+    assert api.call("POST", "/v1/projects/undo", {"name": "sales-dashboard"})[0] == 409
+
+
+def test_undo(go):
+    api = go(GOOD + REVIEW + [*write({"app.js": FILES["app.js"] + "// new", "extra.js": "// more"}), ("text", "Changed.")] + REVIEW)
+    start(api)
+    d = api.root / "sales-dashboard"
+    start(api, {"project": "sales-dashboard", "change": "x", "engine": "ollama"})
+    assert (d / "extra.js").exists()
+    assert api.call("POST", "/v1/projects/undo", {"name": "sales-dashboard"})[1] == {"title": "Sales dashboard"}
+    assert (d / "app.js").read_text() == FILES["app.js"] and not (d / "extra.js").exists() and list((d / ".versions").iterdir()) == []
+
+
+def test_a_save_that_stops_halfway_changes_nothing(go, monkeypatch):
+    api = go(GOOD + REVIEW + [*write({"app.js": FILES["app.js"] + "// new", "extra.js": "// more"}), ("text", "Changed.")] + REVIEW)
+    start(api)
+    d = api.root / "sales-dashboard"
+    before = {f: (d / f).read_bytes() for f in [*build.own_files(d), build.MARKER]}
+    real, broke = shutil.copyfile, []
+
+    def copy(a, b, **k):
+        if Path(b) == d / "index.html" and not broke:
+            broke.append(1)
+            raise OSError("No space left")
+        return real(a, b, **k)
+    monkeypatch.setattr(build.shutil, "copyfile", copy)
+    job = start(api, {"project": "sales-dashboard", "change": "x", "engine": "ollama"})
+    assert broke, job
+    assert job["status"] == "error" and job["error"]["code"] == "could_not_save"
+    assert {f: (d / f).read_bytes() for f in [*build.own_files(d), build.MARKER]} == before
+
+
+@pytest.mark.parametrize("bad", ["../../mine.txt", "/etc/hosts.txt", "C:\\x.txt", "C:/x.txt", ".env.txt", "a/../../b.txt", "x.exe", "", 5])
+def test_a_foreign_marker_cannot_point_outside(tmp_path, bad):
+    d = tmp_path / "p" / "app"
+    d.mkdir(parents=True)
+    (d / build.MARKER).write_text(json.dumps({"title": "x", "at": "2026", "files": ["index.html", bad]}))
+    assert build.projects(tmp_path / "p") == []
+
+
+def test_a_link_in_the_project_is_not_written_through(go, tmp_path):
+    api = go(GOOD + REVIEW + [*write({"app.js": FILES["app.js"] + "// new"}), ("text", "Changed.")] + REVIEW)
+    start(api)
+    mine = tmp_path / "mine.js"
+    mine.write_text("mine")
+    (api.root / "sales-dashboard" / "app.js").unlink()
+    (api.root / "sales-dashboard" / "app.js").symlink_to(mine)
+    start(api, {"project": "sales-dashboard", "change": "x", "engine": "ollama"})
+    assert mine.read_text() == "mine"
+
+
+@needs_node
+def test_async_tests_and_stray_files_go_back_to_the_engine(go):
+    bad = {**FILES, "tests/tests.js": 'test("later", async () => { equal(1, 2); });', "build.py": "x"}
+    r = start(go([*write(bad), ("text", "done"), *write({"tests/tests.js": FILES["tests/tests.js"]}), ("text", "Repaired.")] + REVIEW))
+    assert r["status"] == "done" and r["result"]["problems"] == [] and r["result"]["checks"]["tests"] == 7
+
+
+def test_a_silent_claude_is_stopped_at_the_time_limit(tmp_path, monkeypatch):
+    from atlas_fixer import engines
+    from conftest import install_fake_exe
+    install_fake_exe(tmp_path / "bin", "claude", "import time\ntime.sleep(60)", monkeypatch)
+    monkeypatch.setattr(engines, "guard_selftest", lambda: True)
+    (tmp_path / "r").mkdir()
+    ctx = engines.EngineCtx(tmp_path / "r", "t", "", lambda *a: None, None, engines.Budget(5, time.monotonic() + 1), lambda: False)
+    t0 = time.monotonic()
+    with pytest.raises(engines.BudgetExceeded):
+        engines.ClaudeEngine().run(ctx)
+    assert time.monotonic() - t0 < 12
 
 
 def test_a_change_keeps_the_old_version_and_the_persons_own_files(go):
@@ -171,10 +249,25 @@ def app(tmp_path):
 
 @pytest.mark.parametrize("file,text,why", [
     ("app.js", 'fetch("x")', "network"), ("app.js", 'const u = "https://evil.example/a";', "internet address"), ("index.html", '<script src="https://cdn.example.com/x.js"></script>', "internet address"),
-    ("index.html", '<script src="gone.js"></script>', "does not exist"), ("app.js", 'import x from "y"', "import")])
+    ("index.html", '<script src="gone.js"></script>', "does not exist"), ("app.js", 'import x from "y"', "import"), ("app.js", 'import/**/("x").catch((e) => e)', "import"),
+    ("app.js", "location.href = 'ht' + 'tp:/' + '/x'", "another address"), ("app.js", "window.open('x')", "another address"), ("app.js", "location['href'] = x", "another address"),
+    ("index.html", '<meta http-equiv="refresh" content="0;url=x">', "redirect"), ("index.html", '<iframe src="x"></iframe>', "frame")])
 def test_the_internet_is_refused(app, file, text, why):
     (app / file).write_text((app / file).read_text() + "\n" + text)
     assert any(why in p for p in build.read_checks(app, build.own_files(app)))
+
+
+def test_ordinary_code_is_not_refused(app):
+    (app / "app.js").write_text("""const t = "import your file"; const u = 'open(x) http'; // fetch the rows, location = here
+      const k = location.pathname; if (location.href === k) open(1); const o = { import: 1 }; o.import; function open(x) { return x; }""")
+    assert build.read_checks(app, build.own_files(app)) == []
+
+
+def test_the_rule_comes_first_whatever_the_page_looks_like():
+    for page in ("<!-- <head> --><!doctype html><html><head><title>x</title></head></html>", "<script>1</script><head></head>", "", "<!DOCTYPE html PUBLIC 'x'>\n<p>"):
+        once = build.with_csp(page)
+        assert once.startswith("<!doctype html>\n<meta http-equiv") and build.with_csp(once) == once
+        assert build.with_csp(build.with_csp(page, probe=True)) == once
 
 
 def test_strange_files_are_refused(app):
@@ -216,7 +309,8 @@ def test_without_node_and_browser_nothing_is_claimed(app, tmp_path, monkeypatch)
 @needs_browser
 @pytest.mark.parametrize("js,why", [("throw new Error('boom');", "boom"), ("document.querySelector('main').replaceChildren();", "nearly empty"),
                                     ("Kit.show('#app', Kit.el('p', {}, 'A long enough text to be a page'), Kit.el('button', {onclick: () => { null.x; }}, 'Go'));", "null"),
-                                    ("document.body.append(Kit.el('div', {class: 'too-wide'}, 'x'));", "too wide")])
+                                    ("document.body.append(Kit.el('div', {class: 'too-wide'}, 'x'));", "too wide"), ("while (true) {}", "did not finish loading"),
+                                    ("addEventListener('click', () => fetch('x'))", "network")])
 def test_the_browser_check_finds_what_is_broken(app, tmp_path, js, why):
     (app / "style.css").write_text(".too-wide { width: 900px; }")
     (app / "app.js").write_text((app / "app.js").read_text() + "\n" + js)
@@ -226,7 +320,7 @@ def test_the_browser_check_finds_what_is_broken(app, tmp_path, js, why):
 
 @needs_browser
 def test_a_finished_page_cannot_send_anything(app, tmp_path):
-    (app / "app.js").write_text("new Image().src = 'ht' + 'tp://127.0.0.1:9/x'; Kit.show('#app', 'A long enough text to be a page');")
+    (app / "app.js").write_text("const a = new Image(); a.src = 'ht' + 'tp://127.0.0.1:9/x'; Kit.show('#app', 'A long enough text to be a page');")
     r = build.check(app, tmp_path)
     assert any("blocked: img-src" in p for p in r["problems"]), r
 
@@ -250,7 +344,7 @@ def test_a_real_excel_file_is_read(app, tmp_path):
     (app / "app.js").write_text(f"const b = Uint8Array.from(atob('{data}'), (c) => c.charCodeAt(0)); Kit.readTable(new File([b], 's.xlsx')).then((r) => document.title = JSON.stringify(r), (e) => document.title = 'ERR ' + e.message);"
                                 # the check's clock runs fast; unpacking does not. These short waits give it real time.
                                 "let n = 0; const t = setInterval(() => { for (let i = 0; i < 4e6; i++); if (++n > 60) clearInterval(t); }, 20);")
-    out = build._browse(build.find_browser(), ["--dump-dom"], app / "index.html", tmp_path, lambda: False, "800,600")
+    out = build._browse(build.find_browser(), ["--dump-dom"], app, tmp_path, lambda: False, "800,600")
     title = re.search(r"<title>(.*?)</title>", out).group(1).replace("&amp;", "&")
     assert json.loads(title) == [{"Date": "2025-12-09", "Amount": 12.5, "Column 3": "", "Region": "North & East"}]
 
@@ -261,6 +355,10 @@ def test_the_kit_reads_numbers_dates_and_csv(tmp_path):
       ["1,234.50", "₹ 1 200", "(300)", "1.234,50", "12,5", "-5", "", "abc", "1,00,000"].map((x) => String(K.toNumber(x))),
       ["2026-03-09", "9/3/2026", "31/12/2026", "12/31/2026", "9 Mar 2026", 46000, "31/02/2026", "soon"].map(K.toDate),
       K.parseCsv('\uFEFFName;Note\r\n"A;B";"say ""hi"""\r\n\r\nC;'), K.toCsv([{ a: "=1+1", b: -5, c: "x,y" }])]))''' % json.dumps(str(build.KIT / "kit.js"))
+    more = """require(%s); const K = Kit; console.log(JSON.stringify([["Rs. 500","Rs.1,200.50","₹ 1,00,000/-","1234,56","0,125","1.234.567","1.5E+03","300-","−5","A-12","12%%"].map((x) => String(K.toNumber(x))),
+      ["9-Mar-2026","09-Mar-26","09/03/26","2026/03/09","Mar 9, 2026","9 Foo 2026"].map(K.toDate), K.sorted([{a:3000},{a:25000},{a:""},{a:100000},{a:9000}], "a").map((r) => r.a), K.parseCsv("A;B\\n1.234;x\\n12,50;y")]))""" % json.dumps(str(build.KIT / "kit.js"))
+    got = json.loads(subprocess.run(["node", "-e", more], capture_output=True, text=True, check=True).stdout)
+    assert got == [["500", "1200.5", "100000", "1234.56", "0.125", "1234567", "1500", "-300", "-5", "NaN", "12"], ["2026-03-09"] * 5 + [""], [3000, 9000, 25000, 100000, ""], [{"A": "1234", "B": "x"}, {"A": "12,50", "B": "y"}]]
     out = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout)
     assert out[0] == ["1234.5", "1200", "-300", "1234.5", "12.5", "-5", "NaN", "NaN", "100000"]
     assert out[1] == ["2026-03-09", "2026-03-09", "2026-12-31", "2026-12-31", "2026-03-09", "2025-12-09", "", ""]
