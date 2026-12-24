@@ -401,7 +401,9 @@ def run_build(mgr, job) -> None:
             second = tests()["check"]
         except EngineUnavailable:
             second = {"ok": False}
-        if second["ok"]:
+        if second["ok"] and {f: (folder / f).read_bytes() for f in own_files(folder)} == good:
+            job.summary = summary                     # nothing was missing: keep the words about the app
+        elif second["ok"]:
             last = second
         else:
             shutil.rmtree(folder)

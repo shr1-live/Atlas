@@ -50,6 +50,7 @@ def test_a_wish_becomes_a_checked_app(go):
     job = start(api)
     assert job["status"] == "done", job
     r = job["result"]
+    assert r["summary"] == "It shows your sales."
     assert (job["kind"], r["project"], r["title"], r["problems"]) == ("build", "sales-dashboard", "Sales dashboard", [])
     d = api.root / "sales-dashboard"
     assert {f for f in FILES} | {"kit.js", "kit.css"} == set(build.own_files(d))

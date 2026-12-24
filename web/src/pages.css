@@ -108,7 +108,9 @@
 .sec-high .chip { background: #FFFFFF; color: #8E1B16; }
 .sec-medium { background: var(--warning-soft); }
 .sec-medium .sec-level { color: var(--warning); }
-.sw-form { max-width: 720px; }
+.sw-form { max-width: 720px; display: grid; gap: var(--s-4); justify-items: start; }
+.sw-form > .field { width: 100%; margin: 0; }
+.sw-form h2, .sw-form p { margin: 0; }
 .sw-now { padding: var(--s-6); margin-bottom: var(--s-4); border-radius: var(--r-md); color: #FFFFFF; background: url("/contours.svg") 100% 40% / 620px auto no-repeat var(--chart); }
 .sw-now h2 { color: inherit; margin-top: 0; }
 .sw-now ol { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-5); margin: 0 0 var(--s-3); padding: 0; list-style: none; color: #BFC9E6; }

@@ -8,7 +8,7 @@ const SHOWN = 2;
 /** Small messages in the corner: a new security alert, a due reminder or a finished app. They stay until the person closes them. */
 export function News() {
   const { api } = useApp();
-  const news = useNews();
+  const news = [...useNews()].sort((a, b) => Number(!!b.project) - Number(!!a.project)); // a finished app was waited for: never behind old alerts
   return (
     <div className="news" role="status">
       {news.slice(0, SHOWN).map((n) => (
