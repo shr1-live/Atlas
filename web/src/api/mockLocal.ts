@@ -113,6 +113,7 @@ export function createMockLocalAgent(delayMs = 350): LocalAgentApi {
       for (const x of watched) if (x.up === null) Object.assign(x, { up: true, status: 200, ms: 240, at: Date.now() / 1000, since: Date.now() / 1000 });
       return [...watched];
     },
+    fileColumns: async () => ["Date", "Region", "Amount"],
     projects: async () => ({ folder: "C:\\Users\\you\\Atlas Projects", running: build && !build.done && !build.off ? build.id : null, projects: [...apps] }),
     startBuild: async (body) => {
       build = { id: "mock-build-" + ++seq, title: "title" in body ? body.title : (apps.find((a) => a.name === body.project)?.title ?? ""), t0: Date.now(), off: false, done: false };

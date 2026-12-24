@@ -34,7 +34,7 @@ def test_only_plain_public_https_addresses(w, url):
     assert w.all() == []
 
 
-@pytest.mark.parametrize("ips", [["127.0.0.1"], ["192.168.1.1"], ["169.254.169.254"], ["8.8.8.8", "10.0.0.1"], ["::1"], ["100.64.0.1"], ["::ffff:127.0.0.1"]])
+@pytest.mark.parametrize("ips", [["127.0.0.1"], ["192.168.1.1"], ["169.254.169.254"], ["8.8.8.8", "10.0.0.1"], ["::1"], ["100.64.0.1"], ["::ffff:127.0.0.1"], ["::127.0.0.1"], ["64:ff9b::7f00:1"], ["fec0::1"], ["224.0.0.1"], ["ff02::1"]])
 def test_a_name_that_points_to_the_own_network_is_refused(monkeypatch, ips):
     monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **k: [(0, 0, 0, "", (i, 443)) for i in ips])
     with pytest.raises(SiteError, match="not on the public internet"):
@@ -93,10 +93,33 @@ def test_our_own_internet_is_gone(w, monkeypatch):
     w.check_now()
     w.answers["https://a.example.com/"] = OSError("x")
     monkeypatch.setattr(sites, "online", lambda: False)
-    assert w.check_now()[0]["up"] is True
+    assert w.check_now()[0]["up"] is None                           # not the old answer
+    assert w.view()[0]["up"] is True and w.view()[0]["at"] < time.time()
 
 
-def test_a_free_render_service_is_not_kept_awake(w):
+def test_each_site_has_its_own_limit_and_a_running_look_is_waited_for(w):
+    import threading
+    w.add("Aa", "https://a.example.com")
+    w.add("Bb", "https://b.example.com")
+    assert [x["up"] for x in w.check_now("aa")] == [True, None]
+    assert [x["up"] for x in w.check_now("bb")] == [True, True]
+    w._state.clear()
+    go = threading.Event()
+    real = sites.look
+    sites.look = lambda u: (go.wait(5), 503)[1]
+    w._stop.wait = lambda s: False
+    try:
+        threading.Thread(target=w._check, args=("https://a.example.com/", 0)).start()
+        time.sleep(0.1)
+        threading.Timer(0.3, go.set).start()
+        assert w.check_now("aa")[0]["up"] is False
+    finally:
+        sites.look = real
+
+
+def test_a_free_render_service_is_not_kept_awake(w, monkeypatch):
+    monkeypatch.setattr(sites, "ON_RENDER", {"own.example.org"})
+    assert sites._render("https://own.example.org/") and not sites._render("https://x.example.com/")
     w.add("Api", "https://x.onrender.com")
     w.add("Web", "https://x.example.com")
     w.check_now()
@@ -134,17 +157,30 @@ def test_column_names_of_excel_and_csv(tmp_path):
     xlsx(f, ["Order date", "Sold to", "Amount (INR)", "Raj Secret"], [[0, 1, 2], ["45000", 3, "900"]])
     assert columns.columns(f) == ["Order date", "Sold to", "Amount (INR)"]
     assert "Raj Secret" not in columns.note(f) and "Order date; Sold to; Amount (INR)" in columns.note(f)
-    for text, enc, want in [("Date,Region,Sales\n1,2,3", "utf-8", ["Date", "Region", "Sales"]), ("\ufeffDate;Größe\n1;2", "utf-8", ["Date", "Größe"]), ("Date\tSales\r\n1\t2", "utf-16", ["Date", "Sales"]), ('"Name, full",City\n', "utf-8", ["Name, full", "City"])]:
+    for text, enc, want in [("Date,Region,Sales\n1,2,3", "utf-8", ["Date", "Region", "Sales"]), ("\ufeffDate;Größe\n1;2", "utf-8", ["Date", "Größe"]), ("Date\tSales\r\n1\t2", "utf-16", ["Date", "Sales"]), ('"Name, full",City\nx,5\n', "utf-8", ["Name, full", "City"])]:
         c = tmp_path / "s.csv"
         c.write_bytes(text.encode(enc))
         assert columns.columns(c) == want
 
 
-@pytest.mark.parametrize("text", ["2026-01-01,Raj Kumar,500\n", "raj@example.com,Delhi\n", "Raj,9876543210\n", "", "one\n", "A,A\n"])
+@pytest.mark.parametrize("text", ["2026-01-01,Raj Kumar,500\n", "raj@example.com,Delhi\n", "Raj,9876543210\n", "", "one\n", "A,A\n", "Raj Kumar,Diabetes,Dr Sharma\nMeera,Asthma,Dr Roy\n", "Flat 12 Andheri,Raj,Married\nFlat 9,Meera,Single\n", "Customer: Raj Kumar,Overdue\nDate,Amount\n1,2\n", "Raj,Overdue 4500\n1,2\n"])
 def test_a_first_row_with_data_is_never_used(tmp_path, text):
     c = tmp_path / "s.csv"
     c.write_text(text)
     assert columns.columns(c) == [] and "not known" in columns.note(c)
+
+
+def test_a_huge_file_needs_little_memory(tmp_path):
+    import tracemalloc
+    f = tmp_path / "big.xlsx"
+    ns = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+    with zipfile.ZipFile(f, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("xl/sharedStrings.xml", f"<sst {ns}>" + "<si><t>a</t></si>" * 1_000_000 + "</sst>")
+        z.writestr("xl/worksheets/sheet1.xml", f'<worksheet {ns}><sheetData><row><c t="s"><v>999999</v></c></row></sheetData></worksheet>')
+    tracemalloc.start()
+    assert columns.columns(f) == []
+    assert tracemalloc.get_traced_memory()[1] < 40_000_000
+    tracemalloc.stop()
 
 
 def test_broken_files_are_no_error(tmp_path):
@@ -168,4 +204,5 @@ def test_a_build_gets_the_names_only(make_api, tmp_path, monkeypatch):
     want = {"title": "Sales", "what": "totals", "data": "", "extra": "", "file": "abc"}
     assert api.call("POST", "/v1/builds", want)[0] == 202 and "Date; Region; Sales" in got[0] and "777" not in got[0] and str(tmp_path) not in got[0]
     assert api.call("POST", "/v1/builds", {**want, "file": "../x"})[0] == 404
+    assert api.call("POST", "/v1/files/columns", {"file": "abc"})[1] == {"columns": ["Date", "Region", "Sales"]} and api.call("POST", "/v1/files/columns", {"file": 1})[0] == 404
     assert time.monotonic() > 0

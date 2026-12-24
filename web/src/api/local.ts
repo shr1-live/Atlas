@@ -69,6 +69,7 @@ export function createLocalAgent(fetchImpl?: typeof fetch): LocalAgentApi {
     addSite: async (name, url, o) => ((await (await call("POST", "/v1/sites", o, { name, url })).json()) as { sites: LocalSite[] }).sites,
     removeSite: async (name, o) => ((await (await call("POST", "/v1/sites/remove", o, { name })).json()) as { sites: LocalSite[] }).sites,
     checkSites: async (name, o) => ((await (await call("POST", "/v1/sites/check", o, { name: name ?? null })).json()) as { sites: LocalSite[] }).sites,
+    fileColumns: async (id, o) => ((await (await call("POST", "/v1/files/columns", o, { file: id })).json()) as { columns: string[] }).columns,
     projects: async (o) => (await (await call("GET", "/v1/projects", o)).json()) as { folder: string; running: string | null; projects: LocalProject[] },
     startBuild: async (body, o) => (await (await call("POST", "/v1/builds", o, body)).json()) as { id: string },
     openProject: async (name, folder = false, o) => void (await call("POST", "/v1/projects/open", o, { name, folder })),

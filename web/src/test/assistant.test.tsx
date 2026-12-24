@@ -28,19 +28,19 @@ describe("several orders in one sentence", () => {
   ])("%s", (said, want) => expect(cut(said)).toEqual(want));
   it.each([
     "what is the travel and expense policy", "open the travel and expense policy", "remind me tomorrow at 9 to call Raj and open chrome", "remember that the audit is on friday and mute the sound", "build me a dashboard with sales and open chrome",
-    "search the web for salt and dark mode", "how do I open chrome and then what", "compare the leave policy and the travel policy", "when I am sick, what do I do, and then who approves it", "find my salt and pepper file", "add a filter by region and mute the sound",
+    "search the web for salt and dark mode", "how do I open chrome and then what", "compare the leave policy and the travel policy", "when I am sick, what do I do, and then who approves it", "find my salt and pepper file", "add a filter by region and mute the sound", "remind me tomorrow at 5 to take my medicine and then call doctor Sharma about the biopsy", "remember that Raj is on notice and then we must hire", "note that I got a warning and after that my manager called",
   ])("stays one: %s", (said) => expect(cut(said)).toEqual([said]));
   it("understands a routine, also without commas", () => {
     expect(routineWish("when I say good night, lock my computer and pause the music", isStep)).toEqual({ phrase: "good night", steps: ["lock my computer", "pause the music"] });
     expect(routineWish("when I say start work open chrome and excel and what's new", isStep)).toEqual({ phrase: "start work", steps: ["open chrome", "open excel", "what's new"] });
     expect(routineWish("whenever I say hello you should dance", isStep)).toEqual({ phrase: "", steps: [] });
-    expect(routineWish("what happens when I say no", isStep)).toBeNull();
+    for (const t of ["what happens when I say no", "if I say no to overtime what happens", "when I say sick leave does it need a certificate"]) expect(routineWish(t, isStep), t).toBeNull();
   });
   it("knows a preference from a note and a question", () => {
     expect(talkCommand("I prefer charts in rupees")).toEqual({ do: "prefer", text: "I prefer charts in rupees" });
     expect(talkCommand("Jarvis, always use dark colours")).toEqual({ do: "prefer", text: "always use dark colours" });
     expect(talkCommand("remember that I like filter coffee")?.do).toBe("remember");
-    for (const t of ["do I always need approval", "I want to know the leave policy", "what do I like about it"]) expect(talkCommand(t)?.do).not.toBe("prefer");
+    for (const t of ["do I always need approval", "I want to know the leave policy", "what do I like about it", "I like to know how many sick leaves are there", "I prefer to work from home on Fridays is that allowed", "I don't like my manager who can I talk to"]) expect(talkCommand(t)?.do).not.toBe("prefer");
   });
 });
 
@@ -49,8 +49,9 @@ describe("sites", () => {
   it.each([["is talent pool up", "Talent Pool"], ["Is TalentPool running right now?", "Talent Pool"], ["check talent pool", "Talent Pool"], ["is the talent pool site down", "Talent Pool"]])("%s", (t, name) => expect(siteWish(t, [site({})])).toMatchObject({ name }));
   it("all, unknown, and something else", () => {
     for (const t of ["are my sites up", "check my sites", "is any site down", "is anything down", "are all my websites online"]) expect(siteWish(t, []), t).toBe("all");
-    expect(siteWish("is the shop online", [])).toEqual({ unknown: "shop" });
-    for (const t of ["is the policy still running", "check the leave policy", "is Raj working", "what is up"]) expect(siteWish(t, [site({})]), t).toBeNull();
+    expect(siteWish("is the shop site online", [])).toEqual({ unknown: "shop" });
+    expect(siteWish("is talent pool up", [])).toEqual({ unknown: "talent pool" });
+    for (const t of ["is the policy still running", "check the leave policy", "is Raj working", "what is up", "is the new leave policy live", "is the travel policy available online", "is my manager online", "check if leave can be applied online"]) expect(siteWish(t, [site({})]), t).toBeNull();
   });
   it("says what it knows and nothing more", () => {
     expect(spokenSites([site({}), site({ name: "Atlas", up: false, why: "it does not answer" })])).toBe("Atlas is down: it does not answer. The others are up.");
@@ -127,7 +128,7 @@ async function talk(over: Partial<LocalAgentApi> = {}) {
     ai: { ...b.ai, security: async () => CALM, ask: spy.ask as unknown as Api["ai"]["ask"], command: spy.command },
     local: {
       ...b.local!, health: async () => ({ ok: true, version: "1", offline: false, engines: [{ id: "claude", available: true }] }) as never, projects: async () => ({ folder: "D", running: null, projects: [] }), projectPicture: async () => null,
-      computer: async () => PC, computerDo: spy.run as never, startBuild: spy.startBuild as never, openProject: spy.openProject, getJob: async () => job.now, sites: async () => [], checkSites: async () => [], ...over,
+      computer: async () => PC, computerDo: spy.run as never, startBuild: spy.startBuild as never, openProject: spy.openProject, getJob: async () => job.now, sites: async () => [], checkSites: async () => [], fileColumns: async () => ["Date", "Amount"], ...over,
     },
   });
   renderApp({ email: "admin@example.com", api });
@@ -168,6 +169,45 @@ describe("orders by voice", () => {
     expect(s.run.mock.calls.map((c) => c[0])).toEqual(["open-program", "volume-up", "screenshot"]);
     await hear("go on", /nothing left/);
   });
+  it("does nothing more after never mind, a new question, or a question nobody answered", async () => {
+    const s = await talk();
+    await hear("remind me to call Raj and then lock my computer", /did not understand the time/);
+    await hear("never mind", /Okay/);
+    await hear("go on", /nothing left/);
+    s.run.mockRejectedValueOnce(new ApiError({ status: 404, code: "no_program", message: "Not found." }));
+    await hear("open chrome and then lock my computer", /did not go on with/);
+    await hear("volume up", /Did volume-up/);
+    await hear("go on", /nothing left/);
+    await hear("close excel and then lock my computer", /Close excel\?/);
+    await hear("no", /did nothing/);
+    await hear("go on", /nothing left/);
+    await hear("close excel and then lock my computer", /Close excel\?/);
+    await speak("jarvis");
+    await listening();
+    await userEvent.click(screen.getByRole("button", { name: "Pause" }));
+    await userEvent.click(screen.getByRole("button", { name: "Start listening" }));
+    await hear("go on", /nothing left/);
+    expect(s.run.mock.calls.map((c) => c[0])).toEqual(["open-program", "volume-up"]);
+  });
+  it("a build that was stopped starts nothing later", async () => {
+    const s = await talk({ cancel: async () => {} });
+    await hear("build me a sales dashboard and then lock my computer", /show or do/);
+    for (const [t, r] of [["totals", /Which data/], ["example data", /Anything else/], ["no", /Shall I build/], ["yes", /Then I go on with: lock my computer/], ["stop the build", /I stopped/]] as [string, RegExp][]) await hear(t, r);
+    s.job.now = { status: "error", title: "x", error: { code: "x", message: "y" } };
+    await waitFor(() => expect(all()).toMatch(/was not built/), { timeout: 9000 });
+    expect(all()).not.toMatch(/So I did not go on/);
+    expect(s.run).not.toHaveBeenCalled();
+  }, 20_000);
+  it("keeps a question whole, and an old file out of a new app", async () => {
+    const s = await talk();
+    await hear("open documents and then find the maternity leave policy", /Opening Documents/);
+    await waitFor(() => expect(s.ask).toHaveBeenCalled());
+    await userEvent.click(screen.queryByRole("button", { name: "Interrupt" }) ?? screen.getByRole("button", { name: /Pause|Start listening|Stop and ask/ }));
+    s.run.mockResolvedValueOnce({ say: "", files: [{ id: "f9", name: "Salaries.xlsx", folder: "Documents" }] });
+    if (screen.queryByRole("button", { name: "Start listening" })) await userEvent.click(screen.getByRole("button", { name: "Start listening" }));
+    await hear("open my salaries file", /Did open-file/);
+    await hear("open chrome and then build me a quiz app for kids", /Which data|show or do/);
+  });
   it("interrupting stops the rest", async () => {
     const s = await talk();
     auto = false;
@@ -185,7 +225,7 @@ describe("orders by voice", () => {
     await hear("find the sales file, make a dashboard, and open it", /I found Sales\.xlsx, in Documents\. .*\| What should it show/);
     await hear("totals by month", /Anything else/); // it does not ask for the data
     await hear("no", /Shall I build it/);
-    expect(screen.getByRole("group", { name: "Confirm" })).toHaveTextContent("For your file Sales.xlsx: the AI gets its name and its column names, no rows");
+    expect(screen.getByRole("group", { name: "Confirm" })).toHaveTextContent("For your file Sales.xlsx. From it the AI gets the name and only these words: Date; Amount");
     await hear("yes", /I have started.* Then I go on with: open it/);
     expect(s.startBuild).toHaveBeenCalledWith(expect.objectContaining({ title: "Dashboard", file: "f1" }));
     expect(s.openProject).not.toHaveBeenCalled();

@@ -93,7 +93,9 @@ export function siteWish(said: string, list: LocalSite[]): LocalSite | "all" | {
   if (!m) return null;
   const flat = (x: string) => x.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
   const hit = list.find((s) => flat(s.name) === flat(m[1])) ?? null;
-  return hit ?? (/^(?:up|down|online|offline|live|reachable)$/.test(m[2]) ? { unknown: m[1] } : null);
+  // Not on the list: only when a site is clearly meant, else it is a question about the documents
+  const clear = /\b(?:web ?site|site|server)\b/.test(t) || (/^(?:up|down)$/.test(m[2]) && m[1].split(" ").length <= 3 && !/\b(?:leave|policy|request|manager|office|deadline)\b/.test(m[1]));
+  return hit ?? (m[2] && clear ? { unknown: m[1] } : null);
 }
 
 /** Runs once for a signed-in admin, on every page. */

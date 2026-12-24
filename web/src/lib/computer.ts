@@ -31,7 +31,7 @@ const FIXED: [RegExp, ComputerAction, string?][] = [
 const simple = (t: string) => t.toLowerCase().replace(/[’‘]/g, "'").replace(/[^\p{L}\p{N}'.+#/ -]/gu, " ").replace(/\.(?=\s|$)/g, " ").replace(/\b(?:please|for me|now|yaar)\b/g, " ").replace(/ (?:na|a bit|a little|once)\s*$/, " ").replace(/\s+/g, " ").trim();
 
 /** These words belong to Atlas itself: "find my leave balance" is no file. */
-const ATLAS = /\b(?:leave|request|requests|policy|policies|balance|manager|report|reports|approval|documents?)\b/;
+export const ATLAS = /\b(?:leave|request|requests|policy|policies|balance|manager|report|reports|approval|documents?)\b/;
 
 /**
  * `said`: without "hey Atlas". `info`: what this computer offers; a program counts only when it is in its Start menu, so "open the

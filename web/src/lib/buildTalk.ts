@@ -69,7 +69,7 @@ export interface Draft {
   extra: string;
   next: "title" | "what" | "data" | "extra" | "yes";
   /** The person's own file, when it was found just before. */
-  file?: { id: string; name: string };
+  file?: { id: string; name: string; columns?: string[] };
 }
 export const QUESTIONS: Record<Exclude<Draft["next"], "yes">, string> = {
   title: "What should I build? For example: a sales dashboard.",
@@ -82,7 +82,7 @@ const NOTHING = /^(?:no|nope|nothing|nothing else|no thanks|no thank you|that'?s
 
 /** "from it", "with that file": the file that was found just before. */
 export const meansFile = (what: string) => /^(?:(?:from|with|using|out of|of|on|based on) )?(?:it|that|this|(?:that|this|the) (?:file|sheet|data))$/i.test(what.trim());
-export function newDraft(w: BuildWish, file?: { id: string; name: string }): Draft {
+export function newDraft(w: BuildWish, file?: { id: string; name: string; columns?: string[] }): Draft {
   const what = file && meansFile(w.what) ? "" : w.what;
   return { title: w.title, what, data: "", extra: "", file, next: !w.title ? "title" : !what ? "what" : file ? "extra" : "data" };
 }

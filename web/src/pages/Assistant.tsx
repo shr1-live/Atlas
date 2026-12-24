@@ -172,7 +172,7 @@ export function Assistant() {
                 <label htmlFor="as-url">Address</label>
                 <input id="as-url" name="url" required maxLength={200} inputMode="url" autoCapitalize="none" placeholder="https://my-site.vercel.app" />
               </div>
-              <p className="muted small">Every 5 minutes. A free Render service only once an hour, because every look wakes it up and uses its free hours.</p>
+              <p className="muted small">Every 5 minutes. A Render service only once an hour, because every look wakes a free one up and uses its free hours.</p>
               <button type="submit" className="btn btn-primary" disabled={busy}>
                 Watch it
               </button>

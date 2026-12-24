@@ -18,7 +18,9 @@ For admins. By voice in "Talk with Atlas", and on the **Assistant** page.
 
 "Find the sales file, make a dashboard, and open it" works too. Atlas builds the app for the columns of your file, and opens it when it is ready. Keep Talk open for that. Then press "Open Excel or CSV" in the app and choose your file.
 
-**What the AI gets from your file:** its name and the names of its columns. No rows. If the first row looks like data (numbers, dates, e-mail addresses), nothing of it is used. If your file has no header row and the first row is only words, Atlas cannot tell: use a file with a header row.
+**What the AI gets from your file:** its name and the names of its columns. Atlas shows these words before you say yes. Look at them: if your file has no header row, the first row could be data. When Atlas is not sure, it uses nothing.
+
+"Find the ... file" and "find the ... sheet" search your computer when computer control is on.
 
 ## Routines
 
@@ -32,7 +34,7 @@ A good first one, on the Assistant page: *good morning*: what's new, are my site
 Add a name and an address on the Assistant page. Then ask "Is Talent Pool up?" or "Are my sites up?". Atlas also tells you by itself when a site goes down and when it is back.
 
 - Atlas Fixer on your computer looks at them. When your computer is off, nobody looks.
-- Every 5 minutes. A free Render service only once an hour: every look wakes it up and uses its free hours.
+- Every 5 minutes. A Render service only once an hour: every look wakes it up and uses its free hours.
 - "Down" means: no answer, a wrong certificate, or an error of the server (500 and higher), two times in a row. When your own internet is gone, Atlas says nothing about the site.
 - Only public https addresses, without a password and without a question mark. The page content is not read.
 

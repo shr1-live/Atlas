@@ -242,6 +242,14 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(200, pc.do(body.get("action"), body.get("name", ""), body.get("yes") is True))
                 except computer.ComputerError as e:
                     return self._err(e.status, e.code, e.message)
+            if method == "POST" and path == "/v1/files/columns":
+                body = self._body()
+                if body is None:
+                    return
+                try:
+                    return self._send(200, {"columns": columns.columns(self.server.computer.file(body.get("file")))})
+                except computer.ComputerError as e:
+                    return self._err(e.status, e.code, e.message)
             if path in ("/v1/sites", "/v1/sites/remove", "/v1/sites/check"):
                 try:
                     if method == "GET":

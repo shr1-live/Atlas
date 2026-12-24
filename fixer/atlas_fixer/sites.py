@@ -26,6 +26,7 @@ EVERY_S = 5 * 60
 EVERY_RENDER_S = 60 * 60        # every look wakes a free Render service for 15 minutes, and the free hours of a month are limited
 RETRY_S = 20
 NOW_EVERY_S = 10
+ON_RENDER: set[str] = set()
 
 
 class SiteError(Exception):
@@ -55,10 +56,16 @@ def clean(name, url) -> tuple[str, str]:
     return " ".join(name.split()), f"https://{host}{u.path or '/'}"
 
 
+def _public(ip) -> bool:
+    # inside IPv6 an IPv4 address can hide: ::127.0.0.1, or 64:ff9b:: for a network that translates
+    hidden = ip.version == 6 and (int(ip) >> 32 == 0 or ip in ipaddress.ip_network("64:ff9b::/96") or ip.is_site_local or ip.ipv4_mapped or ip.sixtofour)
+    return ip.is_global and not ip.is_multicast and not hidden
+
+
 def public_address(host: str) -> str:
     """The first address of this name. Every one of them must be on the public internet."""
     found = [a[4][0] for a in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)]
-    if not found or not all(ipaddress.ip_address(a.split("%")[0]).is_global for a in found):
+    if not found or not all(_public(ipaddress.ip_address(a.split("%")[0])) for a in found):
         raise SiteError(400, "not_public", "That address is not on the public internet.")
     return next((a for a in found if ":" not in a), found[0])
 
@@ -71,7 +78,10 @@ def look(url: str) -> int:
     address = public_address(u.hostname or "")
     try:
         c.request("GET", u.path or "/", headers={"User-Agent": "AtlasFixer-site-check", "Accept": "*/*"})
-        return c.getresponse().status
+        r = c.getresponse()
+        if r.getheader("rndr-id") or "render" in (r.getheader("x-render-origin-server") or "").lower():
+            ON_RENDER.add(u.hostname or "")           # also a service with its own domain
+        return r.status
     except http.client.HTTPException as e:
         raise OSError(str(e)) from None
     finally:
@@ -89,13 +99,18 @@ def online() -> bool:
     return False
 
 
+def _render(url: str) -> bool:
+    host = urlsplit(url).hostname or ""
+    return host.endswith(".onrender.com") or host in ON_RENDER
+
+
 class Sites:
     def __init__(self, home: Path) -> None:
         self.file = home / "sites.json"
         self._lock = threading.Lock()
+        self._done = threading.Condition(self._lock)
         self._state: dict[str, dict] = {}            # by url
         self._busy: set[str] = set()
-        self._now = float("-inf")
         self._stop = threading.Event()
 
     # ---- the list
@@ -181,6 +196,7 @@ class Sites:
         finally:
             with self._lock:
                 self._busy.discard(url)
+                self._done.notify_all()
 
     def view(self) -> list[dict]:
         rows = self.all()
@@ -188,20 +204,21 @@ class Sites:
             return [{**r, **(self._state.get(r["url"]) or {"up": None, "why": "", "status": None, "ms": None, "at": None, "since": None, "was_down_s": None})} for r in rows]
 
     def check_now(self, name=None) -> list[dict]:
-        rows = [r for r in self.all() if not name or r["name"].casefold() == str(name).casefold()]
-        with self._lock:
-            fresh = time.monotonic() - self._now >= NOW_EVERY_S
-            if fresh:
-                self._now = time.monotonic()
-        if rows and fresh:
-            with ThreadPoolExecutor(max_workers=len(rows)) as pool:
-                list(pool.map(lambda r: self._check(r["url"], 2), rows))
-        return self.view()
+        """Looks now. A site that could not be looked at (our own internet is gone) comes back with up = None, never with an old answer."""
+        since = time.time() - NOW_EVERY_S              # looked at a moment ago is good enough
+        rows = [r["url"] for r in self.all() if not name or r["name"].casefold() == str(name).casefold()]
+        old = [u for u in rows if (self._state.get(u) or {"at": 0})["at"] < since]
+        if old:
+            with ThreadPoolExecutor(max_workers=len(old)) as pool:
+                list(pool.map(lambda u: self._check(u, 2), old))
+            with self._done:                           # the look that was running already
+                self._done.wait_for(lambda: not self._busy.intersection(old), timeout=TIMEOUT * 2 + RETRY_S)
+        return [{**r, "up": None} if r["url"] in rows and (r["at"] or 0) < since else r for r in self.view()]
 
     def due(self) -> list[str]:
         now, out = time.time(), []
         for r in self.view():
-            every = EVERY_RENDER_S if urlsplit(r["url"]).hostname.endswith(".onrender.com") and r["up"] is not False else EVERY_S    # type: ignore[union-attr]
+            every = EVERY_RENDER_S if _render(r["url"]) and r["up"] is not False else EVERY_S    # type: ignore[union-attr]
             if r["at"] is None or now - r["at"] >= every:
                 out.append(r["url"])
         return out

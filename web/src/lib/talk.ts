@@ -100,7 +100,7 @@ const FIXED: [RegExp, TalkCommand][] = [
   [/^(forget (everything|it all|all my notes))$/, { do: "forget" }],
   [/^(what do you know about me|my preferences|what (do|are) (i|my) (like|preferences|prefer))$/, { do: "about" }],
   [/^((what are |list |show me |tell me )?my routines|what routines do i have|routines)$/, { do: "routines" }],
-  [/^((what are )?(my|the) reminders (for )?today|what (is|do i have) (on )?today|what's (on )?today|my day)$/, { do: "today" }],
+  [/^((what are )?(my|the) reminders (for )?today|what (is on|do i have( on)?) today|what's on today|my day)$/, { do: "today" }],
   [/^(repeat|repeat that|say (that|it) again|again)$/, { do: "repeat" }],
   [/^(read (it|that) all|read (me )?(the )?(full|whole) answer|read everything)$/, { do: "full" }],
   [/^(where is that from|where does that come from|what (is|are) the sources?|which document is that|sources?)$/, { do: "sources" }],
@@ -160,7 +160,7 @@ export function talkCommand(heard: string, pages: { to: string; label: string }[
   const drop = /^(?:delete|remove|forget) (?:my |the )?(?:routine (?:called |named )?(.{3,60})|(.{3,60}?) routine)$/.exec(t);
   if (drop) return { do: "drop-routine", text: drop[1] ?? drop[2] };
   const like = withoutLead(heard).trim().replace(/[.!]+$/, "");
-  if (LIKE.test(like) && !/\?$/.test(like)) return { do: "prefer", text: like };
+  if (LIKE.test(like) && !/\?$|\b(?:is (?:it|that|this)|can i|may i|should i|am i|do (?:i|we)|does|how|what|who|when|where|why|which|allowed)\b|^i (?:prefer|(?:don'?t |do not )?like|love|hate) (?:to|my|working|taking|being)\b/i.test(like)) return { do: "prefer", text: like };
   const own = privateWords(heard);
   if (own) return own;
   if (wish) return { do: "build", ...wish };

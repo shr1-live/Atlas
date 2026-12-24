@@ -657,6 +657,8 @@ export interface LocalAgentApi {
   addSite?(name: string, url: string, o?: LocalCallOptions): Promise<LocalSite[]>;
   removeSite?(name: string, o?: LocalCallOptions): Promise<LocalSite[]>;
   checkSites?(name?: string, o?: LocalCallOptions): Promise<LocalSite[]>;
+  /** The column names of a found file: exactly what the AI would get from it. */
+  fileColumns?(id: string, o?: LocalCallOptions): Promise<string[]>;
   /** New apps ("build me a sales dashboard"). Optional: an older Atlas Fixer does not have it. */
   projects?(o?: LocalCallOptions): Promise<{ folder: string; running: string | null; projects: LocalProject[] }>;
   startBuild?(body: BuildRequest, o?: LocalCallOptions): Promise<{ id: string }>;

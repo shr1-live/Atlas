@@ -3,7 +3,9 @@
 const ASKS = /^(?:what|how|when|which|who|where|why|is|are|do|does|can|summari[sz]e|compare)\b/i;
 const SEP = /\s*[,;.]?\s*\b(and then|and after that|after that|and also|then|and)\b\s*,?\s*|\s*[,;]\s+|\.\s+/gi;
 /** After these the words are free text, so a plain "and" belongs to them: "remind me to call Raj and open the door". */
-const FREE = /^(?:remind|remember|note|don'?t forget|search|google|look up|build|create|make|develop|generate|design|prepare|i need|i want|when i say|whenever i say|add|change)\b/i;
+const FREE = /^(?:remind|remember|note|don'?t forget|search|google|look up|build|create|make|develop|generate|design|prepare|i need|i want|when i say|whenever i say|add|change|i (?:always|never|usually|generally|prefer|like|love|hate|don'?t like)|always|never|from now on|my favou?rite)\b/i;
+/** "When I say sick leave does it need a certificate" is a question, not a routine. */
+const QUESTION = /\b(?:what|how|why|who|which|does|do i|do we|is it|is that|can i|should i|must i|will)\b/i;
 const VERB = /^(open|close|start|launch)\s/i;
 export const MAX_STEPS = 10;
 
@@ -32,7 +34,7 @@ export function splitSteps(said: string, isStep: (t: string) => boolean): string
       continue;
     }
     const then = /then|after that/.test(p.word);
-    const free = FREE.test(last) && !then && !(/^(?:open|show|start) it(?: to me)?$/i.test(t) && /^(?:build|create|make|develop|generate|design|prepare)\b/i.test(last));
+    const free = FREE.test(last) && !(then && isStep(t)) && !(/^(?:open|show|start) it(?: to me)?$/i.test(t) && /^(?:build|create|make|develop|generate|design|prepare)\b/i.test(last));
     const verb = VERB.exec(last)?.[1];
     if (!free && (isStep(t) || (t.split(/\s+/).length >= 3 && (then || ASKS.test(t))))) steps.push(t);
     else if (!free && verb && isStep(last) && isStep(`${verb} ${t}`)) steps.push(`${verb} ${t}`); // "open Chrome and Excel"
@@ -49,7 +51,7 @@ export const phraseOf = (t: string) => words(t).replace(/^(?:hey |hi )?(?:atlas|
  * wins. null: no such sentence. `steps` empty: it is one, but the orders were not understood.
  */
 export function routineWish(said: string, isStep: (t: string) => boolean): { phrase: string; steps: string[] } | null {
-  const m = /^(?:when(?:ever)?|if) i say[,:]? (.+)$/i.exec(said.trim().replace(/[.!?]+$/, ""));
+  const m = /^when(?:ever)? i say[,:]? (.+)$/i.exec(said.trim().replace(/[.!?]+$/, ""));
   if (!m) return null;
   const all = m[1].split(/\s+/);
   for (let n = 1; n <= Math.min(5, all.length - 1); n++) {
@@ -60,5 +62,5 @@ export function routineWish(said: string, isStep: (t: string) => boolean): { phr
       if (phrase && steps.every(isStep)) return { phrase, steps };
     }
   }
-  return { phrase: "", steps: [] };
+  return QUESTION.test(m[1]) ? null : { phrase: "", steps: [] };
 }

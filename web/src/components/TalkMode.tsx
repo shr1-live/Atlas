@@ -8,7 +8,7 @@ import { checkSites, sitesNow, siteWish, spokenSites } from "../lib/sites";
 import { phraseOf, routineWish, splitSteps } from "../lib/steps";
 import { spokenBriefing } from "../lib/briefing";
 import { answer, clearYes, meansFile, newDraft, verdict, projectWish, QUESTIONS, type Draft, type ProjectWish } from "../lib/buildTalk";
-import { computerWish, pick, type ComputerWish } from "../lib/computer";
+import { ATLAS, computerWish, pick, type ComputerWish } from "../lib/computer";
 import { buildsNow, checkedLine, refreshProjects, startBuild, STEPS, stopBuild, teamLine, whyNotBuild } from "../lib/builds";
 import { addressOf, callOut, courtesy, dry, greet, startLine, waitLine } from "../lib/butler";
 import { cleanForSpeech, stopSpeaking } from "../lib/speech";
@@ -96,7 +96,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   /** Several orders, one after the other. A question in between is answered first; a mistake stops the rest. */
   const todo = useRef<{ steps: string[]; at: number } | null>(null);
   const left = useRef<string[]>([]); // what an interruption or a mistake left over, for "go on"
-  const afterBuild = useRef<string[]>([]); // goes on when the app is ready
+  const afterBuild = useRef<{ id: string; steps: string[] } | null>(null); // goes on when the app is ready
   const [plan, setPlan] = useState<{ steps: string[]; at: number } | null>(null); // the same, for the screen
   const chosen = useRef<FoundFile | null>(null); // the file that was found last: "make a dashboard from it"
   const about = useAbout(me.id);
@@ -159,6 +159,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   }
   function runSteps(steps: string[], mine: number) {
     left.current = [];
+    chosen.current = null; // a file from an earlier sentence does not belong to these orders
     todo.current = { steps, at: 0 };
     return nextStep(mine);
   }
@@ -170,6 +171,11 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     const rest = p ? p.steps.slice(p.at) : [];
     if (rest.length) left.current = rest;
     return rest;
+  }
+  /** After a no, or when something new is said: the rest is gone, also for "go on". */
+  function noMore() {
+    dropSteps();
+    left.current = [];
   }
   /** Something did not work: the orders after it may depend on it, so they are not done. */
   function fail(text: string, mine: number) {
@@ -205,9 +211,9 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       case "pause":
         return pause();
       case "no":
+        noMore();
         if (!pendingRef.current) return reply("Okay.");
         setPending(null);
-        dropSteps();
         return reply("Okay, I did nothing.");
       case "security": {
         const checked = await refreshAlerts(api);
@@ -298,8 +304,10 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
         const no = await whyNotBuild(api);
         if (no) return sorry(no);
         // A file that was found just before: in the same sentence, or when the words point to it
-        draft.current = newDraft(cmd, chosen.current && (todo.current || meansFile(cmd.what)) ? chosen.current : undefined);
+        const file = chosen.current && (todo.current || meansFile(cmd.what)) ? chosen.current : null;
         chosen.current = null;
+        draft.current = newDraft(cmd, file ? { ...file, columns: (await api.local?.fileColumns?.(file.id).catch(() => [])) ?? [] } : undefined);
+        if (mine !== turn.current || !alive.current) return void (draft.current = null);
         return askNext(mine);
       }
       case "projects": {
@@ -317,6 +325,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       }
       case "build-stop":
         if (!buildsNow().building) return reply("Nothing is being built.");
+        afterBuild.current = null;
         return reply(await stopBuild(api).then(() => "I stopped. Nothing was saved.", () => "I could not stop it. Try the Software page."));
       case "about": {
         const l = about.likes.map((x) => x.text);
@@ -399,7 +408,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   function begun(text: string): string {
     const rest = dropSteps();
     left.current = [];
-    afterBuild.current = rest;
+    afterBuild.current = rest.length ? { id: buildsNow().building?.id ?? "", steps: rest } : null;
     return rest.length ? `${text} Then I go on with: ${rest.join(", ")}. Keep Talk open for that.` : text;
   }
 
@@ -428,13 +437,13 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       more: (words) => {
         draft.current = { ...d, extra: [d.extra, words].filter(Boolean).join(". ").slice(0, 1000) };
       },
-      label: `Build “${d.title}” on this computer? ${[d.what, d.data ? `Data: ${d.data}` : d.file ? `For your file ${d.file.name}: the AI gets its name and its column names, no rows` : "Starts with example data", d.extra, likes && "Your preferences are used too"].filter(Boolean).join(". ")}.`.replace(/\.\.$/, "."),
+      label: `Build “${d.title}” on this computer? ${[d.what, d.data ? `Data: ${d.data}` : d.file ? `For your file ${d.file.name}. From it the AI gets the name and ${d.file.columns?.length ? `only these words: ${d.file.columns.join("; ")}` : "nothing else"}` : "Starts with example data", d.extra, likes && "Your preferences are used too"].filter(Boolean).join(". ")}.`.replace(/\.\.$/, "."),
       run: async () => {
         await startBuild(api, { title: d.title, what: d.what, data: d.data, extra: [d.extra, likes].filter(Boolean).join(". ").slice(0, 1000), ...(d.file ? { file: d.file.id } : {}) }, d.title);
         return begun("I have started. It can take up to half an hour. I will tell you when it is ready.");
       },
     });
-    return say(`Here is the plan for ${d.title}: ${d.what.slice(0, 160)}${d.extra ? `. Also: ${d.extra.slice(0, 160)}` : ""}. Shall I build it?`, mine);
+    return say(`Here is the plan for ${d.title}: ${d.what.slice(0, 160)}${d.extra ? `. Also: ${d.extra.slice(0, 160)}` : ""}. ${d.file ? `It is made for your file ${d.file.name}. ${d.file.columns?.length ? "The A I gets only its column names. They are on the screen." : "I found no column names in it."} ` : ""}Shall I build it?`, mine);
   }
 
   async function ownApp(w: ProjectWish, mine: number): Promise<void> {
@@ -521,13 +530,18 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     const mine = ++turn.current;
     q = q.slice(0, MAX_Q);
     setHeard(q);
-    if (!q) return say(courtesy("Yes?", call()), mine);
+    if (!q) {
+      if (!waiting()) noMore();
+      return say(courtesy("Yes?", call()), mine);
+    }
     return handle(q, mine, false);
   }
 
   /** One sentence of the person, or one order out of several (`own`). */
   async function handle(q: string, mine: number, own: boolean): Promise<void> {
     let cmd = talkCommand(q, nav);
+    const same = !!cmd && ["go-on", "pause", "repeat"].includes(cmd.do);
+    if (!own && !same) left.current = []; // "go on" is only for what was just said
     if (Date.now() < goingDown.current && /^(?:(?:hey )?(?:atlas|jarvis)[, ]+)?(?:no|stop|cancel|abort|wait|don'?t|do not)\b/i.test(q)) {
       return onComputer({ action: "cancel-shutdown", name: "" }, mine);
     }
@@ -539,7 +553,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
         pendingRef.current = waits;
         return confirmYes();
       }
-      if (!own) dropSteps(); // another answer than yes: the orders after it are not done either
+      noMore(); // another answer than yes: the orders after it are not done either
       if (verdict(q) === "no") return say(courtesy("Okay, I did nothing.", call()), mine);
       if (Date.now() < waits.until && verdict(q) === "yes") return say("For the computer I need a clear yes, so I did nothing. Say it again, then say yes.", mine);
       if (clearYes(q)) return say("That took too long, so I did nothing. Say it again.", mine);
@@ -549,7 +563,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       const v2 = verdict(q);
       if (v2 === "yes") return confirmYes();
       setPending(null); // for the computer: other words mean no, and are handled as usual below
-      if (v2 === "no") return dropSteps(), say(courtesy("Okay, I did nothing.", call()), mine);
+      if (v2 === "no") return noMore(), say(courtesy("Okay, I did nothing.", call()), mine);
       if (waits.more) {
         waits.more(v2.more);
         const w2 = next.current;
@@ -561,7 +575,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       // An answer to Atlas' question about a new app: it stays on this computer, whatever it sounds like
       if (/^(cancel|stop|never mind|forget it|stop it|cancel it)[.!]?$/i.test(q)) {
         draft.current = null;
-        dropSteps();
+        noMore();
         return say(courtesy("Okay, I build nothing.", call()), mine);
       }
       draft.current = answer(draft.current, q);
@@ -577,11 +591,10 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       if (todo.current && !which.then && !then) return say(`Okay, ${list[which.at].name}.`, mine); // it is for the next order
       return onFile(list[which.at], which.then ?? then, mine);
     }
-    if (!own && !askTime.current) {
+    if (!own && !same && !askTime.current) {
       files.current = null;
-      dropSteps(); // something new was said
+      noMore(); // something new was said
     }
-    if (cmd && !["go-on", "pause", "stop", "repeat"].includes(cmd.do) && !own) left.current = [];
     if ((!cmd || cmd.do === "open-app") && !pc.current?.on && api.local?.computer && readLocalConfig()) {
       setPhase("thinking");
       pc.current = await within(api.local.computer(), 1500); // it may have been switched on after Talk was opened
@@ -602,7 +615,8 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       const r = routineFor(me.id, q);
       if (r) return runSteps(r.steps, mine);
       const steps = splitSteps(withoutLead(q), isStep);
-      if (steps.length > 1) return runSteps(steps, mine);
+      // "Stop. What is the notice period?" is one question, not an order to close
+      if (steps.length > 1 && !steps.slice(0, -1).some((s) => ["stop", "pause"].includes(talkCommand(s, nav)?.do ?? ""))) return runSteps(steps, mine);
     }
     const site = cmd ? null : siteWish(withoutLead(q), sitesNow() ?? []);
     if (site) return onSites(site, mine);
@@ -623,7 +637,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       else askTime.current = null;
     }
     // An order for this computer that cannot be done right now must not become a question to the server
-    if (own && !cmd && /^(?:open|close|start|launch|find|lock|mute|unmute|volume|turn|take|play|shut|restart|delete)\b/i.test(q)) return fail(`I cannot do “${q}” right now. Is Atlas Fixer running, and control of this computer on?`, mine);
+    if (own && !cmd && !ATLAS.test(q.toLowerCase()) && /^(?:open|close|start|launch|find|lock|mute|unmute|volume|turn|take|play|shut|restart|delete)\b/i.test(q)) return fail(`I cannot do “${q}” right now. Is Atlas Fixer running, and control of this computer on?`, mine);
     setPhase("thinking");
     if (!cmd && maybeCommand(q)) {
       cmd = await api.ai.command(q.slice(0, 200), nav.map((n) => n.label)).then((r) => fromAi(r, nav), () => null);
@@ -698,8 +712,8 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     const mine = ++turn.current;
     silent.current = 0;
     v.current.cancelListening();
-    const rest = n.id.startsWith("build-") ? afterBuild.current : [];
-    if (n.id.startsWith("build-")) afterBuild.current = [];
+    const rest = afterBuild.current && n.id === `build-${afterBuild.current.id}` ? afterBuild.current.steps : [];
+    if (rest.length) afterBuild.current = null;
     if (rest.length && n.project) todo.current = { steps: rest, at: 0 }; // "make a dashboard, and open it"
     if (rest.length && !n.project) return void say(`${callOut(who(), n.text)} So I did not go on with: ${rest.join(", ")}.`, mine);
     void say(`${callOut(who(), n.text)}${rest.length ? "" : n.project ? " Say open it." : !n.alert ? "" : n.ip ? " Say show me, or block it." : " Say show me."}`, mine);
@@ -709,8 +723,13 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   // A question about the computer goes away by itself, so that news can be told again
   useEffect(() => {
     if (!pending?.until) return;
-    const t = window.setTimeout(() => setPending((p) => (p === pending ? null : p)), pending.until - Date.now());
+    const t = window.setTimeout(() => {
+      if (pendingRef.current !== pending) return;
+      setPending(null);
+      noMore(); // nobody answered: the orders after it are not done
+    }, pending.until - Date.now());
     return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pending]);
 
   async function confirmYes() {
@@ -825,10 +844,12 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   }, []);
 
   function pause() {
-    if (pendingRef.current?.until) setPending(null);
+    const asked = !!pendingRef.current?.until;
+    if (asked) setPending(null);
     if (phaseRef.current === "thinking") askHandler()?.cancel();
     turn.current += 1;
-    if (!draft.current) dropSteps();
+    if (asked) noMore();
+    else if (!draft.current) dropSteps();
     setPhase("paused");
     v.current.cancelListening();
     cutOff.current = v.current.stopSpeaking() || cutOff.current;
@@ -838,7 +859,11 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     if (phase === "thinking") askHandler()?.cancel();
     const mine = ++turn.current;
     silent.current = 0;
-    if (pendingRef.current?.until) setPending(null);
+    if (pendingRef.current?.until) {
+      setPending(null);
+      pendingRef.current = null;
+      noMore();
+    }
     if (phase !== "paused" && !waiting()) dropSteps();
     if (phase === "paused" && draft.current) return void askNext(mine); // the question again: nobody remembers it after a break
     myTurn.current = phase === "speaking";
@@ -888,7 +913,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
             className="btn"
             onClick={() => {
               setPending(null);
-              dropSteps();
+              noMore();
               mainBtn.current?.focus();
             }}
           >
