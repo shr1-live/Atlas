@@ -1076,3 +1076,49 @@ main > h1, .docs-page > h1 { font-size: clamp(30px, 3.4vw, 42px); line-height: 1
 @media (min-width: 761px) { .talk-quiet:not(.talk-full) > .talk-globe { width: 84px; height: 84px; margin: -8px; } }
 .talk-globe canvas { display: block; width: 100%; height: 100%; }
 .talk-says { white-space: pre-line; max-height: 38vh; overflow: auto; }
+
+/* ===== Everything Atlas can do (Hub) ===== */
+.modal.hub { width: min(980px, 100%); max-height: min(820px, calc(100dvh - 2 * var(--s-4))); }
+.hub .settings-panel { padding: var(--s-4) var(--s-6) var(--s-8); }
+.hub .settings-panel > p:first-child { margin-top: 0; max-width: var(--reading); }
+.hub-group { margin: var(--s-6) 0 var(--s-1); font-size: var(--fs-h-s); line-height: var(--lh-h-s); font-weight: var(--fw-title); }
+.hub-search { margin-bottom: var(--s-2); }
+.hub-list, .hub-projects, .hub-history { list-style: none; margin: 0; padding: 0; }
+.hub-list > li { display: flex; align-items: center; justify-content: space-between; gap: var(--s-5); padding: var(--s-3) 0; border-bottom: 1px solid var(--border); }
+.hub-list > li:last-child { border-bottom: 0; }
+.hub-list p { margin: 2px 0 0; color: var(--text-2); font-size: var(--fs-label); line-height: 1.45; }
+.hub-list .btn { flex: none; min-width: 92px; justify-content: center; }
+.hub-list .hub-need { color: var(--warning); }
+.hub-ready { flex: none; min-width: 92px; text-align: center; color: var(--text-2); font-size: var(--fs-label); }
+.hub-state { margin-left: var(--s-3); font-size: var(--fs-caption); font-weight: var(--fw-control); color: var(--text-2); }
+.hub-state.is-ok { color: var(--success); } .hub-state.is-bad { color: var(--danger); }
+.hub-projects > li { padding: var(--s-3) 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.hub-projects small, .hub-history small { color: var(--text-2); font-size: var(--fs-caption); font-weight: var(--fw-body); }
+.hub-line { display: flex; align-items: center; justify-content: space-between; gap: var(--s-4); }
+.hub-line > span:first-child { min-width: 0; } .hub-line > .link-btn, .hub-buttons { flex: none; } .hub-buttons { display: flex; gap: var(--s-4); }
+.hub-projects fieldset { display: flex; flex-wrap: wrap; gap: 0 var(--s-6); margin: 0; padding: 0; border: 0; }
+.hub-projects .check, .hub-days .check { display: inline-flex; align-items: center; min-height: var(--target); }
+.hub-site { display: inline-flex; align-items: center; gap: var(--s-2); } .hub-site select { width: auto; }
+.set-row > select { width: auto; }
+.hub-add { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s-3) var(--s-4); margin: var(--s-4) 0; }
+.hub-add .field { flex: 1 1 200px; } .hub-add .hub-wide { flex-basis: 100%; }
+.hub-days { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 0 var(--s-5); margin: 0; padding: 0; border: 0; }
+.hub-edit { display: flex; flex: 1; gap: var(--s-3); align-items: center; }
+.hub-history > li { display: flex; justify-content: space-between; gap: var(--s-4); padding: var(--s-3) 0 var(--s-3) var(--s-4); border-left: 3px solid var(--border-strong); margin-bottom: var(--s-2); overflow-wrap: anywhere; }
+.hub-history .is-pr, .hub-history .is-good { border-color: var(--accent-bg); } .hub-history .is-needs-you { border-color: var(--warning); }
+.hub-history small { display: block; }
+.hub-bars { display: flex; align-items: flex-end; gap: 6px; height: 96px; margin-top: var(--s-4); }
+.hub-bars i { flex: 1; border-radius: 4px 4px 0 0; background: var(--accent-bg); }
+.hub-row { display: flex; flex-wrap: wrap; gap: var(--s-3); margin: var(--s-5) 0 0; }
+.hub-none { padding: var(--s-6) 0; }
+.board-pilot { display: flex; align-items: center; gap: var(--s-3); margin: var(--s-3) 0 0; } .board-pilot > span { flex: 1; min-width: 0; }
+.board-all { grid-column: 1 / -1; margin: 0; }
+.board-all button { min-height: 48px; padding: 0 var(--s-6); border: 0; border-radius: 12px; background: rgba(255, 255, 255, .13); color: #FFFFFF; font: inherit; font-weight: var(--fw-title); cursor: pointer; }
+.board-all button:hover { background: rgba(255, 255, 255, .22); }
+.job-editor { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-4); }
+@media (max-width: 640px) { .hub .settings-panel { padding: var(--s-3) var(--s-4) var(--s-6); } .hub-line, .hub-list > li { flex-wrap: wrap; } }
+/* White words on a white button: the documents on the dark home screen need their own colours */
+.shelf .btn { color: #FFFFFF; background: rgba(255, 255, 255, .13); box-shadow: none; }
+.shelf .btn:hover:not(:disabled) { background: rgba(255, 255, 255, .22); }
+.hub .set-row.check { display: flex; width: 100%; }
+.board-all { order: -1; margin-bottom: calc(-1 * var(--s-2)); }

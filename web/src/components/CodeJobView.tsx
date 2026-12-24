@@ -1,6 +1,7 @@
 import { TeamList } from "./TeamList";
 import { useEffect, useState } from "react";
 import { useApp } from "../context";
+import { viaServer } from "../lib/linked";
 import { approveCodeJob, retryCodeJob, STEP_ORDER, stopCodeJob, useCodeJob, type CodeJob } from "../lib/codeJobs";
 import { isHttps } from "../lib/localAgent";
 import type { GithubStatus, LocalStepName } from "../api";
@@ -116,6 +117,7 @@ export function CodeJobView({ jobId }: { jobId: string }) {
   const { api } = useApp();
   const j = useCodeJob(jobId);
   const [reviewed, setReviewed] = useState(false);
+  const [editor, setEditor] = useState("");
   if (!j) return null;
   const busy = j.status === "starting" || j.status === "running";
   const lines = j.diff ? j.diff.split("\n") : [];
@@ -134,6 +136,16 @@ export function CodeJobView({ jobId }: { jobId: string }) {
         {announce(j)}
       </p>
 
+      {(busy || j.status === "awaiting") && api.local?.openEditor && !viaServer() && (
+        <p className="job-editor">
+          <button type="button" className="btn btn-small" onClick={() => void api.local!.openEditor!(j.id).then(() => setEditor("VS Code opens. Press Ctrl+Shift+G there: each change shows at once, green and red."), (e: unknown) => setEditor(e instanceof Error && e.message ? e.message : "VS Code could not be opened."))}>
+            Watch in VS Code
+          </button>
+          <span className="muted small" role="status">
+            {editor}
+          </span>
+        </p>
+      )}
       <TeamList agents={j.team ?? []} />
       <details className="job-steps-wrap">
         <summary className="job-status-line">

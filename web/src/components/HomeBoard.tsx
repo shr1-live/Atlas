@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import type { Briefing as BriefingData, LocalProject, LocalSite } from "../api";
 import { useApp } from "../context";
+import { openHub, usePilot } from "../lib/pilot";
 import { useAbout } from "../lib/about";
 import { briefingLines, spokenBriefing } from "../lib/briefing";
 import { eventTime, useDay } from "../lib/day";
@@ -42,6 +43,9 @@ export function HomeBoard({ write }: { write: (start: string) => void }) {
   const book = useNotebook(me.id);
   const about = useAbout(me.id);
   const day = useDay();
+  const pilot = usePilot();
+  const waits = pilot?.prs ?? [];
+  const asks = (useNews().filter((n) => n.id.startsWith("pilot-")) ?? []).filter((n) => !waits.some((p) => n.text.startsWith(p.title)));
   const [brief, setBrief] = useState<BriefingData | null>(null);
   /** What was really read, and what could not be. "All quiet" is only said when everything was read. */
   const [read, setRead] = useState<Record<string, boolean>>({});
@@ -74,7 +78,7 @@ export function HomeBoard({ write }: { write: (start: string) => void }) {
   const now = Date.now();
   const built = useNews().filter((n) => n.id.startsWith("build-")); // an app that is ready, or was not built
   const missing = Object.keys(read).filter((k) => !read[k]);
-  const nothing = read["the documents"] && read["the security alerts"] && (!isLinked || read["your sites"]) && !built.length && !alerts.length && !down.length && !lines.length;
+  const nothing = read["the documents"] && read["the security alerts"] && (!isLinked || read["your sites"]) && !built.length && !waits.length && !asks.length && !alerts.length && !down.length && !lines.length;
 
   return (
     <div className="board">
@@ -113,6 +117,21 @@ export function HomeBoard({ write }: { write: (start: string) => void }) {
                   Open it
                 </button>
               )}
+              <button type="button" className="board-x" aria-label="Close this message" title="Close" onClick={() => dismissNews(n.id)}>
+                <IconClose size={14} />
+              </button>
+            </li>
+          ))}
+          {waits.slice(0, 3).map((p) => (
+            <li key={p.url}>
+              <a href={p.url} target="_blank" rel="noreferrer">
+                {p.title}: Atlas made a pull request for {p.repo}. Read it, then merge it.
+              </a>
+            </li>
+          ))}
+          {asks.map((n) => (
+            <li key={n.id} className="is-warm">
+              <span>{n.text}</span>
               <button type="button" className="board-x" aria-label="Close this message" title="Close" onClick={() => dismissNews(n.id)}>
                 <IconClose size={14} />
               </button>
@@ -223,6 +242,18 @@ export function HomeBoard({ write }: { write: (start: string) => void }) {
                 <AppRow key={p.name} p={p} write={write} act={act} locked={!!builds.building} />
               ))}
             </ul>
+            {pilot && (
+              <p className="board-pilot">
+                <i className={`board-dot${pilot.on ? " is-up" : ""}`} aria-hidden="true" />
+                <span>
+                  Self-repair is {pilot.on ? "on" : "off"}
+                  <small>{pilot.doing ? `Working on: ${pilot.doing}` : pilot.on ? `${pilot.projects.length} ${pilot.projects.length === 1 ? "project" : "projects"}, ${pilot.used_today} of ${pilot.per_day} jobs today` : "Atlas can look after your projects by itself"}</small>
+                </span>
+                <button type="button" className="board-link" onClick={() => openHub("repair")}>
+                  {pilot.on ? "Open" : "Set it up"}
+                </button>
+              </p>
+            )}
             <p className="board-add">
               <button type="button" onClick={() => write("Watch ")}>Web site</button>
               <button type="button" onClick={() => write("Build me a ")}>App</button>
@@ -234,6 +265,11 @@ export function HomeBoard({ write }: { write: (start: string) => void }) {
           </p>
         )}
       </section>
+      <p className="board-all">
+        <button type="button" onClick={() => openHub("all")}>
+          Everything Atlas can do
+        </button>
+      </p>
     </div>
   );
 }

@@ -51,7 +51,7 @@ A list starts that program with exactly these words. A single text opens that fo
 This is the voice that sounds like a person. It uses **your own** ElevenLabs account and works on the computer where Atlas Fixer runs.
 
 1. Make a free account at elevenlabs.io. Under **API keys** make a key with the rights **Text to Speech**, **Voices (read)** and **User (read)**. The last one is only for showing your credits.
-2. On your computer, in the `fixer` folder: `python -m atlas_fixer voice add`. Paste the key there with the right mouse button. You do not see it while you paste. Never put it in a chat, a page or a file.
+2. Open `http://127.0.0.1:8787/setup` on your computer and save the key there (or in the `fixer` folder: `python -m atlas_fixer voice add`, and paste it with the right mouse button). You do not see it while you paste. Never put it in a chat, a page or a file.
 3. Hear it at once: `python -m atlas_fixer voice try`, or with a name, for example `voice try Daniel`. One try costs about 60 credits.
 4. Restart Atlas Fixer. In Atlas: Talk, **Voice and commands**, **Use the real voice**. British men are first in the list.
 

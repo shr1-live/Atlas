@@ -931,6 +931,15 @@ export function Ask() {
   }
 
   /** Edit: put the question back in the composer to change it and ask again. */
+  // "Start" in the window with everything Atlas can do: the beginning of the sentence, the person finishes it
+  useEffect(() => {
+    const onWrite = (e: Event) => {
+      setMode("documents");
+      editQuestion(String((e as CustomEvent).detail ?? ""));
+    };
+    window.addEventListener("atlas:write", onWrite);
+    return () => window.removeEventListener("atlas:write", onWrite);
+  });
   function editQuestion(text: string) {
     setQ(text.slice(0, MAX_Q));
     setQError(null);

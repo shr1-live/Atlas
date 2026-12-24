@@ -1,7 +1,7 @@
 // Mock Atlas Fixer for `vite --mode mock` and tests: a scripted job, no network, nothing real is touched.
 import { ApiError } from "./errors";
 import { readLocalConfig } from "../lib/localAgent";
-import type { LocalAgentApi, LocalProject, LocalSite, LocalJobEvent, LocalJobRequest } from "./types";
+import type { BudgetView, FixerReport, MemoryLine, Pilot, LocalAgentApi, LocalProject, LocalSite, LocalJobEvent, LocalJobRequest } from "./types";
 
 const PATCH = [
   "--- a/src/greeting.ts",
@@ -52,6 +52,22 @@ export function createMockLocalAgent(delayMs = 350): LocalAgentApi {
   let seq = 0;
   const pause = (signal?: AbortSignal) => sleep(delayMs > 0 ? 40 : 0, signal);
   let ollamaStarted = false;
+  const demo = delayMs > 0;
+  const ago = (min: number) => Date.now() / 1000 - min * 60;
+  const pilot: Pilot = {
+    on: demo, trust: demo, per_day: 5, projects: demo ? [{ repo: "you/shop", branch: "main", site: null, checks: true, issues: true, reviews: true }] : [], tasks: demo ? [{ repo: "you/shop", words: "Look for old packages and tell me", days: [0], at: "09:00" }] : [],
+    doing: "", paused: 0, used_today: demo ? 1 : 0, done: demo ? 3 : 0, trouble: {},
+    prs: demo ? [{ repo: "you/shop", url: "https://github.com/you/shop/pull/12", title: "Repair the check tests", repairs: 0 }] : [],
+    history: demo ? [
+      { id: "h2", at: ago(12), repo: "you/shop", kind: "pr", text: "Repair the check tests: a pull request is ready. The tests passed here.", url: "https://github.com/you/shop/pull/12" },
+      { id: "h1", at: ago(21), repo: "you/shop", kind: "work", text: "I work on it: Repair the check tests.", url: "" },
+    ] : [],
+  };
+  const item = (id: string, name: string, ok: boolean | null, say: string, fix: "" | "setup" = "") => ({ id, name, ok, say, fix });
+  const report: FixerReport = { healed: [], items: [item("git", "Git", true, "Ready."), item("github", "GitHub", true, "Signed in as you."), item("claude", "Claude Code", true, "Ready."), item("disk", "Free disk space", true, "120 GB free."), item("computer", "Control of this computer", true, "On."), item("voice", "Real voice", null, "No ElevenLabs key yet.", "setup"), item("calendar", "Your calendar", demo ? true : null, demo ? "Connected." : "Not connected yet.", demo ? "" : "setup"), item("chat", "Teams, Slack and phone", null, "Not set up yet.", "setup")] };
+  const memory: MemoryLine[] = demo ? [{ id: "m1", scope: "all", kind: "rule", text: "Show money in rupees", from: "you", at: ago(3000) }, { id: "m2", scope: "you/shop", kind: "fact", text: "The tests run with: npm test", from: "earlier work", at: ago(200) }] : [];
+  const none = { jobs: 0, tokens: 0, cost: 0 };
+  const budget: BudgetView = { limit: null, route: true, today: demo ? { jobs: 2, tokens: 48200, cost: 0.31 } : none, days: Array.from({ length: 14 }, (_, i) => ({ day: new Date(Date.now() - (13 - i) * 86_400_000).toISOString().slice(0, 10), ...(demo ? { jobs: i % 4, tokens: (i % 4) * 21000, cost: (i % 4) * 0.14 } : none) })), models: demo ? [{ model: "claude-sonnet", jobs: 9, tokens: 260000, cost: 1.7 }, { model: "claude-haiku", jobs: 6, tokens: 90000, cost: 0.1 }] : [], guess: { small: null, code: demo ? { jobs: 9, tokens: 24000, cost: 0.15, s: 190 } : null, build: null } };
   // Mock builds: nothing is written; the steps go by in a few seconds
   const apps: LocalProject[] = [{ name: "leave-tracker", title: "Leave tracker", at: "2026-12-20T09:00:00Z", checks: { tests: 6, browser: true }, problems: [], summary: "Shows who is away this month. You type the names in." }];
   const watched: LocalSite[] = delayMs <= 0 ? [] : [
@@ -220,6 +236,22 @@ export function createMockLocalAgent(delayMs = 350): LocalAgentApi {
       if (j.risky.length && !body.confirm_risky) throw new ApiError({ status: 409, code: "risky_files", message: "Confirm the risky files." });
       j.decide(body);
     },
+    pilot: async () => structuredClone(pilot),
+    savePilot: async (s) => {
+      if (s.on && !s.projects.length) throw new ApiError({ status: 400, code: "no_project", message: "Add a project first." });
+      Object.assign(pilot, structuredClone(s));
+      return structuredClone(pilot);
+    },
+    lookPilot: async () => structuredClone(pilot),
+    report: async () => structuredClone(report),
+    heal: async () => structuredClone(report),
+    memory: async () => [...memory],
+    addMemory: async (text, scope) => (memory.unshift({ id: String(++seq), scope, kind: "rule", text, from: "you", at: Date.now() / 1000 }), [...memory]),
+    changeMemory: async (id, text) => (memory.forEach((m) => m.id === id && Object.assign(m, { text, from: "you" })), [...memory]),
+    removeMemory: async (id) => (memory.splice(memory.findIndex((m) => m.id === id), 1), [...memory]),
+    budget: async () => structuredClone(budget),
+    setBudget: async (limit, route) => (Object.assign(budget, { limit, route }), structuredClone(budget)),
+    openEditor: async () => undefined,
     getJob: async (id) => {
       if (build?.id === id) {
         const s = (Date.now() - build.t0) / 1000;

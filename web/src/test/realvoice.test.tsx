@@ -182,7 +182,7 @@ it("shows how to connect, never asks for the key, and lets you choose a voice", 
   w.SpeechRecognition = class { start() {} abort() {} stop() {} };
   await open({ voice, voiceSay: async () => mp3() });
   await userEvent.click(await screen.findByText("Voice and commands"));
-  expect(await screen.findByText(/voice add/)).toBeInTheDocument();
+  expect(await screen.findByRole("link", { name: "the page on this computer" })).toBeInTheDocument();
   voice.mockResolvedValue({ on: true, voices: [{ id: "abcdefgh", name: "Test Voice", about: "british, male" }], left: 9000 });
   await userEvent.click(screen.getByRole("button", { name: "Check again" }));
   await userEvent.click(await screen.findByRole("button", { name: "Use the real voice" }));

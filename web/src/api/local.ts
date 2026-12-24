@@ -1,7 +1,7 @@
 import { ApiError, isAbort } from "./errors";
 import { readSse } from "./http";
 import { readLocalConfig, normalizeLocalUrl } from "../lib/localAgent";
-import type { DayPlan, ComputerInfo, FoundFile, GithubStatus, LocalAgentApi, LocalCallOptions, LocalGenEvent, LocalHealth, LocalJobEvent, LocalJobInfo, LocalProject, LocalSite, OllamaStartResult, OpenPrs, RealVoiceInfo } from "./types";
+import type { BudgetView, FixerReport, MemoryLine, Pilot, DayPlan, ComputerInfo, FoundFile, GithubStatus, LocalAgentApi, LocalCallOptions, LocalGenEvent, LocalHealth, LocalJobEvent, LocalJobInfo, LocalProject, LocalSite, OllamaStartResult, OpenPrs, RealVoiceInfo } from "./types";
 
 const EVENTS = new Set(["step", "team", "token", "stats", "file", "test", "diff", "awaiting_approval", "approve_failed", "done", "error"]);
 
@@ -48,6 +48,7 @@ export function createLocalAgent(fetchImpl?: typeof fetch): LocalAgentApi {
     }
     return res;
   }
+  const lines = async (r: Response) => ((await r.json()) as { lines: MemoryLine[] }).lines;
   const GEN = new Set(["token", "stats", "done", "error"]);
   return {
     generate: async (body, onEvent, o) => {
@@ -90,6 +91,18 @@ export function createLocalAgent(fetchImpl?: typeof fetch): LocalAgentApi {
         onEvent({ ...(data as object), type: event } as LocalJobEvent);
       });
     },
+    pilot: async (o) => (await (await call("GET", "/v1/autopilot", o)).json()) as Pilot,
+    savePilot: async (s, o) => (await (await call("POST", "/v1/autopilot", o, s)).json()) as Pilot,
+    lookPilot: async (o) => (await (await call("POST", "/v1/autopilot/look", o, {})).json()) as Pilot,
+    report: async (o) => (await (await call("GET", "/v1/doctor", o)).json()) as FixerReport,
+    heal: async (o) => (await (await call("POST", "/v1/doctor/heal", o, {})).json()) as FixerReport,
+    memory: async (o) => lines(await call("GET", "/v1/memory", o)),
+    addMemory: async (text, scope, o) => lines(await call("POST", "/v1/memory", o, { text, scope })),
+    changeMemory: async (id, text, o) => lines(await call("POST", "/v1/memory/change", o, { id, text })),
+    removeMemory: async (id, o) => lines(await call("POST", "/v1/memory/remove", o, { id })),
+    budget: async (o) => (await (await call("GET", "/v1/budget", o)).json()) as BudgetView,
+    setBudget: async (limit, route, o) => (await (await call("POST", "/v1/budget", o, { limit, route })).json()) as BudgetView,
+    openEditor: async (id, o) => void (await call("POST", `/v1/jobs/${encodeURIComponent(id)}/vscode`, o, {})),
     getJob: async (id, o) => (await (await call("GET", `/v1/jobs/${encodeURIComponent(id)}`, o)).json()) as LocalJobInfo,
     approve: async (id, body, o) => void (await call("POST", `/v1/jobs/${encodeURIComponent(id)}/approve`, o, body)),
     githubStatus: async (repo, o) => (await (await call("GET", `/v1/github/status?repo=${encodeURIComponent(repo)}`, o)).json()) as GithubStatus,

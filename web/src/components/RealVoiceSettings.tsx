@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ApiError } from "../api/errors";
 import type { RealVoiceInfo } from "../api/types";
 import { useApp } from "../context";
+import { LOCAL_DEFAULT_URL, savedLocalUrl } from "../lib/localAgent";
 import { useLinked, viaServer } from "../lib/linked";
 import { audio } from "../voice/jarvis";
 import type { UseVoice } from "../voice/useVoice";
@@ -37,7 +38,11 @@ export function RealVoiceSettings({ voice }: { voice: UseVoice }) {
         <p className="small muted">Looking for your voices</p>
       ) : !info.on ? (
         <p className="small">
-          Not connected yet. On this computer run <code>python -m atlas_fixer voice add</code> and give it your ElevenLabs key there, not here.
+          Not connected yet. Give your ElevenLabs key to{" "}
+          <a href={`${savedLocalUrl() || LOCAL_DEFAULT_URL}/setup`} target="_blank" rel="noreferrer">
+            the page on this computer
+          </a>
+          , not here. Then press Check again.
         </p>
       ) : !first ? (
         <p className="small">Your ElevenLabs account shows no ready-made voices.</p>

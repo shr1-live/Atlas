@@ -657,6 +657,88 @@ export interface GithubStatus {
   permission: string | null;
   can_push: boolean | null;
 }
+/** GET /v1/autopilot: Atlas looks after the owner's projects by itself. */
+export interface PilotProject {
+  /** "owner/name" */
+  repo: string;
+  branch: string | null;
+  /** The name of a watched site, or null. */
+  site: string | null;
+  checks: boolean;
+  issues: boolean;
+  reviews: boolean;
+}
+export interface PilotTask {
+  repo: string;
+  words: string;
+  /** 0 is Monday. */
+  days: number[];
+  at: string;
+}
+export interface PilotSettings {
+  on: boolean;
+  /** The owner says that Atlas may run the tests of these projects on this computer. */
+  trust: boolean;
+  per_day: number;
+  projects: PilotProject[];
+  tasks: PilotTask[];
+}
+export interface PilotNews {
+  id: string;
+  at: number;
+  repo: string;
+  kind: "work" | "pr" | "good" | "needs-you" | "note" | "quiet";
+  text: string;
+  url: string;
+}
+export interface Pilot extends PilotSettings {
+  broken?: boolean;
+  doing: string;
+  /** Seconds until it goes on, after the limit of Claude was reached. */
+  paused: number;
+  used_today: number;
+  /** Pull requests that were merged. */
+  done: number;
+  trouble: Record<string, string>;
+  prs: { repo: string; url: string; title: string; repairs: number }[];
+  history: PilotNews[];
+}
+/** GET /v1/doctor. ok null: not set up, which is no fault. */
+export interface HealthItem {
+  id: string;
+  name: string;
+  ok: boolean | null;
+  say: string;
+  fix: "" | "setup" | "ollama";
+}
+export interface FixerReport {
+  items: HealthItem[];
+  healed: { at: number; text: string }[];
+}
+export interface MemoryLine {
+  id: string;
+  /** "all" or "owner/name" */
+  scope: string;
+  kind: "rule" | "fact" | "decision";
+  text: string;
+  from: string;
+  at: number;
+}
+export interface Spend {
+  jobs: number;
+  tokens: number;
+  cost: number;
+}
+export interface BudgetView {
+  limit: number | null;
+  /** Small tasks go to the small model first. */
+  route: boolean;
+  today: Spend;
+  days: ({ day: string } & Spend)[];
+  models: ({ model: string } & Spend)[];
+  /** The middle one of the last jobs of this kind, or null: none yet. */
+  guess: Record<"small" | "code" | "build", { jobs: number; tokens: number; cost: number; s: number } | null>;
+}
 /** GET /v1/voice */
 export interface RealVoiceInfo {
   on: boolean;
@@ -709,6 +791,20 @@ export interface LocalAgentApi {
   githubStatus(repo: string, o?: LocalCallOptions): Promise<GithubStatus>;
   /** Make another signed-in GitHub account the active one (never signs in or out). */
   githubSwitch(login: string, o?: LocalCallOptions): Promise<void>;
+  /** Optional: an older Atlas Fixer does not have these. */
+  pilot?(o?: LocalCallOptions): Promise<Pilot>;
+  savePilot?(s: PilotSettings, o?: LocalCallOptions): Promise<Pilot>;
+  lookPilot?(o?: LocalCallOptions): Promise<Pilot>;
+  report?(o?: LocalCallOptions): Promise<FixerReport>;
+  heal?(o?: LocalCallOptions): Promise<FixerReport>;
+  memory?(o?: LocalCallOptions): Promise<MemoryLine[]>;
+  addMemory?(text: string, scope: string, o?: LocalCallOptions): Promise<MemoryLine[]>;
+  changeMemory?(id: string, text: string, o?: LocalCallOptions): Promise<MemoryLine[]>;
+  removeMemory?(id: string, o?: LocalCallOptions): Promise<MemoryLine[]>;
+  budget?(o?: LocalCallOptions): Promise<BudgetView>;
+  setBudget?(limit: number | null, route: boolean, o?: LocalCallOptions): Promise<BudgetView>;
+  /** The folder of a running job in VS Code on that computer. */
+  openEditor?(id: string, o?: LocalCallOptions): Promise<void>;
   getJob(id: string, o?: LocalCallOptions): Promise<LocalJobInfo>;
   cancel(id: string, o?: LocalCallOptions): Promise<void>;
 }

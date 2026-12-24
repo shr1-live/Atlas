@@ -5,6 +5,11 @@ Each version is a git tag on `main`: https://github.com/shr1-live/Atlas/tags
 
 ## Unreleased
 
+- **Self-repair**: Atlas repairs red checks, does issues with the label `atlas`, looks into server errors, and answers failed checks and review comments on its own pull requests. It never merges. Off until you switch it on (`docs/LOCAL-AGENT.md`).
+- **Memory** over all sessions that you can see, change and delete; a **project map** for large projects; **cost** per job with a limit for a day and the small model for small tasks; a **second opinion** by another model before a pull request that nobody has read.
+- **Everything Atlas can do**: one window with every feature, a button for each, and what it still needs. Also in Ctrl+K and by voice.
+- **No command line**: keys, calendar, computer control, Teams and phone are set on a page that only your own computer can open.
+- **Atlas Fixer heals itself** after a crash, a broken settings file or a part that stopped. "Watch in VS Code" shows a running job live.
 - A new tab connects to Atlas Fixer by itself after the first time. The installer stops an older Atlas Fixer first.
 - Admin actions and "helpful" votes are kept over a restart (after `sql/007_audit.sql`). The Security tab shows who changed what, AI quality shows the votes.
 - "Fix issue 42" reads the GitHub issue by itself (only from people who work in the repository). "Put a meeting with Raj tomorrow at 4 in my calendar" makes a meeting file for your calendar program.

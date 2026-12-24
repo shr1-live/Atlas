@@ -1,3 +1,4 @@
+import type { HubTab } from "./pilot";
 import { meetingWords } from "./meeting";
 import type { AiStats, AskResponse } from "../api";
 import { buildWish, type BuildWish } from "./buildTalk";
@@ -59,7 +60,8 @@ export function spokenStats(s: AiStats): string {
 }
 
 export type TalkCommand =
-  | { do: "stop" | "pause" | "briefing" | "repeat" | "full" | "sources" | "stats" | "documents" | "help" | "new-chat" | "slower" | "faster" | "british" | "time" | "date" | "search-all" | "wake-on" | "wake-off" | "security" | "show" | "block" | "notes" | "forget" | "no" | "remember-or-ask" | "full-screen" | "small" | "go-on" | "projects" | "build-status" | "build-stop" | "about" | "routines" | "today" }
+  | { do: "stop" | "pause" | "briefing" | "repeat" | "full" | "sources" | "stats" | "documents" | "help" | "new-chat" | "slower" | "faster" | "british" | "time" | "date" | "search-all" | "wake-on" | "wake-off" | "security" | "show" | "block" | "notes" | "forget" | "no" | "remember-or-ask" | "full-screen" | "small" | "go-on" | "projects" | "build-status" | "build-stop" | "about" | "routines" | "today" | "repairs" }
+  | { do: "hub"; tab: HubTab }
   | ({ do: "build" } & BuildWish)
   | { do: "call-me"; as: "sir" | "ma'am" | "name" | "none" }
   | { do: "go"; to: string; label: string }
@@ -95,6 +97,12 @@ const FIXED: [RegExp, TalkCommand][] = [
   [/^(small screen|exit full screen|leave full screen|close full screen|make it small)$/, { do: "small" }],
   [/^((show me |what are |list |open )?my (apps|projects|software)|what (have|did) you (built|build))$/, { do: "projects" }],
   [/^(is it (ready|done|finished)( yet)?|how is the (build|app|dashboard|software) (going|coming along)|(is the )?(build|app|dashboard|software) (ready|done|finished)|build status|who is working|what is the team doing|what are the agents doing)$/, { do: "build-status" }],
+  [/^(what (did|have) you (repair|fix|repaired|fixed)( today)?|(is )?self repair( on| off| status)?|how is (the )?self repair|what are you (repairing|fixing)|any repairs)$/, { do: "repairs" }],
+  [/^(open|show|show me) (the )?self repair$/, { do: "hub", tab: "repair" }],
+  [/^((open|show|show me) )?everything (you|atlas) can do$|^(what are|show me|open) (all )?(your|the) (features|abilities)$/, { do: "hub", tab: "all" }],
+  [/^(open|show|show me) (your|the) memory$/, { do: "hub", tab: "memory" }],
+  [/^(open|show|show me) (the )?(costs?|budget)$|^how much did (you|it) (cost|use)( today)?$/, { do: "hub", tab: "cost" }],
+  [/^(are you (healthy|all right|fine)|check yourself|repair yourself|heal yourself|(open|show|show me) (your|the) health)$/, { do: "hub", tab: "health" }],
   [/^(stop|cancel) (the )?(build|building)$/, { do: "build-stop" }],
   [/^call me sir$/, { do: "call-me", as: "sir" }],
   [/^call me (ma'?am|madam)$/, { do: "call-me", as: "ma'am" }],

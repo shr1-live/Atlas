@@ -8,7 +8,7 @@ import { talkCommand, withoutLead } from "./talk";
 import type { ComputerInfo } from "../api";
 
 /** Orders that make sense when they are typed on the home screen. Everything else there is a question for the documents. */
-const TYPED = new Set(["build", "projects", "build-status", "build-stop", "remind", "remember", "remember-or-ask", "prefer", "notes", "forget", "about", "routines", "drop-routine", "today", "security", "stats", "briefing", "theme", "go", "open-app", "new-chat", "watch", "unwatch", "look", "mail", "meeting", "type", "tomorrow", "call-me"]);
+const TYPED = new Set(["build", "projects", "build-status", "build-stop", "remind", "remember", "remember-or-ask", "prefer", "notes", "forget", "about", "routines", "drop-routine", "today", "security", "stats", "briefing", "theme", "go", "open-app", "new-chat", "watch", "unwatch", "look", "mail", "meeting", "repairs", "hub", "type", "tomorrow", "call-me"]);
 
 let pc: ComputerInfo | null = null;
 export const setComputer = (x: ComputerInfo | null) => {

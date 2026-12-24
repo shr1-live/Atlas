@@ -147,3 +147,48 @@ Here the chat replaces the approve click, with stricter rules: only named people
 
 - `GET /pair?return=<web origin>` answers a redirect to that origin with the token in the `#fragment` (`/#atlas-pair=<token>`), **only** if the origin is in `FIXER_ALLOWED_ORIGINS` and the Host is loopback. A fragment is never sent over the network or logged. The web app picks it up at start (`pickUpPairing` in `web/src/lib/localAgent.ts`), keeps it in the tab (sessionStorage) and clears the address bar. In the app: Settings > Local agent > **Connect this laptop**. You do that once per browser: later a new tab connects by itself on the start page, when Atlas Fixer runs. **Disconnect** stops that.
 - `scripts/install-local.ps1` puts one hidden launcher in your Startup folder so the Fixer starts when you sign in to Windows. Undo with `-Remove`.
+
+## Keys and switches without a command line
+
+Open `http://127.0.0.1:8787/setup` (in Atlas: **Everything Atlas can do**, Health, **Keys and switches**). There you save the ElevenLabs key and the calendar address, switch control of the computer on or off, and set up Teams, Slack and the phone.
+The page comes from Atlas Fixer itself. No other web page can read or send it: no other origin is allowed, it cannot be put in a frame, each form has a one-time word, and the browser must say that the form comes from this page. A key is never shown again.
+The commands (`voice add`, `calendar add`, `computer on`) still work.
+
+## Self-repair
+
+Atlas looks after your projects by itself. Switch it on in Atlas: **Everything Atlas can do**, Self-repair. Add a project, say that you trust it, switch it on.
+
+| What happens | What Atlas does |
+|---|---|
+| An automatic check (GitHub Actions) on your branch is red | Runs it once more, because many are only shaky. Red again: reads the log, repairs the cause, opens a pull request |
+| An issue has the label `atlas` | Does it, one pull request each. The issue must come from somebody who works in the project |
+| The site of the project answers with a server error for 10 minutes | Looks for the cause in the last changes |
+| A check of its own pull request is red | Adds a repair to the same branch, at most 3 times |
+| You review its pull request, or write a comment that begins with `atlas` | Changes what you want, on the same branch |
+| The time of a task has come ("every Monday at 9 look for old packages") | Does it, and tells you only when there is something to tell |
+
+Limits that cannot be switched off:
+
+- It never merges and never pushes to a main branch. You merge.
+- It does not change files that decide what a build or a test run does (workflows, `package.json`, configs, scripts). Then it asks you.
+- It does not push when the tests fail here, when its change would take tests away or skip them, or when the second model still sees a fault.
+- Two tries for a problem, one open pull request for each. A pull request that you close without merging means no.
+- A number of jobs for a day (you choose, 5 at first), and one at a time. Your own work goes first.
+- When the limit of Claude is reached, it waits an hour. That does not count as a try.
+
+It needs `gh` signed in and Claude Code, and this computer must be on. Settings: `autopilot.json` in the Fixer folder. API: `GET/POST /v1/autopilot`, `POST /v1/autopilot/look`.
+**Not tried yet with real GitHub Actions.** Begin with one small project.
+
+## Memory, project map, cost, second opinion
+
+- **Memory** (`memory.json`): your rules, facts and decisions, for all projects or one. You see, change and delete every line in Atlas. Atlas adds lines from your review comments when they sound like a rule ("always", "never", "we use"), from what you merged or closed, and the command that runs the tests. A line that looks like a key is refused. The lines go to the AI with each task of that project. API: `/v1/memory`, `/v1/memory/change`, `/v1/memory/remove`.
+- **Project map**: for each job, Atlas lists the files and the names in them, finds the 12 that fit the task best, and gives that short list and the versions of your packages to the AI. Nothing is stored.
+- **Cost** (`spend.json`): what each job used, from the numbers of Claude Code. A clearly small task (a typo, a colour) goes to the small model first; when the tests do not pass, the normal model does it again. A limit for a day stops new jobs, and a running job at its next step. So a step that already runs can go over the limit. API: `GET/POST /v1/budget`.
+- **Second opinion**: another Claude model reads each change that nobody reads before it is pushed (self-repair, Teams, Slack). What it finds is repaired once and read again. The pull request says what it found, or "NOT CHECKED" when it could not read it.
+- **Watch in VS Code**: a button on a running code job. The folder of the job opens in VS Code; press Ctrl+Shift+G there. `POST /v1/jobs/{id}/vscode`.
+
+## Atlas Fixer heals itself
+
+`python -m atlas_fixer keep` (the installer uses it) starts the program again after a crash, or when it does not answer for four minutes; the times are in `keep.log`. Every five minutes the program also checks itself: a part that stopped is started again, a settings file that cannot be read is put back from the last good copy (yours stays as `NAME.broken`), and old working folders are deleted. The list is in Atlas under Health. API: `GET /v1/doctor`, `POST /v1/doctor/heal`.
+It cannot repair: a missing program (Git, `gh`, Claude Code), a sign-in that ended, or a full disk. Then it says what you must do.
+

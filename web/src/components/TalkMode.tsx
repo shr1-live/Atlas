@@ -5,6 +5,7 @@ import type { NavItem } from "../App";
 import { useApp } from "../context";
 import { likesLine, routineFor, useAbout, whyNotRoutine } from "../lib/about";
 import { spokenDay } from "../lib/day";
+import { openHub, pilotNow, refreshPilot, spokenPilot } from "../lib/pilot";
 import { changeMeeting, parseMeeting, saveMeeting, type Meeting } from "../lib/meeting";
 import { checkSites, sitesNow, takeSites, siteWish, spokenSites } from "../lib/sites";
 import { phraseOf, routineWish, splitSteps } from "../lib/steps";
@@ -481,6 +482,13 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
         if (typed.current) return plainly("Here is the mail. Shall I open it in your mail program?");
         return plainly(`${d.subject}. ${d.text.replace(/\s+/g, " ").slice(0, 500)} Shall I open it in your mail program?`);
       }
+      case "repairs":
+        if (api.local?.pilot && linked()) await within(refreshPilot(api), 3000);
+        return plainly(spokenPilot(pilotNow()));
+      case "hub":
+        setBig(false);
+        openHub(cmd.tab);
+        return reply("It is on the screen.");
       case "meeting": {
         const m = parseMeeting(cmd.text);
         if (m) return onMeeting(m);
@@ -1214,6 +1222,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
           <li>“When I say good night, lock my computer”, “My routines”</li>
           <li>“What is on today”, “My meetings tomorrow”, “Put a meeting with Raj tomorrow at 4 in my calendar”</li>
           <li>“What is this error on my screen”, “Type hello team in Word”, “Write a mail to Raj about the delay”</li>
+          <li>“What did you repair”, “Show me everything you can do”, “Are you healthy”</li>
           <li>“Are my sites up”, “Is Talent Pool up”</li>
           <li>“I prefer charts in rupees”, “What do you know about me”</li>
           <li>“Open Chrome”, “Open youtube”, “Find my budget file”, “Volume up”, “Take a screenshot”</li>

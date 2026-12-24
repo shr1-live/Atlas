@@ -52,6 +52,8 @@ import { Security } from "./pages/Security";
 import { useBuildWatch } from "./lib/builds";
 import { useSiteWatch } from "./lib/sites";
 import { useDayWatch } from "./lib/day";
+import { openHub, usePilotWatch, type HubTab } from "./lib/pilot";
+import { Hub } from "./components/Hub";
 import { setRemote } from "./lib/linked";
 import { readLocalConfig } from "./lib/localAgent";
 import { useApp } from "./context";
@@ -565,6 +567,14 @@ function Frame({ auth, me }: { auth: AuthClient; me: Me }) {
       setRemote(false);
     };
   }, [api, me.role]);
+  usePilotWatch(me.role === "admin"); // self-repair of the owner's projects
+  const [hub, setHub] = useState<HubTab | null>(null);
+  useEffect(() => {
+    if (me.role !== "admin") return;
+    const open = (e: Event) => setHub(((e as CustomEvent).detail as HubTab) || "all");
+    window.addEventListener("atlas:open-hub", open);
+    return () => window.removeEventListener("atlas:open-hub", open);
+  }, [me.role]);
   useDayWatch(me.role === "admin"); // the own calendar: a meeting that starts soon
   useSiteWatch(me.role === "admin"); // the owner's web sites, when Atlas Fixer watches some
   useWatch(me.role === "admin"); // security alerts and reminders, on every page
@@ -622,7 +632,9 @@ function Frame({ auth, me }: { auth: AuthClient; me: Me }) {
             </button>
           </div>
         )}
+        {hub && <Hub key={hub} start={hub} onClose={() => setHub(null)} />}
         <Palette
+          onHub={me.role === "admin" ? openHub : undefined}
           nav={navFor(me)}
           theme={theme === "dark" ? "dark" : "light"}
           onTheme={() => {

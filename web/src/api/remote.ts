@@ -10,8 +10,13 @@ export function withRemote(local: LocalAgentApi, ai: AiApi): LocalAgentApi {
   const only = async (): Promise<never> => {
     throw new ApiError({ status: 403, code: "not_from_phone", message: "That works only at the computer." });
   };
+  /** Self-repair, memory, cost and keys are ruled at the computer only. */
+  const own = Object.fromEntries(
+    (["pilot", "savePilot", "lookPilot", "report", "heal", "memory", "addMemory", "changeMemory", "removeMemory", "budget", "setBudget", "openEditor"] as const).filter((k) => local[k]).map((k) => [k, here(local[k] as (...a: unknown[]) => Promise<unknown>, only)]),
+  );
   return {
     ...local,
+    ...own,
     health: async (o) => (viaServer() && o?.url === undefined ? { ok: true, version: "", offline: false, token_ok: true, engines: (await info()).engines } : local.health(o)),
     sites: here(local.sites!, async () => (await (order("sites") as Promise<{ sites: LocalSite[] }>)).sites),
     checkSites: here(local.checkSites!, async (name) => (await (order("sites-check", { name: name ?? null }) as Promise<{ sites: LocalSite[] }>)).sites),
