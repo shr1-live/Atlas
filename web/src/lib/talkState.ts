@@ -24,6 +24,26 @@ export const talkSupported = () => getRecognition() !== null && canSpeak();
 export const talkOpen = () => open;
 export const openTalk = () => set(true);
 export const closeTalk = () => set(false);
+/** Words that were typed on the home screen. Atlas answers them on the screen, without a microphone and without a voice. */
+let typed: { text: string; n: number } | null = null;
+let count = 0;
+export function tellAtlas(text: string) {
+  typed = { text, n: ++count };
+  if (open) listeners.forEach((l) => l());
+  else set(true);
+}
+export const typedNow = () => typed;
+export function useTyped() {
+  return useSyncExternalStore(
+    (l) => (listeners.add(l), () => void listeners.delete(l)),
+    () => typed,
+    () => null,
+  );
+}
+export const typedDone = (n: number) => {
+  if (typed?.n === n) typed = null;
+};
+
 export const setAskHandler = (h: AskHandler | null) => {
   handler = h;
 };

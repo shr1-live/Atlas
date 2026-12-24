@@ -6,7 +6,7 @@ import { Mark } from "./components/Mark";
 import { Palette } from "./components/Palette";
 import { TalkMode } from "./components/TalkMode";
 import { closeTalk, openTalk, talkSupported, useTalkOpen } from "./lib/talkState";
-import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import type { Api, Me } from "./api";
 import type { AuthClient, Session } from "./auth/client";
 import { ErrorNotice } from "./components/ErrorNotice";
@@ -17,7 +17,6 @@ import {
   IconChat,
   IconCode,
   IconApps,
-  IconBox,
   IconCheck,
   IconClose,
   IconCompose,
@@ -50,10 +49,9 @@ const Code = lazy(() => import("./pages/Code").then((m) => ({ default: m.Code })
 import { Documents } from "./pages/Documents";
 import { Gaps } from "./pages/Gaps";
 import { Security } from "./pages/Security";
-import { Software } from "./pages/Software";
 import { useBuildWatch } from "./lib/builds";
 import { useSiteWatch } from "./lib/sites";
-import { Assistant } from "./pages/Assistant";
+import { ManageTabs } from "./components/ManageTabs";
 import { News } from "./components/News";
 import { useAlerts, useWatch } from "./lib/watch";
 import { RequestAccess } from "./pages/RequestAccess";
@@ -124,8 +122,6 @@ export function navFor(me: Me): NavItem[] {
     items.push({ to: "/admin/stats", label: "AI quality", group: "admin" });
     items.push({ to: "/admin/gaps", label: "Missing topics", group: "admin" });
     items.push({ to: "/admin/security", label: "Security", group: "admin" });
-    items.push({ to: "/admin/software", label: "Software", group: "admin" });
-    items.push({ to: "/admin/assistant", label: "Assistant", group: "admin" });
     items.push({ to: "/apps", label: "Apps", group: "admin" });
   }
   return items;
@@ -141,8 +137,6 @@ const NAV_ICON: Record<string, ReactNode> = {
   "/admin/stats": <IconCheck />,
   "/admin/gaps": <IconList />,
   "/admin/security": <IconShield />,
-  "/admin/software": <IconBox />,
-  "/admin/assistant": <IconTalk size={20} />,
   "/apps": <IconApps />,
 };
 
@@ -222,16 +216,10 @@ function Sidebar({ me, narrow, theme, onTheme, onSignOut, onHide, onNewChat, clo
           <NavLink to={n.to}>
             {NAV_ICON[n.to]}
             <span>{n.label}</span>
-            {n.to === "/admin/security" && alerts.length > 0 && (
-              <span className="sb-count">
-                {alerts.length}
-                <span className="sr-only"> {alerts.length === 1 ? "alert" : "alerts"}</span>
-              </span>
-            )}
           </NavLink>
         </li>
       ));
-  const admin = group("admin");
+  const admin = items.filter((n) => n.group === "admin");
   const [query, setQuery] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<string | undefined>(undefined);
@@ -325,17 +313,23 @@ function Sidebar({ me, narrow, theme, onTheme, onSignOut, onHide, onNewChat, clo
       {/* ChatGPT-style: the middle scrolls (pages, then chats); the account row stays at the bottom. */}
       <div className="sb-scroll">
       <nav aria-label="Main" className="sb-nav">
-        <ul className="sb-list">{group("main")}</ul>
-        {admin.length > 0 && (
-          <>
-            <p className="sb-label" id="nav-admin-label">
-              Admin
-            </p>
-            <ul className="sb-list" aria-labelledby="nav-admin-label">
-              {admin}
-            </ul>
-          </>
-        )}
+        <ul className="sb-list">
+          {group("main")}
+          {admin.length > 0 && (
+            <li>
+              <Link to={admin[0].to} aria-current={admin.some((n) => n.to === pathname) ? "page" : undefined}>
+                <IconSettings />
+                <span>Manage</span>
+                {alerts.length > 0 && (
+                  <span className="sb-count">
+                    {alerts.length}
+                    <span className="sr-only"> {alerts.length === 1 ? "alert" : "alerts"}</span>
+                  </span>
+                )}
+              </Link>
+            </li>
+          )}
+        </ul>
       </nav>
 
       <p className="sb-label" id="recent-label">
@@ -557,6 +551,7 @@ function Frame({ auth, me }: { auth: AuthClient; me: Me }) {
   useBuildWatch(me.role === "admin"); // apps that are being built on this computer
   useSiteWatch(me.role === "admin"); // the owner's web sites, when Atlas Fixer watches some
   useWatch(me.role === "admin"); // security alerts and reminders, on every page
+  const talks = me.role === "admin"; // typed words need no microphone
   const canTalk = me.role === "admin" && talkSupported(); // the owner wants talk and the briefing for admins only
   useEffect(() => closeTalk, []); // signing out ends it
   const setThemeTo = (t: ThemeChoice) => {
@@ -621,7 +616,7 @@ function Frame({ auth, me }: { auth: AuthClient; me: Me }) {
           onNewChat={newChat}
           onTalk={canTalk ? openTalk : undefined}
         />
-        {canTalk && talking && <TalkMode nav={navFor(me)} onTheme={setThemeTo} onNewChat={newChat} onClose={closeTalk} />}
+        {talks && talking && <TalkMode nav={navFor(me)} onTheme={setThemeTo} onNewChat={newChat} onClose={closeTalk} />}
         {narrow && menuOpen && <div className="scrim" aria-hidden="true" onClick={() => setMenuOpen(false)} />}
         <aside id="sidebar" className="sidebar" aria-label="Sidebar" hidden={sidebarHidden}>
           <Sidebar
@@ -639,6 +634,7 @@ function Frame({ auth, me }: { auth: AuthClient; me: Me }) {
           />
         </aside>
         <div className="app-main">
+          {navFor(me).some((n) => n.group === "admin" && n.to === pathname) && <ManageTabs items={navFor(me).filter((n) => n.group === "admin")} />}
           <Routes>
             <Route path="/ask" element={<Ask />} />
             <Route path="/documents" element={<Documents />} />
@@ -661,14 +657,12 @@ function Frame({ auth, me }: { auth: AuthClient; me: Me }) {
             <Route path="/admin/audit" element={<AuditLog />} />
             <Route path="/admin/stats" element={<AiStatsPage />} />
             <Route path="/admin/gaps" element={<Gaps />} />
-            <Route path="/admin/software" element={<Software />} />
-            <Route path="/admin/assistant" element={<Assistant />} />
             <Route path="/admin/security" element={<Security />} />
             <Route path="/apps" element={<AppsPage />} />
             <Route path="*" element={<Navigate to="/ask" replace />} />
           </Routes>
         </div>
-        {me.role === "admin" && <News />}
+        {me.role === "admin" && !(pathname === "/ask" && !chats.current) && <News />} {/* the home screen shows the same things in its board */}
       </div>
     </>
   );

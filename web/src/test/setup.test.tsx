@@ -22,13 +22,10 @@ function checkItem(label: string | RegExp): HTMLElement {
 }
 
 describe("Setup page", () => {
-  it("is the first Admin link for an admin", async () => {
+  it("is what Manage opens for an admin", async () => {
     renderApp({ email: "admin@example.com" });
     const nav = await screen.findByRole("navigation", { name: "Main" });
-    const admin = within(nav).getByRole("list", { name: "Admin" });
-    const links = within(admin).getAllByRole("link");
-    expect(links[0]).toHaveTextContent("Setup");
-    expect(links[0]).toHaveAttribute("href", "/admin/setup");
+    expect(within(nav).getByRole("link", { name: /^Manage/ })).toHaveAttribute("href", "/admin/setup");
   });
 
   it("shows the checklist with done and needs-attention steps in words", async () => {

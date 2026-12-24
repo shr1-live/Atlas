@@ -1,3 +1,6 @@
+import { navFor } from "../App";
+import { greeting } from "../lib/briefing";
+import { isOrder } from "../lib/order";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ApiError, isAbort, type AskResponse, type DocumentRecord, type DocumentUploadInput, type LlmProviderId, type LlmStatus } from "../api";
@@ -30,10 +33,10 @@ import { askWithLaptop, laptopState } from "../lib/laptop";
 import { useLocalAgent, useOnline } from "../lib/useLocalAgent";
 import { markEvidence } from "../lib/evidence";
 import { cleanForSpeech } from "../lib/speech";
-import { Briefing } from "../components/Briefing";
+import { HomeBoard, TalkButton } from "../components/HomeBoard";
 import { REFUSALS } from "../lib/refusals";
 import { coverOf } from "../lib/cover";
-import { openTalk, setAskHandler, talkOpen, talkSupported, useTalkOpen, type AskResult } from "../lib/talkState";
+import { openTalk, setAskHandler, tellAtlas, talkOpen, talkSupported, useTalkOpen, type AskResult } from "../lib/talkState";
 import { ACCEPT, uploadErrorMessage, validateUpload } from "../lib/upload";
 
 const MIN_Q = 2;
@@ -801,6 +804,7 @@ export function Ask() {
     if (question.length > MAX_Q) return setQError(`Keep it under ${MAX_Q} characters (you have ${question.length}).`);
     setQError(null);
     setQ("");
+    if (me.role === "admin" && isOrder(question, navFor(me), me.id)) return tellAtlas(question); // "build me ...", "is my shop up"
     void run(question);
   }
 
@@ -992,8 +996,10 @@ export function Ask() {
   // With a document chosen, suggest questions about it (a chip naming another document would be confusing).
   const suggestions = activeDoc ? ["Summarise this document", "What are the key points of this document?"] : [];
 
+  const home = empty && !code && !activeDoc && me.role === "admin";
+
   return (
-    <main id="main" className={`chat-page${empty ? " is-empty" : ""}`}>
+    <main id="main" className={`chat-page${empty ? " is-empty" : ""}${home ? " is-home" : ""}`}>
       <h1 className="sr-only">Ask your documents</h1>
       <div className="chat-col">
         {offline && (
@@ -1004,11 +1010,14 @@ export function Ask() {
         )}
         {empty ? (
           <div className="chat-hero">
-            <h2 className="chat-hero-title">What do you want to know?</h2>
+            <h2 className="chat-hero-title">{home ? `${greeting(me.display_name)}.` : "What do you want to know?"}</h2>
+            {home && <TalkButton />}
             <p>
               {code
                 ? "Code mode: Atlas Fixer changes code in a GitHub repository on this laptop, shows you the result, and opens a pull request only after you approve."
-                : "Atlas answers only from documents you can read, and shows where each answer comes from."}
+                : home
+                  ? "Ask about your documents, or tell Atlas what to do."
+                  : "Atlas answers only from documents you can read, and shows where each answer comes from."}
             </p>
             {docNotice && (
               <p className="muted small" role="status">
@@ -1188,7 +1197,7 @@ export function Ask() {
               ref={inputRef}
               rows={1}
               value={q}
-              placeholder={code ? "Describe the change you want, for example: fix the login redirect" : "Ask anything about your documents"}
+              placeholder={code ? "Describe the change you want, for example: fix the login redirect" : me.role === "admin" ? "Ask, or say what to do: build me a sales dashboard" : "Ask anything about your documents"}
               onChange={(e) => onQChange(e.target.value)}
               aria-describedby="ask-hint ask-err"
               aria-invalid={qError ? true : undefined}
@@ -1290,7 +1299,7 @@ export function Ask() {
                 )}
               </div>
               <div className="composer-right">
-                {!code && !talking && me.role === "admin" && talkSupported() && (
+                {!code && !home && !talking && me.role === "admin" && talkSupported() && (
                   <button type="button" className="icon-btn" aria-label="Talk with Atlas" title="Talk with Atlas: ask and listen, hands free" onClick={openTalk}>
                     <IconTalk />
                   </button>
@@ -1351,7 +1360,7 @@ export function Ask() {
           </>
         )}
 
-        {empty && !code && !activeDoc && me.role === "admin" && <Briefing />}
+        {home && <HomeBoard write={(start) => editQuestion(start)} />}
         {empty && !code && !activeDoc && library !== null && (
           <Shelf
             docs={docOptions}

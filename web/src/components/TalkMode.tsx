@@ -4,7 +4,7 @@ import type { AskResponse, ComputerInfo, FoundFile } from "../api";
 import type { NavItem } from "../App";
 import { useApp } from "../context";
 import { likesLine, routineFor, useAbout, whyNotRoutine } from "../lib/about";
-import { checkSites, sitesNow, siteWish, spokenSites } from "../lib/sites";
+import { checkSites, sitesNow, takeSites, siteWish, spokenSites } from "../lib/sites";
 import { phraseOf, routineWish, splitSteps } from "../lib/steps";
 import { spokenBriefing } from "../lib/briefing";
 import { answer, clearYes, meansFile, newDraft, verdict, projectWish, QUESTIONS, type Draft, type ProjectWish } from "../lib/buildTalk";
@@ -18,7 +18,7 @@ import { formatWhen, parseReminder, useNotebook } from "../lib/notebook";
 import { nextToSay, said, useNews } from "../lib/news";
 import { afterWakeWord, fromAi, maybeCommand, restOfAnswer, spokenAnswer, spokenSources, spokenStats, talkCommand, withoutLead, type TalkCommand } from "../lib/talk";
 import { alertsNow, refreshAlerts, spokenAlerts } from "../lib/watch";
-import { askHandler, waitForAsk } from "../lib/talkState";
+import { askHandler, talkSupported, typedDone, typedNow, useTyped, waitForAsk } from "../lib/talkState";
 import { openEar, type Ear } from "../voice/ear";
 import { audio, chime, jarvisSounds, loadJarvis, prepare, voiceLevel } from "../voice/jarvis";
 import { useVoice } from "../voice/useVoice";
@@ -55,8 +55,18 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   const { api, me } = useApp();
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const [phase, setPhaseState] = useState<Phase>("speaking"); // it greets first
-  const phaseRef = useRef<Phase>("speaking");
+  /** Typed words are answered on the screen: no voice, no microphone, until the person presses "Start listening". */
+  const typed = useRef(typedNow() !== null);
+  const [quiet, setQuietState] = useState(typed.current);
+  const setQuiet = (on: boolean) => {
+    typed.current = on;
+    setQuietState(on);
+  };
+  const words = useTyped();
+  const [line, setLine] = useState("");
+  const lineBox = useRef<HTMLInputElement>(null);
+  const [phase, setPhaseState] = useState<Phase>(typed.current ? "paused" : "speaking"); // it greets first
+  const phaseRef = useRef<Phase>(phase);
   const setPhase = (p: Phase) => {
     phaseRef.current = p;
     setPhaseState(p);
@@ -119,6 +129,11 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
 
   const listen = useCallback((as: "listening" | "waiting" = "listening") => {
     if (!alive.current) return;
+    if (typed.current) {
+      setPhase("paused");
+      lineBox.current?.focus();
+      return;
+    }
     setPhase(as);
     v.current.listen();
   }, []);
@@ -132,6 +147,12 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     cutOff.current = "";
     setSaying(text);
     setBusy("");
+    if (typed.current) {
+      await new Promise((r) => setTimeout(r, 0)); // the question that belongs to it is on the screen now
+      if (!alive.current || mine !== turn.current) return;
+      if (todo.current && !waiting()) return nextStep(mine);
+      return listen();
+    }
     setPhase("speaking");
     const unwatch = v.current.prefs.talkOver ? ear.current?.watch(() => mine === turn.current && talkedOver(), () => jarvisSounds() || !!window.speechSynthesis?.speaking) : undefined;
     await v.current.speak(text);
@@ -200,6 +221,31 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     silent.current = 0;
     listen();
   }
+
+  /** The box in this panel and the one on the home screen. */
+  function typeIn(text: string) {
+    const q = text.trim().slice(0, MAX_Q);
+    if (!q) return;
+    if (phaseRef.current === "thinking") askHandler()?.cancel();
+    setQuiet(true);
+    v.current.cancelListening();
+    v.current.stopSpeaking();
+    const mine = ++turn.current;
+    silent.current = 0;
+    setHeard(q);
+    setPhase("thinking");
+    void handle(q, mine, false);
+  }
+  useEffect(() => {
+    const w = typedNow();
+    if (!w) return;
+    const t = window.setTimeout(() => {
+      typedDone(w.n);
+      typeIn(w.text);
+    }, 0);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [words]);
 
   async function command(cmd: TalkCommand, mine: number): Promise<void> {
     const reply = (t: string) => say(courtesy(t, call()), mine);
@@ -326,16 +372,32 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       case "build-stop":
         if (!buildsNow().building) return reply("Nothing is being built.");
         afterBuild.current = null;
-        return reply(await stopBuild(api).then(() => "I stopped. Nothing was saved.", () => "I could not stop it. Try the Software page."));
+        return reply(await stopBuild(api).then(() => "I stopped. Nothing was saved.", () => "I could not stop it. Try the button on the home screen."));
       case "about": {
         const l = about.likes.map((x) => x.text);
         return reply(l.length ? `You told me: ${l.slice(0, 8).join(". ")}.` : "You told me no preferences yet. Say, for example: I prefer charts in rupees.");
       }
       case "prefer":
-        if (!about.addLike(cmd.text)) return reply("I know enough preferences. Delete one on the Assistant page first.");
-        return reply("I will keep that in mind when I build something for you. It is on the Assistant page.");
+        if (!about.addLike(cmd.text)) return reply("I know enough preferences. Delete one on the home screen first.");
+        return reply("I will keep that in mind when I build something for you. You see it on the home screen.");
       case "routines":
         return plainly(about.routines.length ? `You have ${about.routines.length === 1 ? "one routine" : `${about.routines.length} routines`}. ${about.routines.slice(0, 5).map((r) => `When you say ${r.phrase}: ${r.steps.join(", ")}`).join(". ")}.` : "You have no routines yet. Say, for example: when I say good night, lock my computer.");
+      case "watch":
+        if (!api.local?.addSite) return sorry("Atlas Fixer is not set up on this computer.");
+        return api.local.addSite(cmd.name, cmd.url).then(
+          async (list) => {
+            takeSites(list);
+            const now = await checkSites(api, cmd.name).catch(() => []);
+            return reply(`I watch ${cmd.name} from now on. ${spokenSites(now.filter((s) => s.name === cmd.name))}`);
+          },
+          (e: unknown) => sorry(e instanceof ApiError && e.message && e.code !== "local_unreachable" ? e.message : "Atlas Fixer does not answer. Start it on this computer."),
+        );
+      case "unwatch": {
+        const hit = siteWish(`check ${cmd.text}`, sitesNow() ?? []);
+        if (!hit || hit === "all" || "unknown" in hit || !api.local?.removeSite) return reply(`I do not watch ${cmd.text}.`);
+        takeSites(await api.local.removeSite(hit.name));
+        return reply(`I stopped watching ${hit.name}.`);
+      }
       case "drop-routine": {
         const r = about.routines.find((x) => x.phrase === phraseOf(cmd.text));
         if (!r) return reply(`I know no routine called ${cmd.text}.`);
@@ -414,12 +476,12 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
 
   async function onSites(w: NonNullable<ReturnType<typeof siteWish>>, mine: number): Promise<void> {
     if (!api.local?.checkSites) return fail("Atlas Fixer is not set up on this computer.", mine);
-    if (w !== "all" && "unknown" in w) return say(`I do not watch ${w.unknown}. Add it on the Assistant page.`, mine);
+    if (w !== "all" && "unknown" in w) return say(`I do not watch ${w.unknown}. Say watch, and its address.`, mine);
     setBusy("Looking at your sites");
     setPhase("thinking");
     try {
       const list = await checkSites(api, w === "all" ? undefined : w.name);
-      if (list.some((s) => s.up === false)) told.current = { ip: null, to: "/admin/assistant" };
+      if (list.some((s) => s.up === false)) told.current = { ip: null, to: "/ask" };
       return say(courtesy(spokenSites(w === "all" ? list : list.filter((s) => s.name === w.name)), call()), mine);
     } catch (e) {
       return fail(e instanceof ApiError && e.status === 404 ? "Your Atlas Fixer is too old for this. Update it, then start it again." : "Atlas Fixer does not answer. Start it on this computer.", mine);
@@ -664,7 +726,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     lastResp.current = resp;
     const rest = restOfAnswer(resp);
     if (rest) setBig(false); // "The rest is on the screen"
-    await say(spokenAnswer(resp), mine);
+    await say(typed.current ? "The answer is on the page." : spokenAnswer(resp), mine);
     if (rest && !cutOff.current && lastResp.current === resp) cutOff.current = rest; // for "go on"
   }
 
@@ -692,14 +754,14 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
         } else if (silent.current >= MAX_SILENT) setPhase("paused");
         else listen();
       }
-    } else if (!voice.listening && voice.error && phaseRef.current !== "paused") setPhase("paused"); // it never started
+    } else if (!voice.listening && voice.error && phaseRef.current !== "paused" && !typed.current) setPhase("paused"); // it never started
     was.current = voice.listening;
     return () => window.clearTimeout(again);
   }, [voice.listening, voice.error, listen]);
 
   // Speaks first: an alert or a due reminder is said as soon as nobody is talking. Never while paused.
   useEffect(() => {
-    if ((phase !== "listening" && phase !== "waiting") || voice.interim || myTurn.current) return;
+    if (typed.current || (phase !== "listening" && phase !== "waiting") || voice.interim || myTurn.current) return;
     if (phaseRef.current === "speaking" || phaseRef.current === "thinking") return; // the screen is one step behind: do not cut in
     if (todo.current) return; // first the orders that were given
     if ((pendingRef.current?.until ?? 0) > Date.now() || pendingRef.current?.voice || draft.current) return; // a question is open: news waits, so that nobody says yes to the wrong thing
@@ -790,7 +852,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     };
   }, [full]);
   // The microphone for "talk over it" is open only while Atlas listens, thinks or speaks. Paused means: every microphone is off.
-  const wantEar = voice.prefs.talkOver && !talkOverNote && phase !== "paused";
+  const wantEar = voice.prefs.talkOver && !talkOverNote && phase !== "paused" && !quiet;
   useEffect(() => {
     if (!wantEar) return;
     let wanted = true;
@@ -816,7 +878,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     const opener = document.activeElement as HTMLElement | null;
     stopSpeaking(); // a "Read aloud" that is still running
     mainBtn.current?.focus();
-    void start(turn.current);
+    if (!typed.current) void start(turn.current);
     const hide = () => {
       if (document.hidden && !v.current.prefs.behind) pause();
     };
@@ -859,6 +921,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     if (phase === "thinking") askHandler()?.cancel();
     const mine = ++turn.current;
     silent.current = 0;
+    setQuiet(false);
     if (pendingRef.current?.until) {
       setPending(null);
       pendingRef.current = null;
@@ -873,7 +936,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
 
   const button = { listening: "Pause", waiting: "Pause", thinking: "Stop and ask something else", speaking: "Interrupt", paused: "Start listening" }[phase];
   return (
-    <section ref={box} className={`talk talk-${phase}${full ? " talk-full" : ""}`} aria-label="Talk with Atlas">
+    <section ref={box} className={`talk talk-${phase}${full ? " talk-full" : ""}${quiet ? " talk-quiet" : ""}`} aria-label="Talk with Atlas">
       <button type="button" className="icon-btn talk-big" aria-label={full ? "Leave full screen" : "Full screen"} title={full ? "Leave full screen (Escape)" : "Full screen"} onClick={() => setBig(!full)}>
         {full ? <IconShrink /> : <IconExpand />}
       </button>
@@ -883,10 +946,10 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       <TalkOrb level={() => (phaseRef.current === "listening" ? (ear.current?.level() ?? 0) : phaseRef.current === "speaking" ? voiceLevel() : 0)} big={full} />
       {full && <TalkNumbers reminders={book.reminders.length} />}
       <p className="talk-state" role="status">
-        {(phase === "thinking" && busy) || LABEL[phase]}
+        {(phase === "thinking" && busy) || (quiet && phase === "paused" ? "Atlas" : quiet && phase === "thinking" ? "Working on it" : LABEL[phase])}
       </p>
       <p className="talk-heard talk-more">{(phase !== "waiting" && voice.interim) || heard || "Ask a question, or say “help”."}</p>
-      {full && saying && <p className="talk-caption">{saying}</p>}
+      {(full || quiet) && saying && <p className={full ? "talk-caption" : "talk-says"}>{saying}</p>}
       {plan && plan.steps.length > 1 && (
         <ol className="talk-plan talk-more" aria-label="What Atlas does now">
           {plan.steps.map((s, i) => (
@@ -921,12 +984,27 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
           </button>
         </div>
       )}
+      <form
+        className="talk-type"
+        onSubmit={(e) => {
+          e.preventDefault();
+          typeIn(line);
+          setLine("");
+        }}
+      >
+        <label htmlFor="talk-line" className="sr-only">
+          Type to Atlas
+        </label>
+        <input id="talk-line" ref={lineBox} value={line} maxLength={MAX_Q} autoComplete="off" placeholder="Or type it here" onChange={(e) => setLine(e.target.value)} />
+      </form>
       <div className="talk-main">
-        <button type="button" ref={mainBtn} className={pending ? "btn talk-second" : "btn btn-primary"} onClick={main}>
-          {button}
-        </button>
+        {(talkSupported() || phase === "thinking") && (
+          <button type="button" ref={mainBtn} className={pending || quiet ? "btn talk-second" : "btn btn-primary"} onClick={main}>
+            {quiet && phase === "paused" ? "Talk instead" : button}
+          </button>
+        )}
       </div>
-      {book.notes.length + book.reminders.length > 0 && (
+      {!quiet && book.notes.length + book.reminders.length > 0 && (
         <details className="talk-more">
           <summary>Notes and reminders ({book.notes.length + book.reminders.length})</summary>
           <ul className="talk-notes small">
@@ -956,7 +1034,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
         <summary>Voice and commands</summary>
         <JarvisSettings voice={voice} />
         <div className="field">
-          <label htmlFor="talk-voice">{voice.prefs.engine === "jarvis" ? "Browser voice, when the Jarvis voice cannot speak" : "Voice"}</label>
+          <label htmlFor="talk-voice">{voice.prefs.engine === "jarvis" ? "Browser voice, when the Atlas voice cannot speak" : "Voice"}</label>
           <select id="talk-voice" value={voice.prefs.voiceURI ?? ""} onChange={(e) => voice.setPrefs({ voiceURI: e.target.value || null })}>
             <option value="">Best voice of this browser</option>
             {voice.voices.map((x) => (

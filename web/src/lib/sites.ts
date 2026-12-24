@@ -54,7 +54,7 @@ export function takeSites(list: LocalSite[]) {
       id,
       text: s.up ? `${s.name} is back.${s.was_down_s ? ` It was down for ${minutes(s.was_down_s)}.` : ""}` : `${s.name} is down: ${s.why}.`,
       alert: !s.up,
-      to: "/admin/assistant",
+      to: "/ask",
       done: () => markTold(s.url, what),
     });
   }
@@ -72,7 +72,7 @@ export async function checkSites(api: Api, name?: string): Promise<LocalSite[]> 
 
 /** `name`: only this one was asked for. */
 export function spokenSites(list: LocalSite[]): string {
-  if (!list.length) return "I do not watch any site yet. Add your sites on the Assistant page.";
+  if (!list.length) return "I do not watch any site yet. Say: watch, and the address of your site.";
   const down = list.filter((s) => s.up === false);
   const not = list.filter((s) => s.up === null);
   const slow = list.filter((s) => s.up && (s.ms ?? 0) > 5000);

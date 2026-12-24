@@ -11,13 +11,13 @@ afterEach(() => vi.restoreAllMocks());
 
 describe("Audit log page", () => {
   it("shows the nav link only to an admin", async () => {
-    const { unmount } = renderApp({ email: "admin@example.com" });
-    const nav = await screen.findByRole("navigation", { name: "Main" });
+    const { unmount } = renderApp({ email: "admin@example.com", route: "/admin/audit" });
+    const nav = await screen.findByRole("navigation", { name: "Manage" });
     expect(within(nav).getByRole("link", { name: "Audit log" })).toHaveAttribute("href", "/admin/audit");
     unmount();
     renderApp({ email: "priya@example.com" });
     const nav2 = await screen.findByRole("navigation", { name: "Main" });
-    expect(within(nav2).queryByRole("link", { name: "Audit log" })).toBeNull();
+    expect(within(nav2).queryByRole("link", { name: /Manage/ })).toBeNull();
   });
 
   it("refuses a non-admin who types the address and makes no audit call", async () => {

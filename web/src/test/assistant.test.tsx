@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 import { ApiError, type Api, type LocalAgentApi, type LocalJobInfo, type LocalProject, type LocalSite, type SecurityReport } from "../api";
@@ -295,31 +295,61 @@ describe("routines and preferences by voice", () => {
   });
 });
 
-describe("the Assistant page", () => {
-  it("saves, changes and deletes", async () => {
-    localStorage.clear();
-    renderApp({ email: "admin@example.com", route: "/admin/assistant" });
-    await userEvent.type(await screen.findByLabelText("When I say"), "Good Morning!");
-    await userEvent.type(screen.getByLabelText(/one thing per line/), "what's new{enter}{enter}open Outlook");
-    await userEvent.click(screen.getByRole("button", { name: "Save routine" }));
-    expect(screen.getByText("“good morning”")).toBeInTheDocument();
-    expect(JSON.parse(localStorage.getItem("atlas-about:u-admin")!).routines[0].steps).toEqual(["what's new", "open Outlook"]);
-    await userEvent.click(screen.getByRole("button", { name: "Delete the routine good morning" }));
-    expect(screen.queryByText("“good morning”")).toBeNull();
-    await userEvent.type(screen.getByLabelText("A preference"), "I prefer blue");
-    await userEvent.click(screen.getByRole("button", { name: "Remember it" }));
-    await userEvent.click(screen.getByRole("button", { name: "Forget: I prefer blue" }));
-    expect(screen.queryByText("I prefer blue")).toBeNull();
-    expect(screen.getByText(/not connected on this computer/)).toBeInTheDocument();
+describe("the home screen", () => {
+  const local = (over: Partial<LocalAgentApi>) => (b: Api): Api => ({ ...b, ai: { ...b.ai, security: async () => CALM }, local: { ...b.local!, sites: async () => [], projects: async () => ({ folder: "D", running: null, projects: [] }), projectPicture: async () => null, computer: async () => PC, ...over } });
+  it("shows sites, apps, routines and reminders, and removes them", async () => {
+    localStorage.setItem("atlas-about:u-admin", JSON.stringify({ routines: [{ id: "a", phrase: "good night", steps: ["lock my computer"] }], likes: [{ id: "c", text: "I prefer blue" }] }));
+    localStorage.setItem("atlas-notebook:u-admin", JSON.stringify({ notes: [{ id: "n", text: "the audit" }], reminders: [{ id: "r", what: "call Raj", at: Date.now() - 1000 }] }));
+    const removeSite = vi.fn(async () => []);
+    const openProject = vi.fn(async () => {});
+    renderApp({ email: "admin@example.com", api: local({ sites: async () => [site({ up: false, why: "it does not answer" }), site({ name: "Shop", url: "https://s.example.com/" })], projects: async () => ({ folder: "D", running: null, projects: [SALES] }), removeSite, openProject }) });
+    expect(await screen.findByText("Talent Pool is down.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Shop" })).toHaveAttribute("href", "https://s.example.com/");
+    await userEvent.click(screen.getByRole("button", { name: "Open Dashboard" }));
+    expect(openProject).toHaveBeenCalledWith("dashboard");
+    await userEvent.click(screen.getByRole("button", { name: "Stop watching Shop" }));
+    expect(removeSite).toHaveBeenCalledWith("Shop");
+    for (const n of ["Delete the routine good night", "Forget: I prefer blue", "Delete the note the audit"]) await userEvent.click(screen.getByRole("button", { name: n }));
+    for (const t of ["Good night", "I prefer blue", "the audit"]) expect(screen.queryByText(t)).toBeNull();
+    expect(screen.getByText("Now")).toBeInTheDocument();
   });
-  it("shows the sites", async () => {
-    renderApp({ email: "admin@example.com", route: "/admin/assistant", api: (b) => ({ ...b, local: { ...b.local!, sites: async () => [site({ up: false, why: "it does not answer" })] } }) });
-    const row = (await screen.findByText("https://t.example.com/")).closest("li")!;
-    expect(within(row).getByText("Down")).toBeInTheDocument();
-    expect(row).toHaveTextContent("It does not answer, since");
+  it("a plus writes the start of the sentence, and the typed order is done without a voice", async () => {
+    const run = vi.fn(async (a: string) => ({ say: `Did ${a}.` }));
+    const ask = vi.fn();
+    const addSite = vi.fn(async () => [site({})]);
+    renderApp({ email: "admin@example.com", api: (b) => ({ ...local({ computerDo: run as never, addSite: addSite as never, checkSites: async () => [site({})] })(b), ai: { ...b.ai, security: async () => CALM, ask: ask as never, askStream: ask as never } }) });
+    await userEvent.click(await screen.findByRole("button", { name: "Web site" }));
+    const box = screen.getByPlaceholderText(/^Ask, or say what to do/);
+    expect(box).toHaveValue("Watch ");
+    await userEvent.type(box, "talent pool at t.example.com{Enter}");
+    expect(await screen.findByText(/I watch talent pool from now on/)).toBeInTheDocument();
+    expect(addSite).toHaveBeenCalledWith("talent pool", "t.example.com");
+    const line = screen.getByLabelText("Type to Atlas");
+    await userEvent.type(line, "shut down the computer{Enter}");
+    expect(await screen.findByText(/Shut down the computer\? Save your work first/, { selector: ".talk-says" })).toBeInTheDocument();
+    await userEvent.type(line, "yes{Enter}");
+    expect(await screen.findByText("Did shutdown.")).toBeInTheDocument();
+    expect(run).toHaveBeenCalledWith("shutdown", "", true);
+    expect(said).toHaveLength(0);
+    expect(recs).toHaveLength(0);
+    expect(ask).not.toHaveBeenCalled();
   });
-  it("is for admins only", async () => {
-    renderApp({ email: "sam@example.com", route: "/admin/assistant" });
-    expect(await screen.findByText(/The assistant is for admins/)).toBeInTheDocument();
+  it("a question typed there is still a question", async () => {
+    const seen = vi.fn();
+    renderApp({ email: "admin@example.com", api: (b) => ({ ...local({})(b), ai: { ...b.ai, security: async () => CALM, askStream: (async (q: string, o: never) => (seen(q), b.ai.askStream(q, o))) as never } }) });
+    await userEvent.type(await screen.findByPlaceholderText(/^Ask, or say what to do/), "how many days of leave do I get{Enter}");
+    await waitFor(() => expect(seen).toHaveBeenCalledWith("how many days of leave do I get"));
+  });
+  it("employees keep the simple page", async () => {
+    renderApp({ email: "sam@example.com" });
+    expect(await screen.findByRole("heading", { name: "What do you want to know?" })).toBeInTheDocument();
+    expect(screen.queryByText("What you run")).toBeNull();
+  });
+  it("reads an address to watch", () => {
+    expect(talkCommand("watch my-shop.vercel.app")).toEqual({ do: "watch", url: "my-shop.vercel.app", name: "My shop" });
+    expect(talkCommand("Watch https://api.example.com/health as Pool API")).toEqual({ do: "watch", url: "https://api.example.com/health", name: "Pool API" });
+    expect(talkCommand("watch the talent pool site at talent dot example dot com")).toEqual({ do: "watch", url: "talent.example.com", name: "talent pool" });
+    expect(talkCommand("watch the video about leave")).toBeNull();
+    expect(talkCommand("stop watching the shop")).toEqual({ do: "unwatch", text: "shop" });
   });
 });

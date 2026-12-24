@@ -403,7 +403,6 @@ describe("the team", () => {
     await open();
     await hear("build me a sales dashboard", /show or do/);
     for (const [t, r] of [["totals", /Which data/], ["example data", /Anything else/], ["no", /Shall I/], ["yes", /I have started/]] as [string, RegExp][]) await hear(t, r);
-    await userEvent.click(screen.getByRole("link", { name: "Software" }));
     const list = await screen.findByRole("list", { name: "The team" }, { timeout: 8000 });
     expect(list).toHaveTextContent("UI/UX designerWorking, 5 s");
     expect(list).toHaveTextContent("TesterWorking, 1 min");
@@ -411,22 +410,6 @@ describe("the team", () => {
   });
 });
 
-describe("the Software page", () => {
-  it("starts a build from the form, lists the apps and opens one", async () => {
-    const s = setup({}, [SALES]);
-    await userEvent.click(await screen.findByRole("link", { name: "Software" }));
-    await userEvent.type(await screen.findByLabelText("Name"), "Stock list");
-    await userEvent.type(screen.getByLabelText("What should it show or do?"), "what is low");
-    await userEvent.click(screen.getByRole("button", { name: "Open Sales dashboard" }));
-    expect(s.openProject).toHaveBeenCalledWith("sales-dashboard");
-    await userEvent.click(screen.getByRole("button", { name: "Build it" }));
-    expect(await screen.findByRole("region", { name: "Being built" })).toHaveTextContent("Stock list");
-    await userEvent.click(screen.getByRole("button", { name: "Stop" }));
-    expect(s.cancel).toHaveBeenCalledWith("b1");
-  });
-  it("is for admins only", async () => {
-    renderApp({ email: "sam@example.com", route: "/admin/software" });
-    expect(await screen.findByText(/Building software is for admins/)).toBeInTheDocument();
-  });
+describe("questions", () => {
   it("keeps the questions short", () => expect(Object.values(QUESTIONS).every((q) => q.length < 110)).toBe(true));
 });

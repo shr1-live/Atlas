@@ -65,7 +65,8 @@ export type TalkCommand =
   | { do: "theme"; theme: "light" | "dark" }
   | { do: "search-in"; name: string }
   | { do: "open-app"; name: string }
-  | { do: "remind" | "remember" | "prefer" | "drop-routine"; text: string };
+  | { do: "remind" | "remember" | "prefer" | "drop-routine" | "unwatch"; text: string }
+  | { do: "watch"; url: string; name: string };
 
 const plain = (t: string) =>
   t
@@ -157,6 +158,16 @@ export function talkCommand(heard: string, pages: { to: string; label: string }[
   const wish = buildWish(withoutLead(heard));
   // "create a reminder app" is an app, "create a reminder to call Raj" is a reminder
   if (wish && /\b(?:reminders?|notes?|note[- ]taking) \w+$/i.test(wish.title)) return { do: "build", ...wish };
+  // "watch my-shop.vercel.app", "watch the shop at https://...", "watch https://... as My shop"
+  const eye = /^\s*(?:watch|monitor|keep an eye on)\s+(.*?)\s*((?:https?:\/\/)?(?:[a-z0-9-]+(?:\.| dot ))+[a-z]{2,}(?:\/\S*)?)\s*(?:(?:as|called|named)\s+(.{2,40}))?$/i.exec(withoutLead(heard).trim().replace(/[.!?]+$/, ""));
+  if (eye) {
+    const url = eye[2].replace(/ dot /gi, ".");
+    const name = (eye[3] ?? eye[1].replace(/^(?:the|my|our)\s+/i, "").replace(/\s*\b(?:web ?site|site)?\s*(?:at|on|,|:)?\s*$/i, "")).trim();
+    const host = url.replace(/^https?:\/\//i, "").split(/[./]/)[0].replace(/-/g, " ");
+    return { do: "watch", url, name: name.length > 1 ? name : host.charAt(0).toUpperCase() + host.slice(1) };
+  }
+  const off = /^(?:stop watching|do not watch|don't watch) (?:the |my )?(.{2,40})$/.exec(t);
+  if (off) return { do: "unwatch", text: off[1] };
   const drop = /^(?:delete|remove|forget) (?:my |the )?(?:routine (?:called |named )?(.{3,60})|(.{3,60}?) routine)$/.exec(t);
   if (drop) return { do: "drop-routine", text: drop[1] ?? drop[2] };
   const like = withoutLead(heard).trim().replace(/[.!]+$/, "");

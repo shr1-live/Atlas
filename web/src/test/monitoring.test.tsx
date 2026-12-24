@@ -204,7 +204,7 @@ describe("CSP", () => {
       expect(connect.split(" ")).toContain(host);
     }
     expect(connect).not.toMatch(/\s\*(\s|$)|https:\/\/\*\.sentry\.io/);
-    // 'wasm-unsafe-eval' lets the Jarvis voice engine (WebAssembly) start. It does not allow eval() or inline scripts.
+    // 'wasm-unsafe-eval' lets the Atlas voice engine (WebAssembly) start. It does not allow eval() or inline scripts.
     expect(csp).toContain("script-src 'self' 'wasm-unsafe-eval';");
     expect(csp).toContain("worker-src 'self';");
     // The only package store entry is one fixed version of the voice model, as a download, never as a script

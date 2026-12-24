@@ -286,7 +286,7 @@ describe("Security, by voice", () => {
     await userEvent.click(within(box).getByRole("button", { name: "Yes" }));
     expect(blockAddress).toHaveBeenCalledWith("203.0.113.9", 24);
     await waitFor(() => expect(words()).toMatch(/^Blocked for 24 hours/));
-    await waitFor(() => expect(within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: "Security" })).toBeInTheDocument());
+    await waitFor(() => expect(within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: "Manage" })).toBeInTheDocument());
   });
 
   it("does nothing on No, and says the server's reason when a block is refused", async () => {
@@ -321,7 +321,7 @@ describe("Security, by voice", () => {
 
   it("stays quiet while paused", async () => {
     let report = CALM;
-    renderApp({ email: admin, api: withAi({ security: async () => report }) });
+    renderApp({ email: admin, route: "/documents", api: withAi({ security: async () => report }) });
     const box = await open();
     await userEvent.click(within(box).getByRole("button", { name: "Pause" }));
     report = ALERT;
@@ -416,7 +416,7 @@ describe("Reminders and notes", () => {
     localStorage.setItem("atlas-notebook:u-admin", JSON.stringify({ notes: [], reminders: many }));
     const stored = () => JSON.parse(localStorage.getItem("atlas-notebook:u-admin")!).reminders.length;
     Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
-    const first = renderApp({ email: admin, api: withAi({ security: async () => ALERT }) });
+    const first = renderApp({ email: admin, route: "/documents", api: withAi({ security: async () => ALERT }) });
     await screen.findByText(ALERT.alerts[0].text); // the first look at the alerts is on load
     expect(screen.queryByText(/This is your reminder/)).toBeNull();
     delete (document as unknown as Record<string, unknown>).visibilityState;
@@ -425,7 +425,7 @@ describe("Reminders and notes", () => {
     expect(screen.getByText(/^49 more/)).toBeInTheDocument();
     expect(stored()).toBe(50);
     first.unmount();
-    renderApp({ email: admin, api: withAi({ security: async () => ALERT }) });
+    renderApp({ email: admin, route: "/documents", api: withAi({ security: async () => ALERT }) });
     expect(await screen.findByText(ALERT.alerts[0].text)).toBeInTheDocument();
   });
   it("says when the list is full, and saves nothing then", async () => {
@@ -461,7 +461,7 @@ describe("Reminders and notes", () => {
 
   it("tells a reminder whose time came while Atlas was closed", async () => {
     localStorage.setItem("atlas-notebook:u-admin", JSON.stringify({ notes: [], reminders: [{ id: "r", what: "call Raj", at: Date.now() - 1000 }] }));
-    renderApp({ email: admin, api: withAi({}) });
+    renderApp({ email: admin, route: "/documents", api: withAi({}) });
     expect(await screen.findByText("This is your reminder: call Raj.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Close this message" }));
     expect(screen.queryByText(/This is your reminder/)).toBeNull();
@@ -581,14 +581,15 @@ describe("What is said", () => {
 describe("Briefing", () => {
   it("shows an admin what needs attention, with links", async () => {
     renderApp({ email: "admin@example.com" });
-    const box = await screen.findByRole("region", { name: /Good (morning|afternoon|evening), Hana/ });
-    expect(within(box).getByText(/1 document is past the review day: Contractor handbook/)).toBeInTheDocument();
-    expect(within(box).getByRole("link", { name: "Missing topics" })).toHaveAttribute("href", "/admin/gaps");
+    expect(await screen.findByRole("heading", { name: /^Good (morning|afternoon|evening), Hana\.$/ })).toBeInTheDocument();
+    const box = await screen.findByRole("region", { name: /Needs you/ });
+    expect(await within(box).findByRole("link", { name: /1 document is past the review day: Contractor handbook/ })).toHaveAttribute("href", "/documents");
+    expect(within(box).getByRole("link", { name: /2 topics that no document covers/ })).toHaveAttribute("href", "/admin/gaps");
   });
-  it("stays away when there is nothing to say or the server has no such route", async () => {
-    renderApp({ email: admin, api: (b) => ({ ...b, ai: { ...b.ai, briefing: async () => Promise.reject(new Error("404")) } }) });
+  it("claims no calm when it could not look", async () => {
+    renderApp({ email: admin, api: (b) => ({ ...b, ai: { ...b.ai, security: async () => CALM, briefing: async () => Promise.reject(new Error("404")) } }) });
     await screen.findByLabelText("Ask about your documents");
-    expect(screen.queryByText(/Good (morning|afternoon|evening)/)).toBeNull();
+    expect(screen.queryByText(/All quiet/)).toBeNull();
   });
   it("uses plain sentences", () => {
     const none = { count: 0, titles: [] };
