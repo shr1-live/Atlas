@@ -1,0 +1,285 @@
+import { act, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { vi } from "vitest";
+import { ApiError, type Api, type LocalAgentApi, type LocalJobInfo, type LocalProject, type LocalSite, type SecurityReport } from "../api";
+import { computerWish } from "../lib/computer";
+import { siteWish, spokenSites } from "../lib/sites";
+import { routineWish, splitSteps } from "../lib/steps";
+import { talkCommand } from "../lib/talk";
+import { closeTalk } from "../lib/talkState";
+import { renderApp } from "./utils";
+
+const PC = { on: true, works: true, programs: ["google chrome", "microsoft excel", "outlook"] };
+const isStep = (t: string) => !!(talkCommand(t, [{ to: "/documents", label: "Documents" }]) || computerWish(t, PC) || siteWish(t, []));
+const cut = (t: string) => splitSteps(t, isStep);
+
+describe("several orders in one sentence", () => {
+  it.each([
+    ["open chrome and then turn the volume up and tell me what's new", ["open chrome", "turn the volume up and tell me what's new"]],
+    ["open chrome, volume up, and what's new", ["open chrome", "volume up", "what's new"]],
+    ["open chrome volume up", ["open chrome volume up"]],
+    ["open chrome and excel", ["open chrome", "open excel"]],
+    ["close chrome, excel and outlook", ["close chrome", "close excel", "close outlook"]],
+    ["find the sales file, make a dashboard, and open it", ["find the sales file", "make a dashboard", "open it"]],
+    ["find my budget file and then build me a dashboard from it and then open it", ["find my budget file", "build me a dashboard from it", "open it"]],
+    ["open documents and then how many days of leave do I have", ["open documents", "how many days of leave do I have"]],
+    ["lock my computer. Then dark mode.", ["lock my computer", "dark mode"]],
+    ["remind me in ten minutes to call Raj and then open chrome", ["remind me in ten minutes to call Raj", "open chrome"]],
+  ])("%s", (said, want) => expect(cut(said)).toEqual(want));
+  it.each([
+    "what is the travel and expense policy", "open the travel and expense policy", "remind me tomorrow at 9 to call Raj and open chrome", "remember that the audit is on friday and mute the sound", "build me a dashboard with sales and open chrome",
+    "search the web for salt and dark mode", "how do I open chrome and then what", "compare the leave policy and the travel policy", "when I am sick, what do I do, and then who approves it", "find my salt and pepper file", "add a filter by region and mute the sound",
+  ])("stays one: %s", (said) => expect(cut(said)).toEqual([said]));
+  it("understands a routine, also without commas", () => {
+    expect(routineWish("when I say good night, lock my computer and pause the music", isStep)).toEqual({ phrase: "good night", steps: ["lock my computer", "pause the music"] });
+    expect(routineWish("when I say start work open chrome and excel and what's new", isStep)).toEqual({ phrase: "start work", steps: ["open chrome", "open excel", "what's new"] });
+    expect(routineWish("whenever I say hello you should dance", isStep)).toEqual({ phrase: "", steps: [] });
+    expect(routineWish("what happens when I say no", isStep)).toBeNull();
+  });
+  it("knows a preference from a note and a question", () => {
+    expect(talkCommand("I prefer charts in rupees")).toEqual({ do: "prefer", text: "I prefer charts in rupees" });
+    expect(talkCommand("Jarvis, always use dark colours")).toEqual({ do: "prefer", text: "always use dark colours" });
+    expect(talkCommand("remember that I like filter coffee")?.do).toBe("remember");
+    for (const t of ["do I always need approval", "I want to know the leave policy", "what do I like about it"]) expect(talkCommand(t)?.do).not.toBe("prefer");
+  });
+});
+
+const site = (over: Partial<LocalSite>): LocalSite => ({ name: "Talent Pool", url: "https://t.example.com/", up: true, why: "", status: 200, ms: 300, at: 1, since: 1, was_down_s: null, ...over });
+describe("sites", () => {
+  it.each([["is talent pool up", "Talent Pool"], ["Is TalentPool running right now?", "Talent Pool"], ["check talent pool", "Talent Pool"], ["is the talent pool site down", "Talent Pool"]])("%s", (t, name) => expect(siteWish(t, [site({})])).toMatchObject({ name }));
+  it("all, unknown, and something else", () => {
+    for (const t of ["are my sites up", "check my sites", "is any site down", "is anything down", "are all my websites online"]) expect(siteWish(t, []), t).toBe("all");
+    expect(siteWish("is the shop online", [])).toEqual({ unknown: "shop" });
+    for (const t of ["is the policy still running", "check the leave policy", "is Raj working", "what is up"]) expect(siteWish(t, [site({})]), t).toBeNull();
+  });
+  it("says what it knows and nothing more", () => {
+    expect(spokenSites([site({}), site({ name: "Atlas", up: false, why: "it does not answer" })])).toBe("Atlas is down: it does not answer. The others are up.");
+    expect(spokenSites([site({}), site({ name: "B" })])).toBe("All 2 sites are up.");
+    expect(spokenSites([site({ up: null })])).toMatch(/could not check Talent Pool/);
+    expect(spokenSites([site({ ms: 41_000 })])).toMatch(/up\. Talent Pool needed 41 seconds/);
+    expect(spokenSites([])).toMatch(/do not watch any/);
+  });
+});
+
+/* ---- by voice ---- */
+type Rec = { onresult: ((e: unknown) => void) | null; onend: (() => void) | null };
+let recs: Rec[] = [];
+let said: { text: string; onend: (() => void) | null }[] = [];
+let auto = false;
+const w = window as unknown as Record<string, unknown>;
+const CALM: SecurityReport = { source: "postgres", hours: 24, your_address: "192.0.2.10", can_block: true, totals: {}, alerts: [], events: [], blocks: [] };
+const SALES: LocalProject = { name: "dashboard", title: "Dashboard", at: "2026-12-24T09:00:00Z", checks: { tests: 7, browser: true }, problems: [], summary: "" };
+beforeEach(() => {
+  localStorage.clear();
+  sessionStorage.clear();
+  localStorage.setItem("atlas-voice", JSON.stringify({ callMe: "none" }));
+  localStorage.setItem("atlas.local.url", "http://127.0.0.1:8787");
+  sessionStorage.setItem("atlas.local.url", "http://127.0.0.1:8787");
+  sessionStorage.setItem("atlas.local.token", "t".repeat(20));
+  recs = [];
+  said = [];
+  auto = false;
+  w.SpeechRecognition = class {
+    onresult = null;
+    onend = null;
+    start = vi.fn();
+    stop = vi.fn();
+    abort = vi.fn();
+    constructor() {
+      recs.push(this as unknown as Rec);
+    }
+  };
+  w.SpeechSynthesisUtterance = class {
+    onend = null;
+    constructor(public text: string) {}
+  };
+  Object.defineProperty(window, "speechSynthesis", { configurable: true, writable: true, value: { speak: (u: (typeof said)[number]) => (said.push(u), auto && setTimeout(() => act(() => u.onend?.()), 0)), cancel: () => said.forEach((u) => u.onend?.()), getVoices: () => [], addEventListener: () => {}, removeEventListener: () => {} } });
+});
+afterEach(() => {
+  act(() => closeTalk());
+  delete w.SpeechRecognition;
+  delete w.SpeechSynthesisUtterance;
+  delete w.speechSynthesis;
+});
+const all = () => said.map((s) => s.text).join(" | ");
+async function speak(text: string) {
+  await act(async () => {
+    const r = recs[recs.length - 1];
+    r.onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: text }], { isFinal: true })] });
+    r.onend?.();
+  });
+}
+const listening = () => waitFor(() => expect(screen.getByRole("button", { name: "Pause" })).toBeInTheDocument(), { timeout: 4000 });
+async function hear(text: string, reply: RegExp) {
+  const n = said.length;
+  await speak(text);
+  await waitFor(() => expect(said.slice(n).map((s) => s.text).join(" | ")).toMatch(reply), { timeout: 4000 });
+  await listening();
+}
+async function talk(over: Partial<LocalAgentApi> = {}) {
+  const job: { now: LocalJobInfo } = { now: { status: "running", step: "edit", title: "Dashboard", seconds: 60 } };
+  const spy = {
+    run: vi.fn(async (a: string, n: string): Promise<{ say: string; files?: { id: string; name: string; folder: string }[] }> => ({ say: `Did ${a} ${n}.`.replace(" .", ".") })),
+    startBuild: vi.fn(async () => ({ id: "b1" })), openProject: vi.fn(async () => {}), ask: vi.fn(), command: vi.fn(async () => ({ command: null, text: null })),
+  };
+  const api = (b: Api): Api => ({
+    ...b,
+    ai: { ...b.ai, security: async () => CALM, ask: spy.ask as unknown as Api["ai"]["ask"], command: spy.command },
+    local: {
+      ...b.local!, health: async () => ({ ok: true, version: "1", offline: false, engines: [{ id: "claude", available: true }] }) as never, projects: async () => ({ folder: "D", running: null, projects: [] }), projectPicture: async () => null,
+      computer: async () => PC, computerDo: spy.run as never, startBuild: spy.startBuild as never, openProject: spy.openProject, getJob: async () => job.now, sites: async () => [], checkSites: async () => [], ...over,
+    },
+  });
+  renderApp({ email: "admin@example.com", api });
+  auto = true;
+  await userEvent.click((await screen.findAllByRole("button", { name: "Talk with Atlas" }))[0]);
+  await waitFor(() => expect(all()).toMatch(/Good /));
+  await listening();
+  return { ...spy, job };
+}
+
+describe("orders by voice", () => {
+  it("does them one after the other, here and not on the server", async () => {
+    const s = await talk();
+    await hear("open chrome and excel, volume up, and then lock my computer", /Did lock/);
+    expect(s.run.mock.calls.map((c) => c.slice(0, 2))).toEqual([["open-program", "chrome"], ["open-program", "excel"], ["volume-up", ""], ["lock", ""]]);
+    expect(s.command).not.toHaveBeenCalled();
+    expect(screen.queryByRole("list", { name: "What Atlas does now" })).toBeNull();
+  });
+  it("waits for a yes in the middle, and stops after a no", async () => {
+    const s = await talk();
+    await hear("close excel and then open chrome", /Close excel\?/);
+    expect(s.run).not.toHaveBeenCalled();
+    await hear("yes", /Did open-program chrome/);
+    expect(s.run.mock.calls.map((c) => c[0])).toEqual(["close-program", "open-program"]);
+    s.run.mockClear();
+    await hear("close excel and then open chrome", /Close excel\?/);
+    await hear("no", /did nothing/);
+    await hear("close excel and then open chrome", /Close excel\?/);
+    await hear("what time is it", /It is/);
+    expect(s.run).not.toHaveBeenCalled();
+  });
+  it("stops after a mistake, says what is left, and goes on when asked", async () => {
+    const s = await talk();
+    s.run.mockRejectedValueOnce(new ApiError({ status: 404, code: "no_program", message: "I found no program called chrome." }));
+    await hear("open chrome, and then volume up, and then take a screenshot", /no program called chrome\. So I did not go on with: volume up, take a screenshot\./);
+    expect(s.run).toHaveBeenCalledTimes(1);
+    await hear("go on", /Did screenshot/);
+    expect(s.run.mock.calls.map((c) => c[0])).toEqual(["open-program", "volume-up", "screenshot"]);
+    await hear("go on", /nothing left/);
+  });
+  it("interrupting stops the rest", async () => {
+    const s = await talk();
+    auto = false;
+    await speak("open chrome and volume up");
+    await waitFor(() => expect(all()).toMatch(/Did open-program/));
+    await userEvent.click(screen.getByRole("button", { name: "Interrupt" }));
+    expect(s.run).toHaveBeenCalledTimes(1);
+    auto = true;
+    await hear("what time is it", /It is/);
+    expect(s.run).toHaveBeenCalledTimes(1);
+  });
+  it("finds a file, builds from it, and opens it when it is ready", async () => {
+    const s = await talk();
+    s.run.mockResolvedValueOnce({ say: "", files: [{ id: "f1", name: "Sales.xlsx", folder: "Documents" }] });
+    await hear("find the sales file, make a dashboard, and open it", /I found Sales\.xlsx, in Documents\. .*\| What should it show/);
+    await hear("totals by month", /Anything else/); // it does not ask for the data
+    await hear("no", /Shall I build it/);
+    expect(screen.getByRole("group", { name: "Confirm" })).toHaveTextContent("For your file Sales.xlsx: the AI gets its name and its column names, no rows");
+    await hear("yes", /I have started.* Then I go on with: open it/);
+    expect(s.startBuild).toHaveBeenCalledWith(expect.objectContaining({ title: "Dashboard", file: "f1" }));
+    expect(s.openProject).not.toHaveBeenCalled();
+    s.job.now = { status: "done", title: "Dashboard", result: { project: "dashboard", title: "Dashboard", checks: SALES.checks, problems: [] } };
+    await waitFor(() => expect(s.openProject).toHaveBeenCalledWith("dashboard"), { timeout: 9000 });
+  }, 20_000);
+  it("asks which file, then goes on", async () => {
+    const s = await talk();
+    s.run.mockResolvedValueOnce({ say: "", files: [{ id: "f1", name: "a.xlsx", folder: "Documents" }, { id: "f2", name: "b.xlsx", folder: "Desktop" }] });
+    await hear("find the sales file and make a dashboard", /I found 2 files/);
+    await hear("the second one", /Okay, b\.xlsx\. .*\| What should it show/);
+  });
+  it("a file that is not found stops it", async () => {
+    const s = await talk();
+    s.run.mockResolvedValueOnce({ say: "I found no file with sales in its name." });
+    await hear("find the sales file, make a dashboard, and open it", /no file with sales.*did not go on with: make a dashboard, open it/);
+  });
+});
+
+describe("routines and preferences by voice", () => {
+  it("keeps a routine after yes, runs it, and deletes it", async () => {
+    const s = await talk();
+    await hear("when I say good night lock my computer and pause the music", /When you say good night, I will do this: lock my computer, pause the music\. Shall I keep that\?/);
+    expect(localStorage.getItem("atlas-about:u-admin")).toBeNull();
+    await hear("yes", /Say good night, and I do it/);
+    await hear("Good night, Jarvis.", /Did play-pause/);
+    expect(s.run.mock.calls.map((c) => c[0])).toEqual(["lock", "play-pause"]);
+    await hear("my routines", /one routine\. When you say good night: lock my computer, pause the music/);
+    await hear("delete the good night routine", /Shall I delete/);
+    await hear("yes", /Deleted/);
+    await hear("my routines", /no routines yet/);
+    expect(s.command).not.toHaveBeenCalled();
+    expect(s.ask).not.toHaveBeenCalled();
+  });
+  it("a routine cannot take the word yes, and still asks before a shutdown", async () => {
+    const s = await talk();
+    await hear("when I say yes, lock my computer", /already has a meaning|3 to 60/);
+    await hear("when I say go home, shut down the computer", /Shall I keep that/);
+    await hear("yes", /and I do it/);
+    await hear("go home", /Shut down the computer\?/);
+    expect(s.run).not.toHaveBeenCalled();
+  });
+  it("a routine step that cannot be done now does not go to the server", async () => {
+    localStorage.setItem("atlas-about:u-admin", JSON.stringify({ routines: [{ id: "a", phrase: "start work", steps: ["open chrome", "what's new"] }], likes: [] }));
+    const s = await talk({ computer: async () => ({ on: false, works: true, programs: [] }) });
+    await hear("start work", /cannot do “open chrome” right now.*did not go on with: what's new/);
+    expect(s.command).not.toHaveBeenCalled();
+    expect(s.ask).not.toHaveBeenCalled();
+  });
+  it("uses preferences for a new app, and says so", async () => {
+    const s = await talk();
+    await hear("I prefer charts in rupees", /keep that in mind/);
+    await hear("what do you know about me", /I prefer charts in rupees/);
+    for (const [t, r] of [["build me a sales dashboard", /show or do/], ["totals", /Which data/], ["example data", /Anything else/], ["no", /Shall I build/]] as [string, RegExp][]) await hear(t, r);
+    expect(screen.getByRole("group", { name: "Confirm" })).toHaveTextContent("Your preferences are used too");
+    await hear("yes", /started/);
+    expect(JSON.stringify(s.startBuild.mock.calls)).toMatch(/I prefer charts in rupees/);
+  });
+  it("tells that a site is down, and that it is back", async () => {
+    let now = [site({ up: false, why: "it answers with error 503", since: 100 })];
+    await talk({ sites: async () => now, checkSites: async () => now });
+    await waitFor(() => expect(all()).toMatch(/Talent Pool is down: it answers with error 503\. Say show me\./), { timeout: 4000 });
+    await listening();
+    now = [site({ since: 700, was_down_s: 600 })];
+    await hear("is talent pool up", /Talent Pool is up\./);
+    await waitFor(() => expect(all()).toMatch(/Talent Pool is back\. It was down for 10 minutes/), { timeout: 4000 });
+  });
+});
+
+describe("the Assistant page", () => {
+  it("saves, changes and deletes", async () => {
+    localStorage.clear();
+    renderApp({ email: "admin@example.com", route: "/admin/assistant" });
+    await userEvent.type(await screen.findByLabelText("When I say"), "Good Morning!");
+    await userEvent.type(screen.getByLabelText(/one thing per line/), "what's new{enter}{enter}open Outlook");
+    await userEvent.click(screen.getByRole("button", { name: "Save routine" }));
+    expect(screen.getByText("“good morning”")).toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem("atlas-about:u-admin")!).routines[0].steps).toEqual(["what's new", "open Outlook"]);
+    await userEvent.click(screen.getByRole("button", { name: "Delete the routine good morning" }));
+    expect(screen.queryByText("“good morning”")).toBeNull();
+    await userEvent.type(screen.getByLabelText("A preference"), "I prefer blue");
+    await userEvent.click(screen.getByRole("button", { name: "Remember it" }));
+    await userEvent.click(screen.getByRole("button", { name: "Forget: I prefer blue" }));
+    expect(screen.queryByText("I prefer blue")).toBeNull();
+    expect(screen.getByText(/not connected on this computer/)).toBeInTheDocument();
+  });
+  it("shows the sites", async () => {
+    renderApp({ email: "admin@example.com", route: "/admin/assistant", api: (b) => ({ ...b, local: { ...b.local!, sites: async () => [site({ up: false, why: "it does not answer" })] } }) });
+    const row = (await screen.findByText("https://t.example.com/")).closest("li")!;
+    expect(within(row).getByText("Down")).toBeInTheDocument();
+    expect(row).toHaveTextContent("It does not answer, since");
+  });
+  it("is for admins only", async () => {
+    renderApp({ email: "sam@example.com", route: "/admin/assistant" });
+    expect(await screen.findByText(/The assistant is for admins/)).toBeInTheDocument();
+  });
+});

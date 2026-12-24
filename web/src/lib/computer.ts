@@ -50,7 +50,7 @@ export function computerWish(said: string, info: ComputerInfo | null): ComputerW
     const [, verb, rest] = m;
     const here = / (?:on|in) (?:my|this) (?:computer|laptop|pc)$/.test(rest);
     const what = rest.replace(/ (?:on|in) (?:my|this) (?:computer|laptop|pc)$/, "");
-    const file = /^(?:my |the |a )?file (?:called |named )?(.{2,80})$/.exec(what) ?? /^(?:my |the |a )?(?:document|sheet|presentation|picture|photo) (?:called|named) (.{2,80})$/.exec(what) ?? /^my (.{2,80}?) (?:file|sheet|presentation|document|picture|photo)$/.exec(what) ?? /^my ((?:excel|word|pdf) .{2,80})$/.exec(what);
+    const file = /^(?:my |the |a )?file (?:called |named )?(.{2,80})$/.exec(what) ?? /^(?:my |the |a )?(?:document|sheet|presentation|picture|photo) (?:called|named) (.{2,80})$/.exec(what) ?? /^my (.{2,80}?) (?:file|sheet|presentation|document|picture|photo)$/.exec(what) ?? /^my ((?:excel|word|pdf) .{2,80})$/.exec(what) ?? (/^find|^look|^search/.test(verb) && !ATLAS.test(what) ? /^(?:the |a |an )?(.{2,60}?) (?:file|sheet)$/.exec(what) : null);
     const then = /^(?:delete|remove)/.test(verb) ? ("recycle" as const) : /^(?:open|show)/.test(verb) ? ("open" as const) : undefined;
     if (file && (here || (info?.on && (/\bfile\b|called|named/.test(what) || !ATLAS.test(what))))) return { action: "find-file", name: file[1].trim(), then };
     if (/^find|^look|^search/.test(verb) && ((here && what.length > 1) || (info?.on && !ATLAS.test(what) && /^my \S+(?: \S+){0,2}$/.test(what)))) return { action: "find-file", name: what.replace(/^(?:my|the) /, ""), then };

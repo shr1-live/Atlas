@@ -1,7 +1,7 @@
 import { ApiError, isAbort } from "./errors";
 import { readSse } from "./http";
 import { readLocalConfig, normalizeLocalUrl } from "../lib/localAgent";
-import type { ComputerInfo, FoundFile, GithubStatus, LocalAgentApi, LocalCallOptions, LocalGenEvent, LocalHealth, LocalJobEvent, LocalJobInfo, LocalProject, OllamaStartResult, OpenPrs } from "./types";
+import type { ComputerInfo, FoundFile, GithubStatus, LocalAgentApi, LocalCallOptions, LocalGenEvent, LocalHealth, LocalJobEvent, LocalJobInfo, LocalProject, LocalSite, OllamaStartResult, OpenPrs } from "./types";
 
 const EVENTS = new Set(["step", "team", "token", "stats", "file", "test", "diff", "awaiting_approval", "approve_failed", "done", "error"]);
 
@@ -65,6 +65,10 @@ export function createLocalAgent(fetchImpl?: typeof fetch): LocalAgentApi {
     health: async (o) => (await (await call("GET", "/health", o)).json()) as LocalHealth,
     computer: async (o) => (await (await call("GET", "/v1/computer", o)).json()) as ComputerInfo,
     computerDo: async (action, name, yes, o) => (await (await call("POST", "/v1/computer", o, { action, name, yes })).json()) as { say: string; files?: FoundFile[] },
+    sites: async (o) => ((await (await call("GET", "/v1/sites", o)).json()) as { sites: LocalSite[] }).sites,
+    addSite: async (name, url, o) => ((await (await call("POST", "/v1/sites", o, { name, url })).json()) as { sites: LocalSite[] }).sites,
+    removeSite: async (name, o) => ((await (await call("POST", "/v1/sites/remove", o, { name })).json()) as { sites: LocalSite[] }).sites,
+    checkSites: async (name, o) => ((await (await call("POST", "/v1/sites/check", o, { name: name ?? null })).json()) as { sites: LocalSite[] }).sites,
     projects: async (o) => (await (await call("GET", "/v1/projects", o)).json()) as { folder: string; running: string | null; projects: LocalProject[] },
     startBuild: async (body, o) => (await (await call("POST", "/v1/builds", o, body)).json()) as { id: string },
     openProject: async (name, folder = false, o) => void (await call("POST", "/v1/projects/open", o, { name, folder })),

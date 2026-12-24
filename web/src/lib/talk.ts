@@ -58,14 +58,14 @@ export function spokenStats(s: AiStats): string {
 }
 
 export type TalkCommand =
-  | { do: "stop" | "pause" | "briefing" | "repeat" | "full" | "sources" | "stats" | "documents" | "help" | "new-chat" | "slower" | "faster" | "british" | "time" | "date" | "search-all" | "wake-on" | "wake-off" | "security" | "show" | "block" | "notes" | "forget" | "no" | "remember-or-ask" | "full-screen" | "small" | "go-on" | "projects" | "build-status" | "build-stop" }
+  | { do: "stop" | "pause" | "briefing" | "repeat" | "full" | "sources" | "stats" | "documents" | "help" | "new-chat" | "slower" | "faster" | "british" | "time" | "date" | "search-all" | "wake-on" | "wake-off" | "security" | "show" | "block" | "notes" | "forget" | "no" | "remember-or-ask" | "full-screen" | "small" | "go-on" | "projects" | "build-status" | "build-stop" | "about" | "routines" | "today" }
   | ({ do: "build" } & BuildWish)
   | { do: "call-me"; as: "sir" | "ma'am" | "name" | "none" }
   | { do: "go"; to: string; label: string }
   | { do: "theme"; theme: "light" | "dark" }
   | { do: "search-in"; name: string }
   | { do: "open-app"; name: string }
-  | { do: "remind" | "remember"; text: string };
+  | { do: "remind" | "remember" | "prefer" | "drop-routine"; text: string };
 
 const plain = (t: string) =>
   t
@@ -98,6 +98,9 @@ const FIXED: [RegExp, TalkCommand][] = [
   [/^(no|never mind|don't|do not|no thanks)$/, { do: "no" }],
   [/^(what do you remember|what did i (ask|tell) you to remember|((what|show|read|tell|list|open|give) .{0,20})?my (notes|reminders))$/, { do: "notes" }],
   [/^(forget (everything|it all|all my notes))$/, { do: "forget" }],
+  [/^(what do you know about me|my preferences|what (do|are) (i|my) (like|preferences|prefer))$/, { do: "about" }],
+  [/^((what are |list |show me |tell me )?my routines|what routines do i have|routines)$/, { do: "routines" }],
+  [/^((what are )?(my|the) reminders (for )?today|what (is|do i have) (on )?today|what's (on )?today|my day)$/, { do: "today" }],
   [/^(repeat|repeat that|say (that|it) again|again)$/, { do: "repeat" }],
   [/^(read (it|that) all|read (me )?(the )?(full|whole) answer|read everything)$/, { do: "full" }],
   [/^(where is that from|where does that come from|what (is|are) the sources?|which document is that|sources?)$/, { do: "sources" }],
@@ -115,6 +118,8 @@ const FIXED: [RegExp, TalkCommand][] = [
   [/^(stop waiting|don't wait|do not wait)$/, { do: "wake-off" }],
 ];
 
+/** Taste, said as a sentence about oneself. "Remember that I like tea" stays a private note. */
+const LIKE = /^(?:i (?:always|never|usually|generally) (?:want|like|use|prefer)|i (?:prefer|like|love|hate|don'?t like|do not like)|always (?:use|show|make|write|give)|never (?:use|show|make|write)|from now on|my favou?rite) .{3,}/i;
 const LEAD = /^\s*(?:(?:hey|hi|hello|ok|okay)[\s,]+)?(?:(?:atlas|atlus|at last|jarvis)\b[\s,.!?]*)?(?:(?:please|pls|kindly|now|and|so|also|just|okay|ok|yes|yeah|well|um+|uh+|can you|could you|would you|will you|i want you to|i need you to|i'd like you to|i would like you to|i want to|i need to|i have to|i must|let me(?! know)|let's|help me)[\s,]+)*/i;
 const REMIND = /\bremind me\b|^reminder\b|^(?:(?:create|add|make|schedule|put|set|give|i need|i want|i'd like|new|another)\b.{0,20}\breminder\b)/i;
 const TELL = /^(?:wake me(?: up)?|(?:let me know|tell me|alert me|ping me|notify me)(?= (?:in (?:\d|a |an |half|one|two|three|five|ten|fifteen|twenty|thirty)|at \d|tomorrow|tonight)))\b/i;
@@ -152,6 +157,10 @@ export function talkCommand(heard: string, pages: { to: string; label: string }[
   const wish = buildWish(withoutLead(heard));
   // "create a reminder app" is an app, "create a reminder to call Raj" is a reminder
   if (wish && /\b(?:reminders?|notes?|note[- ]taking) \w+$/i.test(wish.title)) return { do: "build", ...wish };
+  const drop = /^(?:delete|remove|forget) (?:my |the )?(?:routine (?:called |named )?(.{3,60})|(.{3,60}?) routine)$/.exec(t);
+  if (drop) return { do: "drop-routine", text: drop[1] ?? drop[2] };
+  const like = withoutLead(heard).trim().replace(/[.!]+$/, "");
+  if (LIKE.test(like) && !/\?$/.test(like)) return { do: "prefer", text: like };
   const own = privateWords(heard);
   if (own) return own;
   if (wish) return { do: "build", ...wish };

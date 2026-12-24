@@ -3,8 +3,11 @@ import { useLocation, useNavigate } from "react-router-dom";
 import type { AskResponse, ComputerInfo, FoundFile } from "../api";
 import type { NavItem } from "../App";
 import { useApp } from "../context";
+import { likesLine, routineFor, useAbout, whyNotRoutine } from "../lib/about";
+import { checkSites, sitesNow, siteWish, spokenSites } from "../lib/sites";
+import { phraseOf, routineWish, splitSteps } from "../lib/steps";
 import { spokenBriefing } from "../lib/briefing";
-import { answer, clearYes, newDraft, verdict, projectWish, QUESTIONS, type Draft, type ProjectWish } from "../lib/buildTalk";
+import { answer, clearYes, meansFile, newDraft, verdict, projectWish, QUESTIONS, type Draft, type ProjectWish } from "../lib/buildTalk";
 import { computerWish, pick, type ComputerWish } from "../lib/computer";
 import { buildsNow, checkedLine, refreshProjects, startBuild, STEPS, stopBuild, teamLine, whyNotBuild } from "../lib/builds";
 import { addressOf, callOut, courtesy, dry, greet, startLine, waitLine } from "../lib/butler";
@@ -39,7 +42,7 @@ const MAX_Q = 500;
 /** Longer than this without an answer: Atlas says "One moment". */
 const WAIT_MS = 1500;
 const within = <T,>(p: Promise<T>, ms: number): Promise<T | null> => Promise.race([p.catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), ms))]);
-const HELP = "Ask me anything about your documents. You can also say: what's new. Are we safe. Remind me in ten minutes to call Raj. Remember that the audit is on Friday. Build me a sales dashboard. Status report. Open documents. New chat. Search only in, and a document name. Where is that from. Read it all. Go on. Full screen. Slower, or faster. Dark mode. Or stop.";
+const HELP = "Ask me anything about your documents. You can also say: what's new. Are we safe. Remind me in ten minutes to call Raj. Remember that the audit is on Friday. Build me a sales dashboard. Are my sites up. When I say good night, lock my computer. Open Chrome, and then tell me what's new. Status report. Open documents. New chat. Search only in, and a document name. Where is that from. Read it all. Go on. Full screen. Slower, or faster. Dark mode. Or stop.";
 const round = (n: number) => Math.round(n * 10) / 10;
 
 /**
@@ -83,13 +86,20 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   /** What a reminder is for, while Atlas waits for its time. */
   const askTime = useRef<string | null>(null);
   /** The alert Atlas told last, until something else was asked. */
-  const told = useRef<{ ip: string | null; project?: string } | null>(null);
+  const told = useRef<{ ip: string | null; project?: string; to?: string } | null>(null);
   /** An app that Atlas asks about before it builds. The answers stay on this computer. */
   const draft = useRef<Draft | null>(null);
   const pc = useRef<ComputerInfo | null>(null); // what this computer offers
   const goingDown = useRef(0); // until then "cancel" means the shutdown
   const files = useRef<{ list: FoundFile[]; then?: "open" | "recycle" } | null>(null); // "the second one"
   const next = useRef<ProjectWish | null>(null); // a corrected change
+  /** Several orders, one after the other. A question in between is answered first; a mistake stops the rest. */
+  const todo = useRef<{ steps: string[]; at: number } | null>(null);
+  const left = useRef<string[]>([]); // what an interruption or a mistake left over, for "go on"
+  const afterBuild = useRef<string[]>([]); // goes on when the app is ready
+  const [plan, setPlan] = useState<{ steps: string[]; at: number } | null>(null); // the same, for the screen
+  const chosen = useRef<FoundFile | null>(null); // the file that was found last: "make a dashboard from it"
+  const about = useAbout(me.id);
   const lastResp = useRef<AskResponse | null>(null);
   const book = useNotebook(me.id);
   const news = useNews();
@@ -126,13 +136,58 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     const unwatch = v.current.prefs.talkOver ? ear.current?.watch(() => mine === turn.current && talkedOver(), () => jarvisSounds() || !!window.speechSynthesis?.speaking) : undefined;
     await v.current.speak(text);
     unwatch?.();
-    if (alive.current && mine === turn.current) listen();
+    if (!alive.current || mine !== turn.current) return;
+    if (todo.current && !waiting()) return nextStep(mine);
+    listen();
+  }
+
+  /** Atlas asked something and needs the answer first. */
+  const waiting = () => !!(pendingRef.current || draft.current || files.current || askTime.current);
+  function nextStep(mine: number): Promise<void> | void {
+    const p = todo.current;
+    if (!p || p.at >= p.steps.length) {
+      todo.current = null;
+      setPlan(null);
+      return listen();
+    }
+    const step = p.steps[p.at];
+    todo.current = { ...p, at: p.at + 1 };
+    setPlan(todo.current);
+    setHeard(step);
+    setPhase("thinking");
+    return handle(step, mine, true);
+  }
+  function runSteps(steps: string[], mine: number) {
+    left.current = [];
+    todo.current = { steps, at: 0 };
+    return nextStep(mine);
+  }
+  /** Ends a list of orders early. Returns what was not done. */
+  function dropSteps(): string[] {
+    const p = todo.current;
+    todo.current = null;
+    setPlan(null);
+    const rest = p ? p.steps.slice(p.at) : [];
+    if (rest.length) left.current = rest;
+    return rest;
+  }
+  /** Something did not work: the orders after it may depend on it, so they are not done. */
+  function fail(text: string, mine: number) {
+    const rest = dropSteps();
+    return say(rest.length ? `${text} So I did not go on with: ${rest.join(", ")}. Say go on if you still want that.` : text, mine);
+  }
+  /** Would these words alone be an order? Questions about documents are none. */
+  function isStep(t: string): boolean {
+    const cmd = talkCommand(t, nav);
+    if (cmd) return !["no", "repeat", "go-on", "remember-or-ask"].includes(cmd.do);
+    return !!(computerWish(withoutLead(t), pc.current) || siteWish(withoutLead(t), sitesNow() ?? []) || projectWish(withoutLead(t), buildsNow().projects ?? []));
   }
 
   /** Somebody talks while Atlas speaks: be quiet at once and listen. */
   function talkedOver() {
     if (phaseRef.current !== "speaking") return;
     turn.current += 1;
+    if (!waiting()) dropSteps();
     cutOff.current = v.current.stopSpeaking();
     cutIn.current = true;
     myTurn.current = true;
@@ -142,6 +197,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
 
   async function command(cmd: TalkCommand, mine: number): Promise<void> {
     const reply = (t: string) => say(courtesy(t, call()), mine);
+    const sorry = (t: string) => fail(courtesy(t, call()), mine);
     const plainly = (t: string) => say(t, mine);
     switch (cmd.do) {
       case "stop":
@@ -151,6 +207,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       case "no":
         if (!pendingRef.current) return reply("Okay.");
         setPending(null);
+        dropSteps();
         return reply("Okay, I did nothing.");
       case "security": {
         const checked = await refreshAlerts(api);
@@ -159,10 +216,10 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
         return plainly(alertsNow().length ? spokenAlerts(alertsNow()) : dry("calm", spokenAlerts([]), call()));
       }
       case "show":
-        if (told.current?.project) return reply(await openApp(told.current.project));
+        if (told.current?.project) return openApp(told.current.project, mine);
         setBig(false);
-        navigate("/admin/security");
-        return reply("Here is the Security page.");
+        navigate(told.current?.to ?? "/admin/security");
+        return reply(told.current?.to ? "Here it is." : "Here is the Security page.");
       case "block": {
         // "it" is the alert Atlas just told. Else only a single address is clear enough.
         const ips = [...new Set(alertsNow().map((x) => x.ip).filter(Boolean))];
@@ -199,12 +256,13 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
         return reply("Press Yes on the screen if you are sure.");
       case "open-app": {
         const local = api.local;
-        if (!local) return reply("Atlas Fixer is not set up on this computer.");
-        return reply(await local.openApp(cmd.name).then(() => `Opening ${cmd.name}.`, async (e: unknown) => {
+        if (!local) return sorry("Atlas Fixer is not set up on this computer.");
+        const no = await local.openApp(cmd.name).then(() => "", async (e: unknown) => {
           if (!(e instanceof ApiError) || e.code !== "not_allowed") return e instanceof ApiError ? e.message : "I could not open that.";
           const names = await local.apps().catch(() => [] as string[]);
           return names.length ? `${cmd.name} is not on your list. I can open: ${names.slice(0, 6).join(", ")}.` : "Your list of programs is empty. The guide shows how to add one.";
-        }));
+        });
+        return no ? sorry(no) : reply(`Opening ${cmd.name}.`);
       }
       case "briefing":
         return plainly(await api.ai.briefing().then((b) => (alertsNow().length ? `${spokenAlerts(alertsNow())} ` : "") + (spokenBriefing(b) === "Nothing needs your attention." ? dry("nothing", spokenBriefing(b), call()) : spokenBriefing(b)), () => "I could not load the briefing. Try again in a minute."));
@@ -222,6 +280,12 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
         return plainly(HELP);
       case "go-on": {
         const rest = cutOff.current;
+        const more = left.current;
+        left.current = [];
+        if (more.length) {
+          if (!rest) return runSteps(more, mine);
+          todo.current = { steps: more, at: 0 }; // first the rest of the sentence, then the other orders
+        }
         return rest ? plainly(rest) : reply("There is nothing left to say.");
       }
       case "full-screen":
@@ -232,8 +296,10 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
         return reply("As before.");
       case "build": {
         const no = await whyNotBuild(api);
-        if (no) return reply(no);
-        draft.current = newDraft(cmd);
+        if (no) return sorry(no);
+        // A file that was found just before: in the same sentence, or when the words point to it
+        draft.current = newDraft(cmd, chosen.current && (todo.current || meansFile(cmd.what)) ? chosen.current : undefined);
+        chosen.current = null;
         return askNext(mine);
       }
       case "projects": {
@@ -252,6 +318,26 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       case "build-stop":
         if (!buildsNow().building) return reply("Nothing is being built.");
         return reply(await stopBuild(api).then(() => "I stopped. Nothing was saved.", () => "I could not stop it. Try the Software page."));
+      case "about": {
+        const l = about.likes.map((x) => x.text);
+        return reply(l.length ? `You told me: ${l.slice(0, 8).join(". ")}.` : "You told me no preferences yet. Say, for example: I prefer charts in rupees.");
+      }
+      case "prefer":
+        if (!about.addLike(cmd.text)) return reply("I know enough preferences. Delete one on the Assistant page first.");
+        return reply("I will keep that in mind when I build something for you. It is on the Assistant page.");
+      case "routines":
+        return plainly(about.routines.length ? `You have ${about.routines.length === 1 ? "one routine" : `${about.routines.length} routines`}. ${about.routines.slice(0, 5).map((r) => `When you say ${r.phrase}: ${r.steps.join(", ")}`).join(". ")}.` : "You have no routines yet. Say, for example: when I say good night, lock my computer.");
+      case "drop-routine": {
+        const r = about.routines.find((x) => x.phrase === phraseOf(cmd.text));
+        if (!r) return reply(`I know no routine called ${cmd.text}.`);
+        setPending({ voice: true, label: `Delete the routine “${r.phrase}”?`, run: async () => (about.remove(r.id), "Deleted.") });
+        return reply(`Shall I delete the routine ${r.phrase}?`);
+      }
+      case "today": {
+        const end = new Date().setHours(24, 0, 0, 0);
+        const due = book.reminders.filter((r) => r.at < end);
+        return reply(due.length ? `Today: ${due.slice(0, 8).map((r) => `${r.what}, ${formatWhen(r.at)}`).join(". ")}.` : "You have no reminders for today.");
+      }
       case "call-me":
         v.current.setPrefs({ callMe: cmd.as });
         await new Promise((r) => setTimeout(r, 0));
@@ -299,34 +385,62 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
           return reply("Searching all documents.");
         }
         const title = h.searchIn(cmd.name);
-        return reply(title ? `Searching only in ${title}.` : `I found no single document called ${cmd.name}.`);
+        return title ? reply(`Searching only in ${title}.`) : sorry(`I found no single document called ${cmd.name}.`);
       }
     }
   }
 
-  const openApp = (name: string) =>
-    api.local!.openProject!(name).then(() => `Opening ${buildsNow().projects?.find((p) => p.name === name)?.title ?? "it"}.`, (e: unknown) => (e instanceof ApiError && e.message ? e.message : "I could not open it."));
+  const openApp = (name: string, mine: number): Promise<void> =>
+    api.local!.openProject!(name).then(
+      () => say(courtesy(`Opening ${buildsNow().projects?.find((p) => p.name === name)?.title ?? "it"}.`, call()), mine),
+      (e: unknown) => fail(e instanceof ApiError && e.message ? e.message : "I could not open it.", mine),
+    );
+  /** What Atlas says when a build has begun. Orders that came after it wait until the app is ready. */
+  function begun(text: string): string {
+    const rest = dropSteps();
+    left.current = [];
+    afterBuild.current = rest;
+    return rest.length ? `${text} Then I go on with: ${rest.join(", ")}. Keep Talk open for that.` : text;
+  }
+
+  async function onSites(w: NonNullable<ReturnType<typeof siteWish>>, mine: number): Promise<void> {
+    if (!api.local?.checkSites) return fail("Atlas Fixer is not set up on this computer.", mine);
+    if (w !== "all" && "unknown" in w) return say(`I do not watch ${w.unknown}. Add it on the Assistant page.`, mine);
+    setBusy("Looking at your sites");
+    setPhase("thinking");
+    try {
+      const list = await checkSites(api, w === "all" ? undefined : w.name);
+      if (list.some((s) => s.up === false)) told.current = { ip: null, to: "/admin/assistant" };
+      return say(courtesy(spokenSites(w === "all" ? list : list.filter((s) => s.name === w.name)), call()), mine);
+    } catch (e) {
+      return fail(e instanceof ApiError && e.status === 404 ? "Your Atlas Fixer is too old for this. Update it, then start it again." : "Atlas Fixer does not answer. Start it on this computer.", mine);
+    }
+  }
 
   /** The next question about a new app, or the plan with a Yes button. */
   function askNext(mine: number): Promise<void> {
     const d = draft.current!;
     if (d.next !== "yes") return say(QUESTIONS[d.next], mine);
     draft.current = null;
+    const likes = likesLine(me.id);
     setPending({
       voice: true,
       more: (words) => {
         draft.current = { ...d, extra: [d.extra, words].filter(Boolean).join(". ").slice(0, 1000) };
       },
-      label: `Build “${d.title}” on this computer? ${[d.what, d.data ? `Data: ${d.data}` : "Starts with example data", d.extra].filter(Boolean).join(". ")}.`.replace(/\.\.$/, "."),
-      run: async () => (await startBuild(api, { title: d.title, what: d.what, data: d.data, extra: d.extra }, d.title), "I have started. It can take up to half an hour. I will tell you when it is ready."),
+      label: `Build “${d.title}” on this computer? ${[d.what, d.data ? `Data: ${d.data}` : d.file ? `For your file ${d.file.name}: the AI gets its name and its column names, no rows` : "Starts with example data", d.extra, likes && "Your preferences are used too"].filter(Boolean).join(". ")}.`.replace(/\.\.$/, "."),
+      run: async () => {
+        await startBuild(api, { title: d.title, what: d.what, data: d.data, extra: [d.extra, likes].filter(Boolean).join(". ").slice(0, 1000), ...(d.file ? { file: d.file.id } : {}) }, d.title);
+        return begun("I have started. It can take up to half an hour. I will tell you when it is ready.");
+      },
     });
     return say(`Here is the plan for ${d.title}: ${d.what.slice(0, 160)}${d.extra ? `. Also: ${d.extra.slice(0, 160)}` : ""}. Shall I build it?`, mine);
   }
 
   async function ownApp(w: ProjectWish, mine: number): Promise<void> {
-    if (w.do === "open") return say(courtesy(await openApp(w.project.name), call()), mine);
+    if (w.do === "open") return openApp(w.project.name, mine);
     const no = await whyNotBuild(api);
-    if (no) return say(no, mine);
+    if (no) return fail(no, mine);
     if (w.do === "undo") {
       setPending({
         voice: true,
@@ -340,7 +454,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       voice: true,
       more: (words) => void (next.current = { ...w, change: `${w.change}. ${words}`.slice(0, 2000) }),
       label: `Change “${w.project.title}”? ${w.change}. The version before is kept.`,
-      run: async () => (await startBuild(api, { project: w.project.name, change: w.change }, w.project.title), "I have started. I will tell you when it is ready."),
+      run: async () => (await startBuild(api, { project: w.project.name, change: w.change }, w.project.title), begun("I have started. I will tell you when it is ready.")),
     });
     return say(`I will change ${w.project.title}: ${w.change.slice(0, 200)}. Shall I?`, mine);
   }
@@ -348,14 +462,14 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   /** Something for this computer: at once, or after a yes when unsaved work could be lost. */
   async function onComputer(w: ComputerWish, mine: number): Promise<void> {
     const local = api.local;
-    if (!local?.computerDo) return say("Atlas Fixer is not set up on this computer.", mine);
+    if (!local?.computerDo) return fail("Atlas Fixer is not set up on this computer.", mine);
     setBusy("Working on this computer");
     setPhase("thinking");
     const run = (action: ComputerWish["action"], name: string, yes = false) => local.computerDo!(action, name, yes);
     const failed = (e: unknown) => (e instanceof ApiError && e.message ? (e.code === "local_unreachable" ? "Atlas Fixer does not answer. Start it on this computer." : e.message) : "That did not work.");
     if (!pc.current?.on && local.computer) pc.current = await within(local.computer(), 3000); // it may have been switched on a moment ago
     if (mine !== turn.current || !alive.current) return; // stopped meanwhile
-    if (pc.current && !pc.current.on) return say("Control of this computer is off. The guide shows how to switch it on, at the computer.", mine);
+    if (pc.current && !pc.current.on) return fail("Control of this computer is off. The guide shows how to switch it on, at the computer.", mine);
     if (w.ask) {
       setPending({
         until: Date.now() + 30_000,
@@ -364,7 +478,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
           run(w.action, w.name, true).then((r) => {
             if (w.action === "shutdown" || w.action === "restart") goingDown.current = Date.now() + 32_000;
             return r.say;
-          }, failed),
+          }),
       });
       return say(w.ask, mine);
     }
@@ -372,12 +486,14 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       const r = await run(w.action, w.name);
       if (w.action === "cancel-shutdown") goingDown.current = 0;
       if (mine !== turn.current || !alive.current) return; // stopped meanwhile: ask nothing, open nothing
-      if (!r.files?.length) return say(courtesy(r.say, call()), mine);
+      if (!r.files?.length) return w.action === "find-file" ? fail(r.say, mine) : say(courtesy(r.say, call()), mine);
+      if (r.files.length === 1) chosen.current = r.files[0];
+      if (r.files.length === 1 && !w.then && todo.current) return say(`I found ${r.files[0].name}, in ${r.files[0].folder}.`, mine);
       if (r.files.length === 1 && w.then) return onFile(r.files[0], w.then, mine);
       files.current = { list: r.files, then: w.then };
       return say(`I found ${r.files.length === 1 ? "one file" : `${r.files.length} files`}: ${r.files.map((f) => `${f.name}, in ${f.folder}`).join(". ")}. Say, for example: the first one.`, mine);
     } catch (e) {
-      return say(failed(e), mine);
+      return fail(failed(e), mine);
     }
   }
   async function onFile(f: FoundFile, then: "open" | "recycle" | undefined, mine: number): Promise<void> {
@@ -406,6 +522,11 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     q = q.slice(0, MAX_Q);
     setHeard(q);
     if (!q) return say(courtesy("Yes?", call()), mine);
+    return handle(q, mine, false);
+  }
+
+  /** One sentence of the person, or one order out of several (`own`). */
+  async function handle(q: string, mine: number, own: boolean): Promise<void> {
     let cmd = talkCommand(q, nav);
     if (Date.now() < goingDown.current && /^(?:(?:hey )?(?:atlas|jarvis)[, ]+)?(?:no|stop|cancel|abort|wait|don'?t|do not)\b/i.test(q)) {
       return onComputer({ action: "cancel-shutdown", name: "" }, mine);
@@ -418,6 +539,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
         pendingRef.current = waits;
         return confirmYes();
       }
+      if (!own) dropSteps(); // another answer than yes: the orders after it are not done either
       if (verdict(q) === "no") return say(courtesy("Okay, I did nothing.", call()), mine);
       if (Date.now() < waits.until && verdict(q) === "yes") return say("For the computer I need a clear yes, so I did nothing. Say it again, then say yes.", mine);
       if (clearYes(q)) return say("That took too long, so I did nothing. Say it again.", mine);
@@ -427,7 +549,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       const v2 = verdict(q);
       if (v2 === "yes") return confirmYes();
       setPending(null); // for the computer: other words mean no, and are handled as usual below
-      if (v2 === "no") return say(courtesy("Okay, I did nothing.", call()), mine);
+      if (v2 === "no") return dropSteps(), say(courtesy("Okay, I did nothing.", call()), mine);
       if (waits.more) {
         waits.more(v2.more);
         const w2 = next.current;
@@ -439,6 +561,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       // An answer to Atlas' question about a new app: it stays on this computer, whatever it sounds like
       if (/^(cancel|stop|never mind|forget it|stop it|cancel it)[.!]?$/i.test(q)) {
         draft.current = null;
+        dropSteps();
         return say(courtesy("Okay, I build nothing.", call()), mine);
       }
       draft.current = answer(draft.current, q);
@@ -450,18 +573,44 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     if (files.current && which) {
       const { list, then } = files.current;
       files.current = null;
+      chosen.current = list[which.at];
+      if (todo.current && !which.then && !then) return say(`Okay, ${list[which.at].name}.`, mine); // it is for the next order
       return onFile(list[which.at], which.then ?? then, mine);
     }
+    if (!own && !askTime.current) {
+      files.current = null;
+      dropSteps(); // something new was said
+    }
+    if (cmd && !["go-on", "pause", "stop", "repeat"].includes(cmd.do) && !own) left.current = [];
     if ((!cmd || cmd.do === "open-app") && !pc.current?.on && api.local?.computer && readLocalConfig()) {
       setPhase("thinking");
       pc.current = await within(api.local.computer(), 1500); // it may have been switched on after Talk was opened
       if (mine !== turn.current || !alive.current) return;
     }
+    if (!own && !askTime.current) {
+      // Routines and several orders at once. All of this is understood here; nothing of it goes to the server.
+      const mineOnly = routineWish(q, isStep);
+      if (mineOnly) {
+        const { phrase, steps } = mineOnly;
+        if (!steps.length) return say("I did not understand every part of that. Say, for example: when I say good night, lock my computer.", mine);
+        const no = whyNotRoutine(phrase, steps);
+        if (no) return say(no, mine);
+        const old = about.routines.some((r) => r.phrase === phrase);
+        setPending({ voice: true, label: `When you say “${phrase}”: ${steps.join(", ")}.${old ? " This replaces the one you have." : ""}`, run: async () => about.saveRoutine(phrase, steps) || `Okay. Say ${phrase}, and I do it.` });
+        return say(`When you say ${phrase}, I will do this: ${steps.join(", ")}. Shall I keep that?`, mine);
+      }
+      const r = routineFor(me.id, q);
+      if (r) return runSteps(r.steps, mine);
+      const steps = splitSteps(withoutLead(q), isStep);
+      if (steps.length > 1) return runSteps(steps, mine);
+    }
+    const site = cmd ? null : siteWish(withoutLead(q), sitesNow() ?? []);
+    if (site) return onSites(site, mine);
     if (!cmd || cmd.do === "open-app") {
       const w = computerWish(withoutLead(q), pc.current);
       // The own list (apps.json) goes first for "open X on my computer"
-      const own = cmd?.do === "open-app" && !pc.current?.on;
-      if (w && !own) {
+      const listed = cmd?.do === "open-app" && !pc.current?.on;
+      if (w && !listed) {
         files.current = null;
         return onComputer(w, mine);
       }
@@ -473,6 +622,8 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       if (!cmd || cmd.do === "remember") cmd = { do: "remind", text: `remind me ${q}` };
       else askTime.current = null;
     }
+    // An order for this computer that cannot be done right now must not become a question to the server
+    if (own && !cmd && /^(?:open|close|start|launch|find|lock|mute|unmute|volume|turn|take|play|shut|restart|delete)\b/i.test(q)) return fail(`I cannot do “${q}” right now. Is Atlas Fixer running, and control of this computer on?`, mine);
     setPhase("thinking");
     if (!cmd && maybeCommand(q)) {
       cmd = await api.ai.command(q.slice(0, 200), nav.map((n) => n.label)).then((r) => fromAi(r, nav), () => null);
@@ -495,7 +646,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     if (mine !== turn.current) return;
     if (resp === "stopped") return pause(); // the person did something else on the page: say nothing, microphone off
     if (resp === "failed") setBig(false);
-    if (resp === "failed") return say("That did not work. The reason is on the screen.", mine);
+    if (resp === "failed") return fail("That did not work. The reason is on the screen.", mine);
     lastResp.current = resp;
     const rest = restOfAnswer(resp);
     if (rest) setBig(false); // "The rest is on the screen"
@@ -536,17 +687,22 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   useEffect(() => {
     if ((phase !== "listening" && phase !== "waiting") || voice.interim || myTurn.current) return;
     if (phaseRef.current === "speaking" || phaseRef.current === "thinking") return; // the screen is one step behind: do not cut in
+    if (todo.current) return; // first the orders that were given
     if ((pendingRef.current?.until ?? 0) > Date.now() || pendingRef.current?.voice || draft.current) return; // a question is open: news waits, so that nobody says yes to the wrong thing
     const n = nextToSay();
     if (!n) return;
     setPhase("speaking");
     said(n.id);
-    if (n.alert) told.current = { ip: n.ip ?? null };
+    if (n.alert || n.to) told.current = { ip: n.ip ?? null, to: n.to };
     else if (n.project) told.current = { ip: null, project: n.project };
     const mine = ++turn.current;
     silent.current = 0;
     v.current.cancelListening();
-    void say(`${callOut(who(), n.text)}${n.project ? " Say open it." : !n.alert ? "" : n.ip ? " Say show me, or block it." : " Say show me."}`, mine);
+    const rest = n.id.startsWith("build-") ? afterBuild.current : [];
+    if (n.id.startsWith("build-")) afterBuild.current = [];
+    if (rest.length && n.project) todo.current = { steps: rest, at: 0 }; // "make a dashboard, and open it"
+    if (rest.length && !n.project) return void say(`${callOut(who(), n.text)} So I did not go on with: ${rest.join(", ")}.`, mine);
+    void say(`${callOut(who(), n.text)}${rest.length ? "" : n.project ? " Say open it." : !n.alert ? "" : n.ip ? " Say show me, or block it." : " Say show me."}`, mine);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, voice.interim, voice.listening, news, pending]);
 
@@ -566,9 +722,10 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     v.current.stopSpeaking();
     v.current.cancelListening();
     setPhase("thinking");
-    const text = await p.run().catch((e: unknown) => (e instanceof ApiError && e.message ? e.message : "That did not work. Nothing was changed."));
+    let ok = true;
+    const text = await p.run().catch((e: unknown) => ((ok = false), e instanceof ApiError && e.message ? (e.code === "local_unreachable" ? "Atlas Fixer does not answer. Start it on this computer." : e.message) : "That did not work. Nothing was changed."));
     void refreshAlerts(api);
-    void say(text, mine);
+    void (ok ? say(text, mine) : fail(text, mine));
   }
 
   /** A soft sound, then a greeting with what needs attention. Facts that take longer than two seconds are left out. */
@@ -671,6 +828,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     if (pendingRef.current?.until) setPending(null);
     if (phaseRef.current === "thinking") askHandler()?.cancel();
     turn.current += 1;
+    if (!draft.current) dropSteps();
     setPhase("paused");
     v.current.cancelListening();
     cutOff.current = v.current.stopSpeaking() || cutOff.current;
@@ -681,6 +839,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     const mine = ++turn.current;
     silent.current = 0;
     if (pendingRef.current?.until) setPending(null);
+    if (phase !== "paused" && !waiting()) dropSteps();
     if (phase === "paused" && draft.current) return void askNext(mine); // the question again: nobody remembers it after a break
     myTurn.current = phase === "speaking";
     cutOff.current = v.current.stopSpeaking() || cutOff.current;
@@ -703,6 +862,15 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       </p>
       <p className="talk-heard talk-more">{(phase !== "waiting" && voice.interim) || heard || "Ask a question, or say “help”."}</p>
       {full && saying && <p className="talk-caption">{saying}</p>}
+      {plan && plan.steps.length > 1 && (
+        <ol className="talk-plan talk-more" aria-label="What Atlas does now">
+          {plan.steps.map((s, i) => (
+            <li key={i} className={i < plan.at - 1 ? "is-done" : undefined} aria-current={i === plan.at - 1 ? "step" : undefined}>
+              {s}
+            </li>
+          ))}
+        </ol>
+      )}
       {talkOverNote && <p className="talk-more small">{talkOverNote}</p>}
       {voice.error && (
         <p className="field-error talk-more" role="alert">
@@ -720,6 +888,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
             className="btn"
             onClick={() => {
               setPending(null);
+              dropSteps();
               mainBtn.current?.focus();
             }}
           >
@@ -795,6 +964,10 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
           <li>“Remember that the audit is on Friday”, “My notes”</li>
           <li>“Open documents”, “Open users”, “New chat”</li>
           <li>“Build me a sales dashboard”, “Add a filter to the sales dashboard”, “Undo the change in the sales dashboard”</li>
+          <li>“Open Chrome, volume up, and then what’s new”: several things in one sentence</li>
+          <li>“When I say good night, lock my computer”, “My routines”</li>
+          <li>“Are my sites up”, “Is Talent Pool up”</li>
+          <li>“I prefer charts in rupees”, “What do you know about me”</li>
           <li>“Open Chrome”, “Open youtube”, “Find my budget file”, “Volume up”, “Take a screenshot”</li>
           <li>“Close Word”, “Lock my computer”, “How is my computer”</li>
           <li>“Open notepad on my computer” (needs Atlas Fixer)</li>

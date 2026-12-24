@@ -52,6 +52,8 @@ import { Gaps } from "./pages/Gaps";
 import { Security } from "./pages/Security";
 import { Software } from "./pages/Software";
 import { useBuildWatch } from "./lib/builds";
+import { useSiteWatch } from "./lib/sites";
+import { Assistant } from "./pages/Assistant";
 import { News } from "./components/News";
 import { useAlerts, useWatch } from "./lib/watch";
 import { RequestAccess } from "./pages/RequestAccess";
@@ -123,6 +125,7 @@ export function navFor(me: Me): NavItem[] {
     items.push({ to: "/admin/gaps", label: "Missing topics", group: "admin" });
     items.push({ to: "/admin/security", label: "Security", group: "admin" });
     items.push({ to: "/admin/software", label: "Software", group: "admin" });
+    items.push({ to: "/admin/assistant", label: "Assistant", group: "admin" });
     items.push({ to: "/apps", label: "Apps", group: "admin" });
   }
   return items;
@@ -139,6 +142,7 @@ const NAV_ICON: Record<string, ReactNode> = {
   "/admin/gaps": <IconList />,
   "/admin/security": <IconShield />,
   "/admin/software": <IconBox />,
+  "/admin/assistant": <IconTalk size={20} />,
   "/apps": <IconApps />,
 };
 
@@ -551,6 +555,7 @@ function Frame({ auth, me }: { auth: AuthClient; me: Me }) {
   };
   const talking = useTalkOpen();
   useBuildWatch(me.role === "admin"); // apps that are being built on this computer
+  useSiteWatch(me.role === "admin"); // the owner's web sites, when Atlas Fixer watches some
   useWatch(me.role === "admin"); // security alerts and reminders, on every page
   const canTalk = me.role === "admin" && talkSupported(); // the owner wants talk and the briefing for admins only
   useEffect(() => closeTalk, []); // signing out ends it
@@ -657,6 +662,7 @@ function Frame({ auth, me }: { auth: AuthClient; me: Me }) {
             <Route path="/admin/stats" element={<AiStatsPage />} />
             <Route path="/admin/gaps" element={<Gaps />} />
             <Route path="/admin/software" element={<Software />} />
+            <Route path="/admin/assistant" element={<Assistant />} />
             <Route path="/admin/security" element={<Security />} />
             <Route path="/apps" element={<AppsPage />} />
             <Route path="*" element={<Navigate to="/ask" replace />} />

@@ -226,7 +226,7 @@ class Computer:
             out.append({"id": i, "name": p.name, "folder": p.parent.name})
         return out
 
-    def _file(self, i) -> Path:
+    def file(self, i) -> Path:
         p = self._found.get(i) if isinstance(i, str) else None
         if p is None or not p.is_file():
             raise ComputerError(404, "no_file", "Search for the file again first.")
@@ -303,11 +303,11 @@ class Computer:
             files = self.find(name)
             return {"say": "" if files else f"I found no file with {name} in its name in your usual folders.", "files": files}
         if action == "open-file":
-            p = self._file(name)
+            p = self.file(name)
             s.start(str(p))
             return {"say": f"Opening {p.name}."}
         if action == "recycle-file":
-            p = self._file(name)
+            p = self.file(name)
             if not s.recycle(str(p)):
                 raise ComputerError(500, "did_not_work", "Windows did not move it. Is the file open?")
             self._found.pop(name, None)

@@ -565,7 +565,20 @@ export interface LocalProject {
   problems: string[];
   summary: string;
 }
-export type BuildRequest = { title: string; what: string; data: string; extra: string } | { project: string; change: string };
+/** A web site that Atlas Fixer watches. Times are seconds since 1970; `up` null: not looked at yet. */
+export interface LocalSite {
+  name: string;
+  url: string;
+  up: boolean | null;
+  why: string;
+  status: number | null;
+  ms: number | null;
+  at: number | null;
+  since: number | null;
+  was_down_s: number | null;
+}
+/** `file`: the id of a found file. Only its name and its column names are given to the AI. */
+export type BuildRequest = { title: string; what: string; data: string; extra: string; file?: string } | { project: string; change: string };
 export interface LocalJobInfo {
   /** Only for a build. */
   title?: string;
@@ -639,6 +652,11 @@ export interface LocalAgentApi {
   /** Optional: an older Atlas Fixer does not have it. */
   computer?(o?: LocalCallOptions): Promise<ComputerInfo>;
   computerDo?(action: ComputerAction, name: string, yes: boolean, o?: LocalCallOptions): Promise<{ say: string; files?: FoundFile[] }>;
+  /** Optional: an older Atlas Fixer does not have these. */
+  sites?(o?: LocalCallOptions): Promise<LocalSite[]>;
+  addSite?(name: string, url: string, o?: LocalCallOptions): Promise<LocalSite[]>;
+  removeSite?(name: string, o?: LocalCallOptions): Promise<LocalSite[]>;
+  checkSites?(name?: string, o?: LocalCallOptions): Promise<LocalSite[]>;
   /** New apps ("build me a sales dashboard"). Optional: an older Atlas Fixer does not have it. */
   projects?(o?: LocalCallOptions): Promise<{ folder: string; running: string | null; projects: LocalProject[] }>;
   startBuild?(body: BuildRequest, o?: LocalCallOptions): Promise<{ id: string }>;

@@ -18,10 +18,12 @@ from .config import Config
 from .engines import claude_available
 from .chat import KEY_FILE, ChatError, ChatLink, read_config
 from . import build
+from . import columns
 from . import computer
 from .jobs import JobManager
 from .apps import AppError, open_app, read_apps
 from .laptop import BadRequest, OllamaStarter, Slots, find_ollama, generate, parse_generate
+from .sites import SiteError, Sites
 from .security import ValidationError, add_live_secret, redact, validate_repo
 
 MAX_BODY = 64 * 1024
@@ -70,6 +72,7 @@ class FixerServer(ThreadingHTTPServer):
         super().__init__((cfg.host, cfg.port), Handler)
         self.cfg, self.token = cfg, token
         self.computer = computer.Computer(cfg.home)
+        self.sites = Sites(cfg.home)
         self.prs: tuple[float, dict] | None = None
         self.prs_lock = threading.Lock()
         self._slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
@@ -209,7 +212,13 @@ class Handler(BaseHTTPRequestHandler):
                 if body is None:
                     return
                 if path == "/v1/builds":
-                    return self._send(202, {"id": mgr.submit_build(body).id})
+                    said = ""
+                    if body.get("file") is not None:       # a file that "find-file" found: only its name and its column names are used
+                        try:
+                            said = columns.note(self.server.computer.file(body["file"]))
+                        except computer.ComputerError as e:
+                            return self._err(e.status, e.code, e.message)
+                    return self._send(202, {"id": mgr.submit_build(body, said).id})
                 if path == "/v1/projects/undo":
                     if any(j.spec.get("kind") == "build" and not j.finished() for j in list(mgr.jobs.values())):
                         return self._err(409, "build_running", "an app is being built. Wait until it is ready")
@@ -232,6 +241,22 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     return self._send(200, pc.do(body.get("action"), body.get("name", ""), body.get("yes") is True))
                 except computer.ComputerError as e:
+                    return self._err(e.status, e.code, e.message)
+            if path in ("/v1/sites", "/v1/sites/remove", "/v1/sites/check"):
+                try:
+                    if method == "GET":
+                        return self._send(200, {"sites": self.server.sites.view()}) if path == "/v1/sites" else self._err(405, "method_not_allowed", "method not allowed")
+                    body = self._body()
+                    if body is None:
+                        return
+                    if path == "/v1/sites/check":
+                        return self._send(200, {"sites": self.server.sites.check_now(body.get("name"))})
+                    if path == "/v1/sites":
+                        self.server.sites.add(body.get("name"), body.get("url"))
+                    else:
+                        self.server.sites.remove(body.get("name"))
+                    return self._send(200, {"sites": self.server.sites.view()})
+                except SiteError as e:
                     return self._err(e.status, e.code, e.message)
             if method == "GET" and path == "/v1/apps":
                 try:
@@ -462,6 +487,7 @@ def main() -> int:
             srv.chat.start()
     except ChatError as e:
         print(f"Chat fixes are off: {e}", file=sys.stderr)
+    srv.sites.start()
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

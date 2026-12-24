@@ -68,6 +68,8 @@ export interface Draft {
   data: string;
   extra: string;
   next: "title" | "what" | "data" | "extra" | "yes";
+  /** The person's own file, when it was found just before. */
+  file?: { id: string; name: string };
 }
 export const QUESTIONS: Record<Exclude<Draft["next"], "yes">, string> = {
   title: "What should I build? For example: a sales dashboard.",
@@ -78,7 +80,12 @@ export const QUESTIONS: Record<Exclude<Draft["next"], "yes">, string> = {
 const OPEN = /^(?:you decide|you choose|your choice|up to you|anything|whatever|i don'?t know|no idea|skip|next|surprise me)$/i;
 const NOTHING = /^(?:no|nope|nothing|nothing else|no thanks|no thank you|that'?s all|that is all|that'?s it|done|finished|just that)$/i;
 
-export const newDraft = (w: BuildWish): Draft => ({ title: w.title, what: w.what, data: "", extra: "", next: !w.title ? "title" : !w.what ? "what" : "data" });
+/** "from it", "with that file": the file that was found just before. */
+export const meansFile = (what: string) => /^(?:(?:from|with|using|out of|of|on|based on) )?(?:it|that|this|(?:that|this|the) (?:file|sheet|data))$/i.test(what.trim());
+export function newDraft(w: BuildWish, file?: { id: string; name: string }): Draft {
+  const what = file && meansFile(w.what) ? "" : w.what;
+  return { title: w.title, what, data: "", extra: "", file, next: !w.title ? "title" : !what ? "what" : file ? "extra" : "data" };
+}
 
 export function answer(d: Draft, said: string): Draft {
   const t = said.trim().replace(/[.!?]+$/, "");
@@ -87,10 +94,10 @@ export function answer(d: Draft, said: string): Draft {
     case "title": {
       const w = buildWish(/^(?:build|make|create)\b/i.test(t) ? t : `build me ${t}`);
       const title = cap((w?.title || t.replace(/^(?:a|an|the)\s+/i, "")).slice(0, 60));
-      return free ? d : { ...d, title, what: d.what || w?.what || "", next: d.what || w?.what ? "data" : "what" };
+      return free ? d : { ...d, title, what: d.what || w?.what || "", next: d.what || w?.what ? (d.file ? "extra" : "data") : "what" };
     }
     case "what":
-      return { ...d, what: free || NOTHING.test(t) ? `What is useful for a good ${d.title.toLowerCase()}. Choose it yourself.` : t, next: "data" };
+      return { ...d, what: free || NOTHING.test(t) ? `What is useful for a good ${d.title.toLowerCase()}. Choose it yourself.` : t, next: d.file ? "extra" : "data" };
     case "data":
       return { ...d, data: free || NOTHING.test(t) ? "" : /example/i.test(t) && t.length < 40 ? "example data" : t, next: "extra" };
     default:

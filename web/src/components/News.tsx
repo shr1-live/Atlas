@@ -15,7 +15,7 @@ export function News() {
         <div key={n.id} className={n.alert ? "news-item news-alert" : "news-item"}>
           <p>{n.text[0].toUpperCase() + n.text.slice(1)}</p>
           {n.alert && (
-            <Link to="/admin/security" onClick={() => dismissNews(n.id)}>
+            <Link to={n.to ?? "/admin/security"} onClick={() => dismissNews(n.id)}>
               Show me
             </Link>
           )}

@@ -226,9 +226,11 @@ class JobManager:
             self.q.put(job)
         return job
 
-    def submit_build(self, body: dict) -> Job:
+    def submit_build(self, body: dict, about_file: str = "") -> Job:
         """A new app, or a change to one that this program made. One at a time: two would only make each other slower."""
         spec = build.validate(body, self.cfg.projects)
+        if about_file and "data" in spec:
+            spec["data"] = f"{spec['data']}. {about_file}".lstrip(". ")
         with self.lock:
             self._purge_old()
             if any(j.spec.get("kind") == "build" and not j.finished() for j in self.jobs.values()):

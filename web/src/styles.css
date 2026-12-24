@@ -984,3 +984,7 @@ main > h1, .docs-page > h1 { font-size: clamp(30px, 3.4vw, 42px); line-height: 1
   .talk.talk-full > * { grid-column: 1; } .talk.talk-full > .talk-orb { width: 240px; height: 240px; } .talk.talk-full > .talk-state { padding: 0; text-align: center; }
   .talk.talk-full > .talk-numbers { grid-row: auto; order: 9; } .talk.talk-full .talk-heard { display: block; text-align: center; }
 }
+
+.talk-plan { margin: 0; padding: var(--s-3) var(--s-4) var(--s-3) var(--s-8); border-radius: 12px; background: rgba(255, 255, 255, .07); color: var(--text-2); }
+.talk-plan li[aria-current] { color: #FFFFFF; font-weight: var(--fw-title); }
+.talk-plan .is-done { opacity: .75; text-decoration: line-through; }

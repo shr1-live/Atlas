@@ -1,7 +1,7 @@
 // Mock Atlas Fixer for `vite --mode mock` and tests: a scripted job, no network, nothing real is touched.
 import { ApiError } from "./errors";
 import { readLocalConfig } from "../lib/localAgent";
-import type { LocalAgentApi, LocalProject, LocalJobEvent, LocalJobRequest } from "./types";
+import type { LocalAgentApi, LocalProject, LocalSite, LocalJobEvent, LocalJobRequest } from "./types";
 
 const PATCH = [
   "--- a/src/greeting.ts",
@@ -54,6 +54,10 @@ export function createMockLocalAgent(delayMs = 350): LocalAgentApi {
   let ollamaStarted = false;
   // Mock builds: nothing is written; the steps go by in a few seconds
   const apps: LocalProject[] = [{ name: "leave-tracker", title: "Leave tracker", at: "2026-12-20T09:00:00Z", checks: { tests: 6, browser: true }, problems: [], summary: "Shows who is away this month. You type the names in." }];
+  const watched: LocalSite[] = [
+    { name: "Atlas", url: "https://atlas.example.com/", up: true, why: "", status: 200, ms: 310, at: Date.now() / 1000 - 90, since: Date.now() / 1000 - 9000, was_down_s: null },
+    { name: "Talent Pool", url: "https://talentpool.example.com/", up: false, why: "it answers with error 503", status: 503, ms: null, at: Date.now() / 1000 - 60, since: Date.now() / 1000 - 700, was_down_s: null },
+  ];
   let build: { id: string; title: string; t0: number; off: boolean; done: boolean } | null = null;
   return {
     generate: async (body, onEvent, o) => {
@@ -95,6 +99,20 @@ export function createMockLocalAgent(delayMs = 350): LocalAgentApi {
     computer: async () => ({ on: true, works: true, programs: ["google chrome", "notepad", "excel", "word"] }),
     computerDo: async (action, name) =>
       action === "find-file" ? { say: "", files: [{ id: "a", name: "Budget 2026.xlsx", folder: "Documents" }, { id: "b", name: "budget old.xlsx", folder: "Downloads" }] } : { say: action === "health" ? "120.0 of 500 gigabytes are free on the main disk." : `Demo only: ${action} ${name}`.trim() + "." },
+    sites: async () => [...watched],
+    addSite: async (name, url) => {
+      watched.push({ name, url: url.includes("://") ? url : `https://${url}/`, up: null, why: "", status: null, ms: null, at: null, since: null, was_down_s: null });
+      return [...watched];
+    },
+    removeSite: async (name) => {
+      watched.splice(watched.findIndex((x) => x.name === name), 1);
+      return [...watched];
+    },
+    checkSites: async () => {
+      await sleep(400);
+      for (const x of watched) if (x.up === null) Object.assign(x, { up: true, status: 200, ms: 240, at: Date.now() / 1000, since: Date.now() / 1000 });
+      return [...watched];
+    },
     projects: async () => ({ folder: "C:\\Users\\you\\Atlas Projects", running: build && !build.done && !build.off ? build.id : null, projects: [...apps] }),
     startBuild: async (body) => {
       build = { id: "mock-build-" + ++seq, title: "title" in body ? body.title : (apps.find((a) => a.name === body.project)?.title ?? ""), t0: Date.now(), off: false, done: false };

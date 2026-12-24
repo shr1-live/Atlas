@@ -11,6 +11,8 @@ export interface NewsItem {
   ip?: string | null;
   /** An app that is ready: "open it" right after this opens it. */
   project?: string;
+  /** The page that "show me" opens. Left out: the Security page. */
+  to?: string;
   /** Called once when it was told or closed: only then is it finished, so a reload never loses it. */
   done?: () => void;
 }
