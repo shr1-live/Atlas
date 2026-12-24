@@ -1,0 +1,94 @@
+{"id": "Q001", "question": "my grandma passed away, how many days can I take", "document": "benefits.md", "expect": "5 days with full pay"}
+{"id": "Q002", "question": "my kid has a fever, can I stay home with pay?", "document": "benefits.md", "expect": "3 paid days when your child is ill"}
+{"id": "Q003", "question": "do we get cheaper gym membership", "document": "benefits.md", "expect": "gym pass is half price"}
+{"id": "Q004", "question": "how much does the company put into my retirement savings", "document": "benefits.md", "expect": "adds 5 percent"}
+{"id": "Q005", "question": "I am getting married next month, do I get time off?", "document": "benefits.md", "expect": "If you marry, you get 1 day off"}
+{"id": "Q006", "question": "can I take a long break after ten years here", "document": "benefits.md", "expect": "3 month sabbatical"}
+{"id": "Q007", "question": "is there help with bus and train costs for my commute", "document": "benefits.md", "expect": "25 euros a month"}
+{"id": "Q008", "question": "we are having a baby, how long can I be away", "document": "parental-leave.md", "expect": "up to 52 weeks"}
+{"id": "Q009", "question": "how long does the father get", "document": "parental-leave.md", "expect": "6 weeks at full rate"}
+{"id": "Q010", "question": "how early do I have to tell my boss that I am pregnant", "document": "parental-leave.md", "expect": "15 weeks before"}
+{"id": "Q011", "question": "where can I pump milk at work", "document": "parental-leave.md", "expect": "private room with a fridge"}
+{"id": "Q012", "question": "can I start with fewer hours after maternity leave", "document": "parental-leave.md", "expect": "phased return"}
+{"id": "Q013", "question": "do freelancers get parental leave", "document": "parental-leave.md", "expect": "Contractors are not covered"}
+{"id": "Q014", "question": "I lost my phone with the login codes", "document": "it-security.md", "expect": "extension 4400"}
+{"id": "Q015", "question": "I got a weird email asking for my password, what now?", "document": "it-security.md", "expect": "phish@example.com"}
+{"id": "Q016", "question": "how long must my password be", "document": "it-security.md", "expect": "at least 14 characters"}
+{"id": "Q017", "question": "I typed my password wrong too many times and now I can't get in", "document": "it-security.md", "expect": "locked for 30 minutes"}
+{"id": "Q018", "question": "can I plug in a memory stick", "document": "it-security.md", "expect": "Portable drives are blocked"}
+{"id": "Q019", "question": "may I install a chrome plugin", "document": "it-security.md", "expect": "Browser extensions need approval"}
+{"id": "Q020", "question": "why does my laptop have no internet after my long holiday", "document": "it-security.md", "expect": "missed updates for 21 days"}
+{"id": "Q021", "question": "can I come in on Saturday", "document": "office-handbook.md", "expect": "closed at weekends"}
+{"id": "Q022", "question": "how do I book a desk", "document": "office-handbook.md", "expect": "room app up to 14 days"}
+{"id": "Q023", "question": "a client is visiting tomorrow, what do I need to do", "document": "office-handbook.md", "expect": "Register guests the day before"}
+{"id": "Q024", "question": "where do I charge my Tesla", "document": "office-handbook.md", "expect": "6 chargers for electric cars"}
+{"id": "Q025", "question": "where do we gather when the fire alarm goes off", "document": "office-handbook.md", "expect": "car park of the library"}
+{"id": "Q026", "question": "who threw away my lunch from the fridge", "document": "office-handbook.md", "expect": "emptied every Friday"}
+{"id": "Q027", "question": "somebody's heart stopped, where is the AED", "document": "office-handbook.md", "expect": "defibrillator hangs at reception"}
+{"id": "Q028", "question": "what is the wifi password for visitors", "document": "office-handbook.md", "expect": "code for the guest network"}
+{"id": "Q029", "question": "I cut my finger at work, do I need to report it", "document": "health-and-safety.md", "expect": "any injury on the same day"}
+{"id": "Q030", "question": "does the company pay for my glasses", "document": "health-and-safety.md", "expect": "up to 120 euros"}
+{"id": "Q031", "question": "my back hurts from sitting, who can help", "document": "health-and-safety.md", "expect": "ergonomic check"}
+{"id": "Q032", "question": "it is so hot in the office, can I leave", "document": "health-and-safety.md", "expect": "above 30 degrees"}
+{"id": "Q033", "question": "I feel burned out, is there someone I can talk to", "document": "health-and-safety.md", "expect": "independent counsellor"}
+{"id": "Q034", "question": "how heavy a box can I carry by myself", "document": "health-and-safety.md", "expect": "20 kilograms"}
+{"id": "Q035", "question": "when do I get my money each month", "document": "performance-and-pay.md", "expect": "25th of each month"}
+{"id": "Q036", "question": "I want to quit, how much notice do I give", "document": "performance-and-pay.md", "expect": "notice is 3 months"}
+{"id": "Q037", "question": "how long am I on probation", "document": "performance-and-pay.md", "expect": "trial period is 6 months"}
+{"id": "Q038", "question": "I think my rating is unfair", "document": "performance-and-pay.md", "expect": "within 10 working days"}
+{"id": "Q039", "question": "do I get something if my friend gets hired", "document": "performance-and-pay.md", "expect": "1,500 euros"}
+{"id": "Q040", "question": "I started in November, will I get a bonus this year?", "document": "performance-and-pay.md", "expect": "join after 1 October"}
+{"id": "Q041", "question": "when are pay rises decided", "document": "performance-and-pay.md", "expect": "once a year in April"}
+{"id": "Q042", "question": "I changed banks, by when must I tell payroll", "document": "performance-and-pay.md", "expect": "by the 10th"}
+{"id": "Q043", "question": "will the company pay for a conference ticket", "document": "training-budget.md", "expect": "1,200 euros a year"}
+{"id": "Q044", "question": "I failed my certification, who pays for the retake", "document": "training-budget.md", "expect": "you pay for the second one"}
+{"id": "Q045", "question": "can I learn German here", "document": "training-budget.md", "expect": "Group lessons in German"}
+{"id": "Q046", "question": "what happens if I resign after the company paid for my master's", "document": "training-budget.md", "expect": "pay back a share"}
+{"id": "Q047", "question": "how many days can I spend on courses", "document": "training-budget.md", "expect": "5 learning days"}
+{"id": "Q048", "question": "a vendor offered me concert tickets, can I take them", "document": "procurement.md", "expect": "small gifts worth up to 35 euros"}
+{"id": "Q049", "question": "I need to buy a chair for 300 euros", "document": "procurement.md", "expect": "purchase order signed by the budget owner"}
+{"id": "Q050", "question": "how many offers do I need for a 10,000 euro machine", "document": "procurement.md", "expect": "three quotes"}
+{"id": "Q051", "question": "when will our supplier get the money for the bill", "document": "procurement.md", "expect": "paid 30 days after"}
+{"id": "Q052", "question": "can I sign up for a free online tool for our project data", "document": "procurement.md", "expect": "checked by the security team first"}
+{"id": "Q053", "question": "can I fly business to Tokyo", "document": "travel-abroad.md", "expect": "Business class needs the signature"}
+{"id": "Q054", "question": "how expensive can my hotel in London be", "document": "travel-abroad.md", "expect": "190 euros in London"}
+{"id": "Q055", "question": "how much do I get for meals when I am in another country", "document": "travel-abroad.md", "expect": "28 euros for a full day"}
+{"id": "Q056", "question": "my flight gets in at midnight, do I have to be at work at 9", "document": "travel-abroad.md", "expect": "start at noon"}
+{"id": "Q057", "question": "I got sick on a business trip in Spain", "document": "travel-abroad.md", "expect": "insurance pays the hospital"}
+{"id": "Q058", "question": "who pays for my visa", "document": "travel-abroad.md", "expect": "company pays for visas"}
+{"id": "Q059", "question": "I emailed a customer file to the wrong address", "document": "data-protection.md", "expect": "privacy officer at once"}
+{"id": "Q060", "question": "can I paste a contract into ChatGPT", "document": "data-protection.md", "expect": "public chatbots"}
+{"id": "Q061", "question": "how long do we keep CVs of people we rejected", "document": "data-protection.md", "expect": "deleted 6 months after"}
+{"id": "Q062", "question": "a customer wants to know what we store about him", "document": "data-protection.md", "expect": "privacy@example.com"}
+{"id": "Q063", "question": "where do I throw away printed lists with names", "document": "data-protection.md", "expect": "grey locked bins"}
+{"id": "Q064", "question": "how much holiday do I have", "document": "leave-policy.md", "expect": "25 paid annual leave days"}
+{"id": "Q065", "question": "who signs off my vacation", "document": "leave-policy.md", "expect": "manager approves leave"}
+{"id": "Q066", "question": "do I lose my holidays if I don't use them this year", "document": "carry-over.md", "expect": "Up to 5 unused"}
+{"id": "Q067", "question": "how often can I work from home", "document": "remote-work.md", "expect": "3 days each week"}
+{"id": "Q068", "question": "do I need to keep the bill for a 10 euro taxi", "document": "expenses.md", "expect": "receipt is needed for claims over 25"}
+{"id": "Q069", "question": "how long do I have to hand in my receipts", "document": "expenses.md", "expect": "within 30 days"}
+{"id": "Q070", "question": "my notebook was stolen", "document": "laptop-policy.md", "expect": "loss or damage to the help desk"}
+{"id": "N001", "question": "does the company pay for my child's kindergarten", "document": null, "expect": null}
+{"id": "N002", "question": "can I bring my dog to the office", "document": null, "expect": null}
+{"id": "N003", "question": "what is the dress code", "document": null, "expect": null}
+{"id": "N004", "question": "how many shares do I get", "document": null, "expect": null}
+{"id": "N005", "question": "is there a company car for managers", "document": null, "expect": null}
+{"id": "N006", "question": "can I smoke on the balcony", "document": null, "expect": null}
+{"id": "N007", "question": "what is the CEO's phone number", "document": null, "expect": null}
+{"id": "N008", "question": "how do I book the company holiday flat", "document": null, "expect": null}
+{"id": "N009", "question": "who won the football match yesterday", "document": null, "expect": null}
+{"id": "N010", "question": "what is the capital of Australia", "document": null, "expect": null}
+{"id": "N011", "question": "when is the summer party", "document": null, "expect": null}
+{"id": "N012", "question": "can I get an advance on my salary", "document": null, "expect": null}
+{"id": "N013", "question": "does Atlas support single sign-on with Okta", "document": null, "expect": null}
+{"id": "N014", "question": "what is the policy on political activity", "document": null, "expect": null}
+{"id": "N015", "question": "how do I reset the coffee machine", "document": null, "expect": null}
+{"id": "N016", "question": "do we have a nap room", "document": null, "expect": null}
+{"id": "N017", "question": "which printer driver do I need for Linux", "document": null, "expect": null}
+{"id": "N018", "question": "can I work from Bali for two months", "document": null, "expect": null}
+{"id": "N019", "question": "what is our revenue this year", "document": null, "expect": null}
+{"id": "N020", "question": "how do I join the works council", "document": null, "expect": null}
+{"id": "N021", "question": "who cleans the windows", "document": null, "expect": null}
+{"id": "N022", "question": "is there a discount at the cinema", "document": null, "expect": null}
+{"id": "N023", "question": "what are the rules for company social media accounts", "document": null, "expect": null}
+{"id": "N024", "question": "can I take unpaid leave to write a book", "document": null, "expect": null}

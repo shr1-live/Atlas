@@ -3,7 +3,7 @@ import type { Source } from "../api";
 import { motionOn, notifyAnswerReady } from "../lib/prefs";
 
 /**
- * Answer text formatted like ChatGPT: paragraphs, bullet and numbered lists, short headings, **bold** and `code`,
+ * Answer text formatted: paragraphs, bullet and numbered lists, short headings, **bold** and `code`,
  * with [n] citation markers as buttons. Everything is built as React elements: no HTML from the answer is ever injected.
  */
 
@@ -49,7 +49,8 @@ export function parseBlocks(text: string): Block[] {
     const b = BULLET.exec(line);
     const n = NUMBERED.exec(line);
     const h = HEADING.exec(line);
-    const last = blocks[blocks.length - 1];
+    // Text waiting in `para` comes before this line, so a bullet after it starts a new list (not the list above it).
+    const last = para.length ? undefined : blocks[blocks.length - 1];
     if (!line.trim()) flush();
     else if (h) {
       flush();
@@ -137,7 +138,7 @@ export function AnswerText({ text, ...cite }: { text: string } & CiteProps) {
         );
       default:
         return (
-          <p key={i}>
+          <p key={i} className={b.text.length <= 90 && b.text.endsWith(":") && blocks[i + 1]?.kind === "ul" ? "answer-h" : undefined}>
             <Inline text={b.text} {...cite} />
           </p>
         );

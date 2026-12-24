@@ -1,5 +1,6 @@
 // Built-in mock mode (VITE_MOCK=1): fake data from the seed names, example.com addresses only.
 import { ApiError } from "./errors";
+import { todayIso } from "../lib/format";
 import { createMockLocalAgent } from "./mockLocal";
 import { DOCUMENT_EXTENSIONS, MAX_DOCUMENT_BYTES, MAX_PDF_BYTES } from "./types";
 import type {
@@ -19,6 +20,9 @@ import type {
   DocumentUploadInput,
   DocumentUploadResult,
   Invite,
+  KnowledgeGap,
+  SecurityReport,
+  ReviewState,
   Me,
   Role,
   LlmStatus,
@@ -135,6 +139,7 @@ function mockStats(days: number, docs: number, flagged: number): AiStats {
       upload: lat(2 * days, 650, 1800, 2600),
       feedback: lat(4 * days, 12, 40, 95),
     },
+    votes: { helpful: 9, not_helpful: 2 },
     model_use: { calls_today: 7, daily_cap_per_user: 3, model_enabled: true },
     documents: { total: docs, flagged },
   };
@@ -178,6 +183,43 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
       size_bytes: 15360,
     },
   ];
+
+  documents[0].owner = "Finance team";
+  documents[0].review_by = "2027-06-30";
+  documents[0].verified_at = "2026-12-01T09:00:00Z";
+  documents[2].owner = "Legal team";
+  documents[2].review_by = "2026-11-30";
+  documents[2].verified_at = "2026-03-18T14:15:00Z";
+  const reviewOf = (d: DocumentRecord): ReviewState =>
+    d.review_by && d.review_by < todayIso() ? "overdue" : d.verified_at ? "verified" : "none";
+  const sourceReview = (d: DocumentRecord) => {
+    const review = reviewOf(d);
+    return review === "none" ? {} : { review };
+  };
+  const gaps: KnowledgeGap[] = [
+    { key: "g1", question: "Can I bring my dog to the office?", people: 4, last_asked: "2026-12-21T10:00:00Z", done: false },
+    { key: "g2", question: "What is the dress code for customer visits?", people: 2, last_asked: "2026-12-18T15:30:00Z", done: false },
+    { key: "g3", question: "How do I get a second monitor?", people: 1, last_asked: "2026-12-09T08:20:00Z", done: true },
+  ];
+
+  const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+  const security: SecurityReport = {
+    source: "postgres",
+    hours: 24,
+    your_address: "192.0.2.10",
+    can_block: true,
+    totals: { token_refused: 46, forbidden: 12, limited: 9, "document.flagged": 1, "document.upload": 3, blocked: 0 },
+    alerts: [
+      { id: "a1b2c3d4e5f60718", rule: "token_guessing", level: "high", text: "42 refused sign-ins from the address 203.0.113.9 in 10 minutes.", count: 42, last_at: ago(6), ip: "203.0.113.9", user_id: null },
+      { id: "b1b2c3d4e5f60718", rule: "poisoned_file", level: "medium", text: "1 document was uploaded with hidden orders for the AI. Not used in answers.", count: 1, last_at: ago(130), ip: null, user_id: null },
+    ],
+    events: [
+      { at: ago(6), kind: "token_refused", ip: "203.0.113.9", user_id: "", detail: "/v1/documents", count: 42 },
+      { at: ago(48), kind: "forbidden", ip: "198.51.100.23", user_id: "u-sam", detail: "/v1/admin/stats", count: 3 },
+      { at: ago(130), kind: "document.flagged", ip: "", user_id: "u-sam", detail: "", count: 1 },
+    ],
+    blocks: [],
+  };
 
   const person = (id: string, name: string, role: Role, depts: typeof ADMIN_DEPARTMENTS, mgr: string | null): AdminUser => ({
     id,
@@ -282,7 +324,7 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
         reason: null,
         cited: picked.length,
         generator: "extractive",
-        sources: picked.map((t, i) => ({ n: i + 1, document_id: d.id, title: d.title, excerpt: t, similarity: null })),
+        sources: picked.map((t, i) => ({ n: i + 1, document_id: d.id, title: d.title, excerpt: t, similarity: null, ...sourceReview(d) })),
       };
     }
 
@@ -314,14 +356,40 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
       reason: null,
       cited: 1,
       generator: "extractive",
-      sources: [{ n: 1, document_id: best.d.id, title: best.d.title, excerpt: best.text, similarity: Math.round(best.score * 100) / 100 }],
+      sources: [{ n: 1, document_id: best.d.id, title: best.d.title, excerpt: best.text, similarity: Math.round(best.score * 100) / 100, ...sourceReview(best.d) }],
     };
+  };
+
+  /** "Compare A and B": each part is searched on its own, like the service (demo version: two parts). */
+  const askAny = async (asked: string, o?: AskOptions): Promise<AskResponse> => {
+    // Demo version of the service's follow-up rule.
+    const joined = o?.previous && /^\s*(and|what about|how about)\b/i.test(asked) ? `${o.previous.replace(/[ ?.!]+$/, "")}? ${asked}` : null;
+    if (joined) return { ...(await askCore(joined, o)), standalone_question: joined };
+    const question = asked;
+    const m = /^\s*compare\s+(?:the\s+)?(.+?)\s+(?:and|with)\s+(?:the\s+)?(.+?)\s*[?.!]*\s*$/i.exec(question);
+    if (!m) return askCore(question, o);
+    const parts = [m[1], m[2]];
+    const got: AskResponse[] = [];
+    for (const p of parts) got.push(await askCore(p, o));
+    const searches = parts.map((query, i) => ({ query, found: !got[i].refused }));
+    if (got.every((g) => g.refused)) return { ...got[0], searches };
+    const sources: AskResponse["sources"] = [];
+    const blocks = parts.flatMap((p, i) => {
+      if (got[i].refused) return [];
+      const shift = sources.length;
+      sources.push(...got[i].sources.map((x) => ({ ...x, n: x.n + shift })));
+      const lines = got[i].answer.replace(/\[(\d+)\]/g, (_, n: string) => `[${Number(n) + shift}]`).split("\n").filter(Boolean);
+      return [`${p[0].toUpperCase()}${p.slice(1)}:\n${lines.map((l) => (l.startsWith("- ") ? l : `- ${l}`)).join("\n")}`];
+    });
+    const missing = searches.filter((x) => !x.found).map((x) => x.query);
+    const answer = blocks.join("\n\n") + (missing.length ? `\n\nNot found in your documents: ${missing.join("; ")}.` : "");
+    return { ...got[0], answer, refused: false, reason: null, cited: sources.length, sources, searches };
   };
 
   const LLM: LlmStatus = {
     providers: [
       { id: "extractive", available: true, model: null, reason: null },
-      { id: "gemini", available: true, model: "gemini-2.0-flash", reason: null },
+      { id: "gemini", available: true, model: "gemini-3.5-flash-lite", reason: null },
       { id: "claude", available: false, model: null, reason: "No Claude key is set on this server." },
       { id: "ollama", available: false, model: null, reason: "No laptop model is connected to this server." },
     ],
@@ -334,13 +402,13 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
     return { provider: p.id, model: p.model, tokens_out: 64, tokens_per_s: 38, seconds: 1.7 };
   };
   const ask = async (question: string, o?: AskOptions): Promise<AskResponse> => {
-    const r = await askCore(question, o);
+    const r = await askAny(question, o);
     return r.refused ? r : { ...r, generation: generationFor(o) };
   };
 
   /** Retrieval for the laptop model: the best passages from the mock store, and a prompt that quotes them. */
   const askContext = async (question: string, o?: { documentId?: string; signal?: AbortSignal }): Promise<AskContext> => {
-    const r = await askCore(question, o);
+    const r = await askAny(question, o);
     if (r.refused) return { ...r, refused: true };
     const passages = r.sources.map((s) => ({ n: s.n, text: s.excerpt }));
     return {
@@ -426,6 +494,7 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
       max_documents: 50,
       max_bytes: 50 * 1024 * 1024,
       enabled: true,
+      ai_model: false,
       created_at: "2026-12-01T09:00:00Z",
       key_fingerprint: "a1b2c3d4e5f6",
       documents: 4,
@@ -439,6 +508,7 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
       max_documents: 50,
       max_bytes: 50 * 1024 * 1024,
       enabled: false,
+      ai_model: false,
       created_at: "2026-12-05T09:00:00Z",
       key_fingerprint: "0f9e8d7c6b5a",
       documents: 12,
@@ -794,7 +864,89 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
       },
       listDocuments: async (o) => {
         await wait(delayMs / 2, o?.signal);
-        return documents.filter(canRead).map(copyDocument);
+        return documents.filter(canRead).map((d) => ({ ...copyDocument(d), review: reviewOf(d) }));
+      },
+      security: async (hours, o) => {
+        await wait(delayMs / 2, o?.signal);
+        requireAdmin();
+        return structuredClone({ ...security, hours: hours ?? 24 });
+      },
+      adminActions: async (o) => {
+        await wait(delayMs / 2, o?.signal);
+        requireAdmin();
+        return { source: "memory", items: [{ at: new Date(Date.now() - 3_600_000).toISOString(), actor: me().id, action: "document.review", target: "leave-policy" }] };
+      },
+      blockAddress: async (ip, hours, o) => {
+        await wait(delayMs / 2, o?.signal);
+        requireAdmin();
+        security.blocks = [...security.blocks.filter((b) => b.ip !== ip), { ip, until: new Date(Date.now() + hours * 3_600_000).toISOString(), by: me().id }];
+      },
+      unblockAddress: async (ip, o) => {
+        await wait(delayMs / 2, o?.signal);
+        requireAdmin();
+        security.blocks = security.blocks.filter((b) => b.ip !== ip);
+      },
+      alertSeen: async (id, _lastAt, o) => {
+        await wait(delayMs / 2, o?.signal);
+        requireAdmin();
+        security.alerts = security.alerts.filter((a) => a.id !== id);
+      },
+      // The demo has no AI model: a few wordings only.
+      command: async (text) => {
+        const t = text.toLowerCase();
+        if (/files|library/.test(t)) return { command: "go", text: "Documents" };
+        if (/attack|hacker|safe/.test(t)) return { command: "security", text: null };
+        return { command: null, text: null };
+      },
+      briefing: async (o) => {
+        await wait(delayMs / 2, o?.signal);
+        requireAdmin();
+        const part = (items: string[]) => ({ count: items.length, titles: items.slice(0, 3) });
+        const ready = documents.filter((d) => d.status === "ready");
+        const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
+        return {
+          days: 7,
+          documents: ready.length,
+          new_documents: part(ready.filter((d) => d.created_at >= since).map((d) => d.title)),
+          overdue: part(ready.filter((d) => reviewOf(d) === "overdue").map((d) => d.title)),
+          flagged: part(documents.filter((d) => d.status === "flagged").map((d) => d.title)),
+          missing_topics: part(gaps.filter((g) => !g.done).map((g) => g.question)),
+        };
+      },
+      reviewDocument: async (id, body, o) => {
+        await wait(delayMs / 2, o?.signal);
+        requireAdmin();
+        const d = documents.find((x) => x.id === id);
+        if (!d) throw new ApiError({ status: 404, code: "not_found", message: "Document not found." });
+        d.owner = body.owner;
+        d.review_by = body.review_by;
+        if (body.confirm) d.verified_at = new Date().toISOString();
+        return { ...copyDocument(d), review: reviewOf(d) };
+      },
+      addGap: async (question, o) => {
+        await wait(delayMs / 2, o?.signal);
+        const same = gaps.find((g) => mockNorm(g.question) === mockNorm(question));
+        if (same) Object.assign(same, { people: same.people + 1, done: false, last_asked: new Date().toISOString() });
+        else gaps.unshift({ key: `g${++seq}`, question, people: 1, last_asked: new Date().toISOString(), done: false });
+      },
+      listGaps: async (o) => {
+        await wait(delayMs / 2, o?.signal);
+        requireAdmin();
+        return gaps.map((g) => ({ ...g })).sort((a, b) => Number(a.done) - Number(b.done) || b.people - a.people);
+      },
+      setGapDone: async (key, done, o) => {
+        await wait(delayMs / 2, o?.signal);
+        requireAdmin();
+        const g = gaps.find((x) => x.key === key);
+        if (!g) throw new ApiError({ status: 404, code: "not_found", message: "Not found." });
+        g.done = done;
+      },
+      deleteGap: async (key, o) => {
+        await wait(delayMs / 2, o?.signal);
+        requireAdmin();
+        const i = gaps.findIndex((x) => x.key === key);
+        if (i < 0) throw new ApiError({ status: 404, code: "not_found", message: "Not found." });
+        gaps.splice(i, 1);
       },
       uploadDocument,
       deleteDocument,
@@ -822,6 +974,7 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
           max_documents: input.max_documents ?? 50,
           max_bytes: 50 * 1024 * 1024,
           enabled: true,
+          ai_model: false,
           created_at: new Date().toISOString(),
           key_fingerprint: fakeFingerprint(id),
           documents: 0,

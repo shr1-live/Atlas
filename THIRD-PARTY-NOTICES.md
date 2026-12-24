@@ -37,6 +37,9 @@ Checked 2026-12-14. The licence names come from the packages' public listings (P
 | React and React DOM | MIT | user interface |
 | React Router | MIT | page routes |
 | @supabase/supabase-js | MIT | sign-in |
+| onnxruntime-web 1.31.1 | MIT | runs the Jarvis voice in the browser |
+| misaki-js 0.2.0 | Apache-2.0 (its tokenizer rules: MIT, spaCy) | turns text into sounds for the voice |
+| Kokoro-82M, 4 British voices | Apache-2.0 | the Jarvis voice. The 92 MB model is not in the repo: the browser downloads it once from the npm package `kokoro-q8-shards` and checks its SHA-256 |
 | Vite | MIT | build |
 | Vitest | MIT | tests |
 | TypeScript | Apache-2.0 | language |
@@ -56,7 +59,7 @@ PostgreSQL (PostgreSQL licence) and the pgvector extension (PostgreSQL licence) 
 
 ## Fonts and icons
 
-The web app names Inter first in its font list and falls back to system fonts. It does not ship or download a font file. Inter is under the SIL Open Font Licence 1.1; the Figma design file uses it. The icons are drawn inline in the app's own code.
+The web app ships Atkinson Hyperlegible Next (Braille Institute, SIL Open Font Licence 1.1) through the npm package `@fontsource-variable/atkinson-hyperlegible-next`; no font is loaded from another site. The older Figma design file uses Inter (SIL Open Font Licence 1.1). The icons are drawn inline in the app's own code.
 
 ## Reused code
 

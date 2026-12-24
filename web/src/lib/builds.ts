@@ -1,0 +1,162 @@
+import { useEffect, useSyncExternalStore } from "react";
+import { ApiError, type Api, type BuildRequest, type LocalJobInfo, type LocalProject, type TeamAgent } from "../api";
+import { useApp } from "../context";
+import { linked, useLinked } from "./linked";
+import { addNews } from "./news";
+
+/**
+ * New apps that Atlas Fixer builds on this computer ("build me a sales dashboard"). The work goes on there also when this page is
+ * closed; this store only looks at it, and tells the admin when it is ready.
+ */
+export interface Building {
+  id: string;
+  title: string;
+  step: string;
+  seconds: number;
+  /** Empty: one agent does it alone (a local model, or a change). */
+  agents: TeamAgent[];
+}
+interface State {
+  projects: LocalProject[] | null;
+  folder: string;
+  building: Building | null;
+  /** The last one that did not work. */
+  failed: string;
+}
+export const STEPS: Record<string, string> = { plan: "Getting ready", edit: "Writing the app", test: "Testing it", review: "Saving it" };
+const POLL_MS = 3000;
+const KEY = "atlas-build"; // the build that is running, so that its end is told also after a reload
+function keep(b: Building | null) {
+  try {
+    if (b) localStorage.setItem(KEY, JSON.stringify({ id: b.id, title: b.title }));
+    else localStorage.removeItem(KEY);
+  } catch {
+    /* storage can be blocked: then it is only told while this page is open */
+  }
+}
+function kept(): Building | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(KEY) ?? "null");
+    return typeof v?.id === "string" && typeof v.title === "string" ? { id: v.id, title: v.title, step: "", seconds: 0, agents: [] } : null;
+  } catch {
+    return null;
+  }
+}
+
+let state: State = { projects: null, folder: "", building: null, failed: "" };
+const listeners = new Set<() => void>();
+const set = (s: Partial<State>) => {
+  if ("building" in s && s.building?.id !== state.building?.id) keep(s.building ?? null);
+  state = { ...state, ...s };
+  listeners.forEach((l) => l());
+};
+export const buildsNow = () => state;
+export function useBuilds(): State {
+  return useSyncExternalStore(
+    (l) => (listeners.add(l), () => void listeners.delete(l)),
+    () => state,
+    () => state,
+  );
+}
+
+const fromJob = (id: string, j: LocalJobInfo): Building => ({ id, title: j.title ?? "app", step: j.step ?? "", seconds: j.seconds ?? 0, agents: j.agents ?? [] });
+
+/** Reads the list of apps, and finds a build that is still running (after a reload of the page). */
+export async function refreshProjects(api: Api): Promise<void> {
+  const local = api.local;
+  if (!local?.projects) return;
+  const r = await local.projects();
+  set({ projects: r.projects, folder: r.folder });
+  if (r.running && state.building?.id !== r.running) set({ building: fromJob(r.running, await local.getJob(r.running)) });
+}
+
+export async function startBuild(api: Api, body: BuildRequest, title: string): Promise<void> {
+  const { id } = await api.local!.startBuild!(body);
+  set({ building: { id, title, step: "", seconds: 0, agents: [] }, failed: "" });
+}
+export async function stopBuild(api: Api): Promise<void> {
+  const b = state.building;
+  if (!b) return;
+  await api.local!.cancel(b.id);
+}
+
+/** "The designer and the tester are working." Empty without a team. */
+export function teamLine(agents: TeamAgent[]): string {
+  const now = agents.filter((a) => a.state === "working").map((a) => a.name);
+  if (!now.length) return "";
+  return now.length === 1 ? `The ${now[0]} is working.` : `${now.length} agents are working at the same time: ${now.slice(0, -1).join(", ")} and ${now[now.length - 1]}.`;
+}
+
+/** What was really checked. Nothing is claimed that this computer could not test. */
+export function checkedLine(c: LocalProject["checks"], problems: string[]): string {
+  if (problems.length) return `${problems.length === 1 ? "One check" : `${problems.length} checks`} did not pass, so something in it may not work.`;
+  const n = c.tests ? `${c.tests} tests passed` : "";
+  if (c.browser) return n ? `${n}, and it opened in a browser without errors.` : "It opened in a browser without errors.";
+  return n ? `${n}. It was not opened in a browser.` : "It was not tested: this computer has no browser or Node that Atlas can use for that.";
+}
+
+async function look(api: Api): Promise<void> {
+  const b = state.building;
+  if (!b || !api.local) return;
+  let j: LocalJobInfo;
+  try {
+    j = await api.local.getJob(b.id);
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 404) set({ building: null, failed: `Atlas Fixer was restarted, so ${b.title} was not finished.` });
+    return; // not reachable for a moment: look again
+  }
+  if (state.building?.id !== b.id) return;
+  if (j.status === "done" && j.result) {
+    set({ building: null });
+    const r = j.result;
+    addNews({ id: `build-${b.id}`, text: `the app ${r.title} is ready. ${checkedLine(r.checks, r.problems)}`, alert: false, project: r.project });
+    await refreshProjects(api).catch(() => {});
+  } else if (j.status === "error" || j.status === "done") {
+    const why = j.error?.message ? ` ${j.error.message.charAt(0).toUpperCase()}${j.error.message.slice(1)}.` : "";
+    set({ building: null, failed: `${b.title} was not built.${why}`.replace(/\.\.$/, ".") });
+    addNews({ id: `build-${b.id}`, text: `${b.title} was not built.${why}`.replace(/\.\.$/, "."), alert: false });
+  } else if (j.status === "cancelled") set({ building: null });
+  else set({ building: { ...fromJob(b.id, j), title: j.title ?? b.title } });
+}
+
+/** Runs once for a signed-in admin, on every page. Without Atlas Fixer in the settings it does nothing. */
+export function useBuildWatch(enabled: boolean) {
+  const { api } = useApp();
+  const isLinked = useLinked(); // starts again when the computer comes within reach
+  useEffect(() => {
+    if (!enabled || !api.local?.projects) return;
+    if (linked()) {
+      const b = kept();
+      if (b) set({ building: b });
+      void refreshProjects(api).catch(() => {});
+    }
+    let busy = false;
+    const t = window.setInterval(() => {
+      if (busy || !state.building) return;
+      busy = true;
+      void look(api).finally(() => (busy = false));
+    }, POLL_MS);
+    return () => {
+      window.clearInterval(t);
+      state = { projects: null, folder: "", building: null, failed: "" }; // signed out; the build goes on, and is remembered
+    };
+  }, [enabled, api, isLinked]);
+}
+
+/** Why nothing can be built right now, or "" when it can. */
+export async function whyNotBuild(api: Api): Promise<string> {
+  const local = api.local;
+  if (!local?.startBuild) return "Atlas Fixer is not set up on this computer.";
+  try {
+    await refreshProjects(api);
+    if (state.building) return `I am still building ${state.building.title}. One at a time.`;
+    const h = await local.health();
+    if (!h.engines.some((e) => e.available)) return "There is no AI on this computer that can build. Install Claude Code or a local model first.";
+    return "";
+  } catch (e) {
+    if (e instanceof ApiError && (e.code === "not_you" || e.code === "phone_off")) return e.message;
+    if (e instanceof ApiError && e.code === "local_not_configured") return "Atlas Fixer is not connected. Open the Code page and connect it first.";
+    if (e instanceof ApiError && e.status === 404) return "Your Atlas Fixer is too old for this. Update it, then start it again.";
+    return e instanceof ApiError && e.code === "local_token" ? e.message : "Atlas Fixer does not answer. Start it on this computer, then say it again.";
+  }
+}

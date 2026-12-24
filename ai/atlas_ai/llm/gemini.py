@@ -24,7 +24,7 @@ BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:gene
 STREAM_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent?alt=sse"
 PRICE_IN_PER_1K = 0.0001   # estimates only; the free tier costs nothing
 PRICE_OUT_PER_1K = 0.0004
-DEFAULT_MODEL = "gemini-2.5-flash"
+DEFAULT_MODEL = "gemini-3.5-flash-lite"   # Google routes gemini-2.5-flash here since 2026-12-01
 DEFAULT_MAX_OUTPUT_TOKENS = 512
 _MODEL_ID = re.compile(r"^[A-Za-z0-9._-]+$")
 # Network-layer failures worth a retry (truncated body, reset, timeout, bad JSON ...).
@@ -134,13 +134,19 @@ class GeminiModel:
         self._stream_transport = stream_transport
         self._backoff, self._sleep, self._clock = backoff_s, sleep, clock
 
+    def generate_text(self, prompt: str, *, prompt_version: str, passages: tuple[Passage, ...] = (),
+                      deadline: float | None = None) -> ModelResult:
+        """An answer for a reader: plain text. generate() asks for JSON (the intent agent parses it); in JSON mode
+        the refusal word comes back quoted or wrapped and is no longer recognised as a refusal."""
+        return self.generate(prompt, prompt_version=prompt_version, passages=passages, deadline=deadline, as_json=False)
+
     def generate(self, prompt: str, *, prompt_version: str,
                  passages: tuple[Passage, ...] = (),
-                 deadline: float | None = None) -> ModelResult:
+                 deadline: float | None = None, as_json: bool = True) -> ModelResult:
         if self._key and self.name:
             self._breaker_check()
         try:
-            res = self._generate(prompt, prompt_version, deadline)
+            res = self._generate(prompt, prompt_version, deadline, as_json)
         except ModelError as e:
             if e.status in (401, 403):
                 self.key_rejected = True
@@ -270,7 +276,7 @@ class GeminiModel:
         log_call(res)
         yield res
 
-    def _generate(self, prompt: str, prompt_version: str, deadline: float | None) -> ModelResult:
+    def _generate(self, prompt: str, prompt_version: str, deadline: float | None, as_json: bool = True) -> ModelResult:
         if not self._key or not self.name:
             raise ModelError("GEMINI_API_KEY or GEMINI_MODEL not set")
         if not _MODEL_ID.match(self.name):
@@ -279,7 +285,7 @@ class GeminiModel:
         headers = {"Content-Type": "application/json", "x-goog-api-key": self._key}
         body = json.dumps({
             "contents": [{"parts": [{"text": prompt}]}],
-            "generationConfig": {"responseMimeType": "application/json",
+            "generationConfig": {**({"responseMimeType": "application/json"} if as_json else {}),
                                  "temperature": self._temp,
                                  "maxOutputTokens": self._max_out},
         }).encode("utf-8")

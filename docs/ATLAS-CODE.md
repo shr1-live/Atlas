@@ -122,7 +122,7 @@ Keys come only from environment variables. They are never read from files and ne
 | Provider | Set | Default model |
 |---|---|---|
 | anthropic | `ANTHROPIC_API_KEY` | `claude-sonnet-5-5` |
-| gemini | `GEMINI_API_KEY` | `gemini-2.5-flash` |
+| gemini | `GEMINI_API_KEY` | `gemini-3.5-flash-lite` |
 | openai (or any OpenAI-compatible server) | `OPENAI_API_KEY`, optional `OPENAI_BASE_URL` | `gpt-4.1-mini` |
 | ollama (local, free, offline) | nothing; optional `OLLAMA_BASE_URL` | `qwen2.5-coder:7b` |
 

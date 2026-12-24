@@ -26,14 +26,14 @@ const EMPTY: AiStats = {
 
 describe("AI quality page", () => {
   it("shows the menu item only to an admin", async () => {
-    const { unmount } = renderApp({ email: "admin@example.com" });
-    const nav = await screen.findByRole("navigation", { name: "Main" });
+    const { unmount } = renderApp({ email: "admin@example.com", route: "/admin/stats" });
+    const nav = await screen.findByRole("navigation", { name: "Manage" });
     expect(within(nav).getByRole("link", { name: "AI quality" })).toHaveAttribute("href", "/admin/stats");
     unmount();
     for (const email of ["priya@example.com", "sam@example.com"]) {
       const v = renderApp({ email });
       const n = await screen.findByRole("navigation", { name: "Main" });
-      expect(within(n).queryByRole("link", { name: "AI quality" })).toBeNull();
+      expect(within(n).queryByRole("link", { name: /Manage/ })).toBeNull();
       v.unmount();
     }
   });

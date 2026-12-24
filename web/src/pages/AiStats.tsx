@@ -122,6 +122,7 @@ export function AiStatsPage() {
                   : "No language model is switched on"
               }
             />
+            {data.votes && <Stat label="Helpful" value={data.votes.helpful} note={`${data.votes.not_helpful} votes said the answer did not help`} />}
             <Stat
               label="Flagged documents"
               value={data.documents.flagged}

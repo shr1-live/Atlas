@@ -99,7 +99,7 @@ SQL editor, New query, paste the file contents, Run. Both files are safe to run 
 
 - [ ] 1. `ai/atlas_ai/service/sql/001_ai_schema.sql` (creates schema `ai`: `ai.documents`, `ai.chunks`, `ai.daily_counters`, row level security).
 - [ ] 2. `ai/atlas_ai/service/sql/002_ai_service_role.sql` (creates the LOGIN role `atlas_ai_svc`, no rights on `core`).
-- [ ] 2b. `ai/atlas_ai/service/sql/003_assist_tenants.sql` (creates `ai.tenants` and `ai.documents.external_id`; for other apps that use Atlas as their assistant).
+- [ ] 2b. `ai/atlas_ai/service/sql/003_assist_tenants.sql` (creates `ai.tenants` and `ai.documents.external_id`; for other apps that use Atlas as their assistant). Then `ai/atlas_ai/service/sql/004_tenant_ai_model.sql` (the per-app AI switch; until it is run every app counts as off). Then `ai/atlas_ai/service/sql/005_knowledge.sql` (owner and review day of a document, and the list of missing topics; until it is run everything else works and those two answer 503). Then `ai/atlas_ai/service/sql/006_security.sql` (security events and blocked addresses; until it is run they are kept in memory).
 - [ ] 3. Give three roles a password. Type each one in the editor, new and different, and store them in your password manager. Do not run this from a saved snippet that you share:
 
 ```sql
@@ -203,7 +203,7 @@ Limits that bite: the SMTP service's own daily cap (UNVERIFIED), DNS propagation
 ### 3.1 Get the key
 
 - [ ] aistudio.google.com, sign in, **Get API key**, **Create API key in new project**, project name `atlas`. Copy the key into your password manager.
-- Env var name: `GEMINI_API_KEY`. Model id: `GEMINI_MODEL` (default in code is `gemini-2.5-flash` if you leave it unset; choose the id you want, only letters, digits, `.`, `_`, `-` are accepted).
+- Env var name: `GEMINI_API_KEY`. Model id: `GEMINI_MODEL` (default in code is `gemini-3.5-flash-lite` if you leave it unset; choose the id you want, only letters, digits, `.`, `_`, `-` are accepted).
 - For your laptop, put it in the git-ignored file `D:\Downloads\atlas\ai\.env.local` as `GEMINI_API_KEY=<KEY>`, or set it in the PowerShell window below. Never in a tracked file.
 
 ### 3.2 Free-tier note
@@ -301,7 +301,7 @@ Render, the service, **Environment**. `sync: false` values are empty after the B
 | `GEMINI_MODEL` | the model id | 3.1. **Not in render.yaml: add it** |
 | `ATLAS_SEED` | `1` | optional, first start only: loads the synthetic documents when the store is empty. Remove it afterwards. |
 
-Optional names read by code: `ATLAS_MIN_SCORE` (default 0.60), `ATLAS_ORG_ID` (default `single-org`), `GEMINI_MAX_OUTPUT_TOKENS`, `GEMINI_TIMEOUT_S`, `GEMINI_RETRIES`, `GEMINI_BREAKER_FAILURES`, `GEMINI_BREAKER_COOLDOWN_S`. `FASTEMBED_CACHE_PATH` and `PORT` come from the Dockerfile and Render. Never set `ATLAS_APPLY_SCHEMA` (local scratch databases only).
+Optional names read by code: every row marked optional in `deploy/ENVIRONMENT.md` (scans, Slack, Teams, online MCP, reranker, deeper search), `ATLAS_MIN_SCORE` (default 0.60), `ATLAS_ORG_ID` (default `single-org`), `GEMINI_MAX_OUTPUT_TOKENS`, `GEMINI_TIMEOUT_S`, `GEMINI_RETRIES`, `GEMINI_BREAKER_FAILURES`, `GEMINI_BREAKER_COOLDOWN_S`. `FASTEMBED_CACHE_PATH` and `PORT` come from the Dockerfile and Render. Never set `ATLAS_APPLY_SCHEMA` (local scratch databases only).
 
 ### 4.3 First deploy
 

@@ -79,6 +79,16 @@ export const IconClose = ({ size = 20 }: P) => (
     <path d="M18 6 6 18M6 6l12 12" />
   </svg>
 );
+export const IconExpand = ({ size = 20 }: P) => (
+  <svg {...base(size)}>
+    <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
+  </svg>
+);
+export const IconShrink = ({ size = 20 }: P) => (
+  <svg {...base(size)}>
+    <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" />
+  </svg>
+);
 export const IconClip = ({ size = 20 }: P) => (
   <svg {...base(size)}>
     <path d="m21 11-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6L15.7 7" />
@@ -173,6 +183,23 @@ export const IconMic = ({ size = 18 }: P) => (
   <svg {...base(size)}>
     <rect x="9" y="3" width="6" height="11" rx="3" />
     <path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6" />
+  </svg>
+);
+export const IconTalk = ({ size = 18 }: P) => (
+  <svg {...base(size)}>
+    <path d="M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4" />
+  </svg>
+);
+export const IconBox = ({ size = 20 }: P) => (
+  <svg {...base(size)}>
+    <path d="M12 3l8 4.500v9L12 21l-8-4.500v-9z" />
+    <path d="M4 7.500l8 4.500 8-4.500M12 12v9" />
+  </svg>
+);
+export const IconShield = ({ size = 20 }: P) => (
+  <svg {...base(size)}>
+    <path d="M12 3l7 3v5.500c0 4.500-3 7.700-7 9.500-4-1.800-7-5-7-9.500V6z" />
+    <path d="M9 12l2.200 2.200L15.200 10" />
   </svg>
 );
 export const IconSpeaker = ({ size = 18 }: P) => (

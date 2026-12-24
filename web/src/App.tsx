@@ -2,8 +2,11 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNod
 import { createPortal } from "react-dom";
 import { SettingsDialog } from "./components/Settings";
 import { NetBadge } from "./components/NetBadge";
+import { Mark } from "./components/Mark";
 import { Palette } from "./components/Palette";
-import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { TalkMode } from "./components/TalkMode";
+import { closeTalk, openTalk, talkSupported, useTalkOpen } from "./lib/talkState";
+import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import type { Api, Me } from "./api";
 import type { AuthClient, Session } from "./auth/client";
 import { ErrorNotice } from "./components/ErrorNotice";
@@ -18,6 +21,7 @@ import {
   IconClose,
   IconCompose,
   IconDoc,
+  IconList,
   IconLog,
   IconLogout,
   IconPencil,
@@ -25,7 +29,9 @@ import {
   IconTrash,
   IconMenu,
   IconSettings,
+  IconShield,
   IconSidebar,
+  IconTalk,
   IconUsers,
 } from "./components/Icons";
 import { AcceptInvite } from "./pages/AcceptInvite";
@@ -41,6 +47,19 @@ import type { CodeClient } from "./code/types";
 // The Code page loads only when opened, so the rest of Atlas starts faster.
 const Code = lazy(() => import("./pages/Code").then((m) => ({ default: m.Code })));
 import { Documents } from "./pages/Documents";
+import { Gaps } from "./pages/Gaps";
+import { Security } from "./pages/Security";
+import { useBuildWatch } from "./lib/builds";
+import { useSiteWatch } from "./lib/sites";
+import { useDayWatch } from "./lib/day";
+import { openHub, usePilotWatch, type HubTab } from "./lib/pilot";
+import { Hub } from "./components/Hub";
+import { setRemote } from "./lib/linked";
+import { readLocalConfig } from "./lib/localAgent";
+import { useApp } from "./context";
+import { ManageTabs } from "./components/ManageTabs";
+import { News } from "./components/News";
+import { useAlerts, useWatch } from "./lib/watch";
 import { RequestAccess } from "./pages/RequestAccess";
 import { Setup } from "./pages/Setup";
 import { SignIn } from "./pages/SignIn";
@@ -107,6 +126,8 @@ export function navFor(me: Me): NavItem[] {
     items.push({ to: "/admin/users", label: "Users", group: "admin" });
     items.push({ to: "/admin/audit", label: "Audit log", group: "admin" });
     items.push({ to: "/admin/stats", label: "AI quality", group: "admin" });
+    items.push({ to: "/admin/gaps", label: "Missing topics", group: "admin" });
+    items.push({ to: "/admin/security", label: "Security", group: "admin" });
     items.push({ to: "/apps", label: "Apps", group: "admin" });
   }
   return items;
@@ -120,6 +141,8 @@ const NAV_ICON: Record<string, ReactNode> = {
   "/admin/users": <IconUsers />,
   "/admin/audit": <IconLog />,
   "/admin/stats": <IconCheck />,
+  "/admin/gaps": <IconList />,
+  "/admin/security": <IconShield />,
   "/apps": <IconApps />,
 };
 
@@ -167,9 +190,7 @@ function writeCollapsed(v: boolean) {
 function Brand() {
   return (
     <span className="brand">
-      <span className="brand-mark" aria-hidden="true">
-        A
-      </span>
+      <Mark />
       Atlas
     </span>
   );
@@ -192,6 +213,7 @@ function Sidebar({ me, narrow, theme, onTheme, onSignOut, onHide, onNewChat, clo
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const items = navFor(me);
+  const alerts = useAlerts();
   const group = (g: NavGroup) =>
     items
       .filter((n) => n.group === g)
@@ -203,7 +225,7 @@ function Sidebar({ me, narrow, theme, onTheme, onSignOut, onHide, onNewChat, clo
           </NavLink>
         </li>
       ));
-  const admin = group("admin");
+  const admin = items.filter((n) => n.group === "admin");
   const [query, setQuery] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<string | undefined>(undefined);
@@ -267,6 +289,16 @@ function Sidebar({ me, narrow, theme, onTheme, onSignOut, onHide, onNewChat, clo
         <kbd className="sb-kbd">Ctrl K</kbd>
       </button>
 
+      {me.role === "admin" && talkSupported() && (
+        <button type="button" className="sb-item" onClick={() => {
+          openTalk();
+          if (narrow) onHide();
+        }}>
+          <IconTalk size={20} />
+          <span>Talk with Atlas</span>
+        </button>
+      )}
+
       {chats.chats.length > 0 && (
         <div className="sb-search">
           <IconSearch size={16} />
@@ -287,17 +319,23 @@ function Sidebar({ me, narrow, theme, onTheme, onSignOut, onHide, onNewChat, clo
       {/* ChatGPT-style: the middle scrolls (pages, then chats); the account row stays at the bottom. */}
       <div className="sb-scroll">
       <nav aria-label="Main" className="sb-nav">
-        <ul className="sb-list">{group("main")}</ul>
-        {admin.length > 0 && (
-          <>
-            <p className="sb-label" id="nav-admin-label">
-              Admin
-            </p>
-            <ul className="sb-list" aria-labelledby="nav-admin-label">
-              {admin}
-            </ul>
-          </>
-        )}
+        <ul className="sb-list">
+          {group("main")}
+          {admin.length > 0 && (
+            <li>
+              <Link to={admin[0].to} aria-current={admin.some((n) => n.to === pathname) ? "page" : undefined}>
+                <IconSettings />
+                <span>Manage</span>
+                {alerts.length > 0 && (
+                  <span className="sb-count">
+                    {alerts.length}
+                    <span className="sr-only"> {alerts.length === 1 ? "alert" : "alerts"}</span>
+                  </span>
+                )}
+              </Link>
+            </li>
+          )}
+        </ul>
       </nav>
 
       <p className="sb-label" id="recent-label">
@@ -515,6 +553,38 @@ function Frame({ auth, me }: { auth: AuthClient; me: Me }) {
     writeCollapsed(false);
     window.setTimeout(() => closeBtn.current?.focus(), 0);
   };
+  const talking = useTalkOpen();
+  useBuildWatch(me.role === "admin"); // apps that are being built on this computer
+  const { api } = useApp();
+  useEffect(() => {
+    // On a phone there is no Atlas Fixer: is the own computer connected to the server?
+    if (me.role !== "admin" || !api.ai.remote) return;
+    const ask = () => void (!readLocalConfig() && document.visibilityState !== "hidden" && api.ai.remote!.online().then(setRemote, () => setRemote(false)));
+    ask();
+    const t = window.setInterval(ask, 60_000);
+    return () => {
+      window.clearInterval(t);
+      setRemote(false);
+    };
+  }, [api, me.role]);
+  usePilotWatch(me.role === "admin"); // self-repair of the owner's projects
+  const [hub, setHub] = useState<HubTab | null>(null);
+  useEffect(() => {
+    if (me.role !== "admin") return;
+    const open = (e: Event) => setHub(((e as CustomEvent).detail as HubTab) || "all");
+    window.addEventListener("atlas:open-hub", open);
+    return () => window.removeEventListener("atlas:open-hub", open);
+  }, [me.role]);
+  useDayWatch(me.role === "admin"); // the own calendar: a meeting that starts soon
+  useSiteWatch(me.role === "admin"); // the owner's web sites, when Atlas Fixer watches some
+  useWatch(me.role === "admin"); // security alerts and reminders, on every page
+  const talks = me.role === "admin"; // typed words need no microphone
+  const canTalk = me.role === "admin" && talkSupported(); // the owner wants talk and the briefing for admins only
+  useEffect(() => closeTalk, []); // signing out ends it
+  const setThemeTo = (t: ThemeChoice) => {
+    setTheme(t);
+    applyTheme(t);
+  };
   const sidebarHidden = narrow ? !menuOpen : collapsed;
 
   return (
@@ -563,6 +633,7 @@ function Frame({ auth, me }: { auth: AuthClient; me: Me }) {
           </div>
         )}
         <Palette
+          onHub={me.role === "admin" ? openHub : undefined}
           nav={navFor(me)}
           theme={theme === "dark" ? "dark" : "light"}
           onTheme={() => {
@@ -571,7 +642,10 @@ function Frame({ auth, me }: { auth: AuthClient; me: Me }) {
             applyTheme(next);
           }}
           onNewChat={newChat}
+          onTalk={canTalk ? openTalk : undefined}
         />
+        {hub && <Hub key={hub} start={hub} onClose={() => setHub(null)} />}
+        {talks && talking && <TalkMode nav={navFor(me)} onTheme={setThemeTo} onNewChat={newChat} onClose={closeTalk} />}
         {narrow && menuOpen && <div className="scrim" aria-hidden="true" onClick={() => setMenuOpen(false)} />}
         <aside id="sidebar" className="sidebar" aria-label="Sidebar" hidden={sidebarHidden}>
           <Sidebar
@@ -589,6 +663,7 @@ function Frame({ auth, me }: { auth: AuthClient; me: Me }) {
           />
         </aside>
         <div className="app-main">
+          {navFor(me).some((n) => n.group === "admin" && n.to === pathname) && <ManageTabs items={navFor(me).filter((n) => n.group === "admin")} />}
           <Routes>
             <Route path="/ask" element={<Ask />} />
             <Route path="/documents" element={<Documents />} />
@@ -610,10 +685,13 @@ function Frame({ auth, me }: { auth: AuthClient; me: Me }) {
             <Route path="/admin/users" element={<AdminUsers />} />
             <Route path="/admin/audit" element={<AuditLog />} />
             <Route path="/admin/stats" element={<AiStatsPage />} />
+            <Route path="/admin/gaps" element={<Gaps />} />
+            <Route path="/admin/security" element={<Security />} />
             <Route path="/apps" element={<AppsPage />} />
             <Route path="*" element={<Navigate to="/ask" replace />} />
           </Routes>
         </div>
+        {me.role === "admin" && !(pathname === "/ask" && !chats.current) && <News />} {/* the home screen shows the same things in its board */}
       </div>
     </>
   );

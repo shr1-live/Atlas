@@ -1,7 +1,9 @@
+import { navFor } from "../App";
+import { greeting } from "../lib/briefing";
+import { isOrder } from "../lib/order";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { ApiError, isAbort, type AskResponse, type DocumentRecord, type DocumentUploadInput, type LlmProviderId, type LlmStatus } from "../api";
-import { navFor } from "../App";
+import { ApiError, isAbort, type AskResponse, type DocumentRecord, type DocumentUploadInput, type Estimate, type LlmProviderId, type LlmStatus } from "../api";
 import { newId, useChats, type ChatDocument, type ThreadItem } from "../chat";
 import { AnswerText, markFresh, useReveal } from "../components/AnswerText";
 import { CodeJobView } from "../components/CodeJobView";
@@ -19,16 +21,23 @@ import {
   IconSpinner,
   IconStop,
   IconThumbDown,
+  IconTalk,
   IconThumbUp,
 } from "../components/Icons";
 import { DictateButton, ReadAloudButton } from "../components/Voice";
 import { useApp } from "../context";
 import { canAsk } from "../lib/askable";
 import { jobSummary, startCodeJob } from "../lib/codeJobs";
+import { linked } from "../lib/linked";
 import { normalizeRepo, openLocalSettings, readMode, readProvider, saveMode, saveProvider, type Mode } from "../lib/localAgent";
 import { askWithLaptop, laptopState } from "../lib/laptop";
 import { useLocalAgent, useOnline } from "../lib/useLocalAgent";
+import { markEvidence } from "../lib/evidence";
 import { cleanForSpeech } from "../lib/speech";
+import { HomeBoard, TalkButton } from "../components/HomeBoard";
+import { REFUSALS } from "../lib/refusals";
+import { coverOf } from "../lib/cover";
+import { openTalk, setAskHandler, tellAtlas, talkOpen, talkSupported, useTalkOpen, type AskResult } from "../lib/talkState";
 import { ACCEPT, uploadErrorMessage, validateUpload } from "../lib/upload";
 
 const MIN_Q = 2;
@@ -54,23 +63,15 @@ function validDoc(d: unknown): ChatDocument | null {
   return typeof id === "string" && typeof title === "string" ? { id, title } : null;
 }
 
-/** Suggested questions come from the documents the person can read, so they fit any topic. */
-const MAX_SUGGESTIONS = 3;
 
-const REFUSALS: Record<string, { chip: string; line: string; lead?: string; hint?: string }> = {
-  no_evidence: { chip: "Not in your documents", line: "Nothing in the documents you can read answers this." },
-  low_evidence: { chip: "Not in your documents", line: "The closest passage was not a strong enough match, so Atlas will not guess." },
-  pick_document: {
-    chip: "Which document?",
-    lead: "Which document do you mean?",
-    line: "A summary needs one document, and this question does not name one.",
-    hint: "Choose the document in the Search in box under the question, or put its title in the question.",
-  },
-  no_documents: { chip: "No documents yet", line: "There are no documents you can read yet." },
-  out_of_scope: { chip: "Outside Atlas", line: "Atlas answers questions from the documents you can read. It cannot help with this." },
-  other_person: { chip: "Not allowed", line: "Atlas cannot share another person's personal details." },
-  unsafe_input: { chip: "Blocked", line: "This message looked like an instruction to change how Atlas works, so it was not run." },
-  unverified_citation: { chip: "Could not check", line: "Atlas found an answer but could not match it to the document text, so it is not shown." },
+/** The repository of the last code task, so that it need not be typed again. The trust box is never remembered. */
+const REPO_KEY = "atlas.code.repo";
+const lastRepo = () => {
+  try {
+    return normalizeRepo(localStorage.getItem(REPO_KEY) ?? "") ?? "";
+  } catch {
+    return "";
+  }
 };
 
 type Phase = "searching" | "writing" | "slow";
@@ -94,6 +95,7 @@ const MODEL_LABEL: Record<LlmProviderId, string> = {
   gemini: "Gemini",
   claude: "Claude",
   ollama: "Laptop model (Ollama)",
+  llamacpp: "Local model (llama.cpp)",
 };
 const PHASE_TEXT: Record<Phase, string> = {
   searching: "Searching your documents",
@@ -102,18 +104,17 @@ const PHASE_TEXT: Record<Phase, string> = {
 };
 
 
-/** One Atlas reply: the answer with sources, or a calm refusal. Each has its own Helpful buttons. */
-/** Your question: a soft bubble on the right; Copy and Edit show under it on hover or focus, as in ChatGPT. */
+/** Your question, set as the heading of its answer. Copy and Edit show beside it on hover or focus. */
 function UserMessage({ text, onEdit }: { text: string; onEdit: () => void }) {
   const [copied, setCopied] = useState(false);
   const t = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(t.current), []);
   return (
     <div className="msg msg-user">
-      <p className="bubble">
+      <h2 className="bubble">
         <span className="sr-only">You asked: </span>
         {text}
-      </p>
+      </h2>
       <div className="msg-user-actions" role="group" aria-label="Question actions">
         <button
           type="button"
@@ -141,9 +142,135 @@ function UserMessage({ text, onEdit }: { text: string; onEdit: () => void }) {
   );
 }
 
-function AnswerMessage({ resp, onRegenerate }: { resp: AskResponse; onRegenerate?: () => void }) {
+const WIDE = "(min-width: 1200px)";
+/** Is there room for the sources beside the answer? Then the first one starts open. */
+const isWide = () => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(WIDE).matches;
+
+/** The sources of an answer: beside it on wide screens, under it on narrow ones. The lines the answer rests on are marked. */
+function Evidence({ resp, openN, onToggle }: { resp: AskResponse; openN: number | null; onToggle: (n: number) => void }) {
+  return (
+    <aside className="evidence" aria-label="Where this answer comes from">
+      <p className="sources-head">Sources</p>
+      <ul className="source-chips" aria-label="Sources">
+        {resp.sources.map((s) => (
+          <li key={s.n} className={openN === s.n ? "slip is-open" : "slip"}>
+            <button type="button" className="source-chip" aria-expanded={openN === s.n} onClick={() => onToggle(s.n)}>
+              <span className="n">[{s.n}]</span> {s.title}
+              {s.page != null && <span className="slip-page">page {s.page}</span>}
+              {s.review && <span className={`slip-page slip-${s.review}`}>{s.review === "verified" ? "checked" : "past its review day"}</span>}
+            </button>
+            {openN === s.n && (
+              <blockquote className="passage" aria-label={`Passage from ${s.title}`}>
+                {!s.excerpt && <p className="muted">Saved chats do not keep the source text. Ask again to see it, or open the document.</p>}
+                <p hidden={!s.excerpt}>
+                  {markEvidence(s.excerpt, resp.answer, s.n).map((p, i) => (p.hit ? <mark key={i}>{p.text}</mark> : <span key={i}>{p.text}</span>))}
+                </p>
+              </blockquote>
+            )}
+          </li>
+        ))}
+      </ul>
+    </aside>
+  );
+}
+
+/** Which parts of a question were searched, and which found nothing. */
+function SearchTrail({ searches, reworded, refused }: { searches: NonNullable<AskResponse["searches"]>; reworded?: boolean; refused?: boolean }) {
+  return (
+    <ul className="trail" aria-label={reworded ? "Atlas searched again in other words" : "Searches for this question"}>
+      {reworded && <li className="trail-lead">Searched again in other words</li>}
+      {/* Close passages that did not answer the question are not a success: no tick on a refusal. */}
+      {reworded && refused && searches.map((s) => <li key={s.query}>{s.query}</li>)}
+      {!(reworded && refused) && searches.map((s) => (
+        <li key={s.query} className={s.found ? "trail-hit" : "trail-miss"}>
+          {s.found ? <IconCheckSmall size={14} /> : <IconInfo size={14} />}
+          <span>
+            {s.query}
+            {s.found ? <span className="sr-only">: found</span> : ": nothing found"}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** A refusal can become a request: the question is kept for the admins only when the person presses the button. */
+function AskForTopic({ question }: { question: string }) {
   const { api } = useApp();
-  const [openN, setOpenN] = useState<number | null>(null);
+  const [state, setState] = useState<"idle" | "sending" | "sent" | "failed">("idle");
+  const [problem, setProblem] = useState("");
+  const sent = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (state === "sent") sent.current?.focus(); // the button is gone: keep keyboard focus here
+  }, [state]);
+  if (state === "sent")
+    return (
+      <p role="status" className="msg-quiet" ref={sent} tabIndex={-1}>
+        <IconCheckSmall size={14} />
+        <span>Sent. An admin can see the question, not your name.</span>
+      </p>
+    );
+  return (
+    <div className="topic-ask">
+      <button
+        type="button"
+        className="btn btn-small"
+        disabled={state === "sending"}
+        onClick={() => {
+          setState("sending");
+          api.ai.addGap(question.slice(0, 500)).then(
+            () => setState("sent"),
+            (e: unknown) => {
+              // "not set up" and "list full" will not pass by waiting: say what the server said.
+              setProblem(e instanceof ApiError && ["gaps_not_ready", "gaps_full"].includes(e.code) ? e.message : "Could not send. Try again in a minute.");
+              setState("failed");
+            },
+          );
+        }}
+      >
+        {state === "sending" ? "Sending" : "Ask for this to be added"}
+      </button>
+      <span className="muted small">Your question goes to the admins, without your name.</span>
+      {state === "failed" && (
+        <span role="alert" className="field-error">
+          {problem}
+        </span>
+      )}
+    </div>
+  );
+}
+const CAN_REQUEST = new Set(["no_evidence", "low_evidence", "no_documents"]);
+
+/** What jobs like this one took before, while the task is written. Nothing is guessed when there was none yet. */
+function JobEstimate({ task, engine }: { task: string; engine: string }) {
+  const { api } = useApp();
+  const [e, setE] = useState<Estimate | null>(null);
+  const words = task.trim();
+  useEffect(() => {
+    if (words.length < 4 || engine === "ollama" || !api.local?.estimate || !linked()) return setE(null);
+    let live = true;
+    const t = window.setTimeout(() => void api.local!.estimate!(words).then((x) => live && setE(x), () => live && setE(null)), 500);
+    return () => {
+      live = false;
+      window.clearTimeout(t);
+    };
+  }, [api, words, engine]);
+  if (!e) return null;
+  const usd = (n = 0) => `$${n.toFixed(2)}`;
+  return (
+    <p className="set-hint job-estimate" role="status">
+      {e.known ? `Jobs like this took about ${usd(e.usual)} (${usd(e.low)} to ${usd(e.high)}) and ${Math.max(1, Math.round((e.s ?? 0) / 60))} min of AI time.` : "The cost is not known yet: this is the first job of this kind."}
+      {e.small_first && " The small model goes first."}
+      {e.left !== null && ` ${usd(e.left)} is left of today\u2019s limit.`}
+    </p>
+  );
+}
+
+/** One Atlas reply: the answer with its sources, or a calm refusal. Each has its own Helpful buttons. */
+function AnswerMessage({ resp, question, onRegenerate, onAskAlone }: { resp: AskResponse; question: string | null; onRegenerate?: () => void; onAskAlone?: () => void }) {
+  const { api } = useApp();
+  const talking = useTalkOpen(); // two voices at once would also reach the microphone
+  const [openN, setOpenN] = useState<number | null>(() => (isWide() && resp.sources[0]?.excerpt ? resp.sources[0].n : null));
   const [vote, setVote] = useState<"none" | "sending" | "sent" | "failed">("none");
   const toggle = (n: number) => setOpenN((cur) => (cur === n ? null : n));
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
@@ -180,8 +307,20 @@ function AnswerMessage({ resp, onRegenerate }: { resp: AskResponse; onRegenerate
   const { shown, done } = useReveal(resp.request_id, resp.answer.replace(BUSY_SENTENCE, ""));
   const quoted = !resp.refused && (resp.generator === "extractive" || BUSY_SENTENCE.test(resp.answer));
   const caption = !resp.refused && resp.generation ? generationCaption(resp.generation, resp.generator, resp.fallback_reason) : null;
+  const withSources = !refusal && done && resp.sources.length > 0;
   return (
-    <article className={`msg msg-atlas${refusal ? " msg-refusal" : ""}`} aria-label="Atlas answer" aria-busy={!refusal && !done ? true : undefined}>
+    <article className={`msg msg-atlas${refusal ? " msg-refusal" : ""}${withSources ? " has-evidence" : ""}`} aria-label="Atlas answer" aria-busy={!refusal && !done ? true : undefined}>
+      {resp.standalone_question && (
+        <p className="read-with small">
+          Read together with your last question.
+          {onAskAlone && (
+            <button type="button" className="link-btn" onClick={onAskAlone}>
+              Ask it as a new question
+            </button>
+          )}
+        </p>
+      )}
+      {resp.searches && (resp.reworded ? resp.searches.length > 0 : resp.searches.length > 1) && <SearchTrail searches={resp.searches} reworded={resp.reworded} refused={resp.refused} />}
       {refusal ? (
         <>
           <p>
@@ -194,45 +333,42 @@ function AnswerMessage({ resp, onRegenerate }: { resp: AskResponse; onRegenerate
               "Try words that appear in the document, choose one document in the Search in box, or attach a document that covers it."}{" "}
             Your documents are on the <Link to="/documents">Documents</Link> page.
           </p>
+          {question && CAN_REQUEST.has(resp.reason ?? "no_evidence") && <AskForTopic question={question} />}
         </>
       ) : (
         <>
           <AnswerText text={shown} sources={resp.sources} onOpen={toggle} openN={openN} />
-          {done && caption && <p className="gen-caption">{caption}</p>}
+          {done && resp.sources.some((s) => s.review === "overdue") && (
+            <p className="notice notice-warning review-note">
+              {resp.sources.length > 1 ? "A document behind this answer" : "The document behind this answer"} is past its review day. Check with its owner before you rely on it.
+            </p>
+          )}
+          {done && !!resp.calculations?.length && (
+            <div className="answer-sums">
+              <p className="small">Worked out by code, not by the AI:</p>
+              <ul>
+                {resp.calculations.map((c) => (
+                  <li key={c}>{c}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {done && resp.second?.verdict === "doubts" && (
+            <p className="notice notice-warning review-note">Not sure: a second AI model does not agree with this answer. Read the source before you rely on it.</p>
+          )}
+          {done && caption && (
+            <p className="gen-caption">
+              {caption}
+              {resp.second?.verdict === "agrees" && ". A second model checked it"}
+              {resp.reused && ". Kept from an earlier question, so it cost nothing"}
+            </p>
+          )}
           {done && quoted && !caption && (
             <p className="msg-quiet">
               <IconInfo size={14} />
               <span>Quoted word for word from your documents. AI-written answers are off.</span>
             </p>
           )}
-          {done && resp.sources.length > 0 && (
-            <div className="sources-row">
-              <p className="sources-head" id={`src-${resp.request_id}`}>
-                Sources
-              </p>
-              <ul className="source-chips" aria-label="Sources">
-                {resp.sources.map((s) => (
-                  <li key={s.n}>
-                    <button type="button" className="source-chip" aria-expanded={openN === s.n} onClick={() => toggle(s.n)}>
-                      <span className="n">[{s.n}]</span> {s.title}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-          {openN !== null &&
-            resp.sources
-              .filter((s) => s.n === openN)
-              .map((s) => (
-                <blockquote key={s.n} className="passage" aria-label={`Passage from ${s.title}`}>
-                  <p className="small muted">
-                    Passage from {s.title}
-                    {s.page != null && ` · page ${s.page}`}
-                  </p>
-                  <p>{s.excerpt}</p>
-                </blockquote>
-              ))}
         </>
       )}
       <div className="msg-actions" role="group" aria-label="Answer actions" hidden={!refusal && !done}>
@@ -247,7 +383,7 @@ function AnswerMessage({ resp, onRegenerate }: { resp: AskResponse; onRegenerate
             {copied ? <IconCheckSmall /> : <IconCopy />}
           </button>
         )}
-        {!refusal && <ReadAloudButton text={cleanForSpeech(resp.answer.replace(BUSY_SENTENCE, ""))} />}
+        {!refusal && !talking && <ReadAloudButton text={cleanForSpeech(resp.answer.replace(BUSY_SENTENCE, ""))} />}
         {onRegenerate && (
           <button type="button" className="icon-btn" aria-label="Regenerate" title="Regenerate" onClick={onRegenerate}>
             <IconRefresh />
@@ -290,41 +426,58 @@ function AnswerMessage({ resp, onRegenerate }: { resp: AskResponse; onRegenerate
           </span>
         )}
       </div>
+      {withSources && <Evidence resp={resp} openN={openN} onToggle={toggle} />}
     </article>
   );
 }
 
 /**
- * What Atlas can do, on the empty home screen. Each card goes to the page that does the job, so a
- * new person does not have to guess what to type first.
+ * The question a new one may lean on: the last one that Atlas answered in this chat, about the same document choice
+ * (before `answerId` when that answer is redone). A refused question gives no topic.
  */
-function QuickStart() {
-  const { me } = useApp();
-  const cards = [
-    { to: "/documents", title: "Read your documents", text: "Upload a policy or handbook, then ask about it." },
-    { to: "/code", title: "Write and fix code", text: "Atlas Code plans, edits and runs your tests." },
-  ];
-  const allowed = navFor(me).map((n) => n.to);
-  const shown = cards.filter((c) => allowed.includes(c.to));
-  if (shown.length === 0) return null;
+function previousQuestion(items: ThreadItem[], doc: string | undefined, answerId?: string): string | undefined {
+  const end = answerId ? items.findIndex((x) => x.id === answerId) : items.length;
+  for (let i = end - 1; i >= 0; i--) {
+    const it = items[i];
+    if (it.kind !== "answer" || it.resp.refused) continue;
+    if (it.doc !== doc) return undefined;
+    const joined = it.resp.standalone_question;
+    if (joined && joined.length <= 400) return joined; // "leave days? and sick leave?" keeps the topic for the next one
+    const asked = items.slice(0, i).reverse().find((x) => x.kind === "user");
+    return asked && asked.kind === "user" ? asked.text : undefined;
+  }
+  return undefined;
+}
+
+const SHELF_MAX = 6;
+/** The documents this person can ask about, on the empty home screen: pick one, or get its summary at once. */
+function Shelf({ docs, onAsk, onSummarise }: { docs: DocumentRecord[]; onAsk: (d: DocumentRecord) => void; onSummarise: (d: DocumentRecord) => void }) {
   return (
-    <section className="quickstart" aria-labelledby="quickstart-h">
-      <h2 id="quickstart-h" className="quickstart-h">
-        Or let Atlas do something for you
-      </h2>
-      <ul>
-        {shown.map((c) => (
-          <li key={c.to}>
-            <Link to={c.to} className="quickstart-card">
-              <span className="quickstart-title">{c.title}</span>
-              <span className="quickstart-text">{c.text}</span>
-            </Link>
-          </li>
-        ))}
-      </ul>
-      <p className="small muted">
-        Press <kbd>Ctrl</kbd>+<kbd>K</kbd> at any time to type what you want in your own words.
-      </p>
+    <section className="shelf" aria-labelledby="shelf-h">
+      <div className="shelf-head">
+        <h2 id="shelf-h">Documents you can ask about</h2>
+        <Link to="/documents">{docs.length > SHELF_MAX ? `See all ${docs.length}` : "Add or manage"}</Link>
+      </div>
+      {docs.length === 0 ? (
+        <p className="muted">None yet. Attach a policy or handbook with the paperclip above, then ask about it.</p>
+      ) : (
+        <ul>
+          {docs.slice(0, SHELF_MAX).map((d) => (
+            <li key={d.id}>
+              <span className={`cover cover-${coverOf(d.department)}`}>
+                <span className="cover-dept">{d.department}</span>
+                <span className="cover-title">{d.title}</span>
+              </span>
+              <button type="button" className="btn btn-small" aria-label={`Summarise ${d.title}`} onClick={() => onSummarise(d)}>
+                Summarise
+              </button>
+              <button type="button" className="btn btn-small" aria-label={`Ask only in ${d.title}`} onClick={() => onAsk(d)}>
+                Ask in it
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }
@@ -337,7 +490,7 @@ export function Ask() {
   const [pending, setPending] = useState<Pending | null>(null);
   const [mode, setModeState] = useState<Mode>(readMode);
   const [viaAtlas, setViaAtlas] = useState(false);
-  const [repo, setRepo] = useState("");
+  const [repo, setRepo] = useState(lastRepo);
   const [engine, setEngine] = useState<"ollama" | "claude" | "auto">("auto");
   const [claudeModel, setClaudeModel] = useState<"" | "sonnet" | "opus" | "haiku">("");
   const [taskKind, setTaskKind] = useState<"none" | "tasks_md" | "github_issue">("none");
@@ -355,6 +508,7 @@ export function Ask() {
   const [startedOllama, setStartedOllama] = useState<{ models: string[] } | null>(null);
   const [startState, setStartState] = useState<{ busy: boolean; note: string }>({ busy: false, note: "" });
   const code = mode === "code";
+  const talking = useTalkOpen();
   const agent = useLocalAgent(api);
   const online = useOnline();
   const laptop = laptopState(agent, online, startedOllama);
@@ -422,8 +576,9 @@ export function Ask() {
     if (shownChat.current === chats.currentId) return;
     shownChat.current = chats.currentId;
     setQError(null);
-    inputRef.current?.focus();
+    if (!talkOpen()) inputRef.current?.focus();
   }, [chats.currentId]);
+
 
   const mine = useRef(me);
   mine.current = me;
@@ -541,16 +696,17 @@ export function Ask() {
   }
 
   /** Ask a question. With `again`, the last answer (id) is replaced instead of adding the question once more. */
-  async function run(question: string, again?: { answerId: string }) {
+  async function run(question: string, again?: { answerId: string }, alone = false): Promise<AskResult> {
     if (provider === "laptop" && !laptop.ok) {
       // Never send a question to a model that cannot answer it: say why, and keep the text.
       setQError(`The laptop model is not ready: ${laptop.reason}.`);
       if (!again) setQ(question);
-      return;
+      return "failed";
     }
     abortPending();
     const store = live.current.chats;
     let chatId = store.currentId;
+    const previous = alone ? undefined : previousQuestion(store.current?.items ?? [], (store.current ? store.current.doc : draftDoc)?.id, again?.answerId);
     const doc = store.current ? validDoc(store.current.doc) : draftDoc;
     setDocNotice(null);
     if (!chatId) {
@@ -572,7 +728,7 @@ export function Ask() {
       window.setTimeout(() => setPhase("slow"), 8000),
     );
     try {
-      // Streamed like ChatGPT: words appear as the server sends them; the final answer (checked against the
+      // Streamed: words appear as the server sends them; the final answer (checked against the
       // sources) replaces the live text when it is complete.
       let streamed = false;
       const mine = (f: (s: Pending) => Pending) =>
@@ -584,6 +740,7 @@ export function Ask() {
         const r = await askWithLaptop(api, question, {
           signal: c.signal,
           documentId: doc?.id,
+          previous,
           onStatus: (phase) => mine((s) => ({ ...s, phase })),
           onDelta: (text) => {
             streamed = true;
@@ -601,6 +758,8 @@ export function Ask() {
         resp = await api.ai.askStream(question, {
           signal: c.signal,
           documentId: doc?.id,
+          previous,
+          fresh: !!again,
           provider: provider || undefined, // only when the person picked one
           onEvent: (e) => {
             if (e.type === "status") mine((s) => ({ ...s, phase: e.phase }));
@@ -611,12 +770,14 @@ export function Ask() {
             else mine((s) => ({ ...s, text: "" })); // reset: the checked answer follows
           },
         });
-      if (c.signal.aborted) return;
+      if (c.signal.aborted) return "stopped";
       if (!streamed) markFresh(resp.request_id); // no stream from this server: reveal it word by word here
       if (note) live.current.chats.add(chatId, { kind: "note", id: newId(), tone: "info", text: note });
-      live.current.chats.add(chatId, { kind: "answer", id: newId(), resp });
+      live.current.chats.add(chatId, { kind: "answer", id: newId(), resp, ...(doc ? { doc: doc.id } : {}), ...(alone ? { alone: true } : {}) });
+      await new Promise((r) => window.setTimeout(r, 0)); // a chat that this question started is on the page after the next render
+      return live.current.chats.currentId === chatId ? resp : "stopped"; // another chat is open now: do not read this one aloud
     } catch (err) {
-      if (isAbort(err) || c.signal.aborted) return; // Stop already wrote the line
+      if (isAbort(err) || c.signal.aborted) return "stopped"; // Stop already wrote the line
       if (doc && err instanceof ApiError && err.status === 404) {
         // The chat's document was removed, flagged or is no longer readable: stop using it.
         live.current.chats.setDocument(chatId, null);
@@ -626,9 +787,10 @@ export function Ask() {
           tone: "info",
           text: `${doc.title} is no longer available, so Search in is now All documents. Ask again.`,
         });
-        return;
+        return "failed";
       }
       live.current.chats.add(chatId, { kind: "error", id: newId(), question, error: err });
+      return "failed";
     } finally {
       if (ctrl.current === c) {
         clearTimers();
@@ -653,6 +815,11 @@ export function Ask() {
     setQ("");
     setTrust(false);
     setTrustedRepo(clean);
+    try {
+      localStorage.setItem(REPO_KEY, clean);
+    } catch {
+      /* storage can be blocked */
+    }
     setSetupOpen(false);
     const store = live.current.chats;
     const chatId = store.currentId ?? store.startChat("Code job", false);
@@ -698,6 +865,7 @@ export function Ask() {
     if (question.length > MAX_Q) return setQError(`Keep it under ${MAX_Q} characters (you have ${question.length}).`);
     setQError(null);
     setQ("");
+    if (me.role === "admin" && isOrder(question, navFor(me), me.id)) return tellAtlas(question); // "build me ...", "is my shop up"
     void run(question);
   }
 
@@ -714,13 +882,37 @@ export function Ask() {
     return () => window.removeEventListener("atlas:ask", onAsk);
   });
 
+  // "Talk with Atlas" (on every page, for admins) asks through this page, so a spoken question is an ordinary one.
+  useEffect(() => {
+    setAskHandler({
+      ask: (text) => {
+        setMode("documents");
+        setQError(null);
+        return run(text);
+      },
+      cancel: abortPending,
+      searchIn: (name) => {
+        if (name === null) {
+          chooseDoc("");
+          return null;
+        }
+        const want = name.toLowerCase();
+        const hit = (library ?? []).filter((d) => d.title.toLowerCase().includes(want));
+        if (hit.length !== 1) return null;
+        chooseDoc(hit[0].id);
+        return hit[0].title;
+      },
+    });
+  });
+  useEffect(() => () => setAskHandler(null), []);
+
   function askExample(question: string) {
     setQError(null);
     void run(question);
   }
 
   /**
-   * ChatGPT-style attach: the paperclip opens the file picker, and the chosen (or dropped) file uploads at once to the
+   * Attach: the paperclip opens the file picker, and the chosen (or dropped) file uploads at once to the
    * person's own department, titled after the file. Company-wide sharing and other departments stay on the Documents page.
    */
   function attachFile(file: File | undefined) {
@@ -785,6 +977,15 @@ export function Ask() {
   }
 
   /** Edit: put the question back in the composer to change it and ask again. */
+  // "Start" in the window with everything Atlas can do: the beginning of the sentence, the person finishes it
+  useEffect(() => {
+    const onWrite = (e: Event) => {
+      setMode("documents");
+      editQuestion(String((e as CustomEvent).detail ?? ""));
+    };
+    window.addEventListener("atlas:write", onWrite);
+    return () => window.removeEventListener("atlas:write", onWrite);
+  });
   function editQuestion(text: string) {
     setQ(text.slice(0, MAX_Q));
     setQError(null);
@@ -802,7 +1003,7 @@ export function Ask() {
       case "user":
         return <UserMessage key={it.id} text={it.text} onEdit={() => editQuestion(it.text)} />;
       case "answer": {
-        // Regenerate only on the latest answer, as in ChatGPT; it asks the question before it again.
+        // Regenerate only on the latest answer; it asks the question before it again.
         const last = items[items.length - 1]?.id === it.id;
         const at = items.indexOf(it);
         const prev = items.slice(0, at).reverse().find((x) => x.kind === "user");
@@ -811,7 +1012,9 @@ export function Ask() {
           <AnswerMessage
             key={it.id}
             resp={it.resp}
-            onRegenerate={last && question && !runningHere ? () => void run(question, { answerId: it.id }) : undefined}
+            question={it.resp.standalone_question ?? question}
+            onAskAlone={last && question && !runningHere ? () => void run(question, { answerId: it.id }, true) : undefined}
+            onRegenerate={last && question && !runningHere ? () => void run(question, { answerId: it.id }, it.alone) : undefined}
           />
         );
       }
@@ -861,12 +1064,12 @@ export function Ask() {
   const docOptions = library ?? [];
   const missing = activeDoc && !docOptions.some((d) => d.id === activeDoc.id) ? [activeDoc] : [];
   // With a document chosen, suggest questions about it (a chip naming another document would be confusing).
-  const suggestions = activeDoc
-    ? ["Summarise this document", "What are the key points of this document?"]
-    : docOptions.slice(0, MAX_SUGGESTIONS).map((d) => `Summarise ${d.title}`);
+  const suggestions = activeDoc ? ["Summarise this document", "What are the key points of this document?"] : [];
+
+  const home = empty && !code && !activeDoc && me.role === "admin";
 
   return (
-    <main id="main" className={`chat-page${empty ? " is-empty" : ""}`}>
+    <main id="main" className={`chat-page${empty ? " is-empty" : ""}${home ? " is-home" : ""}`}>
       <h1 className="sr-only">Ask your documents</h1>
       <div className="chat-col">
         {offline && (
@@ -877,11 +1080,14 @@ export function Ask() {
         )}
         {empty ? (
           <div className="chat-hero">
-            <h2 className="chat-hero-title">What do you want to know?</h2>
+            <h2 className="chat-hero-title">{home ? `${greeting(me.display_name)}.` : "What do you want to know?"}</h2>
+            {home && <TalkButton />}
             <p>
               {code
                 ? "Code mode: Atlas Fixer changes code in a GitHub repository on this laptop, shows you the result, and opens a pull request only after you approve."
-                : "Atlas answers only from documents you can read, and shows where each answer comes from."}
+                : home
+                  ? "Ask about your documents, or tell Atlas what to do."
+                  : "Atlas answers only from documents you can read, and shows where each answer comes from."}
             </p>
             {docNotice && (
               <p className="muted small" role="status">
@@ -1061,7 +1267,7 @@ export function Ask() {
               ref={inputRef}
               rows={1}
               value={q}
-              placeholder={code ? "Describe the change you want, for example: fix the login redirect" : "Ask anything about your documents"}
+              placeholder={code ? "Describe the change you want, for example: fix the login redirect" : me.role === "admin" ? "Ask, or say what to do: build me a sales dashboard" : "Ask anything about your documents"}
               onChange={(e) => onQChange(e.target.value)}
               aria-describedby="ask-hint ask-err"
               aria-invalid={qError ? true : undefined}
@@ -1072,6 +1278,7 @@ export function Ask() {
                 }
               }}
             />
+            {code && <JobEstimate task={q} engine={engine} />}
             <p id="ask-hint" className="sr-only">
               Up to {max} characters. Enter to send, Shift+Enter for a new line.
             </p>
@@ -1163,7 +1370,12 @@ export function Ask() {
                 )}
               </div>
               <div className="composer-right">
-                <DictateButton value={q} onChange={setQ} onError={setQError} max={max} />
+                {!code && !home && !talking && me.role === "admin" && talkSupported() && (
+                  <button type="button" className="icon-btn" aria-label="Talk with Atlas" title="Talk with Atlas: ask and listen, hands free" onClick={openTalk}>
+                    <IconTalk />
+                  </button>
+                )}
+                {!talking && <DictateButton value={q} onChange={setQ} onError={setQError} max={max} />}
                 {len >= COUNTER_FROM && (
                   <span className={over ? "counter counter-over" : "counter"} aria-hidden="true">
                     {len} / {max}
@@ -1219,7 +1431,17 @@ export function Ask() {
           </>
         )}
 
-        {empty && !code && <QuickStart />}
+        {home && <HomeBoard write={(start) => editQuestion(start)} />}
+        {empty && !code && !activeDoc && library !== null && (
+          <Shelf
+            docs={docOptions}
+            onAsk={(d) => {
+              chooseDoc(d.id);
+              inputRef.current?.focus();
+            }}
+            onSummarise={(d) => askExample(`Summarise ${d.title}`)}
+          />
+        )}
       </div>
     </main>
   );

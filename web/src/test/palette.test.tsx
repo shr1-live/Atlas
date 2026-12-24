@@ -114,13 +114,18 @@ describe("command palette in the app", () => {
   });
 });
 
-describe("the empty home screen shows what Atlas can do", () => {
-  it("offers only the pages this person is allowed to open", async () => {
+describe("the empty home screen lists the documents a person can ask about", () => {
+  it("shows them with Summarise and Ask in it, and a way to add more", async () => {
+    const user = userEvent.setup();
     renderApp({ email: "sam@example.com" });
-    const quick = await screen.findByRole("region", { name: /let Atlas do something/i });
-    const titles = within(quick).getAllByRole("link").map((a) => a.textContent);
-    expect(titles.join(" ")).toMatch(/Read your documents/);
-    expect(titles.join(" ")).toMatch(/Write and fix code/);
+    const shelf = await screen.findByRole("region", { name: "Documents you can ask about" });
+    expect(within(shelf).getByRole("link", { name: "Add or manage" })).toHaveAttribute("href", "/documents");
+    const ask = within(shelf).getAllByRole("button", { name: /^Ask only in / })[0];
+    const title = ask.getAttribute("aria-label")!.replace("Ask only in ", "");
+    expect(within(shelf).getByRole("button", { name: `Summarise ${title}` })).toBeInTheDocument();
+    await user.click(ask);
+    expect(screen.getByRole("combobox", { name: "Search in" })).toHaveDisplayValue(title);
+    expect(screen.getByRole("textbox", { name: /Ask about your documents/ })).toHaveFocus();
   });
 });
 

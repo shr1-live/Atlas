@@ -5,6 +5,52 @@ Each version is a git tag on `main`: https://github.com/shr1-live/Atlas/tags
 
 ## Unreleased
 
+- **The ten points, second part**: Atlas looks things up and reads current docs while it works; code works out the numbers in an answer and shows the calculation; a second model checks answers when two are set; the cost of a job is shown before it starts, and the same question is not paid twice; tests run in a sandbox when Docker runs, and a project's packages are installed first; agents can change the same file and their work is merged; one step back, "Take it back" for a pull request, a log of every action, and `python -m atlas_fixer watch` in the terminal.
+- **Your accounts, read only**: Gmail, Jira, Figma, a database, Render and Vercel, with a daily database copy that is checked (`docs/LOCAL-AGENT.md`).
+- **Self-repair**: Atlas repairs red checks, does issues with the label `atlas`, looks into server errors, and answers failed checks and review comments on its own pull requests. It never merges. Off until you switch it on (`docs/LOCAL-AGENT.md`).
+- **Memory** over all sessions that you can see, change and delete; a **project map** for large projects; **cost** per job with a limit for a day and the small model for small tasks; a **second opinion** by another model before a pull request that nobody has read.
+- **Everything Atlas can do**: one window with every feature, a button for each, and what it still needs. Also in Ctrl+K and by voice.
+- **No command line**: keys, calendar, computer control, Teams and phone are set on a page that only your own computer can open.
+- **Atlas Fixer heals itself** after a crash, a broken settings file or a part that stopped. "Watch in VS Code" shows a running job live.
+- A new tab connects to Atlas Fixer by itself after the first time. The installer stops an older Atlas Fixer first.
+- Admin actions and "helpful" votes are kept over a restart (after `sql/007_audit.sql`). The Security tab shows who changed what, AI quality shows the votes.
+- "Fix issue 42" reads the GitHub issue by itself (only from people who work in the repository). "Put a meeting with Raj tomorrow at 4 in my calendar" makes a meeting file for your calendar program.
+- Real voice: Atlas can speak with a ready-made ElevenLabs voice (own key, kept in Atlas Fixer), with its other voices as reserve. The computer sound is off by default. Atlas works with Wispr Flow: dictated words are sent by themselves and answered aloud.
+- New design: navy and blue, with no green and no yellow anywhere (statuses, code changes, online dot). New logo, new typeface (Atkinson Hyperlegible Next, bundled, made for easy reading), light and dark. `web/DESIGN.md` is rewritten.
+- Answers: the sources sit beside the answer on wide screens, and the sentences that match the answer are highlighted.
+- Home: the documents you can ask about are listed with "Summarise" and "Ask in it".
+- Documents: the library comes first; the upload form is beside it (below it on phones, with an "Add a document" button).
+- Security watch (admins only): refused and changed things on the AI service are counted, fixed rules raise alerts, a Security page shows them, and an admin can block an address for a time (off on Render until `ATLAS_PROXY_HOPS` is set). Admin actions on documents and apps are now kept after a restart. Needs `sql/006_security.sql`, NOT run on the live database yet; without it the events are kept in memory only. See `docs/SECURITY-WATCH.md`.
+- Atlas voice (admins, optional 92 MB download): a calm British voice that runs in the browser (Kokoro, Apache-2.0), with a light computer sound. Polite wording with "sir", "ma'am" or the name; a start sound and a short status; talk over it to stop it, "go on" to continue; rings that follow the voice; a full screen with live numbers. New packages `onnxruntime-web` and `misaki-js`; the site now sends `Cross-Origin-Opener-Policy` and `Cross-Origin-Embedder-Policy`.
+- The home screen of an admin is one place now: what needs you, your day, and what you run, with one box for questions and orders, typed or spoken. The pages "Software" and "Assistant" are gone, and all admin pages are tabs of "Manage", so the menu has three entries. The talk button is a set of turning rings with a light that beats and shows the voice.
+- New for admins: several orders in one sentence, routines, watched web sites, preferences, your calendar for today and tomorrow with a word before a meeting, mail drafts, "what is this error on my screen", typing into an open program, apps that fit your own Excel or CSV file, and your computer from your phone. See `docs/ASSISTANT.md`.
+- A team of agents, with Claude, for new apps, changes and code jobs. The task manager looks at the work first and decides: alone, or as many agents as there are parts that can be written at the same time. 17 agents are always there (architect, backend, .NET, frontend, database, matching engine, UI/UX, QA, reviewers, DevOps, docs and more); he can add others and use the ones in `.claude/agents` of the repository. There is no fixed limit on the number. See `docs/AGENTS-TEAM.md`.
+- Control the computer by voice: open programs, websites and files, sound, screenshot, lock, close, shut down. Off until it is switched on at the computer; serious things need a "yes". See `docs/COMPUTER-VOICE.md`.
+- "Build me a sales dashboard": Atlas asks three questions, waits for Yes, builds a small app on the owner's computer, tests it in a browser and opens it. See `docs/BUILD-SOFTWARE.md`.
+- "@Atlas fix talentpool: <the error>" in Teams or Slack: Atlas Fixer on the owner's computer makes the fix, runs the tests and opens a pull request. Only named people can start it; nothing is merged. Off until `ATLAS_FIXER_KEY` and `chat.json` exist. See `docs/CHAT-FIX.md`.
+- Atlas speaks first: new alerts and due reminders show on every page and are said aloud when talk is open.
+- Talk: free words for commands (needs an AI key), reminders and notes in the browser, and opening programs from your own list through Atlas Fixer. Blocking and "forget everything" need a press of Yes.
+- Talk with Atlas (admins only): hands-free voice on every page. Ask and listen, interrupt, choose the voice and speed, "Hey Atlas", and spoken commands (briefing, status report, open a page, new chat, search in one document, sources, dark mode). No command deletes, sends or approves anything. The browser does the speech; Atlas gets only text. See `docs/TALK.md`.
+- Follow-up questions (everyone): "and in London?" is read together with the question before it, and also searched on its own. The page says so and can ask it as a new question. 21 of 24 such questions reach the right passage (6 before), `evals/followup_quality.py`.
+- Briefing on the home page (admins only): `GET /v1/briefing`.
+- Multi-step search: "Compare the travel and expenses policies", "A vs B" and two questions in one are searched part by part (at most 3), each with the same access rule. A part with no evidence, or over the limit, is named and never guessed. The laptop model still searches once. Works without an AI model. `/v1/ask` can return `searches`.
+- Search is measured now: 94 natural questions over 18 synthetic documents, with the real search model and Postgres (`evals/search_quality.py`, results in `docs/evidence/search-quality.md`). Two rules changed because of it: a word match counts half as much as a meaning match, and the evidence gate looks at the best passage, not the first one. The right passage reaches the answer in 46 of 70 questions (40 before), with no more wrong passes.
+- Second search: when too little is found and an AI model is set, the model words the question again (it sees only the question, which means a question that would be refused now goes to the AI provider; `ATLAS_DEEPER_SEARCH=0` turns this off), Atlas searches with the same access rule, and only a checked model answer is shown. The page says "Searched again in other words".
+- Optional reranker (`ATLAS_RERANK=1`): 52 of 70. Off by default because it does not fit in Render's free memory.
+- Checked documents: an admin sets an owner and a review day and confirms the content. Lists and sources show it, and an answer warns when a document is past its review day.
+- AI quality now counts questions from the web page (`/v1/ask/stream` was missing), Slack, Teams and MCP.
+- Missing topics: a refused question has the button "Ask for this to be added". Only then is the question kept (without a name, 180 days), and admins see the list, most asked first.
+- Scanned PDFs (`ATLAS_OCR=1`): pages that are pictures are read with tesseract, up to 10 per file; the upload says how many pages could not be read. Off by default.
+- Online MCP server (`ATLAS_MCP=1`): `POST /mcp`, protocol 2026-07-28 and the older handshake, two read-only tools, same sign-in and documents as the web app. Off by default.
+- Slack command and Teams webhook (`docs/CHAT-APPS.md`), each off until its secret is set. They answer only from documents shared with the whole company.
+- llama.cpp as a local model provider (`LLAMACPP_MODEL`), for strongly compressed models that Ollama cannot run yet.
+- Database: new `ai/atlas_ai/service/sql/005_knowledge.sql`. NOT run on the live database yet; without it only reviews and missing topics are unavailable (503).
+- Safety scan: ordinary rules about people ("Managers approve leave requests", "Do not bypass the security policy") no longer hide a document. Orders to the assistant are still flagged.
+- Apps: a per-app "AI-written answers" switch, off by default. While it is off, the app's text never goes to a model provider. Needs `sql/004_tenant_ai_model.sql` before it can be turned on; without it every app counts as off and keeps working.
+- Fix: Gemini was asked for JSON on `/v1/ask` and `/v1/assist/ask`, so a refusal could come back quoted and be missed. Answers are now plain text.
+- Fix: bullets after a new heading were added to the list above it. `styles.css` contained itself twice.
+- Default Gemini model is `gemini-3.5-flash-lite` (Google already sends `gemini-2.5-flash` calls there).
+
 ## v0.10.1 (2026-12-23)
 - Fix: the `<atlas-assist>` widget now supports light and dark mode properly. It follows the host page's theme (not only the operating system), accepts `theme="light|dark"`, and has a sun/moon button whose choice is remembered.
 - Docs: CLAUDE.md rules 12 to 16 (use your tools, analyse first, test with real inputs, durable integrations, watch long-running work) and the branch flow (feature, develop01, main).

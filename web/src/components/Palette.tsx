@@ -8,7 +8,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import type { NavItem } from "../App";
-import { IconChat, IconClose, IconCode, IconCompose, IconMoon, IconSettings, IconSun } from "./Icons";
+import type { HubTab } from "../lib/pilot";
+import { IconChat, IconClose, IconCode, IconCompose, IconMoon, IconSettings, IconSun, IconTalk } from "./Icons";
 
 export type PaletteAction = {
   id: string;
@@ -26,6 +27,8 @@ export function paletteActions(opts: {
   navigate: (to: string) => void;
   onTheme: () => void;
   onNewChat: () => void;
+  onTalk?: () => void;
+  onHub?: (tab: HubTab) => void;
 }): PaletteAction[] {
   const typed = opts.text.trim();
   const out: PaletteAction[] = [];
@@ -83,6 +86,17 @@ export function paletteActions(opts: {
       run: () => window.dispatchEvent(new CustomEvent("atlas:open-settings")),
     },
   );
+  if (opts.onHub)
+    for (const [tab, label, keywords] of [
+      ["all", "Everything Atlas can do", "features help abilities list"],
+      ["repair", "Self-repair of projects", "auto fix heal github checks issues schedule tasks"],
+      ["memory", "What Atlas remembers", "memory rules style decisions"],
+      ["cost", "Cost and limit", "budget tokens money model spend"],
+      ["health", "Health of Atlas", "doctor status setup keys calendar voice phone problems"],
+    ] as const)
+      out.push({ id: `hub:${tab}`, label, keywords, icon: <IconSettings size={18} />, run: () => opts.onHub!(tab) });
+  if (opts.onTalk)
+    out.push({ id: "talk", label: "Talk with Atlas", keywords: "voice speak listen microphone hands free", hint: "Ask and listen, hands free", icon: <IconTalk size={18} />, run: opts.onTalk });
   return out;
 }
 
@@ -102,9 +116,11 @@ type Props = {
   theme: "light" | "dark";
   onTheme: () => void;
   onNewChat: () => void;
+  onTalk?: () => void;
+  onHub?: (tab: HubTab) => void;
 };
 
-export function Palette({ nav, theme, onTheme, onNewChat }: Props) {
+export function Palette({ nav, theme, onTheme, onNewChat, onTalk, onHub }: Props) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [cursor, setCursor] = useState(0);
@@ -116,6 +132,7 @@ export function Palette({ nav, theme, onTheme, onNewChat }: Props) {
     function onKey(e: KeyboardEvent) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
+        if (document.querySelector("[aria-modal=true]:not(.palette)") && !document.querySelector(".palette")) return; // another window is open: this one would be behind it
         opener.current = document.activeElement;
         setText("");
         setCursor(0);
@@ -140,8 +157,8 @@ export function Palette({ nav, theme, onTheme, onNewChat }: Props) {
   }, [open]);
 
   const shown = useMemo(
-    () => filterActions(paletteActions({ nav, text, theme, navigate, onTheme, onNewChat }), text),
-    [nav, text, theme, navigate, onTheme, onNewChat],
+    () => filterActions(paletteActions({ nav, text, theme, navigate, onTheme, onNewChat, onTalk, onHub }), text),
+    [nav, text, theme, navigate, onTheme, onNewChat, onTalk, onHub],
   );
   const at = Math.min(cursor, Math.max(shown.length - 1, 0));
 

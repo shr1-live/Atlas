@@ -35,6 +35,70 @@ export interface DocumentRecord {
   size_bytes?: number | null;
   /** True when the signed-in person uploaded this document (they may remove it). Older services leave it out. */
   mine?: boolean;
+  /** Who keeps this document right, the next review day (YYYY-MM-DD) and when it was last checked. Older services leave them out. */
+  owner?: string | null;
+  review_by?: string | null;
+  verified_at?: string | null;
+  review?: ReviewState;
+}
+/** none: nobody checks it. overdue: its review day has passed. */
+export type ReviewState = "none" | "verified" | "overdue";
+export interface ReviewInput {
+  owner: string | null;
+  review_by: string | null;
+  /** The admin read it and it is right today. */
+  confirm: boolean;
+}
+/** GET /v1/admin/security: counts and codes only, never a question or a text. */
+export interface SecurityAlert {
+  id: string;
+  rule: string;
+  level: "high" | "medium" | "info";
+  text: string;
+  count: number;
+  last_at: string;
+  ip: string | null;
+  user_id: string | null;
+}
+export interface SecurityReport {
+  /** "memory": lost on a restart, because sql/006 has not been run. */
+  source: "memory" | "postgres";
+  hours: number;
+  /** The address the server saw for this request, to check that it sees people and not a proxy. */
+  your_address: string;
+  /** false: ATLAS_PROXY_HOPS is not set, so blocking is off. */
+  can_block: boolean;
+  totals: Record<string, number>;
+  alerts: SecurityAlert[];
+  events: { at: string; kind: string; ip: string; user_id: string; detail: string; count: number }[];
+  blocks: { ip: string; until: string; by: string }[];
+}
+/** GET /v1/admin/actions: what was changed on the AI service. Ids and action names, no text. */
+export interface AdminActions {
+  source: "memory" | "postgres";
+  items: { at: string; actor: string; action: string; target: string }[];
+}
+/** GET /v1/briefing: facts counted by the server. Admins only. */
+export interface BriefingPart {
+  count: number;
+  titles: string[];
+}
+export interface Briefing {
+  days: number;
+  /** How many documents Atlas answers from. */
+  documents: number;
+  new_documents: BriefingPart;
+  overdue: BriefingPart;
+  flagged?: BriefingPart;
+  missing_topics?: BriefingPart;
+}
+/** A topic people asked for and no document covers. Only stored when a person pressed the button. */
+export interface KnowledgeGap {
+  key: string;
+  question: string;
+  people: number;
+  last_asked: string;
+  done: boolean;
 }
 
 export interface DocumentUploadInput {
@@ -52,6 +116,10 @@ export interface DocumentUploadResult {
   flag_reasons: string[];
   warning: string | null;
   size_bytes?: number | null;
+  /** Pages that were pictures and were read by the text reader. */
+  scanned_pages?: number;
+  /** Pages that hold a picture and could not be read: they are not searched. */
+  unread_pages?: number;
 }
 
 export interface Source {
@@ -63,6 +131,8 @@ export interface Source {
   similarity: number | null;
   /** Page of the passage in the original PDF. Only present for PDF documents. */
   page?: number;
+  /** Set only when a person checks the document. */
+  review?: "verified" | "overdue";
 }
 
 export interface AskResponse {
@@ -73,14 +143,25 @@ export interface AskResponse {
   cited: number;
   generator: "llm" | "extractive";
   fallback_reason: string | null;
+  /** Set when the question was read together with the one before it. */
   standalone_question?: string;
+  /** Worked out by code, not by the AI: "3 x 450 = 1,350". */
+  calculations?: string[];
+  /** Another AI model read this answer. */
+  second?: { provider: string; verdict: "agrees" | "doubts" | "not_checked" };
+  /** The same question over the same passages was answered before. */
+  reused?: boolean;
   sources: Source[];
   timing_ms?: { retrieve: number; generate: number; total: number };
+  /** The parts of a question that were searched on their own ("compare A and B"). Absent for a normal question. */
+  searches?: { query: string; found: boolean }[];
+  /** True when `searches` are other wordings of the same question (the first search found too little). */
+  reworded?: boolean;
   /** Who wrote the answer and how fast (AI service; absent on older servers). */
   generation?: Generation;
 }
 
-export type LlmProviderId = "extractive" | "gemini" | "claude" | "ollama";
+export type LlmProviderId = "extractive" | "gemini" | "claude" | "ollama" | "llamacpp";
 
 export interface Generation {
   provider: LlmProviderId | string;
@@ -246,6 +327,10 @@ export interface AskOptions extends CallOptions {
   documentId?: string;
   /** Pick the answer writer. Send only when the person chose one (the service answers 409 provider_unavailable otherwise). */
   provider?: LlmProviderId;
+  /** The question before this one in the same chat, so "and in London?" is understood. */
+  previous?: string;
+  /** Regenerate: do not take an answer that was kept from before. */
+  fresh?: boolean;
 }
 
 export interface CoreApi {
@@ -298,6 +383,8 @@ export interface AiStats {
   latency_ms: Record<"ask" | "upload" | "feedback", AiLatency>;
   model_use: { calls_today: number; daily_cap_per_user: number; model_enabled: boolean };
   documents: { total: number; flagged: number };
+  /** "Was this helpful?" Left out by an older AI service. */
+  votes?: { helpful: number; not_helpful: number };
 }
 
 /** Events from POST /v1/ask/stream (docs/API-CONTRACT.md). The final answer always comes as the resolved AskResponse. */
@@ -344,7 +431,7 @@ export interface AskContextReady {
   passages: { n: number; text: string }[];
   max_chars: number;
 }
-export type AskContext = AskContextReady | (Omit<AskResponse, "answer" | "generator"> & { refused: true; answer: string | null; generator: "llm" | "extractive" | null });
+export type AskContext = (AskContextReady & { standalone_question?: string }) | (Omit<AskResponse, "answer" | "generator"> & { refused: true; answer: string | null; generator: "llm" | "extractive" | null });
 
 // ---- Registered apps (other dashboards that use the Atlas assistant) ----
 
@@ -356,6 +443,8 @@ export interface RegisteredApp {
   max_documents: number;
   max_bytes: number;
   enabled: boolean;
+  /** May this app's text go to the AI model? Absent on older servers. Off: answers only quote the documents. */
+  ai_model?: boolean;
   created_at: string;
   /** A short fingerprint of the public key. The private key is never stored by Atlas. */
   key_fingerprint: string;
@@ -381,6 +470,7 @@ export interface AppCreated {
 }
 export interface AppUpdateInput {
   enabled?: boolean;
+  ai_model?: boolean;
   origins?: string[];
   daily_questions?: number;
   max_documents?: number;
@@ -388,8 +478,10 @@ export interface AppUpdateInput {
 }
 
 export interface AiApi {
+  /** The own computer from another device, through the server. Optional: an older server does not have it. */
+  remote?: { online(o?: CallOptions): Promise<boolean>; order(op: RemoteOp, body: Record<string, unknown>, o?: CallOptions): Promise<unknown> };
   /** Retrieval for the laptop model: a refusal shaped like AskResponse, or the prompt and passages to verify against. */
-  askContext(question: string, o?: { documentId?: string; signal?: AbortSignal }): Promise<AskContext>;
+  askContext(question: string, o?: { documentId?: string; previous?: string; signal?: AbortSignal }): Promise<AskContext>;
   ask(question: string, o?: AskOptions): Promise<AskResponse>;
   /** Streams the answer as it is written; resolves with the same final AskResponse as ask(). */
   askStream(question: string, o: AskStreamOptions): Promise<AskResponse>;
@@ -400,6 +492,26 @@ export interface AiApi {
   listDocuments(o?: CallOptions): Promise<DocumentRecord[]>;
   uploadDocument(input: DocumentUploadInput, o?: CallOptions): Promise<DocumentUploadResult>;
   deleteDocument(id: string, o?: CallOptions): Promise<void>;
+  /** Admin only. */
+  security(hours?: number, o?: CallOptions): Promise<SecurityReport>;
+  /** Optional: an older AI service does not have it. */
+  adminActions?(o?: CallOptions): Promise<AdminActions>;
+  blockAddress(ip: string, hours: number, o?: CallOptions): Promise<void>;
+  unblockAddress(ip: string, o?: CallOptions): Promise<void>;
+  /** Hides the alert as it was shown (`lastAt`): anything newer brings it back. */
+  alertSeen(id: string, lastAt: string, o?: CallOptions): Promise<void>;
+  /** Free speech: the AI names one entry of a fixed list, or none. It runs nothing. */
+  command(text: string, pages: string[], o?: CallOptions): Promise<{ command: string | null; text: string | null }>;
+  /** Admin only. */
+  briefing(o?: CallOptions): Promise<Briefing>;
+  /** Admin only. */
+  reviewDocument(id: string, body: ReviewInput, o?: CallOptions): Promise<DocumentRecord>;
+  /** The person asks for a topic to be covered. This is the only way a question is kept. */
+  addGap(question: string, o?: CallOptions): Promise<void>;
+  /** Admin only. */
+  listGaps(o?: CallOptions): Promise<KnowledgeGap[]>;
+  setGapDone(key: string, done: boolean, o?: CallOptions): Promise<void>;
+  deleteGap(key: string, o?: CallOptions): Promise<void>;
   /** Admin only. days: 1 to 30. */
   adminStats(days: number, o?: CallOptions): Promise<AiStats>;
   /** Admin only: apps registered to use Atlas. */
@@ -437,9 +549,70 @@ export interface LocalJobRequest {
   trust_repo?: boolean;
   /** Which Claude model the Claude engine uses: sonnet, opus, haiku, or null for your account default. */
   claude_model?: "sonnet" | "opus" | "haiku" | null;
+  /** false: always one agent alone. Left out: Atlas decides how many agents it needs and which ones. */
+  team?: boolean;
+}
+/** One agent of the team that works on a job. */
+export interface TeamAgent {
+  id: string;
+  name: string;
+  state: "waiting" | "working" | "done" | "stopped";
+  note: string;
+  seconds: number;
 }
 /** What GET /v1/jobs/{id} says (used to finish a job when the event stream is gone). */
+/** Voice control of this computer. The person switches it on at the computer itself. */
+export type ComputerAction = "open-program" | "open-site" | "search-web" | "find-file" | "open-file" | "open-folder" | "volume-up" | "volume-down" | "mute" | "play-pause" | "next-track" | "previous-track" | "screenshot" | "show-desktop" | "health" | "lock" | "cancel-shutdown" | "close-program" | "recycle-file" | "shutdown" | "restart" | "sleep";
+export interface ComputerInfo {
+  on: boolean;
+  /** false: not a Windows computer. */
+  works: boolean;
+  programs: string[];
+}
+export interface FoundFile {
+  id: string;
+  name: string;
+  folder: string;
+}
+/** An app that Atlas Fixer built on this computer. */
+export interface LocalProject {
+  name: string;
+  title: string;
+  at: string;
+  /** null: this computer could not run that check. */
+  checks: { tests: number | null; browser: boolean | null };
+  problems: string[];
+  summary: string;
+}
+/** The own calendar for one day, read by Atlas Fixer. `on` false: no calendar was added at the computer. */
+export interface DayPlan {
+  on: boolean;
+  events: { what: string; where: string; all_day: boolean; start: number | null; end: number | null }[];
+  /** Entries that could not be understood: never kept silent. */
+  missed: number;
+}
+export type RemoteOp = "info" | "sites" | "sites-check" | "projects" | "build" | "job" | "cancel" | "computer";
+/** A web site that Atlas Fixer watches. Times are seconds since 1970; `up` null: not looked at yet. */
+export interface LocalSite {
+  name: string;
+  url: string;
+  up: boolean | null;
+  why: string;
+  status: number | null;
+  ms: number | null;
+  at: number | null;
+  since: number | null;
+  was_down_s: number | null;
+}
+/** `file`: the id of a found file. Only its name and its column names are given to the AI. */
+export type BuildRequest = { title: string; what: string; data: string; extra: string; file?: string } | { project: string; change: string };
 export interface LocalJobInfo {
+  /** Only for a build. */
+  title?: string;
+  step?: string;
+  seconds?: number;
+  agents?: TeamAgent[];
+  result?: { project: string; title: string; checks: LocalProject["checks"]; problems: string[] } | null;
   status: string;
   branch?: string | null;
   pr_url?: string | null;
@@ -451,11 +624,13 @@ export type LocalStepName = "clone" | "plan" | "edit" | "test" | "review";
 export type LocalJobEvent =
   | { type: "step"; name: LocalStepName; status: "running" | "done" | "failed" }
   | { type: "token"; text: string }
+  | { type: "team"; agents: TeamAgent[] }
   | { type: "stats"; tokens: number; tokens_per_s: number | null; engine?: string; model?: string | null }
   | { type: "file"; path: string; action: string }
   | { type: "test"; command: string; passed: boolean; output_tail: string }
   | { type: "diff"; patch: string }
-  | { type: "awaiting_approval"; branch: string; files: string[]; risky_files?: string[]; diff_truncated?: boolean }
+  | { type: "awaiting_approval"; branch: string; files: string[]; risky_files?: string[]; diff_truncated?: boolean; back?: boolean; pages?: string[]; where?: string }
+  | { type: "page"; url?: string; search?: string }
   | { type: "approve_failed"; message: string; code?: string }
   | { type: "done"; branch: string; pr_url: string | null; task_updated: boolean; summary: string }
   | { type: "error"; code: string; message: string };
@@ -463,6 +638,12 @@ export type LocalJobEvent =
 export interface LocalCallOptions extends CallOptions {
   url?: string;
   token?: string;
+}
+/** GET /v1/github/prs: open pull requests of the projects in chat.json. */
+export interface OpenPrs {
+  /** null: not known (no project listed, or GitHub could not be read). */
+  open: number | null;
+  items: { repo: string; number: number; title: string; url: string }[];
 }
 /** Events of POST /v1/generate on the local agent. */
 export type LocalGenEvent =
@@ -485,12 +666,178 @@ export interface GithubStatus {
   permission: string | null;
   can_push: boolean | null;
 }
+/** GET /v1/autopilot: Atlas looks after the owner's projects by itself. */
+export interface PilotProject {
+  /** "owner/name" */
+  repo: string;
+  branch: string | null;
+  /** The name of a watched site, or null. */
+  site: string | null;
+  checks: boolean;
+  issues: boolean;
+  reviews: boolean;
+}
+export interface PilotTask {
+  repo: string;
+  words: string;
+  /** 0 is Monday. */
+  days: number[];
+  at: string;
+}
+export interface PilotSettings {
+  on: boolean;
+  /** The owner says that Atlas may run the tests of these projects on this computer. */
+  trust: boolean;
+  per_day: number;
+  projects: PilotProject[];
+  tasks: PilotTask[];
+}
+export interface PilotNews {
+  id: string;
+  at: number;
+  repo: string;
+  kind: "work" | "pr" | "good" | "needs-you" | "note" | "quiet";
+  text: string;
+  url: string;
+}
+export interface Pilot extends PilotSettings {
+  broken?: boolean;
+  doing: string;
+  /** Seconds until it goes on, after the limit of Claude was reached. */
+  paused: number;
+  used_today: number;
+  /** Pull requests that were merged. */
+  done: number;
+  trouble: Record<string, string>;
+  prs: { repo: string; url: string; title: string; repairs: number }[];
+  history: PilotNews[];
+}
+/** GET /v1/doctor. ok null: not set up, which is no fault. */
+export interface HealthItem {
+  id: string;
+  name: string;
+  ok: boolean | null;
+  say: string;
+  fix: "" | "setup" | "ollama";
+}
+export interface FixerReport {
+  items: HealthItem[];
+  healed: { at: number; text: string }[];
+}
+export interface MemoryLine {
+  id: string;
+  /** "all" or "owner/name" */
+  scope: string;
+  kind: "rule" | "fact" | "decision";
+  text: string;
+  from: string;
+  at: number;
+}
+export interface Spend {
+  jobs: number;
+  tokens: number;
+  cost: number;
+}
+export interface BudgetView {
+  limit: number | null;
+  /** Small tasks go to the small model first. */
+  route: boolean;
+  today: Spend;
+  days: ({ day: string } & Spend)[];
+  models: ({ model: string } & Spend)[];
+  /** The middle one of the last jobs of this kind, or null: none yet. */
+  guess: Record<"small" | "code" | "build", { jobs: number; tokens: number; cost: number; s: number } | null>;
+}
+/** GET /v1/voice */
+export interface RealVoiceInfo {
+  on: boolean;
+  voices: { id: string; name: string; about: string }[];
+  /** Letters left this month, or null when ElevenLabs does not tell. */
+  left: number | null;
+}
+export interface Estimate {
+  kind: "small" | "code" | "build";
+  small_first: boolean;
+  /** false: no such job ran yet, so there is no honest number. */
+  known: boolean;
+  jobs: number;
+  low?: number;
+  usual?: number;
+  high?: number;
+  tokens?: number;
+  s?: number;
+  /** Dollars left today; null: no limit. */
+  left: number | null;
+}
+export interface LogRow {
+  at: number;
+  what: string;
+  detail: string;
+  by: string;
+  ok: boolean;
+  url?: string;
+}
+export interface WorkSettings {
+  web: boolean;
+  sandbox: "auto" | "on" | "off";
+  docker: boolean;
+}
+export interface AccountRead {
+  say: string;
+  rows: { title: string; note: string; url: string; bad?: boolean }[];
+}
+export interface DatabaseAnswer {
+  say: string;
+  sql: string;
+  columns: string[];
+  table: string[][];
+}
+export interface BackupView {
+  on: boolean;
+  trouble: string;
+  folder: string;
+  busy: boolean;
+  keep: number;
+  connected: boolean;
+  files: { name: string; size: number; at: number }[];
+}
 export interface LocalAgentApi {
   health(o?: LocalCallOptions): Promise<LocalHealth>;
+  /** Programs and folders the owner listed in apps.json on this computer. Only a name is ever sent. */
+  apps(o?: LocalCallOptions): Promise<string[]>;
+  /** Optional: an older Atlas Fixer does not have it. */
+  openPrs?(o?: LocalCallOptions): Promise<OpenPrs>;
+  openApp(name: string, o?: LocalCallOptions): Promise<void>;
   /** Writes an answer with the laptop model. Resolves when the stream ends (a 429 "busy" or a refused call throws). */
   generate(body: { system: string; prompt: string; max_tokens: number | null }, onEvent: (e: LocalGenEvent) => void, o?: LocalCallOptions): Promise<void>;
   /** Starts Ollama on this laptop if it is installed (waits up to about 25 s). */
   ollamaStart(o?: LocalCallOptions): Promise<OllamaStartResult>;
+  /** Optional: an older Atlas Fixer does not have it. */
+  computer?(o?: LocalCallOptions): Promise<ComputerInfo>;
+  computerDo?(action: ComputerAction, name: string, yes: boolean, o?: LocalCallOptions): Promise<{ say: string; files?: FoundFile[] }>;
+  /** Optional: an older Atlas Fixer does not have these. */
+  sites?(o?: LocalCallOptions): Promise<LocalSite[]>;
+  addSite?(name: string, url: string, o?: LocalCallOptions): Promise<LocalSite[]>;
+  removeSite?(name: string, o?: LocalCallOptions): Promise<LocalSite[]>;
+  checkSites?(name?: string, o?: LocalCallOptions): Promise<LocalSite[]>;
+  /** The real voice (ElevenLabs), when its key was added at that computer. */
+  voice?(o?: LocalCallOptions): Promise<RealVoiceInfo>;
+  voiceSay?(text: string, voice: string, speed: number, o?: LocalCallOptions): Promise<ArrayBuffer>;
+  day?(tomorrow?: boolean, o?: LocalCallOptions): Promise<DayPlan>;
+  /** One picture of the screen goes to Claude on that computer. Only after a yes. */
+  askScreen?(question: string, yes: boolean, o?: LocalCallOptions): Promise<string>;
+  typeText?(text: string, where: string, yes: boolean, o?: LocalCallOptions): Promise<string>;
+  draftMail?(what: string, o?: LocalCallOptions): Promise<{ subject: string; text: string }>;
+  /** The column names of a found file: exactly what the AI would get from it. */
+  fileColumns?(id: string, o?: LocalCallOptions): Promise<string[]>;
+  /** New apps ("build me a sales dashboard"). Optional: an older Atlas Fixer does not have it. */
+  projects?(o?: LocalCallOptions): Promise<{ folder: string; running: string | null; projects: LocalProject[] }>;
+  startBuild?(body: BuildRequest, o?: LocalCallOptions): Promise<{ id: string }>;
+  openProject?(name: string, folder?: boolean, o?: LocalCallOptions): Promise<void>;
+  /** The version before the last change. */
+  undoProject?(name: string, o?: LocalCallOptions): Promise<void>;
+  /** The first screen as PNG (base64), or null. */
+  projectPicture?(name: string, o?: LocalCallOptions): Promise<string | null>;
   startJob(body: LocalJobRequest, o?: LocalCallOptions): Promise<{ id: string }>;
   /** Resolves when the stream ends. Unknown events are ignored. */
   streamEvents(id: string, onEvent: (e: LocalJobEvent) => void, o?: LocalCallOptions): Promise<void>;
@@ -499,6 +846,35 @@ export interface LocalAgentApi {
   githubStatus(repo: string, o?: LocalCallOptions): Promise<GithubStatus>;
   /** Make another signed-in GitHub account the active one (never signs in or out). */
   githubSwitch(login: string, o?: LocalCallOptions): Promise<void>;
+  /** Optional: an older Atlas Fixer does not have these. */
+  pilot?(o?: LocalCallOptions): Promise<Pilot>;
+  savePilot?(s: PilotSettings, o?: LocalCallOptions): Promise<Pilot>;
+  lookPilot?(o?: LocalCallOptions): Promise<Pilot>;
+  report?(o?: LocalCallOptions): Promise<FixerReport>;
+  heal?(o?: LocalCallOptions): Promise<FixerReport>;
+  memory?(o?: LocalCallOptions): Promise<MemoryLine[]>;
+  addMemory?(text: string, scope: string, o?: LocalCallOptions): Promise<MemoryLine[]>;
+  changeMemory?(id: string, text: string, o?: LocalCallOptions): Promise<MemoryLine[]>;
+  removeMemory?(id: string, o?: LocalCallOptions): Promise<MemoryLine[]>;
+  budget?(o?: LocalCallOptions): Promise<BudgetView>;
+  setBudget?(limit: number | null, route: boolean, o?: LocalCallOptions): Promise<BudgetView>;
+  /** What jobs like this one took before. Optional: an older Atlas Fixer does not have these. */
+  estimate?(task: string, build?: boolean, o?: LocalCallOptions): Promise<Estimate>;
+  /** The change as it was one step earlier. */
+  jobBack?(id: string, o?: LocalCallOptions): Promise<string>;
+  undoPr?(url: string, o?: LocalCallOptions): Promise<{ say: string; url: string | null }>;
+  lookup?(question: string, o?: LocalCallOptions): Promise<{ say: string; pages: string[] }>;
+  log?(o?: LocalCallOptions): Promise<LogRow[]>;
+  work?(o?: LocalCallOptions): Promise<WorkSettings>;
+  setWork?(web: boolean, sandbox: WorkSettings["sandbox"], o?: LocalCallOptions): Promise<WorkSettings>;
+  accounts?(o?: LocalCallOptions): Promise<{ id: string; name: string; on: boolean }[]>;
+  readAccount?(id: string, o?: LocalCallOptions): Promise<AccountRead>;
+  askDatabase?(question: string, o?: LocalCallOptions): Promise<DatabaseAnswer>;
+  backups?(o?: LocalCallOptions): Promise<BackupView>;
+  setBackups?(on: boolean, o?: LocalCallOptions): Promise<BackupView>;
+  backupNow?(o?: LocalCallOptions): Promise<BackupView>;
+  /** The folder of a running job in VS Code on that computer. */
+  openEditor?(id: string, o?: LocalCallOptions): Promise<void>;
   getJob(id: string, o?: LocalCallOptions): Promise<LocalJobInfo>;
   cancel(id: string, o?: LocalCallOptions): Promise<void>;
 }

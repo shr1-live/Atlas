@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { ApiError, isAbort, type Api, type LocalJobEvent, type LocalJobRequest, type LocalStepName } from "../api";
+import { ApiError, isAbort, type Api, type LocalJobEvent, type LocalJobRequest, type LocalStepName, type TeamAgent } from "../api";
 
 /**
  * Live state of Atlas Fixer code jobs. It lives in memory only: it is never saved to the account chats, and the tab
@@ -18,6 +18,8 @@ export interface CodeJob {
   status: JobStatus;
   steps: Record<LocalStepName, StepState>;
   current: LocalStepName | null;
+  /** Who works on it, when the agent says so. */
+  team?: TeamAgent[];
   text: string;
   stats: { tokens: number; tokens_per_s: number | null; engine?: string; model?: string | null } | null;
   files: string[];
@@ -25,7 +27,11 @@ export interface CodeJob {
   activity: { path: string; action: string }[];
   test: { command: string; passed: boolean; output_tail: string } | null;
   diff: string;
-  approval: { branch: string; files: string[]; riskyFiles: string[]; diffTruncated: boolean } | null;
+  approval: { branch: string; files: string[]; riskyFiles: string[]; diffTruncated: boolean; back: boolean } | null;
+  /** Addresses that were read on the internet. */
+  pages?: string[];
+  /** The tests ran in a container without internet. */
+  boxed?: boolean;
   result: { branch: string; pr_url: string | null; task_updated: boolean; summary: string } | null;
   error: { code: string; message: string } | null;
   /** The event stream dropped and Atlas is reconnecting. */
@@ -102,6 +108,10 @@ function apply(id: string, e: LocalJobEvent) {
           current: e.status === "running" ? e.name : j.current,
           steps: { ...j.steps, [e.name]: e.status },
         };
+      case "team":
+        return { ...j, team: Array.isArray(e.agents) ? e.agents : j.team };
+      case "page":
+        return typeof e.url === "string" && e.url.startsWith("https://") && !j.pages?.includes(e.url) ? { ...j, pages: [...(j.pages ?? []), e.url].slice(-20) } : j;
       case "token":
         return { ...j, text: (j.text + e.text).slice(-TEXT_MAX) };
       case "stats":
@@ -125,7 +135,9 @@ function apply(id: string, e: LocalJobEvent) {
             files: e.files,
             riskyFiles: Array.isArray(e.risky_files) ? e.risky_files.filter((f) => typeof f === "string") : [],
             diffTruncated: e.diff_truncated === true,
+            back: e.back === true,
           },
+          boxed: e.where === "sandbox",
         };
       case "approve_failed":
         // The job stays waiting for approval: show why, and allow another try.
@@ -378,6 +390,14 @@ export async function approveCodeJob(api: Api, key: string, openPr: boolean, con
   }
   const ctrl = controllers.get(key);
   if (ctrl) void pollAfterApprove(key, remote, ctrl);
+}
+
+/** One step back: the agent shows the earlier change through the same events. */
+export async function backCodeJob(key: string): Promise<string> {
+  const remote = jobRemote.get(key);
+  const local = jobApi.get(key)?.local;
+  if (!remote || !local?.jobBack || jobs.get(key)?.status !== "awaiting") throw new Error("There is no earlier step.");
+  return local.jobBack(remote);
 }
 
 /** Try again after "stopped sending updates": follow the same job from the start of its events. */

@@ -7,7 +7,7 @@
 
 /* List: one card per app */
 .apps-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-3); }
-.app-card { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s-4); padding: var(--s-4) var(--s-5); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); min-width: 0; }
+.app-card { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s-4); padding: var(--s-4) var(--s-5); background: var(--surface); border-radius: var(--r-md); min-width: 0; box-shadow: var(--sheet); }
 .app-card-main { flex: 1 1 auto; min-width: 0; display: grid; gap: var(--s-2); }
 .app-card-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); }
 .app-card-title h2 { margin: 0; font-size: var(--fs-h-s); overflow-wrap: anywhere; }

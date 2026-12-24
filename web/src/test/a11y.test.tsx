@@ -24,6 +24,8 @@ interface PageCase {
 }
 
 const EMPLOYEE_LINKS = ["Documents", "Code"];
+/** The admin pages are tabs of one place; the tabs come before the page. */
+const TABS: Stop[] = ["Setup", "Users", "Audit log", "AI quality", "Missing topics", "Security 2 alerts", "Apps"].map((name) => ({ role: "link", name }));
 const cases: PageCase[] = [
   {
     label: "Ask",
@@ -38,10 +40,10 @@ const cases: PageCase[] = [
     email: "admin@example.com",
     route: "/documents",
     ready: "Travel and expenses policy 2026",
-    links: [...EMPLOYEE_LINKS, "Setup", "Users", "Audit log", "AI quality", "Apps"],
+    links: [...EMPLOYEE_LINKS, "Manage 2 alerts"],
     first: [
-      { role: "textbox", name: /Title/ },
-      { role: "combobox", name: "Department" },
+      { role: "link", name: "Add a document" },
+      { role: "searchbox", name: /Search documents/ },
     ],
   },
   {
@@ -49,8 +51,8 @@ const cases: PageCase[] = [
     email: "admin@example.com",
     route: "/admin/users",
     ready: "Sam Lee",
-    links: [...EMPLOYEE_LINKS, "Setup", "Users", "Audit log", "AI quality", "Apps"],
-    first: [
+    links: [...EMPLOYEE_LINKS, "Manage 2 alerts"],
+    first: [...TABS, 
       { role: "textbox", name: "Email" },
       { role: "combobox", name: "Role" },
       { role: "checkbox", name: "Engineering" },
@@ -61,8 +63,8 @@ const cases: PageCase[] = [
     email: "admin@example.com",
     route: "/admin/setup",
     ready: "Company named",
-    links: [...EMPLOYEE_LINKS, "Setup", "Users", "Audit log", "AI quality", "Apps"],
-    first: [
+    links: [...EMPLOYEE_LINKS, "Manage 2 alerts"],
+    first: [...TABS, 
       { role: "link", name: "Company named" },
     ],
   },
@@ -71,24 +73,40 @@ const cases: PageCase[] = [
     email: "admin@example.com",
     route: "/admin/audit",
     ready: /uploaded a document/,
-    links: [...EMPLOYEE_LINKS, "Setup", "Users", "Audit log", "AI quality", "Apps"],
-    first: [{ role: "combobox", name: "Show" }],
+    links: [...EMPLOYEE_LINKS, "Manage 2 alerts"],
+    first: [...TABS, { role: "combobox", name: "Show" }],
   },
   {
     label: "AI quality",
     email: "admin@example.com",
     route: "/admin/stats",
     ready: "Refusals by reason",
-    links: [...EMPLOYEE_LINKS, "Setup", "Users", "Audit log", "AI quality", "Apps"],
-    first: [{ role: "combobox", name: "Period" }],
+    links: [...EMPLOYEE_LINKS, "Manage 2 alerts"],
+    first: [...TABS, { role: "combobox", name: "Period" }],
+  },
+  {
+    label: "Missing topics",
+    email: "admin@example.com",
+    route: "/admin/gaps",
+    ready: "Can I bring my dog to the office?",
+    links: [...EMPLOYEE_LINKS, "Manage 2 alerts"],
+    first: [...TABS, { role: "button", name: "Mark as covered: Can I bring my dog to the office?" }],
+  },
+  {
+    label: "Security",
+    email: "admin@example.com",
+    route: "/admin/security",
+    ready: "Act now",
+    links: [...EMPLOYEE_LINKS, "Manage 2 alerts"],
+    first: [...TABS, { role: "link", name: "log of changes" }],
   },
   {
     label: "Apps",
     email: "admin@example.com",
     route: "/apps",
     ready: "HR portal",
-    links: [...EMPLOYEE_LINKS, "Setup", "Users", "Audit log", "AI quality", "Apps"],
-    first: [{ role: "button", name: "Add app" }],
+    links: [...EMPLOYEE_LINKS, "Manage 2 alerts"],
+    first: [...TABS, { role: "button", name: "Add app" }],
   },
 ];
 
