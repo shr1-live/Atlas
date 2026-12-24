@@ -1,7 +1,7 @@
 """Model providers with tool use. Keys come only from environment variables; never from files.
 
     anthropic  ANTHROPIC_API_KEY            model: ATLAS_MODEL or claude-sonnet-5-5
-    gemini     GEMINI_API_KEY               model: ATLAS_MODEL or gemini-2.5-flash
+    gemini     GEMINI_API_KEY               model: ATLAS_MODEL or gemini-3.5-flash-lite
     openai     OPENAI_API_KEY (+ OPENAI_BASE_URL)  any OpenAI-compatible server
     ollama     no key; OLLAMA_BASE_URL (default http://localhost:11434/v1)  local models
     scripted   tests and demos: replies from a fixed list
@@ -397,7 +397,7 @@ def gemini_schema(schema):
 class GeminiProvider:
     name = "gemini"
 
-    def __init__(self, api_key: str, model: str = "gemini-2.5-flash", *,
+    def __init__(self, api_key: str, model: str = "gemini-3.5-flash-lite", *,
                  transport: Transport = urllib_transport, timeout_s: float = 120.0, retries: int = 3,
                  sleep: Callable[[float], None] = time.sleep):
         if not api_key:
@@ -535,7 +535,7 @@ def pick_provider(env: dict | None = None, *, provider: str | None = None, model
         return AnthropicProvider(env.get("ANTHROPIC_API_KEY", ""), model or "claude-sonnet-5-5",
                                  base_url=env.get("ANTHROPIC_BASE_URL") or "https://api.anthropic.com")
     if choice == "gemini":
-        return GeminiProvider(env.get("GEMINI_API_KEY", ""), model or env.get("GEMINI_MODEL") or "gemini-2.5-flash")
+        return GeminiProvider(env.get("GEMINI_API_KEY", ""), model or env.get("GEMINI_MODEL") or "gemini-3.5-flash-lite")
     if choice == "openai":
         if not env.get("OPENAI_API_KEY"):
             raise ProviderError("OPENAI_API_KEY is not set")

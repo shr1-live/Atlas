@@ -12,6 +12,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from . import ocr
 from .config import Settings
 from .errors import ApiError
 
@@ -46,9 +47,34 @@ def _check_magic(kind: str, data: bytes) -> None:
 
 
 def extract_pages(filename: str, data: bytes, settings: Settings) -> Pages:
+    return extract_document(filename, data, settings)[0]
+
+
+def _read_scans(raw: Pages, data: bytes, s: Settings) -> tuple[Pages, int, int]:
+    """Fill pdf pages that hold no text with what a text reader sees in their picture. Returns the pages, how many were
+    read, and how many are still without text (too many, too slow, or nothing readable on them)."""
+    empty = [n for n, t in raw if n is not None and not _CTRL.sub(" ", t).strip()]
+    if not empty or not s.ocr or not ocr.available():
+        return raw, 0, 0
+    if len(empty) == len(raw) and len(raw) > s.ocr_max_pages:
+        raise ApiError(413, "scan_too_long", f"This file is a scan of {len(raw)} pages. Atlas can read {s.ocr_max_pages} scanned "
+                       "pages in one file. Split it into smaller files.")
+    try:
+        found = ocr.read_pages(data, empty[:s.ocr_max_pages], s.ocr_timeout_s)
+    except ApiError:
+        if len(empty) == len(raw):
+            raise
+        found = {}                      # the typed pages are still good
+    read = {n: t for n, t in found.items() if t.strip()}
+    return [(n, read.get(n, t)) for n, t in raw], len(read), len(empty) - len(read)
+
+
+def extract_document(filename: str, data: bytes, settings: Settings) -> tuple[Pages, int, int]:
     """Clean text with a page number per piece. pdf: one piece per page that has text (1-based).
-    txt, md, docx: one piece with page None. Limits and checks are the same as before."""
+    txt, md, docx: one piece with page None. Then: how many pages were read from a picture, and how
+    many pictures could not be read. Limits and checks are the same as before."""
     kind = file_kind(filename)
+    scanned = unread = 0
     _check_magic(kind, data)
     if kind in ("txt", "md"):
         try:
@@ -60,6 +86,8 @@ def extract_pages(filename: str, data: bytes, settings: Settings) -> Pages:
         raw: Pages = [(None, text)]
     else:
         raw = _run_worker(kind, data, settings)
+        if kind == "pdf":
+            raw, scanned, unread = _read_scans(raw, data, settings)
     pieces: Pages = []
     for page, t in raw:
         t = _CTRL.sub(" ", t).strip()
@@ -72,7 +100,7 @@ def extract_pages(filename: str, data: bytes, settings: Settings) -> Pages:
                        "No text could be read from this file. It may be scanned pages or images "
                        "(for example slides saved as PDF). Upload a version with real text, "
                        "such as Word (.docx), Markdown or a PDF where you can select the text.")
-    return pieces
+    return pieces, scanned, unread
 
 
 def join_pages(pages: Pages) -> str:

@@ -3,7 +3,8 @@ from .base import (CallTimeout, Model, ModelError, ModelResult, Passage, call_wi
 from .claude import ClaudeModel   # the anthropic SDK itself is imported only when a ClaudeModel calls
 from .fake import ExtractiveModel, FakeModel
 from .gemini import GeminiModel
+from .llamacpp import LlamaCppModel
 from .ollama import OllamaModel
 
-__all__ = ["OllamaModel","CallTimeout", "Model", "ModelError", "ModelResult", "Passage", "call_with_timeout",
+__all__ = ["OllamaModel", "LlamaCppModel", "CallTimeout", "Model", "ModelError", "ModelResult", "Passage", "call_with_timeout",
            "default_stream", "stream_of", "FakeModel", "ExtractiveModel", "GeminiModel", "ClaudeModel"]

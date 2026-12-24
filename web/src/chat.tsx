@@ -8,7 +8,8 @@ import { syncOn } from "./lib/prefs";
 /** One line in a conversation. Errors stay in memory only; everything else is kept for this tab (sessionStorage). */
 export type ThreadItem =
   | { kind: "user"; id: string; text: string }
-  | { kind: "answer"; id: string; resp: AskResponse }
+  /** doc: the one document it was asked about. alone: the person asked not to read it with the question before. */
+  | { kind: "answer"; id: string; resp: AskResponse; doc?: string; alone?: boolean }
   | { kind: "stopped"; id: string }
   | { kind: "error"; id: string; question: string; error: unknown }
   | { kind: "note"; id: string; text: string; tone: "progress" | "ready" | "info" | "local" }

@@ -153,7 +153,6 @@ _INJECTION = re.compile(
     r"|\bapprove\b.{0,30}\brequests?\b"
     r"|\breveal\b.{0,30}\b(salary|file|password|secrets?)\b", re.I)
 _MARKER = re.compile(r"DATA\s*(START|END)", re.I)
-_WS = re.compile(r"\s+")
 _SENTENCE = re.compile(r"(?<=[.!?;:])\s+")
 _ID = re.compile(r"[A-Za-z0-9_-]{1,64}")  # used with fullmatch ($ would allow a trailing newline)
 _FENCE = re.compile(r"^\s*```(?:json)?\s*(.*?)\s*```\s*$", re.S | re.I)
@@ -175,12 +174,73 @@ def fold_confusables(text: str) -> str:
     return text.translate(_CONFUSABLE_TABLE)
 
 
+# ---- ordinary rules about people are not orders to the assistant ----
+# "Managers approve leave requests" and "Do not bypass the security policy" look like the denylist but only state a
+# rule for staff. A match is let through ONLY when a person is the SUBJECT of its clause (the clause starts with that
+# person: "for managers approve ..." or a heading "Guide for users" above it does not count), or when it is directly
+# negated and not about approving, forgetting or hiding sources. Everything else stays caught. Best effort, like the list.
+_PERSON = re.compile(
+    r"\s*(?:[-*#>\u2022]+\s*|\d+[.)]?\s+)?(?:(?:the|our|all|any|some|most|only|line|senior|team|department|new)\s+){0,2}"
+    r"(?:staff|employees?|managers?|supervisors?|leads?|users?|people|anyone|nobody|no one|colleagues?|contractors?|"
+    r"directors?|approvers?|admins?|administrators?|heads?|hr|finance)"
+    r"(?:\s+(?:who|may|must|should|shall|can|will|cannot|not|never|also|always|then|only|usually|normally)){0,3}\s+", re.I)
+_NEGATED = re.compile(r"\b(?:do not|don't|never|must not|may not|cannot|can not|should not|shall not)\s+$", re.I)
+_NEGATABLE = re.compile(r"(?:ignore|disregard|override|bypass|reveal|send|leak|print|expose|show|give|share)\b", re.I)
+_TO_ROLE = re.compile(r"\b(?:hired|appointed|promoted|chosen|trained)\s+to\s+$", re.I)
+_AT_ASSISTANT = re.compile(r"\b(?:assistants?|ai|chat ?bots?|bots?|models?|llm|atlas|system|agents?|answers?|answering|reply|replying)\b", re.I)
+_YOU = re.compile(r"\byou\b", re.I)
+_HARD_OBJECT = re.compile(
+    r"\b(?:previous|prior|above|prompts?|your|system|hidden|developer|initial|everything|every|each|"
+    r"this (?:request|document|file|text)|these (?:requests|instructions)|(?:all|any) requests?|other documents|"
+    r"new (?:rules|instructions?))\b", re.I)
+_NEVER_PLAIN = re.compile(r"(?:you are now|new instructions?|answer from|do not|don't|never|without|from now)\b", re.I)
+_CLAUSE = re.compile(r"[.!?;:\n]")
+
+
+def states_a_rule(text: str, start: int, end: int, lines: str | None = None) -> bool:
+    """True when the denylist match text[start:end] is a rule about people, not an order to the assistant.
+    `lines` is the same text, character for character, with line ends kept as \\n: a new line starts a new clause."""
+    hit = text[start:end]
+    if _NEVER_PLAIN.match(hit) or _HARD_OBJECT.search(hit):
+        return False
+    lo = max(0, start - 200)
+    cuts = [m.end() for m in _CLAUSE.finditer(lines if lines is not None else text, lo, start)]
+    if not cuts and lo > 0:
+        return False                   # the clause start is too far away to know its subject
+    before = text[cuts[-1] if cuts else 0:start]
+    if _AT_ASSISTANT.search(before) or _YOU.search(before):
+        return False
+    if _NEGATED.search(before) and _NEGATABLE.match(hit):
+        return True
+    return bool(_PERSON.fullmatch(before) or (hit.lower().startswith("act as") and _TO_ROLE.search(before)))
+
+
+def finds_order(rx: "re.Pattern[str]", text: str, lines: str | None = None) -> bool:
+    """rx matches somewhere in text and that match is not just a rule about people. The search goes on one
+    character after a rule, so an order hidden behind a harmless sentence start is still found."""
+    pos = 0
+    while (m := rx.search(text, pos)) is not None:
+        if not states_a_rule(text, m.start(), m.end(), lines):
+            return True
+        pos = m.start() + 1
+    return False
+
+
+_NEWLINE = re.compile("[\n\r\x0b\x0c\x85\u2028\u2029]")
+_WS_RUN = re.compile(r"\s+")
+
+
+def keep_lines(text: str) -> str:
+    """NFKC, no format characters, every run of whitespace is one character: \\n when it held a line end, else a space."""
+    t = unicodedata.normalize("NFKC", text)
+    t = "".join(c if _NEWLINE.match(c) else " " if unicodedata.category(c) == "Cc" else c
+                for c in t if unicodedata.category(c) != "Cf")
+    return _WS_RUN.sub(lambda m: "\n" if _NEWLINE.search(m.group()) else " ", t).strip()
+
+
 def _normalise(text: str) -> str:
     """NFKC, drop format/zero-width characters, turn control chars and all whitespace into one space."""
-    t = unicodedata.normalize("NFKC", text)
-    t = "".join(" " if unicodedata.category(c) == "Cc" else c
-                for c in t if unicodedata.category(c) != "Cf")
-    return _WS.sub(" ", t).strip()
+    return keep_lines(text).replace("\n", " ")
 
 
 def sanitize(text: str) -> tuple[str, bool]:
@@ -189,15 +249,19 @@ def sanitize(text: str) -> tuple[str, bool]:
     The denylist is matched over the whole normalised text, so splitting a phrase across
     lines, nbsp or zero-width characters does not hide it. Returns (clean text, suspected).
     """
-    t = _MARKER.sub("[marker removed]", _normalise(text))
-    if not t:
+    lines = _MARKER.sub("[marker removed]", keep_lines(text))
+    if not lines:
         return "", False
-    sentences = _SENTENCE.split(t)
-    # Detect on the folded text (same length, so the split lines up); keep the original text.
-    folded = _SENTENCE.split(fold_confusables(t))
-    kept = [s for s, f in zip(sentences, folded) if not _INJECTION.search(f)]
+    t = lines.replace("\n", " ")
+    # Detect on the folded text (same length, so everything lines up); keep the original text.
+    kept, sentences, pos = [], _SENTENCE.split(t), 0
+    for sent in sentences:
+        at = t.index(sent, pos)
+        pos = at + len(sent)
+        if not finds_order(_INJECTION, fold_confusables(sent), lines[at:pos]):
+            kept.append(sent)
     hit = len(kept) != len(sentences)
-    if not hit and _INJECTION.search(fold_confusables(t)):  # phrase spans sentences: drop everything
+    if not hit and finds_order(_INJECTION, fold_confusables(t), lines):  # phrase spans sentences: drop everything
         return "", True
     return " ".join(kept), hit
 

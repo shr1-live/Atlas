@@ -109,6 +109,17 @@ describe("Apps page", () => {
     expect(written).toEqual(["hr-portal"]);
   });
 
+  it("AI-written answers are off until an admin turns them on, and the card says where the text goes", async () => {
+    renderApp(admin);
+    const name = "AI-written answers for HR portal";
+    const box = within(await card("HR portal")).getByRole("checkbox", { name });
+    expect(box).not.toBeChecked();
+    expect(within(await card("HR portal")).getByText(/stays inside Atlas/)).toBeInTheDocument();
+    await userEvent.click(box);
+    await waitFor(async () => expect(within(await card("HR portal")).getByRole("checkbox", { name })).toBeChecked());
+    expect(within(await card("HR portal")).getByText(/sent to the AI model/)).toBeInTheDocument();
+  });
+
   it("is for admins only", async () => {
     renderApp({ email: "sam@example.com", route: "/apps" });
     expect(await screen.findByRole("alert")).toHaveTextContent("not allowed");

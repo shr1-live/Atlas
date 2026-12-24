@@ -56,13 +56,13 @@ def test_gate_busy_gives_429_then_the_slot_is_released(env, monkeypatch):
     import threading
     from atlas_ai.service import app as appmod
     release = threading.Event()
-    real = appmod.extract_pages
+    real = appmod.extract_document
 
     def slow(filename, data, s):
         release.wait(10)
         return real(filename, data, s)
 
-    monkeypatch.setattr(appmod, "extract_pages", slow)
+    monkeypatch.setattr(appmod, "extract_document", slow)
     first = env.upload("g1.txt", CAT + b" one", **{"async": "1"})
     second = env.upload("g1b.txt", CAT + b" one b", **{"async": "1"})   # the default allows 2 at once
     assert first.status_code == 202 and second.status_code == 202
@@ -71,7 +71,7 @@ def test_gate_busy_gives_429_then_the_slot_is_released(env, monkeypatch):
     release.set()
     assert _wait(env, first.json()["job_id"])["status"] == "done"
     assert _wait(env, second.json()["job_id"])["status"] == "done"
-    monkeypatch.setattr(appmod, "extract_pages", real)
+    monkeypatch.setattr(appmod, "extract_document", real)
     again = env.upload("g3.txt", CAT + b" three", **{"async": "1"})   # the gate was released
     assert again.status_code == 202
     assert _wait(env, again.json()["job_id"])["status"] == "done"
@@ -102,7 +102,7 @@ def test_a_crash_in_indexing_is_failed_not_stuck(env, monkeypatch):
     def boom(*a, **k):
         raise RuntimeError("secret internal detail")
 
-    monkeypatch.setattr(appmod, "extract_pages", boom)
+    monkeypatch.setattr(appmod, "extract_document", boom)
     r = env.upload("c.txt", CAT + b" crash", **{"async": "1"})
     out = _wait(env, r.json()["job_id"])
     assert out["status"] == "failed" and out["error"]["code"] == "indexing_failed"

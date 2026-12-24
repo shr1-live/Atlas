@@ -156,3 +156,10 @@ def test_github_status_and_switch_use_only_signed_in_accounts(make_api, monkeypa
     assert not any(a[:2] == ["auth", "switch"] for a in calls)
     assert api.call("POST", "/v1/github/switch", {"login": "shr1-live"})[0] == 200
     assert ["auth", "switch", "--hostname", "github.com", "--user", "shr1-live"] in calls
+
+
+def test_quick_health_looks_at_nothing(make_api, monkeypatch):
+    api = make_api()
+    monkeypatch.setattr("atlas_fixer.server.claude_available", lambda: (_ for _ in ()).throw(AssertionError("looked")))
+    st, body, _ = api.call("GET", "/health?quick=1", token=None)
+    assert st == 200 and body["ok"] is True and set(body) == {"ok", "version"}

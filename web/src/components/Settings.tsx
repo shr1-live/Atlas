@@ -390,6 +390,15 @@ export function SettingsDialog({
                     Connect this laptop
                   </a>
                 </div>
+                {savedLocalToken() && (
+                  <p className="set-hint">
+                    Your voice key, calendar, computer control, Teams and phone are set on{" "}
+                    <a href={`${savedLocalUrl() || LOCAL_DEFAULT_URL}/setup`} target="_blank" rel="noreferrer">
+                      a page on this computer
+                    </a>
+                    . What you type there never reaches Atlas on the web.
+                  </p>
+                )}
                 <p className="set-hint">
                   Click it while Atlas Fixer is running. It brings you straight back here, connected, with nothing to copy. Or
                   fill in the address and token yourself below.

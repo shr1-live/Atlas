@@ -93,7 +93,7 @@ def test_list_get_patch_delete():
     register(env, name="Beta App", origins=[])
     rows = env.client.get("/v1/admin/apps", headers=env.h("u-admin")).json()
     assert [r["id"] for r in rows] == ["alpha-app", "beta-app"]
-    assert set(rows[0]) == {"id", "name", "origins", "daily_questions", "max_documents", "max_bytes", "enabled",
+    assert set(rows[0]) == {"id", "name", "origins", "daily_questions", "max_documents", "max_bytes", "enabled", "ai_model",
                             "created_at", "key_fingerprint", "documents", "questions_today"}
     r = env.client.patch("/v1/admin/apps/alpha-app", headers=env.h("u-admin"),
                          json={"enabled": False, "daily_questions": 5, "name": "Alpha 2", "origins": [ORIGIN_A]})

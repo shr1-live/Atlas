@@ -1,0 +1,28 @@
+{
+  "name": "Atlas",
+  "short_name": "Atlas",
+  "start_url": "/ask",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0F1A3D",
+  "theme_color": "#14224A",
+  "description": "Answers from your documents, and your own computer within reach.",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

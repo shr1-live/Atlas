@@ -2,7 +2,7 @@
 
 Atlas Fixer runs on your own laptop, on `127.0.0.1` only. You give it a task ("fix this bug", "turn this table into a dashboard") and a
 public GitHub repo (or a local folder you allowed). It clones the repo into a throwaway folder, changes it with a model, runs the repo's own
-tests, shows you the diff, and only after you approve does it push a branch, open a pull request and update a task list. It never merges.
+tests, shows you the diff, and only after you approve does it push (fixes from a chat: see below) a branch, open a pull request and update a task list. It never merges.
 
 **Read this first: cloning a repo and running its tests executes that repo's code as you** (its test command, its test files, its plugins and hooks run
 with your user rights). The Fixer limits what it can (a throwaway folder and home, a reduced environment, no hooks, no token variables) but it is **not a sandbox**.
@@ -27,6 +27,7 @@ never the token. Every route except `GET /health` needs the header `X-Atlas-Loca
 | `FIXER_ALLOWED_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173,https://atlas-wheat-eta.vercel.app` | Browser origins allowed by CORS (comma list). **To use the hosted web app it must include the deployed web origin** (for example `https://your-app.example`). Any script that runs on an allowed origin (an XSS bug there) could drive the Fixer with a token the page holds: list only origins you control. |
 | `FIXER_TRUSTED_OWNERS` | none | GitHub owners (comma list) whose repos may run without `trust_repo:true`. Local folders always need `trust_repo:true`. |
 | `FIXER_NUM_CTX` | `8192` | Context window asked of Ollama (`options.num_ctx`, 1024-131072). A `step` note appears when a prompt fills more than 90% of it. |
+| `FIXER_PROJECTS` | `Atlas Projects` in your user folder | Where new apps are saved ("build me a sales dashboard"). |
 | `FIXER_LOCAL_ROOTS` | none | Folders (`;` or `:` list) in which a local `repo` path is accepted. Empty means local folders are refused. |
 | `OLLAMA_URL` | `http://127.0.0.1:11434` | Must be loopback. |
 | `OLLAMA_MODEL` | first installed model | Model for the ollama engine. |
@@ -60,6 +61,20 @@ so read it with `fetch` and a stream reader. Events:
 `409 diff_too_large` (diff cut at the cap: review in GitHub, you can only discard), `409 no_remote` (a local folder with no GitHub origin), `409 bad_state`.
 If a push or PR step fails (network, permissions) the job keeps its workspace and branch, emits `approve_failed {message}` and goes back to `awaiting_approval`, so approve can be retried.
 `POST /v1/jobs/{id}/cancel`.
+
+`GET /v1/github/prs` -> `{"open":int or null,"items":[{repo,number,title,url}]}`: open pull requests of the projects in `chat.json`, kept for a minute. `null`: no project listed, or GitHub could not be read.
+
+## Programs and folders (Talk with Atlas)
+`GET /v1/day`, `/v1/day/tomorrow` -> `{"on","events","missed"}` (`agenda.py`). `POST /v1/screen` `{"question","yes"}`, `POST /v1/type` `{"text","where","yes"}` -> `{"say"}`; `POST /v1/draft` `{"what"}` -> `{"subject","text"}` (`desk.py`). `POST /v1/files/columns` `{"file"}` -> `{"columns"}`.
+`GET /v1/sites`, `POST /v1/sites` `{"name","url"}`, `POST /v1/sites/remove` `{"name"}`, `POST /v1/sites/check` `{"name"?}` -> `{"sites": [...]}`: the watched web sites (`sites.py`, `docs/ASSISTANT.md`).
+`POST /v1/builds` `{"title","what","data","extra","engine"?,"file"?}` or `{"project","change","engine"?}` -> 202 `{"id"}`: a new small app, or a change to one (`docs/BUILD-SOFTWARE.md`). 409 `build_running`: one at a time. Follow it with `GET /v1/jobs/{id}`, which then also has `kind`, `title`, `step`, `seconds`.
+`GET /v1/voice` -> `{"on","voices":[{"id","name","about"}],"left"}`; `POST /v1/voice` `{"text","voice","speed"?}` -> `audio/mpeg`. ElevenLabs with the key from `python -m atlas_fixer voice add` (kept in `voice.json` in the Fixer folder, never returned). 409 `no_voice`/`bad_key`, 402 `used_up`, 429 `busy`.
+
+`GET /v1/computer` -> `{"on","works","programs":[names]}`; `POST /v1/computer` `{"action","name","yes"?}` -> `{"say","files"?}`. Fixed actions only, 403 `computer_off` until switched on at the computer, 409 `needs_yes` for serious ones (`docs/COMPUTER-VOICE.md`). `POST /v1/projects/undo` `{"name"}` -> `{"title"}`.
+`GET /v1/projects` -> `{"folder","running":id or null,"projects":[{name,title,at,checks,problems,summary}]}`; `POST /v1/projects/open` `{"name","folder"?}`; `GET /v1/projects/{name}/picture` -> `{"png":base64 or null}`. 404 `no_project`.
+
+`GET /v1/apps` -> `{"apps":[names]}`; `POST /v1/apps/open` `{"name":str}` -> `{"opened":name}`. Only names from `~/.atlas-fixer/apps.json`, which you write yourself (`docs/TALK.md`).
+No shell, exact arguments, no variables whose names contain KEY, TOKEN, SECRET or PASSWORD, one start per 2 seconds. No file means nothing can be opened.
 
 ## Laptop answers (the web app's "local model" menu)
 The hosted AI service cannot reach Ollama (it runs on your laptop). So: the hosted service finds the passages with the usual
@@ -123,12 +138,86 @@ Limits per job: 30 model steps per attempt and engine, 20 minutes in total (if t
 - The server accepts at most 32 connections at once and drops a silent client after 30 s. The PR body shows the task and the engine summary inside code fences with `@` mentions neutralised.
 - Windows note: owner-only token permissions use `icacls` best effort.
 
-## A Teams or Slack bot later
+## Fixes from Teams or Slack
 
-A bot service running on the same machine can call the API with the token: `POST /v1/jobs` with the text of the message and a repo URL, stream `GET /v1/jobs/{id}/events`, post the `diff` and `awaiting_approval` events as a message with Approve and Reject buttons, then call `POST /v1/jobs/{id}/approve` or `/cancel`. Keep the approval click tied to a named human, and keep the Fixer on loopback (a cloud bot needs a tunnel or a relay you trust, which is not built).
-
+`fixer/atlas_fixer/chat.py` asks the hosted AI service for work, so nothing can call into your computer. Off until you write `~/.atlas-fixer/chat.json`. See `docs/CHAT-FIX.md`.
+Here the chat replaces the approve click, with stricter rules: only named people, tests must have run and passed (or that person says "open pr"), only ordinary source, test and docs files (`chat_safe`). The pull request says that no person has read it.
 
 ## One-click connect and start with Windows
 
-- `GET /pair?return=<web origin>` answers a redirect to that origin with the token in the `#fragment` (`/#atlas-pair=<token>`), **only** if the origin is in `FIXER_ALLOWED_ORIGINS` and the Host is loopback. A fragment is never sent over the network or logged. The web app picks it up at start (`pickUpPairing` in `web/src/lib/localAgent.ts`), keeps it in the tab (sessionStorage) and clears the address bar. In the app: Settings > Local agent > **Connect this laptop**.
+- `GET /pair?return=<web origin>` answers a redirect to that origin with the token in the `#fragment` (`/#atlas-pair=<token>`), **only** if the origin is in `FIXER_ALLOWED_ORIGINS` and the Host is loopback. A fragment is never sent over the network or logged. The web app picks it up at start (`pickUpPairing` in `web/src/lib/localAgent.ts`), keeps it in the tab (sessionStorage) and clears the address bar. In the app: Settings > Local agent > **Connect this laptop**. You do that once per browser: later a new tab connects by itself on the start page, when Atlas Fixer runs. **Disconnect** stops that.
 - `scripts/install-local.ps1` puts one hidden launcher in your Startup folder so the Fixer starts when you sign in to Windows. Undo with `-Remove`.
+
+## Keys and switches without a command line
+
+Open `http://127.0.0.1:8787/setup` (in Atlas: **Everything Atlas can do**, Health, **Keys and switches**). There you save the ElevenLabs key and the calendar address, switch control of the computer on or off, and set up Teams, Slack and the phone.
+The page comes from Atlas Fixer itself. No other web page can read or send it: no other origin is allowed, it cannot be put in a frame, each form has a one-time word, and the browser must say that the form comes from this page. A key is never shown again.
+The commands (`voice add`, `calendar add`, `computer on`) still work.
+
+## Self-repair
+
+Atlas looks after your projects by itself. Switch it on in Atlas: **Everything Atlas can do**, Self-repair. Add a project, say that you trust it, switch it on.
+
+| What happens | What Atlas does |
+|---|---|
+| An automatic check (GitHub Actions) on your branch is red | Runs it once more, because many are only shaky. Red again: reads the log, repairs the cause, opens a pull request |
+| An issue has the label `atlas` | Does it, one pull request each. The issue must come from somebody who works in the project |
+| The site of the project answers with a server error for 10 minutes | Looks for the cause in the last changes |
+| A check of its own pull request is red | Adds a repair to the same branch, at most 3 times |
+| You review its pull request, or write a comment that begins with `atlas` | Changes what you want, on the same branch |
+| The time of a task has come ("every Monday at 9 look for old packages") | Does it, and tells you only when there is something to tell |
+
+Limits that cannot be switched off:
+
+- It never merges and never pushes to a main branch. You merge.
+- It does not change files that decide what a build or a test run does (workflows, `package.json`, configs, scripts). Then it asks you.
+- It does not push when the tests fail here, when its change would take tests away or skip them, or when the second model saw a fault that nobody saw repaired. The push holds exactly the files that were checked.
+- Two tries for a problem, one open pull request for each. A pull request that you close without merging means no.
+- A number of jobs for a day (you choose, 5 at first), and one at a time. Your own work goes first.
+- When the limit of Claude is reached, it waits an hour. That does not count as a try.
+
+It needs `gh` signed in and Claude Code, and this computer must be on. Settings: `autopilot.json` in the Fixer folder. API: `GET/POST /v1/autopilot`, `POST /v1/autopilot/look`.
+**Not tried yet with real GitHub Actions.** Begin with one small project.
+
+## Memory, project map, cost, second opinion
+
+- **Memory** (`memory.json`): your rules, facts and decisions, for all projects or one. You see, change and delete every line in Atlas. Atlas adds lines from your review comments when they sound like a rule ("always", "never", "we use"), from what you merged or closed, and the command that runs the tests. A line that looks like a key is refused. The lines go to the AI with each task of that project. API: `/v1/memory`, `/v1/memory/change`, `/v1/memory/remove`.
+- **Project map**: for each job, Atlas lists the files and the names in them, finds the 12 that fit the task best, and gives that short list and the versions of your packages to the AI. Nothing is stored.
+- **Cost** (`spend.json`): what each job used, from the numbers of Claude Code. A clearly small task (a typo, a colour) goes to the small model first; when the tests do not pass, the normal model does it again. A limit for a day stops new jobs, and a running job at its next step. So a step that already runs can go over the limit. A run that is stopped tells no price; then the usual price for its tokens is used. API: `GET/POST /v1/budget`.
+- **Second opinion**: another Claude model reads each change that nobody reads before it is pushed (self-repair, Teams, Slack). What it finds is repaired once and read again. The pull request says what it found, or "NOT CHECKED" when it could not read it.
+- **Watch in VS Code**: a button on a running code job. The folder of the job opens in VS Code; press Ctrl+Shift+G there. `POST /v1/jobs/{id}/vscode`.
+
+## Internet, sandbox, merging, going back
+
+- **Looking things up** (`lookup.py`, on by default): while Claude writes code it may search with a few words (up to 200 letters, never something that looks like a key) and open pages of known documentation sites. The list is `DOC_HOSTS` in `claude_guard.py`; every other address is refused before the call. The pages it opened are shown in Atlas and in the pull request. "Look up the newest React version" asks the internet directly: `POST /v1/lookup {question}` -> `{say, pages}`. The local model has no internet.
+- **Packages first**: a fresh copy of a project has no packages, so its tests could not start. Atlas now installs them: `npm ci` (or pnpm, yarn) without install scripts, or a Python environment from `requirements*.txt` in the job folder. When that fails, the test result says so.
+- **Sandbox** (`sandbox.py`): when Docker runs on this computer, the packages are installed and the tests run in a container. It sees only the copy of the project, has no internet during the tests, no rights and limited memory, and cannot change the history. Without Docker the tests run directly on this computer, as before; Atlas says which one it was. Atlas never installs Docker. Choice in Atlas under Health: automatic, only in the sandbox, or off. API: `GET/POST /v1/work {web, sandbox}`.
+- **Agents in the same file**: each agent works in a copy, like on a branch. The changes are merged line by line. When two agents changed the same lines, one more agent joins them; if it cannot, the first version stays and the job is told what is missing. The tests run after that.
+- **One step back**: while a change waits for you, "One step back" puts back the version from before the last repair by a reviewer. `POST /v1/jobs/{id}/back`.
+- **Take it back**: for a pull request that Atlas made. Not merged: it is closed. Merged: a new pull request turns it around, and you merge that. It refuses when later work changed the same lines, or when the change was merged as several commits. `POST /v1/undo {pr}`.
+- **Log** (`log.jsonl`): every order and action, when, who asked, and if it worked. Never the text you typed, a question or a key. `GET /v1/log`.
+- **In the terminal**: `python -m atlas_fixer watch` shows the change of the running job while it is made.
+- **Cost before a job**: Atlas shows what jobs of the same kind took (lowest, usual, highest of the last ten). With no earlier job it says that it does not know. `POST /v1/estimate {task}`.
+- **Your style** (`style.py`): spaces, quotes, names, test names and design values are counted from the code. Only what is clear (4 of 5) is kept, as one line in the memory that starts with "Code style:". Change that line, and yours is used from then on.
+
+## Your other accounts and backups
+
+Keys are typed on the setup page and stay in `connections.json`. Each key goes only to its own service. Atlas only reads.
+
+| Account | What Atlas reads | Key |
+|---|---|---|
+| Gmail | sender and subject of unread mails; the text is not opened | app password (needs 2-step verification) |
+| Jira | your open tasks; the text of a task that you name in a code task ("do SHOP-12") | API token |
+| Figma | sizes, colours and texts of a design whose link is in a code task | token that may read files |
+| Database (Postgres) | tables, and answers to a question | address; best is a user that may only read |
+| Render, Vercel | the last deploys | API key |
+
+- **Ask the database**: Claude gets the names of tables and columns and your question, never a row. It writes one `SELECT`. Atlas checks the words, and the connection itself is opened read-only. The rows go only to your screen. Needs `psql`. `POST /v1/database {question}`.
+- **Backups**: once a day `pg_dump` writes a copy into "Atlas Backups" in your home folder. Each copy is opened once to see that it is whole; the newest 14 stay. A copy holds all data of the database, so keep that folder private. Needs `pg_dump` in a version that is not older than the database. Atlas never puts a copy back by itself. By hand: `pg_restore --no-owner -d "<address of an EMPTY database>" "<file>"`. API: `GET/POST /v1/backups {on}`, `POST /v1/backups/now`.
+- Only your own code tasks open these accounts: a task from Teams, Slack, a phone or an issue does not.
+
+## Atlas Fixer heals itself
+
+`python -m atlas_fixer keep` (the installer uses it) starts the program again after a crash, or when it does not answer for four minutes; the times are in `keep.log`. Every five minutes the program also checks itself: a part that stopped is started again, a settings file that cannot be read is put back from the last good copy (yours stays as `NAME.broken`), and old working folders are deleted. The list is in Atlas under Health. API: `GET /v1/doctor`, `POST /v1/doctor/heal`.
+It cannot repair: a missing program (Git, `gh`, Claude Code), a sign-in that ended, or a full disk. Then it says what you must do.
+

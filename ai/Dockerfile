@@ -21,6 +21,9 @@ ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 \
     FASTEMBED_CACHE_PATH=/opt/models \
     PORT=8000
 WORKDIR /app
+# Reads scanned PDF pages when ATLAS_OCR=1 (service/ocr.py). About 100 MB of image; no memory is used while it is off.
+RUN apt-get update && apt-get install -y --no-install-recommends poppler-utils tesseract-ocr tesseract-ocr-eng \
+ && rm -rf /var/lib/apt/lists/*
 RUN useradd --system --uid 10001 --no-create-home atlas
 COPY --from=build /opt/venv /opt/venv
 COPY --from=build /opt/models /opt/models

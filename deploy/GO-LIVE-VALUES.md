@@ -42,7 +42,7 @@ Redeploy after changing them: the values are read at build time.
 1. Database, Extensions: switch on `vector`.
 2. Laptop: `dotnet run --project api/Atlas.Api -- migrate` with the owner string in `ConnectionStrings__Core` (user `postgres.bpixiuropzjotxhjdpqo`, session pooler, port 5432).
 3. SQL editor: `alter role atlas_core login password '<TYPE>';`
-4. SQL editor: run `ai/atlas_ai/service/sql/001_ai_schema.sql`, then `002_ai_service_role.sql`, then `003_assist_tenants.sql`, then `alter role atlas_ai_svc password '<TYPE>';` (skip 4 until you add the AI service).
+4. SQL editor: run `ai/atlas_ai/service/sql/001_ai_schema.sql`, then `002_ai_service_role.sql`, then `003_assist_tenants.sql`, then `004_tenant_ai_model.sql`, then `005_knowledge.sql`, then `006_security.sql`, then `alter role atlas_ai_svc password '<TYPE>';` (skip 4 until you add the AI service).
 5. Authentication, Users: add yourself, copy your user id, then run `dotnet run --project api/Atlas.Api -- bootstrap-admin --email <YOU> --supabase-user-id <ID> --name "<NAME>"`.
 
 ## Supabase Auth, once (shared project: add, never replace)

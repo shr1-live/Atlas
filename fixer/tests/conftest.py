@@ -13,6 +13,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from atlas_fixer import sandbox  # noqa: E402
 from atlas_fixer.config import Config  # noqa: E402
 from atlas_fixer.server import FixerServer, load_or_create_token  # noqa: E402
 
@@ -21,6 +22,12 @@ ORIGIN = "http://localhost:5173"
 
 def sh(args, cwd):
     subprocess.run(args, cwd=cwd, check=True, capture_output=True, shell=False)
+
+
+@pytest.fixture(autouse=True)
+def no_docker(monkeypatch):
+    """The tests say themselves when they want a container; else they would depend on the computer they run on."""
+    monkeypatch.setattr(sandbox, "docker_runs", lambda: False)
 
 
 @pytest.fixture

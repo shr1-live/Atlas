@@ -46,8 +46,23 @@ Every value below is a placeholder. Real secrets are typed by the owner into the
 | `SUPABASE_JWT_ISSUER` | `https://<project-ref>.supabase.co/auth/v1` | no | Render. The default is a placeholder host, so set it. |
 | `SUPABASE_JWT_AUDIENCE` | `authenticated` | no | Render (default). |
 | `ATLAS_TRUSTED_PROXY` | `1` | no | render.yaml. Take the client IP from `X-Forwarded-For` (Render is the proxy). |
+| `ATLAS_PROXY_HOPS` | `3` | no | Render, optional. Which entry of `X-Forwarded-For`, counted from the end, is the person. Until it is set, blocking an address is off. How to find it: `docs/SECURITY-WATCH.md`. |
 | `ATLAS_DAILY_MODEL_ANSWERS` | `3` | no | Render, optional. |
 | `ATLAS_MIN_SCORE` | `0.60` | no | Render, optional. The evidence gate (D-053). |
+| `ATLAS_DEEPER_SEARCH` | `1` | no | Render, optional. On by default when a model is set: if the first search finds too little, the model words the question again and Atlas searches once more. It has its own daily count per person, the same size as `ATLAS_DAILY_MODEL_ANSWERS`; one such question makes 2 model calls. **It sends the text of a question that would be refused to the AI provider**; before, such a question stayed in Atlas. `0` turns it off. |
+| `ATLAS_SOFT_MIN_SCORE` | `0.50` | no | Render, optional. Between this score and `ATLAS_MIN_SCORE` only a checked model answer may be shown. |
+| `ATLAS_RERANK` | `1` | no | Optional, **off by default**. A second small model puts the best passage first (`docs/evidence/search-quality.md`). It needs about 105 MB more memory: too much for Render's free 512 MB. The model is not in the image: the first start downloads about 90 MB. |
+| `ATLAS_OCR` | `1` | no | Optional, off by default. Reads scanned PDF pages (tesseract, English). About 50 MB more memory while a scan is read, and about 1 second of full CPU per page, so about 10 seconds per page on a free plan. |
+| `ATLAS_OCR_MAX_PAGES` | `10` | no | Optional. Scanned pages read in one file. |
+| `ATLAS_MCP` | `1` | no | Optional, off by default. `POST /mcp` for AI tools (`docs/mcp.md`). |
+| `ATLAS_SLACK_SIGNING_SECRET` | `<secret>` | **yes** | Render (`sync: false`), optional. Turns on the Slack command (`docs/CHAT-APPS.md`). |
+| `ATLAS_TEAMS_TOKEN` | `<token>` | **yes** | Render (`sync: false`), optional. Turns on the Teams webhook (`docs/CHAT-APPS.md`). |
+| `ATLAS_FIXER_KEY` | `<32 or more characters>` | **yes** | Render (`sync: false`), optional. Turns on "@Atlas fix this" (`docs/CHAT-FIX.md`). The value is made on the owner's computer. |
+| `ATLAS_FIX_USERS` | `teams-<id>,slack-<id>` | no | Render, optional. Who can start a fix from a chat. Empty: nobody. |
+| `ATLAS_TEAMS_POST_URL` | `<Workflows address>` | **yes** | Render (`sync: false`), optional. Where "the fix is ready" is posted. |
+| `ATLAS_CHAT_DAILY_QUESTIONS` | `200` | no | Optional. Slack and Teams questions per day, together. |
+| `LLAMACPP_MODEL` | `bonsai-27b` | no | Local only, optional. Turns on a model served by `llama-server` on this machine (`docs/LOCAL-MODEL.md`). With `ATLAS_LLM=llamacpp` it is the default. |
+| `LLAMACPP_URL` | `http://127.0.0.1:8080` | no | Local only. Must be this machine. Other knobs: `LLAMACPP_TIMEOUT_S` (120), `LLAMACPP_MAX_OUTPUT_TOKENS` (512). |
 | `ATLAS_SEED` | `1` | no | Optional, first start only: loads the synthetic documents when the store is empty. Remove after. |
 | `FASTEMBED_CACHE_PATH` | `/opt/models` | no | Set in the Dockerfile (model is baked into the image). |
 | `ATLAS_LLM` | `claude` | no | Render, optional. Which answer model: `claude`, `gemini` or `none` (extractive only, no model call). Unset: Claude when `ANTHROPIC_API_KEY` is set, else Gemini when `GEMINI_API_KEY` is set, else none (`build_model` in `service/main.py`). Naming a provider whose key is missing stops start-up. |
@@ -76,7 +91,7 @@ Every value below is a placeholder. Real secrets are typed by the owner into the
 
 ## Web (Vercel, for reference)
 
-`web/vercel.json` holds a Content-Security-Policy whose `connect-src` allows this site, the exact Supabase project, Core and AI service hosts, and the Sentry ingest hosts (`https://*.ingest.sentry.io`, `https://*.ingest.us.sentry.io`, `https://*.ingest.de.sentry.io`), If you move a service to a new host name, change it there too, or the browser blocks the calls.
+`web/vercel.json` holds a Content-Security-Policy whose `connect-src` allows this site, the exact Supabase project, Core and AI service hosts, and the Sentry ingest hosts (`https://*.ingest.sentry.io`, `https://*.ingest.us.sentry.io`, `https://*.ingest.de.sentry.io`), `https://cdn.jsdelivr.net` (only as a download, never as a script: the voice model, checked by its SHA-256). `wasm-unsafe-eval` and the two `Cross-Origin` headers let the voice run in the browser on several processor cores. If you move a service to a new host name, change it there too, or the browser blocks the calls.
 
 | Name | Placeholder example | Secret | Where to set |
 |---|---|---|---|

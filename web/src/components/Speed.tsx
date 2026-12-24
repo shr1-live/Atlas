@@ -1,7 +1,7 @@
 import type { Generation } from "../api";
 
-const ENGINE: Record<string, string> = { ollama: "Laptop", claude: "Claude", gemini: "Gemini", extractive: "No AI" };
-const LONG: Record<string, string> = { ollama: "Laptop (Ollama)", claude: "Claude", gemini: "Gemini", extractive: "Extractive" };
+const ENGINE: Record<string, string> = { ollama: "Laptop", llamacpp: "llama.cpp", claude: "Claude", gemini: "Gemini", extractive: "No AI" };
+const LONG: Record<string, string> = { ollama: "Laptop (Ollama)", llamacpp: "Local (llama.cpp)", claude: "Claude", gemini: "Gemini", extractive: "Extractive" };
 
 const whole = (n: number) => Math.round(n);
 

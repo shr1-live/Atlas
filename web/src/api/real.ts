@@ -1,6 +1,7 @@
 import { makeDownload, makeHttp, makeStream, type TokenGetter } from "./http";
 import { ApiError } from "./errors";
 import { createLocalAgent } from "./local";
+import { withRemote } from "./remote";
 import type { Api, AiApi, AskResponse, CoreApi, DocumentUploadResult } from "./types";
 
 export function createRealApi(
@@ -53,16 +54,34 @@ export function createRealApi(
     },
   };
 
-  const askBody = (question: string, o?: { documentId?: string; provider?: string }) => ({
+  const askBody = (question: string, o?: { documentId?: string; provider?: string; previous?: string; fresh?: boolean }) => ({
     question,
     ...(o?.documentId ? { document_id: o.documentId } : {}),
+    ...(o?.previous ? { previous: o.previous } : {}),
+    ...(o?.fresh ? { fresh: true } : {}),
     ...(o?.provider ? { provider: o.provider } : {}), // only when the person picked one
   });
   const aiApi: AiApi = {
+    remote: {
+      online: async (o) => ((await ai("GET", "/v1/remote", o)) as { online: boolean }).online === true,
+      order: async (op, body, o) => {
+        const { id } = (await ai("POST", "/v1/remote/orders", { body: { op, body }, ...o })) as { id: string };
+        // The computer asks the server every 15 seconds, and more often once somebody uses the phone
+        for (const end = Date.now() + 80_000; Date.now() < end; ) {
+          await new Promise((r) => setTimeout(r, 1000));
+          const r = (await ai("GET", `/v1/remote/orders/${encodeURIComponent(id)}`, o)) as { done: boolean; status: number; answer: unknown };
+          if (!r.done) continue;
+          const e = (r.answer as { error?: { code?: string; message?: string } } | null)?.error;
+          if (r.status >= 400) throw new ApiError({ status: r.status, code: e?.code ?? "computer", message: e?.message ?? "The computer refused this." });
+          return r.answer;
+        }
+        throw new ApiError({ status: 0, code: "local_unreachable", message: "Your computer did not answer." });
+      },
+    },
     ask: (question, o) =>
       ai("POST", "/v1/ask", { body: askBody(question, o), signal: o?.signal }),
     askContext: (question, o) =>
-      ai("POST", "/v1/ask/context", { body: { question, document_id: o?.documentId ?? null }, signal: o?.signal }),
+      ai("POST", "/v1/ask/context", { body: { question, document_id: o?.documentId ?? null, ...(o?.previous ? { previous: o.previous } : {}) }, signal: o?.signal }),
     llmStatus: (o) => ai("GET", "/v1/llm/status", o),
     askStream: async (question, o) => {
       const body = askBody(question, o);
@@ -135,6 +154,18 @@ export function createRealApi(
       );
     },
     deleteDocument: (id, o) => ai("DELETE", `/v1/documents/${encodeURIComponent(id)}`, o),
+    security: (hours, o) => ai("GET", `/v1/admin/security?hours=${hours ?? 24}`, o),
+    adminActions: (o) => ai("GET", "/v1/admin/actions?limit=100", o),
+    blockAddress: (ip, hours, o) => ai("POST", "/v1/admin/security/block", { body: { ip, hours }, ...o }),
+    unblockAddress: (ip, o) => ai("DELETE", `/v1/admin/security/block/${encodeURIComponent(ip)}`, o),
+    alertSeen: (id, lastAt, o) => ai("POST", "/v1/admin/security/seen", { body: { id, last_at: lastAt }, ...o }),
+    command: (text, pages, o) => ai("POST", "/v1/assistant/command", { body: { text, pages }, ...o }),
+    briefing: (o) => ai("GET", "/v1/briefing", o),
+    reviewDocument: (id, body, o) => ai("PUT", `/v1/documents/${encodeURIComponent(id)}/review`, { body, ...o }),
+    addGap: (question, o) => ai("POST", "/v1/gaps", { body: { question }, ...o }),
+    listGaps: (o) => ai("GET", "/v1/admin/gaps", o),
+    setGapDone: (key, done, o) => ai("PATCH", `/v1/admin/gaps/${encodeURIComponent(key)}`, { body: { done }, ...o }),
+    deleteGap: (key, o) => ai("DELETE", `/v1/admin/gaps/${encodeURIComponent(key)}`, o),
     adminStats: (days, o) => ai("GET", `/v1/admin/stats?days=${encodeURIComponent(String(days))}`, o),
     listApps: (o) => ai("GET", "/v1/admin/apps", o),
     createApp: (body, o) => ai("POST", "/v1/admin/apps", { body, ...o }),
@@ -154,7 +185,7 @@ export function createRealApi(
   return {
     core: coreApi,
     ai: aiApi,
-    local: createLocalAgent(fetchImpl),
+    local: withRemote(createLocalAgent(fetchImpl), aiApi),
     wake: async () => {
       await Promise.all([ping(coreUrl, "/health/ready"), ping(aiUrl, "/health/live")]);
     },

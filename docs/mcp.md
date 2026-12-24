@@ -1,8 +1,22 @@
 # Atlas MCP server
 
-The Atlas MCP server is local and uses stdio only. HTTP transport was cut in decision D-048. The server name is `atlas-tools`.
+Atlas has two MCP servers.
 
-## Tools
+1. **Online** (`ATLAS_MCP=1` on the AI service): `POST /mcp`. The caller signs in and sees only their own documents. See the next section.
+2. **Local** (`atlas-tools`, stdio, for development): the rest of this page. Decision D-048 cut HTTP for this one; the owner asked for the online server on 2026-12-23.
+
+## Online server: `POST /mcp`
+
+- Tools, both read only: `ask_documents` (an answer with sources, or "the documents do not answer that") and `search_documents` (passages).
+- Sign-in: `Authorization: Bearer <the same Supabase token the web app uses>`. Same documents, same limits, same daily model budget as the web app.
+- Protocol: 2026-07-28 (stateless, `server/discover`) and the older `initialize` handshake (2025-06-18 and 2025-11-25).
+- A browser page from another address is refused (Origin check).
+- **Limit you should know:** the token lasts about one hour, and there is no sign-in window for AI tools yet (OAuth). So today it fits a developer or a script that can get a fresh token. Claude or ChatGPT connectors need OAuth first.
+- Tested with the official `mcp` 1.30.0 client on one machine. Not tested on Render.
+
+## Local server: `atlas-tools`
+
+### Tools
 
 | Tool | Arguments | Result | Notes |
 |---|---|---|---|

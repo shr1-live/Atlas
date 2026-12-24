@@ -51,6 +51,13 @@ export function bestVoice<T extends VoiceLike>(voices: T[], lang: string, prefer
   return ranked.length && voiceScore(ranked[0], lang) > -100 ? ranked[0] : null;
 }
 
+/** A calm British voice when this browser has one: male first, as in the films. It is the browser's own voice, not an actor's. */
+export function britishVoice<T extends VoiceLike>(voices: T[]): T | null {
+  const gb = voices.filter((v) => /^en[-_]gb/i.test(v.lang) && !ROBOTIC.test(v.name));
+  const male = gb.filter((v) => /\b(ryan|thomas|daniel|george|oliver|arthur|noah|elliot|ethan|alfie|male)\b/i.test(v.name) && !/female/i.test(v.name));
+  return rankVoices(male, "en-GB")[0] ?? rankVoices(gb, "en-GB")[0] ?? null;
+}
+
 /** Splits text into sentence-sized parts: long single utterances get cut off in some browsers. */
 export function chunkForSpeech(text: string, max = 220): string[] {
   const parts = text.match(/[^.!?\n]+[.!?]*\s*/g) ?? [text];

@@ -120,19 +120,5 @@ def detect_test_command(root: Path) -> list[str] | None:
     return None
 
 
-def run_repo_tests(root: Path, home: Path, timeout: int, is_cancelled: Callable[[], bool]) -> dict:
-    cmd = detect_test_command(root)
-    if cmd is None:
-        return {"command": "(none detected)", "passed": True, "output_tail": "No test command detected; nothing was run.", "ran": False}
-    home.mkdir(parents=True, exist_ok=True)
-    env = clean_env(home=str(home))
-    rc, out, timed_out = run(cmd, root, env, timeout, is_cancelled)
-    tail = cap_tail(redact(out), 4000)
-    if timed_out:
-        tail = f"[timed out after {timeout}s]\n" + tail
-    shown = " ".join(["python" if a == sys.executable else a for a in cmd])
-    return {"command": shown, "passed": rc == 0 and not timed_out, "output_tail": tail, "ran": True}
-
-
 def cap_tail(text: str, limit: int) -> str:
     return text if len(text) <= limit else "...[truncated]\n" + text[-limit:]

@@ -1,18 +1,32 @@
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
+import { Mark } from "../components/Mark";
 import { AuthFailure, type AuthClient } from "../auth/client";
 
 type Mode = "password" | "magic";
 
-/** The Atlas mark at the top of the public pages. */
+/** The Atlas mark at the top of the public pages, and beside it (wide screens) one example of what Atlas does. */
 export function AuthBrand() {
   return (
-    <p className="auth-brand">
-      <span className="brand-mark" aria-hidden="true">
-        A
-      </span>
-      Atlas
-    </p>
+    <>
+      <p className="auth-brand">
+        <Mark size={32} />
+        Atlas
+      </p>
+      <div className="auth-panel" aria-hidden="true">
+        <p className="auth-line">Every answer shows the line it came from.</p>
+        <div className="auth-sample">
+          <p className="auth-q">How soon do I have to book a flight?</p>
+          <p className="auth-a">
+            At least 14 days before you travel. <span className="cite">1</span>
+          </p>
+          <p className="auth-slip">
+            <span className="auth-slip-title">Travel and expenses policy</span>
+            <mark>Book flights at least 14 days before you travel</mark>, and keep every receipt for 90 days.
+          </p>
+        </div>
+      </div>
+    </>
   );
 }
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

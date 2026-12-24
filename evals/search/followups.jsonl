@@ -1,0 +1,32 @@
+{"previous": "how many days off do I get when a close family member dies", "question": "and if I get married?", "joined": true, "expect": "If you marry, you get 1 day off"}
+{"previous": "how long is the paid parental leave for the main carer", "question": "what about the second parent?", "joined": true, "expect": "6 weeks at full rate"}
+{"previous": "what is the hotel limit per night", "question": "and in London?", "joined": true, "expect": "190 euros in London"}
+{"previous": "how much notice do I give during the trial period", "question": "and after that?", "joined": true, "expect": "notice is 3 months"}
+{"previous": "who pays for my first exam attempt", "question": "and the second one?", "joined": true, "expect": "you pay for the second one"}
+{"previous": "how much is the daily allowance abroad", "question": "what if the customer pays for lunch?", "joined": false, "expect": "goes down by 11 euros"}
+{"previous": "can my partner join the dental cover", "question": "how much does it cost?", "joined": true, "expect": "18 euros a month"}
+{"previous": "can I get a sabbatical", "question": "how long is it?", "joined": true, "expect": "3 month sabbatical"}
+{"previous": "do I need approval to buy something for 300 euros", "question": "and for 10,000?", "joined": true, "expect": "three quotes"}
+{"previous": "how long are customer contracts kept", "question": "what about job applications?", "joined": true, "expect": "deleted 6 months after"}
+{"previous": "how much does parking cost", "question": "and for bicycles?", "joined": true, "expect": "Bicycles are free"}
+{"previous": "can I fly premium economy", "question": "what about business class?", "joined": true, "expect": "Business class needs the signature"}
+{"previous": "is there a limit for gifts from suppliers", "question": "and vouchers?", "joined": true, "expect": "vouchers are never allowed"}
+{"previous": "when is my performance review", "question": "what if I disagree with it?", "joined": true, "expect": "within 10 working days"}
+{"previous": "how much training budget do I have", "question": "does it carry over?", "joined": true, "expect": "It does not carry over"}
+{"previous": "how much training budget do I have", "question": "and what is the dress code in the office?", "joined": false, "expect": null}
+{"previous": "how much does parking cost", "question": "How long must my password be?", "joined": false, "expect": "at least 14 characters"}
+{"previous": "can I bring my dog", "question": "When do I get my salary?", "joined": false, "expect": "25th of each month"}
+{"previous": "how long is probation", "question": "Can I plug in a memory stick?", "joined": false, "expect": "Portable drives are blocked"}
+{"previous": "how much does parking cost", "question": "Where do we gather when the fire alarm goes off?", "joined": false, "expect": "car park of the library"}
+{"previous": "what is the hotel limit", "question": "Do we get cheaper gym membership?", "joined": false, "expect": "gym pass is half price"}
+{"previous": "what is the hotel limit", "question": "I lost my phone with the login codes", "joined": false, "expect": "extension 4400"}
+{"previous": "when are invoices paid", "question": "and the hotel limit?", "joined": true, "expect": "140 euros a night"}
+{"previous": "how many leave days do I get", "question": "what about parking?", "joined": true, "expect": "Spaces cost 4 euros"}
+{"previous": "how long must my password be", "question": "and the gym?", "joined": true, "expect": "gym pass is half price"}
+{"previous": "how long is probation", "question": "what about the bonus?", "joined": true, "expect": "yearly bonus is up to"}
+{"previous": "where do I park my bike", "question": "and guests?", "joined": true, "expect": "Register guests the day before"}
+{"previous": "how much is a visa", "question": "what about dental cover?", "joined": true, "expect": "Private dental cover"}
+{"previous": "when is my review", "question": "and lifting heavy boxes?", "joined": true, "expect": "more than 20 kilograms"}
+{"previous": "what is the hotel limit", "question": "and mentoring?", "joined": true, "expect": "ask for a mentor"}
+{"previous": "can I install software", "question": "what about USB sticks?", "joined": true, "expect": "Portable drives are blocked"}
+{"previous": "how do I return a laptop", "question": "and expenses?", "joined": true, "expect": "Claim expenses within 30 days"}

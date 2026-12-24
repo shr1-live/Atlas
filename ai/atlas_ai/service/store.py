@@ -11,7 +11,7 @@ import math
 import re
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Protocol
 
 
@@ -45,6 +45,15 @@ class DocRecord:
     org_id: str = DEFAULT_ORG_ID
     pages: list[int | None] = field(default_factory=list)   # page number per passage (pdf only); empty or None = no page
     external_id: str | None = None   # an app's own id for the document (Atlas serves many apps, P5); unique per org_id
+    owner: str | None = None         # who keeps the document right
+    review_by: str | None = None     # YYYY-MM-DD: after this day the document counts as out of date
+    verified_at: str | None = None   # when an admin last confirmed the content
+
+    def review_state(self, today: "date | None" = None) -> str:
+        """none (nobody checks it), overdue (the review day has passed) or verified."""
+        if self.review_by and self.review_by < (today or datetime.now(timezone.utc).date()).isoformat():
+            return "overdue"
+        return "verified" if self.verified_at else "none"
 
     def page_of(self, i: int) -> int | None:
         return self.pages[i] if 0 <= i < len(self.pages) else None
@@ -61,6 +70,7 @@ class Hit:
     text: str
     score: float
     page: int | None = None     # page of the passage in the original pdf; None for other file types
+    review: str = "none"        # DocRecord.review_state of its document, filled in by the ask pipeline
 
 
 def visible_to(doc: DocRecord, scope: AccessScope) -> bool:
@@ -85,6 +95,7 @@ class KnowledgeStore(Protocol):
         """Remove every document (and its chunks) of one org_id. Returns how many."""
         ...
     def set_status(self, doc_id: str, status: str, reasons: list[str]) -> None: ...
+    def set_review(self, doc_id: str, owner: str | None, review_by: str | None, verified_at: str | None) -> None: ...
     def readable_titles(self, scope: AccessScope) -> list[tuple[str, str]]:
         """(id, title) of every document the scope may read. Titles only: no passages are loaded."""
         ...
@@ -154,6 +165,10 @@ class InMemoryStore:
     def set_status(self, doc_id: str, status: str, reasons: list[str]) -> None:
         d = self._docs[doc_id]
         d.status, d.flag_reasons = status, list(reasons)
+
+    def set_review(self, doc_id: str, owner: str | None, review_by: str | None, verified_at: str | None) -> None:
+        d = self._docs[doc_id]
+        d.owner, d.review_by, d.verified_at = owner, review_by, verified_at
 
     def readable_titles(self, scope: AccessScope) -> list[tuple[str, str]]:
         return [(d.id, d.title) for d in self.list_all() if visible_to(d, scope)]

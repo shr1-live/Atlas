@@ -34,10 +34,11 @@ class Tenant:
     enabled: bool = True
     created_at: str = ""
     created_by: str = ""
+    ai_model: bool = False            # may this app's passages go to the answer model? Off: quoted answers only
 
 
 _EDITABLE = frozenset({"name", "origins", "daily_questions", "max_documents", "max_bytes", "enabled",
-                       "public_key_pem", "key_fingerprint"})
+                       "ai_model", "public_key_pem", "key_fingerprint"})
 
 
 class TenantStore(Protocol):
@@ -91,6 +92,11 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _needs_004() -> ApiError:
+    return ApiError(503, "assist_not_ready", "The AI switch is not set up yet. The database owner must run "
+                    "sql/004_tenant_ai_model.sql.")
+
+
 class PgTenantStore:
     """ai.tenants in Postgres. When the table is missing (the owner has not run 003 yet) every call is a clear 503,
     and the rest of the service keeps working."""
@@ -100,11 +106,23 @@ class PgTenantStore:
 
     def __init__(self, pool) -> None:
         self.pool = pool
+        self._has_ai_model = False      # becomes True once sql/004 has run; asked again until then
+
+    def _ai_model(self, c) -> bool:
+        """Is ai.tenants.ai_model there? Without it (004 not run yet) every app counts as off and keeps working."""
+        if not self._has_ai_model:
+            self._has_ai_model = c.execute(
+                "select exists (select 1 from information_schema.columns where table_schema = 'ai' "
+                "and table_name = 'tenants' and column_name = 'ai_model')").fetchone()[0]
+        return self._has_ai_model
+
+    def _cols(self, c) -> str:
+        return f"{self._COLS}, {'ai_model' if self._ai_model(c) else 'false'}"
 
     @staticmethod
     def _row(r) -> Tenant:
         return Tenant(r[0], r[1], r[2], r[3], tuple(r[4] or ()), r[5], r[6], r[7], bool(r[8]),
-                      r[9].isoformat() if r[9] else "", r[10] or "")
+                      r[9].isoformat() if r[9] else "", r[10] or "", bool(r[11]))
 
     def _run(self, fn):
         try:
@@ -121,25 +139,28 @@ class PgTenantStore:
         def go():
             with self.pool.connection() as c:
                 return [self._row(r) for r in c.execute(
-                    f"select {self._COLS} from ai.tenants order by created_at, id").fetchall()]
+                    f"select {self._cols(c)} from ai.tenants order by created_at, id").fetchall()]
         return self._run(go)
 
     def get(self, tenant_id: str) -> Tenant | None:
         def go():
             with self.pool.connection() as c:
-                r = c.execute(f"select {self._COLS} from ai.tenants where id = %s", (tenant_id,)).fetchone()
+                r = c.execute(f"select {self._cols(c)} from ai.tenants where id = %s", (tenant_id,)).fetchone()
             return self._row(r) if r else None
         return self._run(go)
 
     def create(self, t: Tenant) -> bool:
         def go():
             with self.pool.connection() as c:
+                on = self._ai_model(c)
+                if t.ai_model and not on:
+                    raise _needs_004()
                 return c.execute(
-                    """insert into ai.tenants (id, name, public_key_pem, key_fingerprint, origins, daily_questions,
-                           max_documents, max_bytes, enabled, created_by)
-                       values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) on conflict (id) do nothing""",
+                    f"""insert into ai.tenants (id, name, public_key_pem, key_fingerprint, origins, daily_questions,
+                           max_documents, max_bytes, enabled, created_by{", ai_model" if on else ""})
+                       values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s{",%s" if on else ""}) on conflict (id) do nothing""",
                     (t.id, t.name, t.public_key_pem, t.key_fingerprint, list(t.origins), t.daily_questions,
-                     t.max_documents, t.max_bytes, t.enabled, t.created_by)).rowcount == 1
+                     t.max_documents, t.max_bytes, t.enabled, t.created_by, *([t.ai_model] if on else []))).rowcount == 1
         return self._run(go)
 
     def update(self, tenant_id: str, **fields) -> Tenant | None:
@@ -152,8 +173,10 @@ class PgTenantStore:
 
         def go():
             with self.pool.connection() as c:
+                if "ai_model" in fields and not self._ai_model(c):
+                    raise _needs_004()
                 r = c.execute(f"update ai.tenants set {', '.join(f'{k} = %s' for k in cols)} where id = %s "
-                              f"returning {self._COLS}", (*vals, tenant_id)).fetchone()
+                              f"returning {self._cols(c)}", (*vals, tenant_id)).fetchone()
             return self._row(r) if r else None
         return self._run(go)
 
