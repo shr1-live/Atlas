@@ -59,7 +59,7 @@ public sealed class JwksConfigurationManager(IHttpClientFactory http, Microsoft.
             if (_cached is not null && now - _fetched < MinRefresh) return _cached;
             try
             {
-                var json = await http.CreateClient(ClientName).GetStringAsync(o.ResolvedJwksUrl, cancel);
+                var json = await FetchAsync(o.ResolvedJwksUrl, firstLoad: _cached is null, cancel);
                 var set = new JsonWebKeySet(json);
                 var cfg = new OpenIdConnectConfiguration { Issuer = o.Issuer, JsonWebKeySet = set };
                 foreach (var key in set.GetSigningKeys()) cfg.SigningKeys.Add(key);
@@ -80,6 +80,24 @@ public sealed class JwksConfigurationManager(IHttpClientFactory http, Microsoft.
     }
 
     public void RequestRefresh() => _stale = true;
+
+    /// <summary>
+    /// The first load happens right after a free-tier host wakes up, when the server is still busy starting and the
+    /// call can be slow. With no keys yet, try up to three times (the client allows 15 s each). A refresh with old keys
+    /// in hand makes one try; failing then is harmless because the old keys are kept.
+    /// </summary>
+    private async Task<string> FetchAsync(string url, bool firstLoad, CancellationToken cancel)
+    {
+        var attempts = firstLoad ? 3 : 1;
+        for (var i = 1; ; i++)
+        {
+            try { return await http.CreateClient(ClientName).GetStringAsync(url, cancel); }
+            catch (Exception) when (i < attempts && !cancel.IsCancellationRequested)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(500 * i), cancel);
+            }
+        }
+    }
 }
 
 /// <summary>The signed-in person, loaded from the database. Nothing here comes from the token body except the id.</summary>
@@ -92,7 +110,7 @@ public static class AuthSetup
     public static IServiceCollection AddAtlasAuth(this IServiceCollection services, IConfiguration config)
     {
         services.Configure<AuthOptions>(config.GetSection(AuthOptions.Section));
-        services.AddHttpClient(JwksConfigurationManager.ClientName, c => c.Timeout = TimeSpan.FromSeconds(5));
+        services.AddHttpClient(JwksConfigurationManager.ClientName, c => c.Timeout = TimeSpan.FromSeconds(15));
         services.AddSingleton<JwksConfigurationManager>();
 
         services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
