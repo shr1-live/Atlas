@@ -137,6 +137,7 @@ export interface Source {
 
 export interface AskResponse {
   request_id: string;
+  /** Always text in the app: the real API layer turns the server's `null` (a refusal) into "". Pages still guard it, because saved chats hold the raw reply. */
   answer: string;
   refused: boolean;
   reason: string | null;

@@ -61,6 +61,9 @@ export function createRealApi(
     ...(o?.fresh ? { fresh: true } : {}),
     ...(o?.provider ? { provider: o.provider } : {}), // only when the person picked one
   });
+  /** A refusal ("the documents do not say") comes with `"answer": null`; the pages read the answer as text. */
+  const withAnswer = (r: AskResponse): AskResponse => (r.answer == null ? { ...r, answer: "" } : r);
+
   const aiApi: AiApi = {
     remote: {
       online: async (o) => ((await ai("GET", "/v1/remote", o)) as { online: boolean }).online === true,
@@ -79,7 +82,7 @@ export function createRealApi(
       },
     },
     ask: (question, o) =>
-      ai("POST", "/v1/ask", { body: askBody(question, o), signal: o?.signal }),
+      ai<AskResponse>("POST", "/v1/ask", { body: askBody(question, o), signal: o?.signal }).then(withAnswer),
     askContext: (question, o) =>
       ai("POST", "/v1/ask/context", { body: { question, document_id: o?.documentId ?? null, ...(o?.previous ? { previous: o.previous } : {}) }, signal: o?.signal }),
     llmStatus: (o) => ai("GET", "/v1/llm/status", o),
@@ -97,7 +100,7 @@ export function createRealApi(
           else if (event === "reset") o.onEvent({ type: "reset" });
           else if (event === "stats" && typeof d.tokens === "number")
             o.onEvent({ type: "stats", tokens: d.tokens, tokens_per_s: typeof d.tokens_per_s === "number" ? d.tokens_per_s : null });
-          else if (event === "done") final = data as AskResponse;
+          else if (event === "done") final = withAnswer(data as AskResponse);
           else if (event === "error")
             failure = new ApiError({
               status: typeof d.status === "number" ? d.status : 500,
@@ -109,7 +112,7 @@ export function createRealApi(
         o.signal,
       );
       // No stream route on this server: the plain call gives the same answer, all at once.
-      if (ok === null) return ai("POST", "/v1/ask", { body, signal: o.signal });
+      if (ok === null) return ai<AskResponse>("POST", "/v1/ask", { body, signal: o.signal }).then(withAnswer);
       if (failure) throw failure;
       if (!final) throw new ApiError({ status: 0, code: "network", message: "The answer stopped before it finished." });
       return final;

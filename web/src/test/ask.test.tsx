@@ -45,6 +45,19 @@ describe("Ask", () => {
     expect(screen.queryByText(/page \d/)).not.toBeInTheDocument();
   });
 
+  it("shows a refusal whose answer is null (what the AI service really sends) without crashing the page", async () => {
+    renderApp({
+      api: (b) => ({
+        ...b,
+        ai: { ...b.ai, ask: async () => ({ ...ANSWER, answer: null as unknown as string, refused: true, reason: "no_evidence", sources: [] }) },
+      }),
+    });
+    await userEvent.type(await screen.findByLabelText("Ask about your documents"), "What is the meaning of life?");
+    await userEvent.click(screen.getByRole("button", { name: "Ask" }));
+    await waitFor(() => expect(screen.queryByText("Something went wrong")).not.toBeInTheDocument());
+    expect(await screen.findByText(/documents do not|could not find|no evidence|not say/i)).toBeInTheDocument();
+  });
+
   it("shows a refusal as a result, not an error", async () => {
     renderApp({
       api: (b) => ({

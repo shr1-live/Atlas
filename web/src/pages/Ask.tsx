@@ -163,7 +163,7 @@ function Evidence({ resp, openN, onToggle }: { resp: AskResponse; openN: number 
               <blockquote className="passage" aria-label={`Passage from ${s.title}`}>
                 {!s.excerpt && <p className="muted">Saved chats do not keep the source text. Ask again to see it, or open the document.</p>}
                 <p hidden={!s.excerpt}>
-                  {markEvidence(s.excerpt, resp.answer, s.n).map((p, i) => (p.hit ? <mark key={i}>{p.text}</mark> : <span key={i}>{p.text}</span>))}
+                  {markEvidence(s.excerpt, resp.answer ?? "", s.n).map((p, i) => (p.hit ? <mark key={i}>{p.text}</mark> : <span key={i}>{p.text}</span>))}
                 </p>
               </blockquote>
             )}
@@ -282,7 +282,7 @@ function AnswerMessage({ resp, question, onRegenerate, onAskAlone }: { resp: Ask
     window.clearTimeout(copyTimer.current);
     try {
       // Plain text only: the answer as shown on screen, plus the source titles.
-      const text = resp.answer.replace(BUSY_SENTENCE, "");
+      const text = (resp.answer ?? "").replace(BUSY_SENTENCE, "");
       const src = resp.sources.map((s) => `[${s.n}] ${s.title}`).join("\n");
       await navigator.clipboard.writeText(src ? `${text}\n\nSources:\n${src}` : text);
       setCopyState("copied");
@@ -304,8 +304,8 @@ function AnswerMessage({ resp, question, onRegenerate, onAskAlone }: { resp: Ask
   }
 
   const refusal = resp.refused ? (REFUSALS[resp.reason ?? ""] ?? REFUSALS.no_evidence) : null;
-  const { shown, done } = useReveal(resp.request_id, resp.answer.replace(BUSY_SENTENCE, ""));
-  const quoted = !resp.refused && (resp.generator === "extractive" || BUSY_SENTENCE.test(resp.answer));
+  const { shown, done } = useReveal(resp.request_id, (resp.answer ?? "").replace(BUSY_SENTENCE, ""));
+  const quoted = !resp.refused && (resp.generator === "extractive" || BUSY_SENTENCE.test(resp.answer ?? ""));
   const caption = !resp.refused && resp.generation ? generationCaption(resp.generation, resp.generator, resp.fallback_reason) : null;
   const withSources = !refusal && done && resp.sources.length > 0;
   return (
@@ -383,7 +383,7 @@ function AnswerMessage({ resp, question, onRegenerate, onAskAlone }: { resp: Ask
             {copied ? <IconCheckSmall /> : <IconCopy />}
           </button>
         )}
-        {!refusal && !talking && <ReadAloudButton text={cleanForSpeech(resp.answer.replace(BUSY_SENTENCE, ""))} />}
+        {!refusal && !talking && <ReadAloudButton text={cleanForSpeech((resp.answer ?? "").replace(BUSY_SENTENCE, ""))} />}
         {onRegenerate && (
           <button type="button" className="icon-btn" aria-label="Regenerate" title="Regenerate" onClick={onRegenerate}>
             <IconRefresh />
