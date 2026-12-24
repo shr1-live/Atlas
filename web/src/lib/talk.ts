@@ -1,3 +1,4 @@
+import { meetingWords } from "./meeting";
 import type { AiStats, AskResponse } from "../api";
 import { buildWish, type BuildWish } from "./buildTalk";
 import { REFUSALS } from "./refusals";
@@ -67,7 +68,7 @@ export type TalkCommand =
   | { do: "open-app"; name: string }
   | { do: "remind" | "remember" | "prefer" | "drop-routine" | "unwatch"; text: string }
   | { do: "watch"; url: string; name: string }
-  | { do: "look" | "mail"; text: string }
+  | { do: "look" | "mail" | "meeting"; text: string }
   | { do: "tomorrow" }
   | { do: "type"; text: string; where: string };
 
@@ -181,6 +182,8 @@ export function talkCommand(heard: string, pages: { to: string; label: string }[
   const typing = TYPE.exec(raw);
   if (typing && !(/^write$/i.test(typing[1]) && NEW_WORDS.test(typing[2]))) return { do: "type", text: typing[2].replace(/^["“](.*)["”]$/, "$1"), where: typing[3].toLowerCase() };
   if (/^(?:type|dictate) (?!of\b)\S/i.test(raw)) return { do: "type", text: raw.replace(/^\S+ /, ""), where: "" };
+  const meeting = meetingWords(raw);
+  if (meeting !== null) return { do: "meeting", text: meeting };
   const mail = mailWords(raw);
   if (mail !== null) return { do: "mail", text: mail };
   // "watch my-shop.vercel.app", "watch the shop at https://...", "watch https://... as My shop"

@@ -52,6 +52,9 @@ _EMPTY = frozenset("it should be fixed fix must now immediately in the for me th
 _STATUS = re.compile(_POLITE + r"(?:fix(?:es)? status|status|status of the fix|is it fixed|how is the fix going)\W*", re.IGNORECASE)
 
 
+_NUMBER = re.compile(r"(?:^|[:\s])(?:github\s+)?issue\s*(?:number\s+|no\.?\s*)?#?\d{1,7}\b|https://github\.com/[\w.-]+/[\w.-]+/issues/\d+", re.IGNORECASE)
+
+
 def fix_order(words: str) -> str | None:
     """The problem in "fix <project>: <problem>", "" when it is an order without a problem, None when it is no order at all."""
     m = _FIX.fullmatch(words)
@@ -62,6 +65,8 @@ def fix_order(words: str) -> str | None:
     named = bool(colon) and len(head.split()) <= 3
     if _ASKS.match(tail if colon else rest) and rest.endswith("?"):
         return None
+    if _NUMBER.search(rest):          # "fix issue 42": the computer reads the issue on GitHub
+        return rest
     said = rest[_THIS.match(rest).end():].strip()
     if not [w for w in re.findall(r"[a-z0-9']+", said.lower()) if w not in _EMPTY][1:]:      # at most one real word, like a project name
         return "" if not said or _BROKEN.search(rest) or m.group(1).lower() == "work on" else None
@@ -223,7 +228,7 @@ class FixChat:
             j = self.queue.say_open(go.group(1))
             return f"Okay. I will open the pull request for {j.id}." if j else "There is no single fix waiting for your word. Say: fix status."
         text = "\n".join(x for x in (fix, quoted.strip()) if x)[:MAX_TEXT]
-        if len(re.sub(r"\W", "", text)) < 8:
+        if len(re.sub(r"\W", "", text)) < 8 and not _NUMBER.search(text):
             return HOW
         if not self.queue.online():
             return OFFLINE

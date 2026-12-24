@@ -5,6 +5,7 @@ import type { NavItem } from "../App";
 import { useApp } from "../context";
 import { likesLine, routineFor, useAbout, whyNotRoutine } from "../lib/about";
 import { spokenDay } from "../lib/day";
+import { parseMeeting, saveMeeting } from "../lib/meeting";
 import { checkSites, sitesNow, takeSites, siteWish, spokenSites } from "../lib/sites";
 import { phraseOf, routineWish, splitSteps } from "../lib/steps";
 import { spokenBriefing } from "../lib/briefing";
@@ -477,6 +478,16 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
         });
         if (typed.current) return plainly("Here is the mail. Shall I open it in your mail program?");
         return plainly(`${d.subject}. ${d.text.replace(/\s+/g, " ").slice(0, 500)} Shall I open it in your mail program?`);
+      }
+      case "meeting": {
+        const m = parseMeeting(cmd.text);
+        if (!m) return reply("When? Say it like this: put a meeting with Raj tomorrow at 4 in my calendar.");
+        const when = `${m.title}, ${formatWhen(m.at)}, ${m.minutes} minutes`;
+        setPending({ voice: true, label: when, run: async () => {
+          saveMeeting(m);
+          return "The meeting file is downloaded. Open it, and your calendar program asks you to save it.";
+        } });
+        return plainly(`${when}. Shall I make it?`);
       }
       case "call-me":
         v.current.setPrefs({ callMe: cmd.as });
@@ -1180,7 +1191,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
           <li>“Build me a sales dashboard”, “Add a filter to the sales dashboard”, “Undo the change in the sales dashboard”</li>
           <li>“Open Chrome, volume up, and then what’s new”: several things in one sentence</li>
           <li>“When I say good night, lock my computer”, “My routines”</li>
-          <li>“What is on today”, “My meetings tomorrow”</li>
+          <li>“What is on today”, “My meetings tomorrow”, “Put a meeting with Raj tomorrow at 4 in my calendar”</li>
           <li>“What is this error on my screen”, “Type hello team in Word”, “Write a mail to Raj about the delay”</li>
           <li>“Are my sites up”, “Is Talent Pool up”</li>
           <li>“I prefer charts in rupees”, “What do you know about me”</li>

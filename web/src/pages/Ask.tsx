@@ -63,6 +63,16 @@ function validDoc(d: unknown): ChatDocument | null {
 }
 
 
+/** The repository of the last code task, so that it need not be typed again. The trust box is never remembered. */
+const REPO_KEY = "atlas.code.repo";
+const lastRepo = () => {
+  try {
+    return normalizeRepo(localStorage.getItem(REPO_KEY) ?? "") ?? "";
+  } catch {
+    return "";
+  }
+};
+
 type Phase = "searching" | "writing" | "slow";
 interface Pending {
   chatId: string;
@@ -435,7 +445,7 @@ export function Ask() {
   const [pending, setPending] = useState<Pending | null>(null);
   const [mode, setModeState] = useState<Mode>(readMode);
   const [viaAtlas, setViaAtlas] = useState(false);
-  const [repo, setRepo] = useState("");
+  const [repo, setRepo] = useState(lastRepo);
   const [engine, setEngine] = useState<"ollama" | "claude" | "auto">("auto");
   const [claudeModel, setClaudeModel] = useState<"" | "sonnet" | "opus" | "haiku">("");
   const [taskKind, setTaskKind] = useState<"none" | "tasks_md" | "github_issue">("none");
@@ -759,6 +769,11 @@ export function Ask() {
     setQ("");
     setTrust(false);
     setTrustedRepo(clean);
+    try {
+      localStorage.setItem(REPO_KEY, clean);
+    } catch {
+      /* storage can be blocked */
+    }
     setSetupOpen(false);
     const store = live.current.chats;
     const chatId = store.currentId ?? store.startChat("Code job", false);

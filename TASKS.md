@@ -156,7 +156,7 @@ Open:
 - [ ] U-206 [claude] OCR for scanned PDFs and images | check: a scanned PDF becomes answerable
 - [ ] U-207 [claude] Laptop-model follow-ups: do not run `ollama.exe` found in the current folder, cap laptop answer length, ASCII-only digit parity in the browser check, count a fallback as one question in the rate limit | needs: U-108 | check: tests for each
 - [ ] U-208 [owner] First real run of the Fixer with your Ollama, your GitHub login and the real claude tool; report speed and quality | needs: U-202 | check: one PR opened by the Fixer
-- [ ] U-209 [claude] Saved default repository in Settings; read a GitHub issue by number into the task | check: `@atlas` pre-fills the Atlas repo
+- [ ] U-209 [claude] Saved default repository in Settings; read a GitHub issue by number into the task | check: `@atlas` pre-fills the Atlas repo | 2026-12-24: reading an issue by number is done (`fixer/tests/test_issue.py`, not tried with a real issue); the last repository is remembered in the browser
 - [ ] U-210 [claude] Teams and Slack bot that calls the Fixer's `POST /v1/jobs` | needs: U-203, U-208 | check: a message in Teams starts a job
 - [ ] U-211 [claude] Local sign-in mode so document Q&A works fully offline on the laptop | check: ask a question with the network off
 - [x] U-212 [claude] One-click connect to Atlas Fixer: /pair redirect with token in the fragment, Connect this laptop button, start-with-Windows installer | check: fixer test_server pair test, web pairing.test.ts; owner: run scripts/install-local.ps1 once, click Connect this laptop
@@ -259,7 +259,7 @@ Open:
 - [ ] P7-7 [claude] Run `ai/atlas_ai/service/sql/006_security.sql` on the live Supabase project | needs: merge
 - [ ] P7-8 [owner] Send the PowerShell output with memory, processor and disk, so a local model and voice can be chosen
 - [ ] P7-9 [claude] Local voice and local AI model on the owner's computer, talking over it | needs: P7-8
-- [ ] P7-10 [claude] Email and calendar drafts with a Yes button | needs: the owner connects an account
+- [x] P7-10 [claude] Email and calendar drafts with a Yes button | needs: the owner connects an account | done without an account: mail draft (P7-30) and a meeting file (`web/src/lib/meeting.ts`), both after a yes; proof: `npx vitest run src/test/meeting.test.tsx src/test/day.test.tsx` passed
 - [ ] P7-11 [claude] Windows log watch (failed sign-ins on this computer) in Atlas Fixer | needs: P7-8, a real Windows test
 - [ ] P7-12 [claude] Watch the Core API and Supabase sign-in logs too | needs: P7-7
 - [ ] P7-13 [owner] Try talk with a real microphone in Chrome or Edge and say what felt wrong

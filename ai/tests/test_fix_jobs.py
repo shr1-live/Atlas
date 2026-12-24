@@ -230,3 +230,15 @@ def test_a_wrong_setting_stops_the_start(monkeypatch, name, value):
     with pytest.raises(RuntimeError):
         Settings.from_env()
     assert KEY not in repr(Settings(fixer_key=KEY)) and "azure" not in repr(Settings(teams_post_url="https://a.logic.azure.com/k"))
+
+
+@pytest.mark.parametrize("words", ["fix issue 42", "work on issue #7", "fix talentpool: issue 42", "fix https://github.com/me/shop/issues/3"])
+def test_an_issue_number_is_enough(words):
+    from atlas_ai.service.fix_jobs import fix_order
+    assert fix_order(words) == words.split(" ", 2 if words.startswith("work on") else 1)[-1]
+
+
+@pytest.mark.parametrize("words", ["work on this issue", "fix the issue"])
+def test_an_issue_without_a_number_is_asked_for(words):
+    from atlas_ai.service.fix_jobs import fix_order
+    assert fix_order(words) == ""

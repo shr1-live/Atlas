@@ -13,6 +13,7 @@ Atlas answers at once. Atlas Fixer on your computer copies the project, changes 
 | Say | What happens |
 |---|---|
 | `@Atlas fix talentpool: <the error>` or `work on this issue: <the error>` | Starts a fix |
+| `@Atlas fix talentpool: issue 42` | Reads issue 42 on GitHub and fixes that. Only an issue written by somebody who works in the repository |
 | `@Atlas fix status` | The last 3 fixes and their pull requests |
 | `@Atlas open pr 3f2a` | Opens the pull request although the tests did not pass. Atlas asks you first |
 

@@ -60,6 +60,8 @@ The address is like a password. It stays in the folder of Atlas Fixer. The page 
 
 ## Mails
 
+"Put a meeting with Raj tomorrow at 4 in my calendar." Atlas says the day and time back. After your yes it downloads a meeting file. Open it, and your calendar program asks you to save it. Nobody is invited, and nothing leaves your browser.
+
 "Write a mail to raj@example.com that the report comes tomorrow." Claude on your computer writes it. Atlas reads it to you. After your yes it opens in your mail program. **You send it.** Atlas does not read your inbox.
 
 ## Your screen, and typing
