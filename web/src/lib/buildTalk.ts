@@ -44,7 +44,7 @@ export function buildWish(said: string): BuildWish | null {
 }
 
 const key = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(/\bdash board\b/g, "dashboard").trim();
-export type ProjectWish = { do: "open" | "undo"; project: LocalProject } | { do: "change"; project: LocalProject; change: string };
+export type ProjectWish = { do: "open"; project: LocalProject } | { do: "undo"; project: LocalProject } | { do: "change"; project: LocalProject; change: string };
 
 /** An order about an app that exists: its name must be in the sentence. The longest name wins. */
 export function projectWish(said: string, projects: LocalProject[]): ProjectWish | null {

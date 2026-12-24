@@ -532,6 +532,19 @@ export interface LocalJobRequest {
   claude_model?: "sonnet" | "opus" | "haiku" | null;
 }
 /** What GET /v1/jobs/{id} says (used to finish a job when the event stream is gone). */
+/** Voice control of this computer. The person switches it on at the computer itself. */
+export type ComputerAction = "open-program" | "open-site" | "search-web" | "find-file" | "open-file" | "open-folder" | "volume-up" | "volume-down" | "mute" | "play-pause" | "next-track" | "previous-track" | "screenshot" | "show-desktop" | "health" | "lock" | "cancel-shutdown" | "close-program" | "recycle-file" | "shutdown" | "restart" | "sleep";
+export interface ComputerInfo {
+  on: boolean;
+  /** false: not a Windows computer. */
+  works: boolean;
+  programs: string[];
+}
+export interface FoundFile {
+  id: string;
+  name: string;
+  folder: string;
+}
 /** An app that Atlas Fixer built on this computer. */
 export interface LocalProject {
   name: string;
@@ -611,6 +624,9 @@ export interface LocalAgentApi {
   generate(body: { system: string; prompt: string; max_tokens: number | null }, onEvent: (e: LocalGenEvent) => void, o?: LocalCallOptions): Promise<void>;
   /** Starts Ollama on this laptop if it is installed (waits up to about 25 s). */
   ollamaStart(o?: LocalCallOptions): Promise<OllamaStartResult>;
+  /** Optional: an older Atlas Fixer does not have it. */
+  computer?(o?: LocalCallOptions): Promise<ComputerInfo>;
+  computerDo?(action: ComputerAction, name: string, yes: boolean, o?: LocalCallOptions): Promise<{ say: string; files?: FoundFile[] }>;
   /** New apps ("build me a sales dashboard"). Optional: an older Atlas Fixer does not have it. */
   projects?(o?: LocalCallOptions): Promise<{ folder: string; running: string | null; projects: LocalProject[] }>;
   startBuild?(body: BuildRequest, o?: LocalCallOptions): Promise<{ id: string }>;

@@ -17,10 +17,12 @@ export interface VoicePrefs {
   callMe: CallMe;
   /** Talking while Atlas speaks stops it. */
   talkOver: boolean;
+  /** Keep listening when another window or tab is in front. Needed to control the computer by voice. */
+  behind: boolean;
 }
 
 const KEY = "atlas-voice";
-export const DEFAULT_PREFS: VoicePrefs = { voiceURI: null, rate: 1, autoSpeak: false, handsFree: false, engine: "browser", jarvisVoice: "george", robot: true, callMe: "sir", talkOver: true };
+export const DEFAULT_PREFS: VoicePrefs = { voiceURI: null, rate: 1, autoSpeak: false, handsFree: false, engine: "browser", jarvisVoice: "george", robot: true, callMe: "sir", talkOver: true, behind: false };
 
 export function readPrefs(): VoicePrefs {
   try {
@@ -37,6 +39,7 @@ export function readPrefs(): VoicePrefs {
       robot: p.robot !== false,
       callMe: ["sir", "ma'am", "name", "none"].includes(p.callMe) ? p.callMe : "sir",
       talkOver: p.talkOver !== false,
+      behind: p.behind === true,
     };
   } catch {
     return DEFAULT_PREFS;

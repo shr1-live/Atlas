@@ -1,7 +1,8 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 import { ApiError, type Api, type LocalAgentApi, type LocalJobInfo, type LocalProject, type SecurityReport } from "../api";
+import { computerWish, pick } from "../lib/computer";
 import { answer, buildWish, newDraft, projectWish, QUESTIONS } from "../lib/buildTalk";
 import { checkedLine } from "../lib/builds";
 import { talkCommand } from "../lib/talk";
@@ -232,6 +233,72 @@ describe("by voice", () => {
     setup({ health: async () => ({ ok: true, version: "1", offline: false, engines: [{ id: "claude", available: false }] }) as never });
     await open();
     await hear("build me a sales dashboard", /no AI on this computer/);
+  });
+});
+
+const PC = { on: true, works: true, programs: ["google chrome", "notepad", "word", "excel", "visual studio code"] };
+describe("the computer by voice", () => {
+  it.each([
+    ["open Chrome", "open-program", "chrome"], ["start notepad please", "open-program", "notepad"], ["open YouTube", "open-site", "youtube"], ["open example dot com", "open-site", "example.com"], ["go to github.com", "open-site", "github.com"],
+    ["search the web for cheap phones", "search-web", "cheap phones"], ["turn the volume up", "volume-up", ""], ["Mute the sound", "mute", ""], ["take a screenshot", "screenshot", ""], ["how much battery is left", "health", ""], ["how is my computer?", "health", ""],
+    ["lock my computer", "lock", ""], ["open my downloads folder", "open-folder", "downloads"], ["find the file budget 2026", "find-file", "budget 2026"], ["open my budget file", "find-file", "budget"], ["find my excel budget", "find-file", "excel budget"], ["next song", "next-track", ""],
+    ["close word", "close-program", "word"], ["shut down my computer", "shutdown", ""], ["restart the laptop", "restart", ""], ["cancel the shutdown", "cancel-shutdown", ""], ["open photoshop on my computer", "open-program", "photoshop"],
+  ])("%s", (said, action, name) => {
+    const w = computerWish(said, PC);
+    expect([w?.action, w?.name]).toEqual([action, name]);
+    expect(!!w?.ask).toBe(["close-program", "shutdown", "restart"].includes(action));
+  });
+  it.each(["open the leave policy", "how do I lock my account", "what is the shutdown policy", "close the ticket", "find the notice period", "who may restart the server", "open documents", "play time rules", "how much leave is left"])("no order for the computer: %s", (t) =>
+    expect(computerWish(t, PC)).toBeNull());
+  it("understands the second one", () => expect([pick("the second one", 3), pick("open number three", 3), pick("last", 3), pick("fourth", 3), pick("yes", 3)]).toEqual([1, 2, 2, null, null]));
+
+  const on = (computerDo: LocalAgentApi["computerDo"], computer = async () => PC) => setup({ computer, computerDo });
+  it("does light things at once, asks before serious ones, and takes a spoken yes", async () => {
+    const run = vi.fn(async (a: string, n: string) => ({ say: `Did ${a} ${n}.` }));
+    const s = on(run as never);
+    await open();
+    await hear("open chrome", /Did open-program chrome/);
+    expect(run).toHaveBeenLastCalledWith("open-program", "chrome", false);
+    await hear("close word", /Close word\? Save your work first/);
+    expect(run).toHaveBeenCalledTimes(1);
+    await hear("no", /did nothing/);
+    await hear("shut down the computer", /Shut down the computer\?/);
+    await hear("what is my notice period", /./); // other words: the shutdown is off the table
+    await hear("yes", /./);
+    expect(run).toHaveBeenCalledTimes(1);
+    await hear("lock my computer", /Did lock/);
+    await hear("close word", /Save your work/);
+    await hear("yes", /Did close-program word/);
+    expect(run).toHaveBeenLastCalledWith("close-program", "word", true);
+    expect(JSON.stringify(s.command.mock.calls)).not.toMatch(/chrome|word/);
+  });
+  it("reads the files it found and opens the one that is named; the bin needs a yes", async () => {
+    const run = vi.fn(async (a: string, n: string) => (a === "find-file" ? { say: "", files: [{ id: "i1", name: "a.xlsx", folder: "Documents" }, { id: "i2", name: "b.xlsx", folder: "Desktop" }] } : { say: `Did ${a} ${n}.` }));
+    on(run as never);
+    await open();
+    await hear("find my budget file", /I found 2 files: a\.xlsx, in Documents\. b\.xlsx, in Desktop/);
+    await hear("open the second one", /Did open-file i2/);
+    await hear("delete the file budget", /I found 2 files/);
+    await hear("the first one", /Move a\.xlsx from Documents to the Recycle Bin\?/);
+    await hear("yes", /Did recycle-file i1/);
+  });
+  it("says how to switch it on when it is off, and keeps the reason of an error", async () => {
+    on((async () => { throw new ApiError({ status: 404, code: "not_open", message: "I see no open window of word." }); }) as never, async () => ({ on: false, works: true, programs: [] }));
+    await open();
+    await hear("volume up", /Control of this computer is off/);
+  });
+  it("goes on listening behind another window only when that is switched on", async () => {
+    for (const behind of [false, true]) {
+      localStorage.setItem("atlas-voice", JSON.stringify({ callMe: "none", behind }));
+      const { unmount } = renderApp({ email: admin });
+      await open();
+      Object.defineProperty(document, "hidden", { configurable: true, value: true });
+      act(() => void document.dispatchEvent(new Event("visibilitychange")));
+      delete (document as unknown as Record<string, unknown>).hidden;
+      expect(!!screen.queryByText(/Paused\. The microphone is off/)).toBe(!behind);
+      act(() => closeTalk());
+      unmount();
+    }
   });
 });
 

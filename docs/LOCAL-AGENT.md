@@ -66,6 +66,7 @@ If a push or PR step fails (network, permissions) the job keeps its workspace an
 
 ## Programs and folders (Talk with Atlas)
 `POST /v1/builds` `{"title","what","data","extra","engine"?}` or `{"project","change","engine"?}` -> 202 `{"id"}`: a new small app, or a change to one (`docs/BUILD-SOFTWARE.md`). 409 `build_running`: one at a time. Follow it with `GET /v1/jobs/{id}`, which then also has `kind`, `title`, `step`, `seconds`.
+`GET /v1/computer` -> `{"on","works","programs":[names]}`; `POST /v1/computer` `{"action","name","yes"?}` -> `{"say","files"?}`. Fixed actions only, 403 `computer_off` until switched on at the computer, 409 `needs_yes` for serious ones (`docs/COMPUTER-VOICE.md`). `POST /v1/projects/undo` `{"name"}` -> `{"title"}`.
 `GET /v1/projects` -> `{"folder","running":id or null,"projects":[{name,title,at,checks,problems,summary}]}`; `POST /v1/projects/open` `{"name","folder"?}`; `GET /v1/projects/{name}/picture` -> `{"png":base64 or null}`. 404 `no_project`.
 
 `GET /v1/apps` -> `{"apps":[names]}`; `POST /v1/apps/open` `{"name":str}` -> `{"opened":name}`. Only names from `~/.atlas-fixer/apps.json`, which you write yourself (`docs/TALK.md`).

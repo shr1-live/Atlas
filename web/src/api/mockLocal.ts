@@ -92,6 +92,9 @@ export function createMockLocalAgent(delayMs = 350): LocalAgentApi {
         { id: "claude", available: false },
       ],
     }),
+    computer: async () => ({ on: true, works: true, programs: ["google chrome", "notepad", "excel", "word"] }),
+    computerDo: async (action, name) =>
+      action === "find-file" ? { say: "", files: [{ id: "a", name: "Budget 2026.xlsx", folder: "Documents" }, { id: "b", name: "budget old.xlsx", folder: "Downloads" }] } : { say: action === "health" ? "120.0 of 500 gigabytes are free on the main disk." : `Demo only: ${action} ${name}`.trim() + "." },
     projects: async () => ({ folder: "C:\\Users\\you\\Atlas Projects", running: build && !build.done && !build.off ? build.id : null, projects: [...apps] }),
     startBuild: async (body) => {
       build = { id: "mock-build-" + ++seq, title: "title" in body ? body.title : (apps.find((a) => a.name === body.project)?.title ?? ""), t0: Date.now(), off: false, done: false };

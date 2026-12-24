@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import type { AskResponse } from "../api";
+import type { AskResponse, ComputerInfo, FoundFile } from "../api";
 import type { NavItem } from "../App";
 import { useApp } from "../context";
 import { spokenBriefing } from "../lib/briefing";
 import { answer, newDraft, verdict, projectWish, QUESTIONS, type Draft, type ProjectWish } from "../lib/buildTalk";
+import { computerWish, pick, type ComputerWish } from "../lib/computer";
 import { buildsNow, checkedLine, refreshProjects, startBuild, STEPS, stopBuild, whyNotBuild } from "../lib/builds";
 import { addressOf, callOut, courtesy, dry, greet, startLine, waitLine } from "../lib/butler";
 import { cleanForSpeech, stopSpeaking } from "../lib/speech";
@@ -84,13 +85,15 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   const told = useRef<{ ip: string | null; project?: string } | null>(null);
   /** An app that Atlas asks about before it builds. The answers stay on this computer. */
   const draft = useRef<Draft | null>(null);
+  const pc = useRef<ComputerInfo | null>(null); // what this computer offers
+  const files = useRef<{ list: FoundFile[]; then?: "open" | "recycle" } | null>(null); // "the second one"
   const next = useRef<ProjectWish | null>(null); // a corrected change
   const lastResp = useRef<AskResponse | null>(null);
   const book = useNotebook(me.id);
   const news = useNews();
-  /** Something that waits for a yes. With `more` (an app, the computer) a spoken yes is enough and other words correct it; without it
+  /** Something that waits for a yes. With `voice` (an app, the computer) a spoken yes is enough, and `more` takes a correction; without it
    *  (block an address, delete the notes) only the button counts. */
-  const [pending, setPending] = useState<{ label: string; run: () => Promise<string>; more?: (words: string) => void } | null>(null);
+  const [pending, setPending] = useState<{ label: string; run: () => Promise<string>; voice?: boolean; more?: (words: string) => void } | null>(null);
   const pendingRef = useRef(pending);
   pendingRef.current = pending;
   const mainBtn = useRef<HTMLButtonElement>(null);
@@ -306,6 +309,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     if (d.next !== "yes") return say(QUESTIONS[d.next], mine);
     draft.current = null;
     setPending({
+      voice: true,
       more: (words) => {
         draft.current = { ...d, extra: [d.extra, words].filter(Boolean).join(". ").slice(0, 1000) };
       },
@@ -321,6 +325,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     if (no) return say(no, mine);
     if (w.do === "undo") {
       setPending({
+        voice: true,
         more: () => void (next.current = w), // anything else: ask again
         label: `Go back to the version of “${w.project.title}” before the last change?`,
         run: async () => (await api.local!.undoProject!(w.project.name), await refreshProjects(api).catch(() => {}), `${w.project.title} is as it was before.`),
@@ -328,11 +333,39 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       return say(`Shall I go back to the version of ${w.project.title} before the last change?`, mine);
     }
     setPending({
+      voice: true,
       more: (words) => void (next.current = { ...w, change: `${w.change}. ${words}`.slice(0, 2000) }),
       label: `Change “${w.project.title}”? ${w.change}. The version before is kept.`,
       run: async () => (await startBuild(api, { project: w.project.name, change: w.change }, w.project.title), "I have started. I will tell you when it is ready."),
     });
     return say(`I will change ${w.project.title}: ${w.change.slice(0, 200)}. Shall I?`, mine);
+  }
+
+  /** Something for this computer: at once, or after a yes when unsaved work could be lost. */
+  async function onComputer(w: ComputerWish, mine: number): Promise<void> {
+    const local = api.local;
+    if (!local?.computerDo) return say("Atlas Fixer is not set up on this computer.", mine);
+    const run = (action: ComputerWish["action"], name: string, yes = false) => local.computerDo!(action, name, yes);
+    const failed = (e: unknown) => (e instanceof ApiError && e.message ? (e.code === "local_unreachable" ? "Atlas Fixer does not answer. Start it on this computer." : e.message) : "That did not work.");
+    if (!pc.current?.on && local.computer) pc.current = await within(local.computer(), 3000); // it may have been switched on a moment ago
+    if (pc.current && !pc.current.on) return say("Control of this computer is off. The guide shows how to switch it on, at the computer.", mine);
+    if (w.ask) {
+      setPending({ voice: true, label: w.ask, run: () => run(w.action, w.name, true).then((r) => r.say, failed) });
+      return say(w.ask, mine);
+    }
+    try {
+      const r = await run(w.action, w.name);
+      if (!r.files?.length) return say(courtesy(r.say, call()), mine);
+      if (r.files.length === 1 && w.then) return onFile(r.files[0], w.then, mine);
+      files.current = { list: r.files, then: w.then };
+      return say(`I found ${r.files.length === 1 ? "one file" : `${r.files.length} files`}: ${r.files.map((f) => `${f.name}, in ${f.folder}`).join(". ")}. Say, for example: the first one.`, mine);
+    } catch (e) {
+      return say(failed(e), mine);
+    }
+  }
+  async function onFile(f: FoundFile, then: "open" | "recycle" | undefined, mine: number): Promise<void> {
+    if (then === "recycle") return onComputer({ action: "recycle-file", name: f.id, ask: `Move ${f.name} from ${f.folder} to the Recycle Bin?` }, mine);
+    return onComputer({ action: "open-file", name: f.id }, mine);
   }
 
   async function onAskPage() {
@@ -358,16 +391,18 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     if (!q) return say(courtesy("Yes?", call()), mine);
     let cmd = talkCommand(q, nav);
     const waits = pendingRef.current;
-    if (waits?.more && !(cmd && ["pause", "repeat", "help", "stop", "time", "date"].includes(cmd.do))) {
+    if (waits?.voice && !(cmd && ["pause", "repeat", "help", "stop", "time", "date"].includes(cmd.do))) {
       // Yes, no, or a correction. Everything said now is about this plan, so nothing of it goes to the server.
       const v2 = verdict(q);
       if (v2 === "yes") return confirmYes();
-      setPending(null);
+      setPending(null); // for the computer: other words mean no, and are handled as usual below
       if (v2 === "no") return say(courtesy("Okay, I did nothing.", call()), mine);
-      waits.more(v2.more);
-      const w2 = next.current;
-      next.current = null;
-      return w2 ? ownApp(w2, mine) : askNext(mine);
+      if (waits.more) {
+        waits.more(v2.more);
+        const w2 = next.current;
+        next.current = null;
+        return w2 ? ownApp(w2, mine) : askNext(mine);
+      }
     }
     if (draft.current && !(cmd && ["pause", "repeat", "help"].includes(cmd.do))) {
       // An answer to Atlas' question about a new app: it stays on this computer, whatever it sounds like
@@ -380,6 +415,21 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     }
     if (!cmd && !buildsNow().projects && readLocalConfig()) await within(refreshProjects(api), 1500); // Atlas Fixer was started after this page
     if (mine !== turn.current || !alive.current) return;
+    const which = files.current && pick(withoutLead(q), files.current.list.length);
+    if (files.current && which !== null) {
+      const { list, then } = files.current;
+      files.current = null;
+      return onFile(list[which as number], then, mine);
+    }
+    if (!cmd || cmd.do === "open-app") {
+      const w = computerWish(withoutLead(q), pc.current);
+      // The own list (apps.json) goes first for "open X on my computer"
+      const own = cmd?.do === "open-app" && !pc.current?.on;
+      if (w && !own) {
+        files.current = null;
+        return onComputer(w, mine);
+      }
+    }
     const app = cmd ? null : projectWish(withoutLead(q), buildsNow().projects ?? []);
     if (app) return ownApp(app, mine);
     if (askTime.current && cmd?.do !== "remind") {
@@ -489,6 +539,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       within(api.ai.briefing(), 2000),
       api.local?.openPrs ? within(api.local.openPrs(), 2000) : null,
     ]);
+    if (api.local?.computer && readLocalConfig()) void api.local.computer().then((x) => (pc.current = x), () => {});
     const today = new Date().setHours(24, 0, 0, 0);
     await say(startLine(who(), {
       alerts: nextToSay()?.alert ? 0 : alertsNow().length, // an alert that was not told yet comes next, in full
@@ -547,7 +598,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     mainBtn.current?.focus();
     void start(turn.current);
     const hide = () => {
-      if (document.hidden) pause();
+      if (document.hidden && !v.current.prefs.behind) pause();
     };
     const key = (e: KeyboardEvent) => {
       if (fullRef.current && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") return setBig(false); // "Do anything" opens on the page, not behind Talk
@@ -683,6 +734,11 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
           <input type="checkbox" checked={wake} onChange={(e) => setWake(e.target.checked)} />
           Wait for “Hey Atlas” when it is quiet
         </label>
+        <label className="check">
+          <input type="checkbox" checked={voice.prefs.behind} onChange={(e) => voice.setPrefs({ behind: e.target.checked })} />
+          Keep listening when another window is in front
+        </label>
+        <p className="muted small">Needed to control the computer by voice. Your browser then hears everything said near it until you pause or end Talk.</p>
         <p className="muted small">While it waits, the microphone stays on for as long as this tab is open in front.</p>
         <p className="muted small">Your browser turns speech into text. Chrome and Edge send the sound to their maker to do that. Atlas gets only the text.</p>
         <p className="small">You can say:</p>
@@ -693,6 +749,8 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
           <li>“Remember that the audit is on Friday”, “My notes”</li>
           <li>“Open documents”, “Open users”, “New chat”</li>
           <li>“Build me a sales dashboard”, “Add a filter to the sales dashboard”, “Undo the change in the sales dashboard”</li>
+          <li>“Open Chrome”, “Open youtube”, “Find my budget file”, “Volume up”, “Take a screenshot”</li>
+          <li>“Close Word”, “Lock my computer”, “How is my computer”</li>
           <li>“Open notepad on my computer” (needs Atlas Fixer)</li>
           <li>“Search only in travel policy”, “Search everywhere”</li>
           <li>“Where is that from”, “Read it all”, “Repeat”</li>

@@ -242,6 +242,8 @@ Open:
 - [x] P7-18 [claude] Butler wording, start sound and status, talk over it, rings that follow the voice, full screen | check: as P7-17 | proof: see P7-17
 - [ ] P7-19 [owner] Listen to the Jarvis voice on your own computer, with and without headphones, and say what to change | needs: P7-17
 - [ ] P7-20 [claude] "Build me a sales dashboard": Jarvis asks a few questions, waits for Yes, makes a new project folder on the owner's computer, builds and tests it, and opens it (`fixer/atlas_fixer/build.py`, `kit/`, `web/src/lib/buildTalk.ts`, `builds.ts`, Software page; owner, 2026-12-24) | check: `cd fixer && python -m pytest tests/test_build.py -q`, `cd web && npx vitest run src/test/build.test.tsx`
+- [ ] P7-22 [claude] Control the computer by voice, and a spoken "yes" for apps and the computer (`fixer/atlas_fixer/computer.py`, `web/src/lib/computer.ts`; owner, 2026-12-24: "complete access of the computer based on voice commands") | check: `cd fixer && python -m pytest tests/test_computer.py -q`, `cd web && npx vitest run src/test/build.test.tsx`
+- [ ] P7-23 [owner] Switch it on (`docs/COMPUTER-VOICE.md`) and try ten commands on Windows | needs: P7-22
 - [ ] P7-21 [owner] Say "build me a sales dashboard" on your own computer with Claude, and say what is wrong with the result | needs: P7-20
 - [ ] P7-7 [claude] Run `ai/atlas_ai/service/sql/006_security.sql` on the live Supabase project | needs: merge
 - [ ] P7-8 [owner] Send the PowerShell output with memory, processor and disk, so a local model and voice can be chosen

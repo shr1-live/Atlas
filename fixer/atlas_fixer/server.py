@@ -18,6 +18,7 @@ from .config import Config
 from .engines import claude_available
 from .chat import KEY_FILE, ChatError, ChatLink, read_config
 from . import build
+from . import computer
 from .jobs import JobManager
 from .apps import AppError, open_app, read_apps
 from .laptop import BadRequest, OllamaStarter, Slots, find_ollama, generate, parse_generate
@@ -68,6 +69,7 @@ class FixerServer(ThreadingHTTPServer):
             raise ValueError("Atlas Fixer binds to 127.0.0.1 only")
         super().__init__((cfg.host, cfg.port), Handler)
         self.cfg, self.token = cfg, token
+        self.computer = computer.Computer(cfg.home)
         self.prs: tuple[float, dict] | None = None
         self.prs_lock = threading.Lock()
         self._slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
@@ -219,6 +221,18 @@ class Handler(BaseHTTPRequestHandler):
                                         "projects": [{k: p[k] for k in ("name", "title", "at", "checks", "problems", "summary")} for p in build.projects(self.server.cfg.projects)[:100]]})
             if method == "GET" and path.startswith("/v1/projects/") and path.endswith("/picture"):
                 return self._send(200, {"png": build.picture(self.server.cfg.projects, path[len("/v1/projects/"):-len("/picture")])})
+            if path == "/v1/computer":
+                pc = self.server.computer
+                if method == "GET":
+                    on = computer.is_on(self.server.cfg.home)
+                    return self._send(200, {"on": on, "works": pc.sys.works, "programs": sorted(pc.programs()) if on else []})
+                body = self._body()
+                if body is None:
+                    return
+                try:
+                    return self._send(200, pc.do(body.get("action"), body.get("name", ""), body.get("yes") is True))
+                except computer.ComputerError as e:
+                    return self._err(e.status, e.code, e.message)
             if method == "GET" and path == "/v1/apps":
                 try:
                     return self._send(200, {"apps": sorted(read_apps(self.server.cfg.home))})
@@ -421,6 +435,8 @@ class Handler(BaseHTTPRequestHandler):
 
 def main() -> int:
     cfg = Config.from_env()
+    if sys.argv[1:2] == ["computer"]:
+        return computer.command(cfg.home, sys.argv[2:])
     for a in sys.argv[1:]:
         if a.startswith("--host="):
             cfg.host = a.split("=", 1)[1]
@@ -435,6 +451,7 @@ def main() -> int:
     print(f"Atlas Fixer {__version__} listening on http://{cfg.host}:{cfg.port}")
     print(f"Token file (send its content in X-Atlas-Local-Token): {tfile}")
     print(f"Allowed origins: {', '.join(cfg.allowed_origins)}")
+    print("Voice control of this computer: " + ("on" if computer.is_on(cfg.home) else "off (switch it on with: python -m atlas_fixer computer on)"))
     try:
         chat = read_config(cfg.home)
         if chat:
