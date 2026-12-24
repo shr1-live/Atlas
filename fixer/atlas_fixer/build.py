@@ -29,6 +29,7 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from . import agents
 from .engines import Budget, BudgetExceeded, EngineCtx, EngineUnavailable
 from .procs import Cancelled, run
 from .security import ValidationError, clean_env, redact
@@ -450,12 +451,42 @@ def run_build(mgr, job) -> None:
     def changed() -> bool:
         return now() != before
 
+    def together(engine) -> dict | None:
+        """A new app by the whole team. None: the plan or the parts did not come, so one developer does it alone."""
+        team = agents.Team(job, engine, deadline, SYSTEM)
+        plan = f"THE WISH\n{task}"
+        blind = lambda where: Toolbox(where, job.emit, lambda: {"command": "", "passed": False, "output_tail": "The checks run when all parts are joined."})  # noqa: E731
+        try:
+            team.write((agents.PLANNER,), folder, plan, box.list_tree(".", 3), blind)
+            if not (folder / "PLAN.md").is_file():
+                return None
+            said = team.write(agents.BUILDERS, folder, plan, box.list_tree(".", 3), blind)
+        except EngineUnavailable:
+            return None                                # perhaps only too many at once: one alone may still work, and says why when not
+        finally:
+            _restore_kit(folder)
+        if not changed():
+            return None
+        job.summary = said.get("screen") or job.summary
+        job.engine_used = engine.id
+        job.step("test", "running")
+        r = tests()["check"]
+        job.step("test", "done" if r["ok"] else "failed")
+        return r
+
     # 1. write and repair
     job.step("edit", "running")
     why, used = "", None
     for engine in engines:
         feedback = None
         try:
+            if agents.can_team(engine) and not old and last is None:
+                last = together(engine)
+                if last:
+                    used = engine
+                    if last["ok"]:
+                        break
+                    feedback = "Several agents wrote the parts at the same time from PLAN.md. Make them fit together.\n" + "\n".join(last["problems"])
             for _ in range(TRIES):
                 if time.monotonic() >= deadline:
                     break
@@ -480,9 +511,16 @@ def run_build(mgr, job) -> None:
     if last["ok"] and used and time.monotonic() < deadline - 60:
         good, summary = now() or {}, job.summary
         try:
-            ask(used, "Check the app that is in this folder against the wish below, as a strict reviewer. Read the files. Finish what is missing, repair what does not work, "
-                      "and leave the rest alone. When nothing is missing, change nothing.\n\n" + task, None)
-            second = tests()["check"]
+            found = None
+            if agents.can_team(used):
+                found = agents.Team(job, used, deadline, SYSTEM).review(folder, task, box.list_tree(".", 3), box)
+                _restore_kit(folder)
+            if found:
+                ask(used, agents.fix_text(found) + task, None)
+            elif found is None:
+                ask(used, "Check the app that is in this folder against the wish below, as a strict reviewer. Read the files. Finish what is missing, repair what does not work, "
+                          "and leave the rest alone. When nothing is missing, change nothing.\n\n" + task, None)
+            second = tests()["check"] if found != [] else last
         except EngineUnavailable:
             second = {"ok": False}
         if second["ok"] and now() == good:
@@ -498,6 +536,7 @@ def run_build(mgr, job) -> None:
     job.step("edit", "done")
     if old and len(last["problems"]) > len(old["problems"]):
         return mgr._fail(job, "change_failed", "the change did not pass its checks, so the app stays as it was. The first problem: " + last["problems"][0][:300])
+    (folder / "PLAN.md").unlink(missing_ok=True)          # it was only for the team
     # 3. save
     if job.is_cancelled():
         raise Cancelled()
