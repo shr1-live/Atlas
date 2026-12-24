@@ -5,6 +5,8 @@ Each version is a git tag on `main`: https://github.com/shr1-live/Atlas/tags
 
 ## Unreleased
 
+- Fix (diagnosis): the "Something went wrong" screen now shows the technical error (name, message, top of the stack) as copyable plain text under "Technical details", and writes it to the browser console, so a crash on a page can be reported exactly instead of guessed.
+
 - **The ten points, second part**: Atlas looks things up and reads current docs while it works; code works out the numbers in an answer and shows the calculation; a second model checks answers when two are set; the cost of a job is shown before it starts, and the same question is not paid twice; tests run in a sandbox when Docker runs, and a project's packages are installed first; agents can change the same file and their work is merged; one step back, "Take it back" for a pull request, a log of every action, and `python -m atlas_fixer watch` in the terminal.
 - **Your accounts, read only**: Gmail, Jira, Figma, a database, Render and Vercel, with a daily database copy that is checked (`docs/LOCAL-AGENT.md`).
 - **Self-repair**: Atlas repairs red checks, does issues with the label `atlas`, looks into server errors, and answers failed checks and review comments on its own pull requests. It never merges. Off until you switch it on (`docs/LOCAL-AGENT.md`).
