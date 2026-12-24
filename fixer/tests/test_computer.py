@@ -86,14 +86,18 @@ def test_serious_things_need_a_yes(pc, action):
     assert code(pc, action, "word") == "needs_yes" and code(pc, action, "word", yes="true") == "needs_yes" and pc.sys.did == []
 
 
-@pytest.mark.parametrize("action", ["run", "type", "", None, 5, "empty-bin", "delete-file"])
+@pytest.mark.parametrize("action", ["run", "type", "", None, 5, [], {}, "empty-bin", "delete-file"])
 def test_there_is_no_other_action(pc, action):
     assert code(pc, action, "x", yes=True) == "bad_action"
 
 
-def test_close_is_a_request_and_never_the_page_of_atlas(pc):
-    pc.do("close-program", "Google Chrome", yes=True)
-    assert pc.sys.did == [("close", 3)]
+def test_close_is_a_request_and_takes_whole_words(pc):
+    pc.sys.open += [(5, "Change your password"), (6, "MongoDB Atlas - Compass")]
+    pc.do("close-program", "word", yes=True)
+    assert pc.sys.did == [("close", 1)]                                    # not the password window
+    assert "2 windows" in pc.do("close-program", "Google Chrome", yes=True)["say"]
+    pc.do("close-program", "compass", yes=True)
+    assert pc.sys.did[1:] == [("close", 2), ("close", 3), ("close", 6)]
     assert code(pc, "close-program", "excel", yes=True) == "not_open" and code(pc, "close-program", "e", yes=True) == "not_open"
 
 
@@ -122,15 +126,41 @@ def test_websites(pc):
     assert pc.sites[-1] == "https://www.google.com/search?q=best%20%26%20cheap%20phones"
 
 
-def test_keys_health_and_power(pc):
+def test_keys_health_and_power(pc, monkeypatch):
     pc.do("volume-up")
     assert pc.sys.did == [("press", (0xAF,))] * 5
     assert "75 percent of the memory" in pc.do("health")["say"] and "battery is at 80 percent." in pc.do("health")["say"]
     pc.do("shutdown", yes=True)
-    assert pc.sys.did[-1] == ("power", ["/s", "/t", "30"])
-    assert "cancelled" in pc.do("cancel-shutdown")["say"]
+    assert not any(d[0] == "power" for d in pc.sys.did)                    # we wait ourselves, so Windows forces nothing
+    pc.sys.power = lambda a: pc.sys.did.append(("power", a)) or a != ["/a"]
+    assert "cancelled" in pc.do("cancel-shutdown")["say"] and "No shutdown" in pc.do("cancel-shutdown")["say"]
+    monkeypatch.setattr(computer, "DELAY_S", 0.05)
+    pc.do("restart", yes=True)
+    time.sleep(0.3)
+    assert pc.sys.did[-1] == ("power", ["/r", "/t", "0"])
     pc.do("open-folder", "downloads folder")
     assert pc.sys.did[-1][1].endswith("Downloads") and code(pc, "open-folder", "C:\\Windows") == "no_folder"
+
+
+def test_one_file_that_is_found_opens_at_once(pc, monkeypatch):
+    monkeypatch.setattr(computer, "EVERY_S", 5)                            # the real page sends both within a moment
+    pc.do("lock")
+    f = pc.do("find-file", "leave")["files"]
+    assert len(f) == 1 and pc.do("open-file", f[0]["id"])["say"] == "Opening Leave.pdf."
+
+
+def test_store_apps_and_names_that_fit_two(pc):
+    pc.sys.start_apps = lambda: [("Calculator", "Microsoft.Calc_x!App"), ("OBS Studio", "obs!a"), ("Android Studio", "as!a"), ("Chrome Remote Desktop", "crd!a")]
+    pc.do("open-program", "calculator")
+    assert pc.sys.did[-1] == ("start_app", "Microsoft.Calc_x!App")
+    assert code(pc, "open-program", "studio") == "several"
+    pc.do("open-program", "chrome")
+    assert pc.sys.did[-1][1].endswith("Google Chrome.lnk")
+
+
+def test_no_success_is_claimed_when_windows_refuses(pc):
+    pc.sys.lock = pc.sys.sleep = lambda: False
+    assert code(pc, "lock") == "did_not_work" and code(pc, "sleep", yes=True) == "did_not_work"
 
 
 def test_only_windows_and_not_too_fast(pc, monkeypatch):

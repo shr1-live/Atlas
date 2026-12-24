@@ -6,7 +6,8 @@ The web page cannot switch it on. It can only name one of the ACTIONS below; the
 what is in a file, or sees a password. Programs come from your own Start menu, files from your own usual folders.
 
 - LIGHT actions happen at once. SERIOUS ones (they can lose unsaved work) need `yes`: Atlas asks, and the person answers.
-- Closing a program asks it to close, like the X button: it can still ask you to save. Nothing is killed.
+- Closing a program asks it to close, like the X button: it can still ask you to save. Nothing is killed. A shutdown waits 30 seconds
+  here first, and then does not force programs: one with unsaved work can hold it up.
 - A file goes to the Recycle Bin, never away for good. Program and script files are never opened from a search.
 """
 from __future__ import annotations
@@ -28,7 +29,7 @@ from urllib.parse import quote, urlsplit
 LIGHT = {"open-program", "open-site", "search-web", "find-file", "open-file", "open-folder", "volume-up", "volume-down", "mute", "play-pause", "next-track", "previous-track",
          "screenshot", "show-desktop", "health", "lock", "cancel-shutdown"}
 SERIOUS = {"close-program", "recycle-file", "shutdown", "restart", "sleep"}
-DELAY_S = 30                                  # before a shutdown, so "cancel the shutdown" still works
+DELAY_S = 30                                  # we wait ourselves: "shutdown /t 30" would silently force programs to close
 EVERY_S = 0.4
 KEYS = {"volume-up": (0xAF,), "volume-down": (0xAE,), "mute": (0xAD,), "play-pause": (0xB3,), "next-track": (0xB0,), "previous-track": (0xB1,), "screenshot": (0x5B, 0x2C), "show-desktop": (0x5B, 0x44)}
 SITES = {"google": "www.google.com", "youtube": "www.youtube.com", "gmail": "mail.google.com", "github": "github.com", "whatsapp": "web.whatsapp.com", "linkedin": "www.linkedin.com", "outlook": "outlook.office.com",
@@ -81,15 +82,26 @@ class Windows:
         for c in reversed(codes):
             u.keybd_event(c, 0, 3, 0)
 
-    def lock(self) -> None:
-        ctypes.windll.user32.LockWorkStation()                                       # type: ignore[attr-defined]
+    def lock(self) -> bool:
+        return bool(ctypes.windll.user32.LockWorkStation())                          # type: ignore[attr-defined]
+
+    def start_apps(self) -> list[tuple[str, str]]:
+        """Name and id of the Store apps in the Start menu (Calculator, Settings, Photos have no shortcut file). A fixed command."""
+        exe = str(Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32/WindowsPowerShell/v1.0/powershell.exe")
+        r = subprocess.run([exe, "-NoProfile", "-NonInteractive", "-Command", "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-StartApps | ConvertTo-Json -Compress"],
+                           capture_output=True, timeout=20, shell=False, creationflags=0x08000000)
+        got = json.loads(r.stdout.decode("utf-8", "replace") or "[]")
+        return [(str(x["Name"]), str(x["AppID"])) for x in (got if isinstance(got, list) else [got]) if "!" in str(x.get("AppID"))]
+
+    def start_app(self, app_id: str) -> None:
+        subprocess.Popen([str(Path(os.environ.get("SystemRoot", r"C:\Windows")) / "explorer.exe"), "shell:AppsFolder\\" + app_id], shell=False)
 
     def power(self, args: list[str]) -> bool:
         exe = str(Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "shutdown.exe")
         return subprocess.run([exe, *args], capture_output=True, timeout=15, shell=False).returncode == 0
 
-    def sleep(self) -> None:
-        ctypes.windll.powrprof.SetSuspendState(0, 0, 0)                              # type: ignore[attr-defined]
+    def sleep(self) -> bool:
+        return bool(ctypes.windll.powrprof.SetSuspendState(0, 0, 0))                 # type: ignore[attr-defined]
 
     def windows(self) -> list[tuple[int, str]]:
         """Open windows that a person can see: (handle, title)."""
@@ -144,6 +156,7 @@ class Computer:
         self._lock, self._last = threading.Lock(), float("-inf")
         self._programs: tuple[float, dict[str, str]] = (float("-inf"), {})
         self._found: dict[str, Path] = {}
+        self._off: threading.Timer | None = None        # a shutdown that waits
 
     # ---- what is there
     def programs(self) -> dict[str, str]:
@@ -156,6 +169,12 @@ class Computer:
             for f in m.rglob("*.lnk") if m.is_dir() else ():
                 if not _NOT_A_PROGRAM.search(f.stem) and len(known) < 1000:
                     known.setdefault(key(f.stem), str(f))
+        try:
+            for name, app in self.sys.start_apps() if self.sys.works else ():
+                if not _NOT_A_PROGRAM.search(name):
+                    known.setdefault(key(name), "app:" + app)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError):
+            pass                                       # only the shortcuts, then
         self._programs = (time.monotonic(), known)
         return known
 
@@ -165,11 +184,11 @@ class Computer:
         if want in known:
             return want, known[want]
         fit = [n for n in known if want and f" {want} " in f" {n} "]
-        short = [n for n in fit if len(n) == min(map(len, fit))] if fit else []
-        if len(short) == 1:
-            return short[0], known[short[0]]
+        best = [n for n in fit if n.endswith(" " + want)] or [n for n in fit if n.startswith(want + " ")] or fit      # "chrome" is Google Chrome, not Chrome Remote Desktop
+        if len(best) == 1:
+            return best[0], known[best[0]]
         if fit:
-            raise ComputerError(409, "several", "More than one program fits: " + ", ".join(sorted(fit)[:4]) + ".")
+            raise ComputerError(409, "several", "More than one program fits: " + ", ".join(sorted(best)[:4]) + ".")
         raise ComputerError(404, "no_program", f"I found no program called {name[:40]} in the Start menu.")
 
     def folder(self, name: str) -> Path | None:
@@ -190,7 +209,9 @@ class Computer:
                 if time.monotonic() > end or len(hits) > 500:
                     break
                 dirs[:] = [d for d in dirs if not d.startswith((".", "$")) and d != "node_modules" and not (Path(base) / d).is_symlink()][:300]
-                for n in names:
+                for i, n in enumerate(names):
+                    if i % 500 == 499 and time.monotonic() > end:
+                        break
                     p = Path(base) / n
                     if p.suffix.lower() in OPENABLE and (not kinds or p.suffix.lower() in kinds) and all(w in key(p.stem) for w in want) and not p.is_symlink():
                         try:
@@ -222,16 +243,16 @@ class Computer:
         return ", ".join(out) + "." + (" The disk is nearly full." if d.free < 5 * gb else "")
 
     def open_windows(self, name: str) -> list[tuple[int, str]]:
-        """Windows of that program: Windows puts the program's name at the end of the title. The page of Atlas itself is never closed."""
+        """Windows of that program: most programs put their name at the end of the title. Whole words only: "word" is not in "password"."""
         want = key(name)
-        return [(h, t) for h, t in self.sys.windows() if want and key(t).endswith(want) and "atlas" not in key(t)] if len(want) > 2 else []
+        return [(h, t) for h, t in self.sys.windows() if f" {key(t)}".endswith(f" {want}")] if len(want) > 2 else []
 
     # ---- do it
     def do(self, action, name="", yes=False) -> dict:
         """{"say": text} and, for a search, {"files": [...]}."""
         if not is_on(self.home):
             raise ComputerError(403, "computer_off", "Control of this computer is off. At the computer, run: python -m atlas_fixer computer on")
-        if action not in LIGHT | SERIOUS:
+        if not isinstance(action, str) or action not in LIGHT | SERIOUS:
             raise ComputerError(400, "bad_action", "I do not know this action.")
         if not isinstance(name, str) or len(name) > 200:
             raise ComputerError(400, "bad_name", "The name is too long.")
@@ -240,9 +261,10 @@ class Computer:
         if not self.sys.works:
             raise ComputerError(501, "windows_only", "This works on Windows only.")
         with self._lock:
-            if time.monotonic() - self._last < EVERY_S:
-                raise ComputerError(429, "rate_limited", "One at a time.")
-            self._last = time.monotonic()
+            if action not in ("find-file", "open-file", "recycle-file"):          # these follow each other at once
+                if time.monotonic() - self._last < EVERY_S:
+                    raise ComputerError(429, "rate_limited", "One at a time.")
+                self._last = time.monotonic()
         try:
             return self._do(action, name.strip())
         except (OSError, ValueError, subprocess.SubprocessError):
@@ -253,10 +275,11 @@ class Computer:
         if action in KEYS:
             for _ in range(5 if action.startswith("volume-") else 1):               # one press is only two percent
                 s.press(KEYS[action])
-            return {"say": {"screenshot": "The screenshot is in your Pictures folder, under Screenshots.", "show-desktop": "Here is your desktop."}.get(action, "Done.")}
+            return {"say": {"screenshot": "The screenshot is in your Pictures folder, under Screenshots.", "show-desktop": "Here is your desktop.",
+                            "mute": "I pressed the mute key.", "play-pause": "I pressed play and pause."}.get(action, "Done.")}
         if action == "open-program":
             n, path = self.program(name)
-            s.start(path)
+            s.start_app(path[4:]) if path.startswith("app:") else s.start(path)
             return {"say": f"Opening {n}."}
         if action in ("open-site", "search-web"):
             if action == "search-web":
@@ -292,7 +315,8 @@ class Computer:
         if action == "health":
             return {"say": self.health()}
         if action == "lock":
-            s.lock()
+            if not s.lock():
+                raise ComputerError(500, "did_not_work", "Windows did not lock the computer.")
             return {"say": "Locked."}
         if action == "close-program":
             found = self.open_windows(name)
@@ -300,15 +324,24 @@ class Computer:
                 raise ComputerError(404, "not_open", f"I see no open window of {name[:40]}.")
             for h, _ in found[:20]:
                 s.close(h)
-            return {"say": f"I asked {name} to close. It may ask you to save."}
+            return {"say": f"I asked {name} to close{f', {len(found)} windows' if len(found) > 1 else ''}. It may ask you to save."}
         if action == "sleep":
-            s.sleep()
+            if not s.sleep():
+                raise ComputerError(500, "did_not_work", "Windows did not go to sleep.")
             return {"say": "Good night."}
         if action == "cancel-shutdown":
-            return {"say": "The shutdown is cancelled." if s.power(["/a"]) else "No shutdown was waiting."}
-        if not s.power(["/s" if action == "shutdown" else "/r", "/t", str(DELAY_S)]):
-            raise ComputerError(500, "did_not_work", "Windows did not start it.")
-        return {"say": f"The computer {'shuts down' if action == 'shutdown' else 'restarts'} in {DELAY_S} seconds. Say: cancel the shutdown."}
+            waiting, self._off = self._off, None
+            stopped = waiting is not None and waiting.is_alive()
+            if waiting is not None:
+                waiting.cancel()
+            stopped = s.power(["/a"]) or stopped
+            return {"say": "The shutdown is cancelled." if stopped else "No shutdown was waiting."}
+        if self._off is not None:
+            self._off.cancel()
+        self._off = threading.Timer(DELAY_S, lambda: s.power(["/s" if action == "shutdown" else "/r", "/t", "0"]))      # no /f: nothing is forced to close
+        self._off.daemon = True
+        self._off.start()
+        return {"say": f"The computer {'shuts down' if action == 'shutdown' else 'restarts'} in {DELAY_S} seconds. Say cancel to stop it."}
 
 
 def command(home: Path, words: list[str]) -> int:

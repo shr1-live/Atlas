@@ -2,6 +2,7 @@ import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 import { ApiError, type Api, type LocalAgentApi, type LocalJobInfo, type LocalProject, type SecurityReport } from "../api";
+import { addNews } from "../lib/news";
 import { computerWish, pick } from "../lib/computer";
 import { answer, buildWish, newDraft, projectWish, QUESTIONS } from "../lib/buildTalk";
 import { checkedLine } from "../lib/builds";
@@ -243,14 +244,16 @@ describe("the computer by voice", () => {
     ["search the web for cheap phones", "search-web", "cheap phones"], ["turn the volume up", "volume-up", ""], ["Mute the sound", "mute", ""], ["take a screenshot", "screenshot", ""], ["how much battery is left", "health", ""], ["how is my computer?", "health", ""],
     ["lock my computer", "lock", ""], ["open my downloads folder", "open-folder", "downloads"], ["find the file budget 2026", "find-file", "budget 2026"], ["open my budget file", "find-file", "budget"], ["find my excel budget", "find-file", "excel budget"], ["next song", "next-track", ""],
     ["close word", "close-program", "word"], ["shut down my computer", "shutdown", ""], ["restart the laptop", "restart", ""], ["cancel the shutdown", "cancel-shutdown", ""], ["open photoshop on my computer", "open-program", "photoshop"],
+    ["open the chrome browser", "open-program", "chrome"], ["open chrome yaar", "open-program", "chrome"], ["open chrome and go to youtube", "open-site", "youtube"], ["turn the volume up a bit", "volume-up", ""], ["take one screenshot", "screenshot", ""], ["open downloads", "open-folder", "downloads"],
+    ["find my resume", "find-file", "resume"], ["find my budget file in downloads", "find-file", "budget"], ["abort the shutdown", "cancel-shutdown", ""], ["don't shut down the computer", "cancel-shutdown", ""], ["launch calculator", "open-program", "calculator"],
   ])("%s", (said, action, name) => {
     const w = computerWish(said, PC);
     expect([w?.action, w?.name]).toEqual([action, name]);
     expect(!!w?.ask).toBe(["close-program", "shutdown", "restart"].includes(action));
   });
-  it.each(["open the leave policy", "how do I lock my account", "what is the shutdown policy", "close the ticket", "find the notice period", "who may restart the server", "open documents", "play time rules", "how much leave is left"])("no order for the computer: %s", (t) =>
+  it.each(["open the leave policy", "how do I lock my account", "what is the shutdown policy", "close the ticket", "find the notice period", "who may restart the server", "open documents", "play time rules", "open the leave policy file", "show me the travel policy file", "find the document about maternity leave", "search for document retention rules", "show me the balance sheet", "delete the document retention policy", "open travel policy.pdf", "open report.docx", "how much leave is left"])("no order for the computer: %s", (t) =>
     expect(computerWish(t, PC)).toBeNull());
-  it("understands the second one", () => expect([pick("the second one", 3), pick("open number three", 3), pick("last", 3), pick("fourth", 3), pick("yes", 3)]).toEqual([1, 2, 2, null, null]));
+  it("understands the second one", () => expect([pick("the second one", 3), pick("open number three", 3), pick("delete the last one", 3), pick("fourth", 3), pick("yes", 3)]).toEqual([{ at: 1, then: undefined }, { at: 2, then: "open" }, { at: 2, then: "recycle" }, null, null]));
 
   const on = (computerDo: LocalAgentApi["computerDo"], computer = async () => PC) => setup({ computer, computerDo });
   it("does light things at once, asks before serious ones, and takes a spoken yes", async () => {
@@ -262,7 +265,7 @@ describe("the computer by voice", () => {
     await hear("close word", /Close word\? Save your work first/);
     expect(run).toHaveBeenCalledTimes(1);
     await hear("no", /did nothing/);
-    await hear("shut down the computer", /Shut down the computer\?/);
+    await hear("shut down the computer", /Shut down the computer\? Save your work first/);
     await hear("what is my notice period", /./); // other words: the shutdown is off the table
     await hear("yes", /./);
     expect(run).toHaveBeenCalledTimes(1);
@@ -271,6 +274,48 @@ describe("the computer by voice", () => {
     await hear("yes", /Did close-program word/);
     expect(run).toHaveBeenLastCalledWith("close-program", "word", true);
     expect(JSON.stringify(s.command.mock.calls)).not.toMatch(/chrome|word/);
+  });
+  it("takes only a clear yes, right after the question", async () => {
+    const run = vi.fn(async (a: string) => ({ say: `Did ${a}.` }));
+    on(run as never);
+    await open();
+    for (const t of ["okay thanks", "right", "correct", "what time is it", "sure thing raj"]) {
+      await hear("shut down the computer", /Save your work first/);
+      await hear(t, /./);
+      await hear("yes", /./);
+    }
+    await hear("shut down the computer", /Save your work first/);
+    await userEvent.click(screen.getByRole("button", { name: "Pause" }));
+    expect(screen.queryByRole("group", { name: "Confirm" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Start listening" }));
+    await hear("yes", /./);
+    expect(run).not.toHaveBeenCalled();
+    await hear("shut down the computer", /Save your work first/);
+    const now = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 31_000);
+    await hear("yes", /took too long/);
+    now.mockRestore();
+    expect(run).not.toHaveBeenCalled();
+    await hear("shut down the computer", /Save your work first/);
+    await hear("Yes, shut down.", /Did shutdown/);
+    await hear("cancel", /Did cancel-shutdown/); // and Talk stays open
+  });
+  it("keeps news back while a question is open", async () => {
+    on(vi.fn() as never);
+    await open();
+    await hear("shut down the computer", /Save your work first/);
+    act(() => addNews({ id: "n1", text: "this is your reminder: call Raj.", alert: false }));
+    expect(last()).toMatch(/Save your work first/);
+    await hear("no", /did nothing|call Raj/);
+    await waitFor(() => expect(last()).toMatch(/call Raj/));
+  });
+  it("sees that it was switched on after Talk was opened, and keeps the words here", async () => {
+    let info = { ...PC, on: false, programs: [] as string[] };
+    const run = vi.fn(async (a: string, n: string) => ({ say: `Did ${a} ${n}.` }));
+    const s = on(run as never, async () => info);
+    await open();
+    info = PC;
+    await hear("open chrome", /Did open-program chrome/);
+    expect(JSON.stringify(s.command.mock.calls)).not.toMatch(/chrome/);
   });
   it("reads the files it found and opens the one that is named; the bin needs a yes", async () => {
     const run = vi.fn(async (a: string, n: string) => (a === "find-file" ? { say: "", files: [{ id: "i1", name: "a.xlsx", folder: "Documents" }, { id: "i2", name: "b.xlsx", folder: "Desktop" }] } : { say: `Did ${a} ${n}.` }));
@@ -281,6 +326,8 @@ describe("the computer by voice", () => {
     await hear("delete the file budget", /I found 2 files/);
     await hear("the first one", /Move a\.xlsx from Documents to the Recycle Bin\?/);
     await hear("yes", /Did recycle-file i1/);
+    await hear("find my budget file", /I found 2 files/);
+    await hear("delete the second one", /Move b\.xlsx from Desktop to the Recycle Bin\?/);
   });
   it("says how to switch it on when it is off, and keeps the reason of an error", async () => {
     on((async () => { throw new ApiError({ status: 404, code: "not_open", message: "I see no open window of word." }); }) as never, async () => ({ on: false, works: true, programs: [] }));

@@ -4,7 +4,7 @@ import type { AskResponse, ComputerInfo, FoundFile } from "../api";
 import type { NavItem } from "../App";
 import { useApp } from "../context";
 import { spokenBriefing } from "../lib/briefing";
-import { answer, newDraft, verdict, projectWish, QUESTIONS, type Draft, type ProjectWish } from "../lib/buildTalk";
+import { answer, clearYes, newDraft, verdict, projectWish, QUESTIONS, type Draft, type ProjectWish } from "../lib/buildTalk";
 import { computerWish, pick, type ComputerWish } from "../lib/computer";
 import { buildsNow, checkedLine, refreshProjects, startBuild, STEPS, stopBuild, teamLine, whyNotBuild } from "../lib/builds";
 import { addressOf, callOut, courtesy, dry, greet, startLine, waitLine } from "../lib/butler";
@@ -60,6 +60,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   };
   const [heard, setHeard] = useState("");
   const [saying, setSaying] = useState("");
+  const [busy, setBusy] = useState("");
   const [full, setFull] = useState(false);
   const box = useRef<HTMLElement>(null);
   const [wake, setWakeState] = useState(false);
@@ -86,14 +87,16 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   /** An app that Atlas asks about before it builds. The answers stay on this computer. */
   const draft = useRef<Draft | null>(null);
   const pc = useRef<ComputerInfo | null>(null); // what this computer offers
+  const goingDown = useRef(0); // until then "cancel" means the shutdown
   const files = useRef<{ list: FoundFile[]; then?: "open" | "recycle" } | null>(null); // "the second one"
   const next = useRef<ProjectWish | null>(null); // a corrected change
   const lastResp = useRef<AskResponse | null>(null);
   const book = useNotebook(me.id);
   const news = useNews();
-  /** Something that waits for a yes. With `voice` (an app, the computer) a spoken yes is enough, and `more` takes a correction; without it
+  /** Something that waits for a yes. With `until` (the computer) only a clear yes as the very next words counts, for a short
+   *  time. With `voice` (an app) a spoken yes is enough, and `more` takes a correction; without it
    *  (block an address, delete the notes) only the button counts. */
-  const [pending, setPending] = useState<{ label: string; run: () => Promise<string>; voice?: boolean; more?: (words: string) => void } | null>(null);
+  const [pending, setPending] = useState<{ label: string; run: () => Promise<string>; voice?: boolean; until?: number; more?: (words: string) => void } | null>(null);
   const pendingRef = useRef(pending);
   pendingRef.current = pending;
   const mainBtn = useRef<HTMLButtonElement>(null);
@@ -118,6 +121,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     lastSaid.current = text;
     cutOff.current = "";
     setSaying(text);
+    setBusy("");
     setPhase("speaking");
     const unwatch = v.current.prefs.talkOver ? ear.current?.watch(() => mine === turn.current && talkedOver(), () => jarvisSounds() || !!window.speechSynthesis?.speaking) : undefined;
     await v.current.speak(text);
@@ -345,12 +349,22 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   async function onComputer(w: ComputerWish, mine: number): Promise<void> {
     const local = api.local;
     if (!local?.computerDo) return say("Atlas Fixer is not set up on this computer.", mine);
+    setBusy("Working on this computer");
+    setPhase("thinking");
     const run = (action: ComputerWish["action"], name: string, yes = false) => local.computerDo!(action, name, yes);
     const failed = (e: unknown) => (e instanceof ApiError && e.message ? (e.code === "local_unreachable" ? "Atlas Fixer does not answer. Start it on this computer." : e.message) : "That did not work.");
     if (!pc.current?.on && local.computer) pc.current = await within(local.computer(), 3000); // it may have been switched on a moment ago
     if (pc.current && !pc.current.on) return say("Control of this computer is off. The guide shows how to switch it on, at the computer.", mine);
     if (w.ask) {
-      setPending({ voice: true, label: w.ask, run: () => run(w.action, w.name, true).then((r) => r.say, failed) });
+      setPending({
+        until: Date.now() + 30_000,
+        label: w.ask,
+        run: () =>
+          run(w.action, w.name, true).then((r) => {
+            if (w.action === "shutdown" || w.action === "restart") goingDown.current = Date.now() + 32_000;
+            return r.say;
+          }, failed),
+      });
       return say(w.ask, mine);
     }
     try {
@@ -390,7 +404,21 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     setHeard(q);
     if (!q) return say(courtesy("Yes?", call()), mine);
     let cmd = talkCommand(q, nav);
+    if (Date.now() < goingDown.current && /^(?:(?:hey )?(?:atlas|jarvis)[, ]+)?(?:no|stop|cancel|abort|wait|don'?t|do not)\b/i.test(q)) {
+      goingDown.current = 0;
+      return onComputer({ action: "cancel-shutdown", name: "" }, mine);
+    }
     const waits = pendingRef.current;
+    if (waits?.until) {
+      // Whatever is said now, the question is over. So a "yes" to something else later cannot start it.
+      setPending(null);
+      if (clearYes(q) && Date.now() < waits.until) {
+        pendingRef.current = waits;
+        return confirmYes();
+      }
+      if (verdict(q) === "no") return say(courtesy("Okay, I did nothing.", call()), mine);
+      if (clearYes(q)) return say("That took too long, so I did nothing. Say it again.", mine);
+    }
     if (waits?.voice && !(cmd && ["pause", "repeat", "help", "stop", "time", "date"].includes(cmd.do))) {
       // Yes, no, or a correction. Everything said now is about this plan, so nothing of it goes to the server.
       const v2 = verdict(q);
@@ -416,10 +444,15 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     if (!cmd && !buildsNow().projects && readLocalConfig()) await within(refreshProjects(api), 1500); // Atlas Fixer was started after this page
     if (mine !== turn.current || !alive.current) return;
     const which = files.current && pick(withoutLead(q), files.current.list.length);
-    if (files.current && which !== null) {
+    if (files.current && which) {
       const { list, then } = files.current;
       files.current = null;
-      return onFile(list[which as number], then, mine);
+      return onFile(list[which.at], which.then ?? then, mine);
+    }
+    if ((!cmd || cmd.do === "open-app") && !pc.current?.on && api.local?.computer && readLocalConfig()) {
+      setPhase("thinking");
+      pc.current = await within(api.local.computer(), 1500); // it may have been switched on after Talk was opened
+      if (mine !== turn.current || !alive.current) return;
     }
     if (!cmd || cmd.do === "open-app") {
       const w = computerWish(withoutLead(q), pc.current);
@@ -500,6 +533,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   useEffect(() => {
     if ((phase !== "listening" && phase !== "waiting") || voice.interim || myTurn.current) return;
     if (phaseRef.current === "speaking" || phaseRef.current === "thinking") return; // the screen is one step behind: do not cut in
+    if (pendingRef.current?.voice || pendingRef.current?.until || draft.current) return; // a question is open: news waits, so that nobody says yes to the wrong thing
     const n = nextToSay();
     if (!n) return;
     setPhase("speaking");
@@ -624,6 +658,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   }, []);
 
   function pause() {
+    if (pendingRef.current?.until) setPending(null);
     if (phaseRef.current === "thinking") askHandler()?.cancel();
     turn.current += 1;
     setPhase("paused");
@@ -653,7 +688,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       <TalkOrb level={() => (phaseRef.current === "listening" ? (ear.current?.level() ?? 0) : phaseRef.current === "speaking" ? voiceLevel() : 0)} big={full} />
       {full && <TalkNumbers reminders={book.reminders.length} />}
       <p className="talk-state" role="status">
-        {LABEL[phase]}
+        {(phase === "thinking" && busy) || LABEL[phase]}
       </p>
       <p className="talk-heard talk-more">{(phase !== "waiting" && voice.interim) || heard || "Ask a question, or say “help”."}</p>
       {full && saying && <p className="talk-caption">{saying}</p>}

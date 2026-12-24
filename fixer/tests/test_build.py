@@ -107,6 +107,19 @@ def test_undo(go):
     assert (d / "app.js").read_text() == FILES["app.js"] and not (d / "extra.js").exists() and list((d / ".versions").iterdir()) == []
 
 
+def test_undo_does_not_touch_the_persons_own_file(go):
+    api = go([*write({**FILES, "extra.js": "// app"}), ("text", "x")] + REVIEW + [*write({"app.js": FILES["app.js"] + "// new"}), ("text", "Changed.")] + REVIEW)
+    start(api)
+    d = api.root / "sales-dashboard"
+    start(api, {"project": "sales-dashboard", "change": "x", "engine": "ollama"})
+    m = json.loads((d / build.MARKER).read_text())
+    m["files"].remove("extra.js")                                          # as if the change had removed it, and the person put an own one there
+    (d / build.MARKER).write_text(json.dumps(m))
+    (d / "extra.js").write_text("mine")
+    code, r, _ = api.call("POST", "/v1/projects/undo", {"name": "sales-dashboard"})
+    assert code == 400 and "your own file extra.js" in r["error"]["message"] and (d / "extra.js").read_text() == "mine"
+
+
 def test_a_save_that_stops_halfway_changes_nothing(go, monkeypatch):
     api = go(GOOD + REVIEW + [*write({"app.js": FILES["app.js"] + "// new", "extra.js": "// more"}), ("text", "Changed.")] + REVIEW)
     start(api)
@@ -124,6 +137,7 @@ def test_a_save_that_stops_halfway_changes_nothing(go, monkeypatch):
     assert broke, job
     assert job["status"] == "error" and job["error"]["code"] == "could_not_save"
     assert {f: (d / f).read_bytes() for f in [*build.own_files(d), build.MARKER]} == before
+    assert list((d / ".versions").iterdir()) == []                         # nothing for "undo" to find
 
 
 @pytest.mark.parametrize("bad", ["../../mine.txt", "/etc/hosts.txt", "C:\\x.txt", "C:/x.txt", ".env.txt", "a/../../b.txt", "x.exe", "", 5])
@@ -257,6 +271,18 @@ def test_the_internet_is_refused(app, file, text, why):
     assert any(why in p for p in build.read_checks(app, build.own_files(app)))
 
 
+@pytest.mark.parametrize("js", ["const location = row.location; location.replace(' ', '')", "item.location = input.value;", "rows.map(({ location }) => location.replace('a', 'b'))", "const t = `You can import your file here, ${name}`;"])
+def test_an_app_with_places_is_not_refused(app, js):
+    (app / "app.js").write_text(js)
+    assert build.read_checks(app, build.own_files(app)) == []
+
+
+@pytest.mark.parametrize("js", ["const u=`a//b`; fetch('x')", "const r=/'/; fetch('x'); const z='q'", "const a = `${fetch('x')}`", "window.location = 'x'"])
+def test_real_calls_are_found_behind_texts(app, js):
+    (app / "app.js").write_text(js)
+    assert build.read_checks(app, build.own_files(app)) != []
+
+
 def test_ordinary_code_is_not_refused(app):
     (app / "app.js").write_text("""const t = "import your file"; const u = 'open(x) http'; // fetch the rows, location = here
       const k = location.pathname; if (location.href === k) open(1); const o = { import: 1 }; o.import; function open(x) { return x; }""")
@@ -355,10 +381,10 @@ def test_the_kit_reads_numbers_dates_and_csv(tmp_path):
       ["1,234.50", "₹ 1 200", "(300)", "1.234,50", "12,5", "-5", "", "abc", "1,00,000"].map((x) => String(K.toNumber(x))),
       ["2026-03-09", "9/3/2026", "31/12/2026", "12/31/2026", "9 Mar 2026", 46000, "31/02/2026", "soon"].map(K.toDate),
       K.parseCsv('\uFEFFName;Note\r\n"A;B";"say ""hi"""\r\n\r\nC;'), K.toCsv([{ a: "=1+1", b: -5, c: "x,y" }])]))''' % json.dumps(str(build.KIT / "kit.js"))
-    more = """require(%s); const K = Kit; console.log(JSON.stringify([["Rs. 500","Rs.1,200.50","₹ 1,00,000/-","1234,56","0,125","1.234.567","1.5E+03","300-","−5","A-12","12%%"].map((x) => String(K.toNumber(x))),
-      ["9-Mar-2026","09-Mar-26","09/03/26","2026/03/09","Mar 9, 2026","9 Foo 2026"].map(K.toDate), K.sorted([{a:3000},{a:25000},{a:""},{a:100000},{a:9000}], "a").map((r) => r.a), K.parseCsv("A;B\\n1.234;x\\n12,50;y")]))""" % json.dumps(str(build.KIT / "kit.js"))
+    more = """require(%s); const K = Kit; console.log(JSON.stringify([["Rs. 500","Rs.1,200.50","₹ 1,00,000/-","1234,56","0,125","1.234.567","1.5E+03","300-","−5","A-12","12%%","12 March"].map((x) => String(K.toNumber(x))),
+      ["9-Mar-2026","09-Mar-26","09/03/26","2026/03/09","Mar 9, 2026","9th March 2026","9 Foo 2026"].map(K.toDate), K.sorted([{a:3000},{a:25000},{a:""},{a:100000},{a:9000}], "a").map((r) => r.a), K.parseCsv("A;B\\n1.234;x\\n12,50;y")]))""" % json.dumps(str(build.KIT / "kit.js"))
     got = json.loads(subprocess.run(["node", "-e", more], capture_output=True, text=True, check=True).stdout)
-    assert got == [["500", "1200.5", "100000", "1234.56", "0.125", "1234567", "1500", "-300", "-5", "NaN", "12"], ["2026-03-09"] * 5 + [""], [3000, 9000, 25000, 100000, ""], [{"A": "1234", "B": "x"}, {"A": "12,50", "B": "y"}]]
+    assert got == [["500", "1200.5", "100000", "1234.56", "0.125", "1234567", "1500", "-300", "-5", "NaN", "12", "NaN"], ["2026-03-09"] * 6 + [""], [3000, 9000, 25000, 100000, ""], [{"A": "1234", "B": "x"}, {"A": "12,50", "B": "y"}]]
     out = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout)
     assert out[0] == ["1234.5", "1200", "-300", "1234.5", "12.5", "-5", "NaN", "NaN", "100000"]
     assert out[1] == ["2026-03-09", "2026-03-09", "2026-12-31", "2026-12-31", "2026-03-09", "2025-12-09", "", ""]

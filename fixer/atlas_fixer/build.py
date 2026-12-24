@@ -188,9 +188,17 @@ def own_files(folder: Path) -> list[str]:
 
 _ADDRESS = re.compile(r"(?:https?:)?//(?!www\.w3\.org/|schemas\.openxmlformats\.org/)[a-z0-9-]+(?:\.[a-z0-9-]+)+", re.IGNORECASE)
 _NET = re.compile(r"\b(?:fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|importScripts|RTCPeerConnection)\b|\bimport\b\s*(?![\s:,;)\]}=.])")
-_LEAVE = re.compile(r"\blocation\s*(?:\.\s*(?:href|assign|replace)\b(?!\s*[=!]==?)|=(?!=)|\[)|\bwindow\s*\.\s*open\b|\.\s*submit\s*\(|javascript:", re.IGNORECASE)
-_QUOTED = re.compile(r"""//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'""", re.DOTALL)
+_GO = r"\s*(?:\.\s*(?:href|assign|replace)\b(?!\s*[=!]==?)|=(?!=)|\[)"
+_LEAVE = re.compile(r"\b(?:window|document|self|top|parent|globalThis)\s*\.\s*location" + _GO + r"|\bwindow\s*\.\s*open\b|\.\s*submit\s*\(|javascript:", re.IGNORECASE)
+_LEAVE_BARE = re.compile(r"(?<![\w.$])location" + _GO)
+# A shop or stock app can have its own "location": then the bare word means that one
+_OWN_LOCATION = re.compile(r"\b(?:const|let|var)\s+(?:\{[^}]*)?\blocation\b|[(,{]\s*location\s*[,)}=]|(?<![\w.$])location\s*=>")
+_QUOTED = re.compile(r"""//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`|(?<=[=(,:;!&|?])\s*/(?![*/])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n\[])+/[a-z]*""", re.DOTALL)
 
+
+def code_only(t: str) -> str:
+    """The JavaScript without comments, texts and patterns; what stands in ${...} is code and stays."""
+    return _QUOTED.sub(lambda m: " ( " + " ; ".join(re.findall(r"\$\{([^}]*)\}", m.group(0))) + " ) " if m.group(0)[0] == "`" else '""' if m.group(0)[0] in "\"'" else " ", t)
 
 def read_checks(folder: Path, files: list[str]) -> list[str]:
     bad = [f"{f} is missing" for f in ("index.html", "logic.js", "app.js", "tests/tests.js") if f not in files]
@@ -201,10 +209,10 @@ def read_checks(folder: Path, files: list[str]) -> list[str]:
         if f.endswith((".html", ".css")) and _ADDRESS.search(t) or f.endswith((".js", ".svg")) and re.search(r"""['"`(]\s*""" + _ADDRESS.pattern, t, re.IGNORECASE):
             bad.append(f"{f} uses an internet address; the app must work without internet")
         if f.endswith(".js"):
-            code = _QUOTED.sub(lambda m: " " if m.group(0)[0] == "/" else '""', t)
+            code = code_only(t)
             if _NET.search(code):
                 bad.append(f"{f} tries to use the network or import; that is not possible in this app")
-            if _LEAVE.search(code) or "javascript:" in t.lower():
+            if _LEAVE.search(code) or (_LEAVE_BARE.search(code) and not _OWN_LOCATION.search(code)) or "javascript:" in t.lower():
                 bad.append(f"{f} opens another address or sends a form; the app must stay on its own page")
         if f.endswith(".svg") and re.search(r"<\s*script|\son\w+\s*=|foreignObject", t, re.IGNORECASE):
             bad.append(f"{f} has a script in it; a picture may not")
@@ -617,6 +625,7 @@ def _save(root: Path, folder: Path, files: list[str], old: dict | None, title: s
                 if f not in old["files"] and not linked(target, f):
                     (target / f).unlink(missing_ok=True)
             _copy(keep, target, [f for f in [*old["files"], MARKER] if (keep / f).is_file()])
+            shutil.rmtree(keep, ignore_errors=True)        # it was no change: "undo" must not find it
         raise
     if shot:
         try:
@@ -640,7 +649,16 @@ def go_back(root: Path, name) -> str:
         files = [None]
     if not all(plain_name(f) and (kept[-1] / f).is_file() for f in files):
         raise ValidationError("no_version", "the older version cannot be read")
-    _put(kept[-1], target, files, [f for f in p["files"] if f not in files], json.dumps(m, ensure_ascii=False, indent=1))
+    clash = [f for f in files if (target / f).exists() and f not in p["files"]]
+    if clash:
+        raise ValidationError("own_file", f"your own file {clash[0]} is in the way. Give it another name, then try again")
+    now = {f: (target / f).read_bytes() for f in [*p["files"], MARKER] if (target / f).is_file() and not linked(target, f)}
+    try:
+        _put(kept[-1], target, files, [f for f in p["files"] if f not in files], json.dumps(m, ensure_ascii=False, indent=1))
+    except OSError:
+        for f, data in now.items():
+            (target / f).write_bytes(data)
+        raise ValidationError("could_not_save", "the older version could not be put back; nothing was changed") from None
     (target / ".picture.png").unlink(missing_ok=True)
     shutil.rmtree(kept[-1], ignore_errors=True)
     return p["title"]

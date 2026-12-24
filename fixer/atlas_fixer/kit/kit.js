@@ -13,8 +13,8 @@
     t = t.replace(/^([-(]?)(?:rs\.?|inr|usd|eur|gbp|aed|[\u20b9$\u20ac\u00a3]|\u20a8)+/i, "$1").replace(/(?:rs\.?|inr|usd|eur|gbp|aed|[\u20b9$\u20ac\u00a3]|\/-)+(?=\)?-?$)/i, "").replace(/^\+/, "");
     const minus = /^\(.*\)$|^-|-$/.test(t);
     t = t.replace(/^[-(]+|[-)]+$/g, "");
-    const m = /^(\d[\d.,]*|[.,]\d+)(?:%|[a-z]{0,10}\.?)$/i.exec(t);
-    if (!m) return NaN;
+    const m = /^(\d[\d.,]*|[.,]\d+)(%|[a-z]{0,10}\.?)$/i.exec(t);
+    if (!m || /^(?:st|nd|rd|th)?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/i.test(m[2])) return NaN; // "12 March" is a day
     t = m[1].replace(/[.,]$/, "");
     const c = t.lastIndexOf(","), d = t.lastIndexOf("."), many = (x) => t.split(x).length > 2;
     if (c >= 0 && d >= 0) t = c > d ? t.replace(/\./g, "").replace(",", ".") : t.replace(/,/g, "");
@@ -39,7 +39,7 @@
     if (m) return iso(+m[1], +m[2], +m[3]);
     m = new RegExp("^(\\d{1,2})[-/.](\\d{1,2})[-/.](\\d{4}|\\d{2})" + end).exec(t);
     if (m) return iso(+m[3], +m[2], +m[1]) || iso(+m[3], +m[1], +m[2]);
-    m = new RegExp("^(\\d{1,2})[- /.]?([a-z]{3,9})\\.?[-, /]+(\\d{4}|\\d{2})" + end, "i").exec(t);
+    m = new RegExp("^(\\d{1,2})(?:st|nd|rd|th)?[- /.]?([a-z]{3,9})\\.?[-, /]+(\\d{4}|\\d{2})" + end, "i").exec(t);
     if (m) return iso(+m[3], mon(m[2]), +m[1]);
     m = new RegExp("^([a-z]{3,9})\\.? (\\d{1,2})(?:st|nd|rd|th)?,? (\\d{4})" + end, "i").exec(t);
     if (m) return iso(+m[3], mon(m[1]), +m[2]);
