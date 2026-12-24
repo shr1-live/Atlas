@@ -61,7 +61,13 @@ def command(home: Path, port: int, say=print, once: bool = False, wait=time.slee
     head = {"X-Atlas-Local-Token": f.read_text("utf-8").strip()}
     color = sys.stdout.isatty() and not os.environ.get("NO_COLOR")
     if color and os.name == "nt":
-        os.system("")                                  # switches the colours on in the old Windows terminal
+        try:                                           # switches the colours on in the old Windows terminal
+            import ctypes
+            k = ctypes.WinDLL("kernel32")                                                          # type: ignore[attr-defined]
+            k.GetStdHandle.restype, k.SetConsoleMode.argtypes = ctypes.c_void_p, [ctypes.c_void_p, ctypes.c_uint32]
+            color = bool(k.SetConsoleMode(k.GetStdHandle(-11), 7))
+        except (OSError, AttributeError):
+            color = False
     get = lambda path, timeout=10: urllib.request.build_opener(urllib.request.ProxyHandler({})).open(urllib.request.Request(f"http://127.0.0.1:{port}{path}", headers=head), timeout=timeout)      # noqa: E731
     told, seen = False, set()
     try:
