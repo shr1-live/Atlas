@@ -57,7 +57,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   const navigate = useNavigate();
   const { pathname } = useLocation();
   /** Typed words are answered on the screen: no voice, no microphone, until the person presses "Start listening". */
-  const typed = useRef(typedNow() !== null);
+  const typed = useRef(typedNow() !== null || !talkSupported()); // no speech in this browser: then only typed
   const [quiet, setQuietState] = useState(typed.current);
   const setQuiet = (on: boolean) => {
     typed.current = on;
@@ -147,7 +147,9 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     if (!alive.current || mine !== turn.current) return;
     lastSaid.current = text;
     cutOff.current = "";
-    setSaying(text);
+    // Typed: the answers of several orders stay below each other, else only the last one could be read
+    const more = typed.current && !!todo.current && todo.current.at > 1;
+    setSaying((was) => (more && was ? `${was}\n${text}` : text));
     setBusy("");
     if (typed.current) {
       await new Promise((r) => setTimeout(r, 0)); // the question that belongs to it is on the screen now
@@ -181,6 +183,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     return handle(step, mine, true);
   }
   function runSteps(steps: string[], mine: number) {
+    setSaying("");
     left.current = [];
     chosen.current = null; // a file from an earlier sentence does not belong to these orders
     todo.current = { steps, at: 0 };

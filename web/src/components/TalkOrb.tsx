@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { startGlobe, type Mood } from "./globe";
+import { startOrb, type Mood } from "./orb";
 
 const RINGS = [34, 48, 62, 76, 90];
 
@@ -15,7 +15,7 @@ function ring(r: number, i: number, t = 0, push = 0): string {
   return `M${p.join("L")}Z`;
 }
 
-/** The living globe. Where the browser cannot draw it, the older rings: they follow the voice too. */
+/** The turning rings with the voice in them. Where the browser cannot draw it, the older rings: they follow the voice too. */
 export function TalkOrb({ level, big, mood = "calm" }: { level: () => number; big: boolean; mood?: Mood }) {
   const box = useRef<HTMLSpanElement>(null);
   const get = useRef({ level, mood });
@@ -28,7 +28,7 @@ export function TalkOrb({ level, big, mood = "calm" }: { level: () => number; bi
     const still = !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches || typeof requestAnimationFrame !== "function";
     let stop: (() => void) | null = null;
     try {
-      stop = startGlobe(canvas, () => get.current.level(), () => get.current.mood, still, () => setPlain(true));
+      stop = startOrb(canvas, () => get.current.level(), () => get.current.mood, still, () => setPlain(true));
     } catch {
       /* a broken graphics driver: the rings then */
     }

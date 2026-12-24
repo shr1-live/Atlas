@@ -20,11 +20,10 @@ import { ReadAloudButton } from "./Voice";
 
 const quietOrb = () => 0;
 export function TalkButton() {
-  if (!talkSupported()) return null;
   return (
     <button type="button" className="home-orb" onClick={openTalk}>
       <TalkOrb level={quietOrb} big={false} />
-      <span>Talk to Atlas</span>
+      <span>{talkSupported() ? "Talk to Atlas" : "Tell Atlas"}</span>
     </button>
   );
 }

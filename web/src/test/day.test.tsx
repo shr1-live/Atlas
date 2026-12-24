@@ -82,6 +82,11 @@ describe("on the home screen", () => {
     expect(typeText).toHaveBeenCalledWith("hello team", "word", true);
     expect(JSON.stringify([s.ask.mock.calls, s.command.mock.calls])).not.toMatch(/screen|hello/);
   });
+  it("keeps the answers of several typed orders on the screen", async () => {
+    app({ computerDo: (async (a: string) => ({ say: `Did ${a}.` })) as never, computer: async () => ({ on: true, works: true, programs: [] }) });
+    await type("volume up, next song, and then lock my computer");
+    expect(await screen.findByText(/Did lock/)).toHaveTextContent("Did volume-up, sir. Did next-track, sir. Did lock, sir.");
+  });
   it("writes a mail and opens it in the mail program; it never sends", async () => {
     const open = vi.spyOn(window, "open").mockReturnValue(null);
     app({ draftMail: async () => ({ subject: "Late report", text: "Hi Raj,\nit is late & I am sorry." }) });
