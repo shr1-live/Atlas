@@ -99,6 +99,24 @@ describe("on the home screen", () => {
   });
 });
 
+it("asks when, takes a correction, and tells the server nothing of a meeting", async () => {
+  const s = app({});
+  const url = vi.fn(() => "blob:x");
+  Object.assign(URL, { createObjectURL: url, revokeObjectURL: () => {} });
+  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  await type("schedule a meeting with Raj");
+  expect(await screen.findByText(/tomorrow at 4 for 30 minutes/)).toBeInTheDocument();
+  await more("tomorrow at 4 pm");
+  expect(await screen.findByText(/Meeting with Raj, tomorrow at 4:00.*Shall I make it/)).toBeInTheDocument();
+  await more("no, make it 5 pm");
+  expect(await screen.findByText(/Meeting with Raj, tomorrow at 5:00.*Shall I make it/)).toBeInTheDocument();
+  expect(click).not.toHaveBeenCalled();
+  await more("yes");
+  expect(await screen.findByText(/meeting file is downloaded/)).toBeInTheDocument();
+  expect(click).toHaveBeenCalledTimes(1);
+  expect([s.ask.mock.calls, s.command.mock.calls]).toEqual([[], []]);
+  click.mockRestore();
+});
 it("says all quiet only after everything was read", async () => {
   app({ sites: async () => Promise.reject(new Error("x")) });
   expect(await screen.findByText("I could not check your sites.")).toBeInTheDocument();

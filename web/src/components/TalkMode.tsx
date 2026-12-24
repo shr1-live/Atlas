@@ -5,7 +5,7 @@ import type { NavItem } from "../App";
 import { useApp } from "../context";
 import { likesLine, routineFor, useAbout, whyNotRoutine } from "../lib/about";
 import { spokenDay } from "../lib/day";
-import { parseMeeting, saveMeeting } from "../lib/meeting";
+import { changeMeeting, parseMeeting, saveMeeting, type Meeting } from "../lib/meeting";
 import { checkSites, sitesNow, takeSites, siteWish, spokenSites } from "../lib/sites";
 import { phraseOf, routineWish, splitSteps } from "../lib/steps";
 import { spokenBriefing } from "../lib/briefing";
@@ -99,6 +99,8 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   const falseStops = useRef(0);
   const myTurn = useRef(false); // the person interrupted: no news until they spoke or stayed silent
   const cutIn = useRef(false); // listening because somebody talked over Atlas
+  /** A meeting without a time, while Atlas waits for the time. */
+  const meet = useRef<string | null>(null);
   /** What a reminder is for, while Atlas waits for its time. */
   const askTime = useRef<string | null>(null);
   /** The alert Atlas told last, until something else was asked. */
@@ -123,7 +125,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   /** Something that waits for a yes. With `until` (the computer) only a clear yes as the very next words counts, for a short
    *  time. With `voice` (an app) a spoken yes is enough, and `more` takes a correction; without it
    *  (block an address, delete the notes) only the button counts. */
-  const [pending, setPending] = useState<{ label: string; run: () => Promise<string>; voice?: boolean; until?: number; more?: (words: string) => void } | null>(null);
+  const [pending, setPending] = useState<{ label: string; run: () => Promise<string>; voice?: boolean; until?: number; more?: (words: string) => void; change?: (words: string) => Promise<void> | undefined } | null>(null);
   const pendingRef = useRef(pending);
   pendingRef.current = pending;
   const mainBtn = useRef<HTMLButtonElement>(null);
@@ -183,7 +185,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   }
 
   /** Atlas asked something and needs the answer first. */
-  const waiting = () => !!(pendingRef.current || draft.current || files.current || askTime.current);
+  const waiting = () => !!(pendingRef.current || draft.current || files.current || askTime.current || meet.current);
   function nextStep(mine: number): Promise<void> | void {
     const p = todo.current;
     if (!p || p.at >= p.steps.length) {
@@ -481,13 +483,9 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       }
       case "meeting": {
         const m = parseMeeting(cmd.text);
-        if (!m) return reply("When? Say it like this: put a meeting with Raj tomorrow at 4 in my calendar.");
-        const when = `${m.title}, ${formatWhen(m.at)}, ${m.minutes} minutes`;
-        setPending({ voice: true, label: when, run: async () => {
-          saveMeeting(m);
-          return "The meeting file is downloaded. Open it, and your calendar program asks you to save it.";
-        } });
-        return plainly(`${when}. Shall I make it?`);
+        if (m) return onMeeting(m);
+        meet.current = cmd.text; // the answer to "when" belongs to it, and stays here too
+        return reply("When? Say, for example: tomorrow at 4 for 30 minutes.");
       }
       case "call-me":
         v.current.setPrefs({ callMe: cmd.as });
@@ -680,6 +678,18 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   }
 
   /** One sentence of the person, or one order out of several (`own`). */
+  function onMeeting(m: Meeting) {
+    const when = `${m.title}, ${formatWhen(m.at)}, ${m.minutes} minutes`;
+    setPending({ voice: true, label: when, run: async () => {
+      saveMeeting(m);
+      return "The meeting file is downloaded. Open it, and your calendar program asks you to save it.";
+    }, change: (words) => {
+      const n = changeMeeting(m, words);
+      return n ? onMeeting(n) : undefined;
+    } });
+    return say(`${when}. Shall I make it?`, turn.current);
+  }
+
   async function handle(q: string, mine: number, own: boolean): Promise<void> {
     let cmd = talkCommand(q, nav);
     const same = !!cmd && ["go-on", "pause", "repeat"].includes(cmd.do);
@@ -706,11 +716,22 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       if (v2 === "yes") return confirmYes();
       setPending(null); // for the computer: other words mean no, and are handled as usual below
       if (v2 === "no") return noMore(), say(courtesy("Okay, I did nothing.", call()), mine);
+      if (waits.change) return waits.change(v2.more) ?? say(courtesy("I did not understand that, so I made no meeting. Say the whole meeting again.", call()), mine);
       if (waits.more) {
         waits.more(v2.more);
         const w2 = next.current;
         next.current = null;
         return w2 ? ownApp(w2, mine) : askNext(mine);
+      }
+    }
+    if (meet.current !== null) {
+      const first = meet.current;
+      meet.current = null;
+      if (verdict(q) === "no") return noMore(), say(courtesy("Okay, no meeting.", call()), mine);
+      if (cmd?.do === "meeting") return command(cmd, mine);
+      if (!cmd && !/\?|^(?:what|how|when|which|who|where|why|does|do|is|are|can|may|should)\b/i.test(q)) {
+        const m = parseMeeting(`${first} ${/^\d/.test(q) ? `at ${q}` : q}`);
+        return m ? onMeeting(m) : say(courtesy("I still did not understand the time. Say the whole meeting again.", call()), mine);
       }
     }
     if (draft.current && !(cmd && ["pause", "repeat", "help"].includes(cmd.do))) {
