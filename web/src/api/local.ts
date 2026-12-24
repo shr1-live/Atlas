@@ -1,7 +1,7 @@
 import { ApiError, isAbort } from "./errors";
 import { readSse } from "./http";
 import { readLocalConfig, normalizeLocalUrl } from "../lib/localAgent";
-import type { GithubStatus, LocalAgentApi, LocalCallOptions, LocalGenEvent, LocalHealth, LocalJobEvent, LocalJobInfo, OllamaStartResult, OpenPrs } from "./types";
+import type { GithubStatus, LocalAgentApi, LocalCallOptions, LocalGenEvent, LocalHealth, LocalJobEvent, LocalJobInfo, LocalProject, OllamaStartResult, OpenPrs } from "./types";
 
 const EVENTS = new Set(["step", "token", "stats", "file", "test", "diff", "awaiting_approval", "approve_failed", "done", "error"]);
 
@@ -63,6 +63,10 @@ export function createLocalAgent(fetchImpl?: typeof fetch): LocalAgentApi {
     openPrs: async (o) => (await (await call("GET", "/v1/github/prs", o)).json()) as OpenPrs,
     openApp: async (name, o) => void (await call("POST", "/v1/apps/open", o, { name })),
     health: async (o) => (await (await call("GET", "/health", o)).json()) as LocalHealth,
+    projects: async (o) => (await (await call("GET", "/v1/projects", o)).json()) as { folder: string; running: string | null; projects: LocalProject[] },
+    startBuild: async (body, o) => (await (await call("POST", "/v1/builds", o, body)).json()) as { id: string },
+    openProject: async (name, folder = false, o) => void (await call("POST", "/v1/projects/open", o, { name, folder })),
+    projectPicture: async (name, o) => ((await (await call("GET", `/v1/projects/${encodeURIComponent(name)}/picture`, o)).json()) as { png: string | null }).png,
     startJob: async (body, o) => (await (await call("POST", "/v1/jobs", o, body)).json()) as { id: string },
     streamEvents: async (id, onEvent, o) => {
       const res = await call("GET", `/v1/jobs/${encodeURIComponent(id)}/events`, o, undefined, "text/event-stream");

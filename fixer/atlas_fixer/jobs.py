@@ -11,7 +11,7 @@ import time
 import uuid
 from pathlib import Path
 
-from . import gitops
+from . import build, gitops
 from .config import Config
 from .engines import (Budget, BudgetExceeded, ClaudeEngine, EngineCtx, EngineUnavailable, OllamaEngine, claude_available)
 from .procs import Cancelled, run_repo_tests
@@ -83,6 +83,7 @@ class Job:
         self.lock = threading.RLock()   # approve / cancel check-and-set
         self._status = "queued"
         self.created = time.time()
+        self.ended: float | None = None
         self.events: list[tuple[int, str, dict]] = []
         self._tail: collections.deque = collections.deque(maxlen=TAIL_TOKENS)
         self.cancel_flag = threading.Event()
@@ -115,6 +116,8 @@ class Job:
     def status(self, v: str) -> None:
         with self.cond:
             self._status = v
+            if v in ("done", "error", "cancelled"):
+                self.ended = time.time()
             self.cond.notify_all()   # SSE streams notice a finished job at once
 
     # ---- events
@@ -147,7 +150,12 @@ class Job:
     def view(self) -> dict:
         return {"id": self.id, "status": self.status, "engine": self.engine_used or self.spec["engine"], "branch": self.branch,
                 "files": self.files, "tests_passed": (self.test_result or {}).get("passed"), "result": self.result,
-                "risky_files": self.risky_files, "diff_truncated": self.diff_truncated}
+                "risky_files": self.risky_files, "diff_truncated": self.diff_truncated,
+                **({"kind": "build", "title": self.spec["title"], "project": self.spec["project"], "step": self.now_doing(), "seconds": int((self.ended or time.time()) - self.created),
+                    "error": next((d for _, k, d in reversed(self.events) if k == "error"), None)} if self.spec.get("kind") == "build" else {})}
+
+    def now_doing(self) -> str:
+        return next((d["name"] for _, k, d in reversed(self.events) if k == "step" and d["status"] == "running"), "")
 
     def cleanup(self) -> None:
         rm_tree(self.dir) if self.dir.exists() else None
@@ -211,6 +219,18 @@ class JobManager:
             self.q.put(job)
         return job
 
+    def submit_build(self, body: dict) -> Job:
+        """A new app, or a change to one that this program made. One at a time: two would only make each other slower."""
+        spec = build.validate(body, self.cfg.projects)
+        with self.lock:
+            self._purge_old()
+            if any(j.spec.get("kind") == "build" and not j.finished() for j in self.jobs.values()):
+                raise ValidationError("build_running", "another app is being built. Wait until it is ready, or stop it")
+            job = Job(spec, ("build", None), self.cfg)
+            self.jobs[job.id] = job
+            self.q.put(job)
+        return job
+
     def _purge_old(self) -> None:
         now = time.time()
         for j in list(self.jobs.values()):
@@ -269,6 +289,10 @@ class JobManager:
         gitops.sanitize_git_dir(job.repo_dir, job.home)
 
     def _run(self, job: Job) -> None:
+        if job.spec.get("kind") == "build":
+            job.dir.mkdir(parents=True, exist_ok=True)
+            (job.dir / JOB_MARKER).touch()
+            return build.run_build(self, job)
         job.status = "running"
         cfg = self.cfg
         job.dir.mkdir(parents=True, exist_ok=True)

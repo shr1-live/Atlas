@@ -1,0 +1,5 @@
+.top h1 { margin: 0; }
+.filters { margin-bottom: 24px; align-items: end; }
+.source { margin: 4px 0 0; }
+.wide { grid-column: 1 / -1; }
+.mapping { margin-bottom: 24px; }

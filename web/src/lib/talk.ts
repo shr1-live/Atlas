@@ -1,4 +1,5 @@
 import type { AiStats, AskResponse } from "../api";
+import { buildWish, type BuildWish } from "./buildTalk";
 import { REFUSALS } from "./refusals";
 import { cleanForSpeech } from "./speech";
 
@@ -57,7 +58,8 @@ export function spokenStats(s: AiStats): string {
 }
 
 export type TalkCommand =
-  | { do: "stop" | "pause" | "briefing" | "repeat" | "full" | "sources" | "stats" | "documents" | "help" | "new-chat" | "slower" | "faster" | "british" | "time" | "date" | "search-all" | "wake-on" | "wake-off" | "security" | "show" | "block" | "notes" | "forget" | "no" | "remember-or-ask" | "full-screen" | "small" | "go-on" }
+  | { do: "stop" | "pause" | "briefing" | "repeat" | "full" | "sources" | "stats" | "documents" | "help" | "new-chat" | "slower" | "faster" | "british" | "time" | "date" | "search-all" | "wake-on" | "wake-off" | "security" | "show" | "block" | "notes" | "forget" | "no" | "remember-or-ask" | "full-screen" | "small" | "go-on" | "projects" | "build-status" | "build-stop" }
+  | ({ do: "build" } & BuildWish)
   | { do: "call-me"; as: "sir" | "ma'am" | "name" | "none" }
   | { do: "go"; to: string; label: string }
   | { do: "theme"; theme: "light" | "dark" }
@@ -86,6 +88,9 @@ const FIXED: [RegExp, TalkCommand][] = [
   [/^(go on|continue|carry on|keep going|finish that)$/, { do: "go-on" }],
   [/^(full screen|go full screen|big screen|show the big screen)$/, { do: "full-screen" }],
   [/^(small screen|exit full screen|leave full screen|close full screen|make it small)$/, { do: "small" }],
+  [/^((show me |what are |list |open )?my (apps|projects|software)|what (have|did) you (built|build))$/, { do: "projects" }],
+  [/^(is it (ready|done|finished)( yet)?|how is the (build|app|dashboard|software) (going|coming along)|(is the )?(build|app|dashboard|software) (ready|done|finished)|build status)$/, { do: "build-status" }],
+  [/^(stop|cancel) (the )?(build|building)$/, { do: "build-stop" }],
   [/^call me sir$/, { do: "call-me", as: "sir" }],
   [/^call me (ma'?am|madam)$/, { do: "call-me", as: "ma'am" }],
   [/^call me by my (first )?name$/, { do: "call-me", as: "name" }],
@@ -133,6 +138,9 @@ function privateWords(heard: string): TalkCommand | null {
   return !ASKS.test(t) && INSIDE.test(t) ? { do: "remember", text: t } : null;
 }
 
+/** The sentence without "hey Atlas, can you please". */
+export const withoutLead = (heard: string) => heard.replace(LEAD, "");
+
 /** Only a whole sentence counts, so "how do I stop my pension" stays a question. No command deletes, sends or approves anything. */
 export function talkCommand(heard: string, pages: { to: string; label: string }[] = []): TalkCommand | null {
   const t = plain(heard);
@@ -143,6 +151,8 @@ export function talkCommand(heard: string, pages: { to: string; label: string }[
   if (only) return { do: "search-in", name: only[1] };
   const own = privateWords(heard);
   if (own) return own;
+  const wish = buildWish(heard.replace(LEAD, ""));
+  if (wish) return { do: "build", ...wish };
   const app = /^(?:(?:open|start|launch) (.{2,40}) on (?:my|this) (?:computer|laptop|pc)|launch (.{2,40}))$/.exec(t);
   if (app) return { do: "open-app", name: app[1] ?? app[2] };
   const go = /^(?:open|go to|show me|show|take me to)(?: the)? (.+?)(?: page)?$/.exec(t);

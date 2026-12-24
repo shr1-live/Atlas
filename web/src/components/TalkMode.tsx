@@ -4,12 +4,15 @@ import type { AskResponse } from "../api";
 import type { NavItem } from "../App";
 import { useApp } from "../context";
 import { spokenBriefing } from "../lib/briefing";
+import { answer, newDraft, projectWish, QUESTIONS, type Draft, type ProjectWish } from "../lib/buildTalk";
+import { buildsNow, checkedLine, refreshProjects, startBuild, STEPS, stopBuild, whyNotBuild } from "../lib/builds";
 import { addressOf, callOut, courtesy, dry, greet, startLine, waitLine } from "../lib/butler";
 import { cleanForSpeech, stopSpeaking } from "../lib/speech";
 import { ApiError } from "../api/errors";
+import { readLocalConfig } from "../lib/localAgent";
 import { formatWhen, parseReminder, useNotebook } from "../lib/notebook";
 import { nextToSay, said, useNews } from "../lib/news";
-import { afterWakeWord, fromAi, maybeCommand, restOfAnswer, spokenAnswer, spokenSources, spokenStats, talkCommand, type TalkCommand } from "../lib/talk";
+import { afterWakeWord, fromAi, maybeCommand, restOfAnswer, spokenAnswer, spokenSources, spokenStats, talkCommand, withoutLead, type TalkCommand } from "../lib/talk";
 import { alertsNow, refreshAlerts, spokenAlerts } from "../lib/watch";
 import { askHandler, waitForAsk } from "../lib/talkState";
 import { openEar, type Ear } from "../voice/ear";
@@ -35,7 +38,7 @@ const MAX_Q = 500;
 /** Longer than this without an answer: Atlas says "One moment". */
 const WAIT_MS = 1500;
 const within = <T,>(p: Promise<T>, ms: number): Promise<T | null> => Promise.race([p.catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), ms))]);
-const HELP = "Ask me anything about your documents. You can also say: what's new. Are we safe. Remind me in ten minutes to call Raj. Remember that the audit is on Friday. Status report. Open documents. New chat. Search only in, and a document name. Where is that from. Read it all. Go on. Full screen. Slower, or faster. Dark mode. Or stop.";
+const HELP = "Ask me anything about your documents. You can also say: what's new. Are we safe. Remind me in ten minutes to call Raj. Remember that the audit is on Friday. Build me a sales dashboard. Status report. Open documents. New chat. Search only in, and a document name. Where is that from. Read it all. Go on. Full screen. Slower, or faster. Dark mode. Or stop.";
 const round = (n: number) => Math.round(n * 10) / 10;
 
 /**
@@ -78,7 +81,9 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   /** What a reminder is for, while Atlas waits for its time. */
   const askTime = useRef<string | null>(null);
   /** The alert Atlas told last, until something else was asked. */
-  const told = useRef<{ ip: string | null } | null>(null);
+  const told = useRef<{ ip: string | null; project?: string } | null>(null);
+  /** An app that Atlas asks about before it builds. The answers stay on this computer. */
+  const draft = useRef<Draft | null>(null);
   const lastResp = useRef<AskResponse | null>(null);
   const book = useNotebook(me.id);
   const news = useNews();
@@ -145,6 +150,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
         return plainly(alertsNow().length ? spokenAlerts(alertsNow()) : dry("calm", spokenAlerts([]), call()));
       }
       case "show":
+        if (told.current?.project) return reply(await openApp(told.current.project));
         setBig(false);
         navigate("/admin/security");
         return reply("Here is the Security page.");
@@ -215,6 +221,28 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       case "small":
         setBig(false);
         return reply("As before.");
+      case "build": {
+        const no = await whyNotBuild(api);
+        if (no) return reply(no);
+        draft.current = newDraft(cmd);
+        return askNext(mine);
+      }
+      case "projects": {
+        const no = await whyNotBuild(api);
+        const all = buildsNow().projects;
+        if (!all) return reply(no);
+        return plainly(all.length ? `You have ${all.length === 1 ? "one app" : `${all.length} apps`}: ${all.slice(0, 6).map((p) => p.title).join(", ")}. Say open, and the name.` : "I have not built anything yet. Say: build me a sales dashboard.");
+      }
+      case "build-status": {
+        const b = buildsNow();
+        if (b.building) return reply(`Not yet. ${STEPS[b.building.step] ?? "Starting"}: ${b.building.title}, ${Math.max(1, Math.round(b.building.seconds / 60))} minutes so far.`);
+        const last = b.failed ? null : b.projects?.[0];
+        if (last) told.current = { ip: null, project: last.name };
+        return plainly(b.failed || (last ? `Nothing is being built. The last one is ${last.title}. ${checkedLine(last.checks, last.problems)} Say open it.` : "Nothing is being built."));
+      }
+      case "build-stop":
+        if (!buildsNow().building) return reply("Nothing is being built.");
+        return reply(await stopBuild(api).then(() => "I stopped. Nothing was saved.", () => "I could not stop it. Try the Software page."));
       case "call-me":
         v.current.setPrefs({ callMe: cmd.as });
         await new Promise((r) => setTimeout(r, 0));
@@ -267,6 +295,32 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     }
   }
 
+  const openApp = (name: string) =>
+    api.local!.openProject!(name).then(() => `Opening ${buildsNow().projects?.find((p) => p.name === name)?.title ?? "it"}.`, (e: unknown) => (e instanceof ApiError && e.message ? e.message : "I could not open it."));
+
+  /** The next question about a new app, or the plan with a Yes button. */
+  function askNext(mine: number): Promise<void> {
+    const d = draft.current!;
+    if (d.next !== "yes") return say(QUESTIONS[d.next], mine);
+    draft.current = null;
+    setPending({
+      label: `Build “${d.title}” on this computer? ${[d.what, d.data ? `Data: ${d.data}` : "Starts with example data", d.extra].filter(Boolean).join(". ")}.`.replace(/\.\.$/, "."),
+      run: async () => (await startBuild(api, { title: d.title, what: d.what, data: d.data, extra: d.extra }, d.title), "I have started. It can take up to half an hour. I will tell you when it is ready."),
+    });
+    return say(`Here is the plan for ${d.title}. Press Yes on the screen, and I build it.`, mine);
+  }
+
+  async function ownApp(w: ProjectWish, mine: number): Promise<void> {
+    if (w.do === "open") return say(courtesy(await openApp(w.project.name), call()), mine);
+    const no = await whyNotBuild(api);
+    if (no) return say(no, mine);
+    setPending({
+      label: `Change “${w.project.title}”? ${w.change}. The version before is kept.`,
+      run: async () => (await startBuild(api, { project: w.project.name, change: w.change }, w.project.title), "I have started. I will tell you when it is ready."),
+    });
+    return say(`Press Yes on the screen, and I change ${w.project.title}.`, mine);
+  }
+
   async function onAskPage() {
     if (path.current !== "/ask") navigate("/ask");
     return waitForAsk();
@@ -289,6 +343,19 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     setHeard(q);
     if (!q) return say(courtesy("Yes?", call()), mine);
     let cmd = talkCommand(q, nav);
+    if (draft.current) {
+      // An answer to Atlas' question about a new app: it stays on this computer, whatever it sounds like
+      if (/^(cancel|stop|never mind|forget it|stop it|cancel it)[.!]?$/i.test(q)) {
+        draft.current = null;
+        return say(courtesy("Okay, I build nothing.", call()), mine);
+      }
+      draft.current = answer(draft.current, q);
+      return askNext(mine);
+    }
+    if (!cmd && !buildsNow().projects && readLocalConfig()) await within(refreshProjects(api), 1500); // Atlas Fixer was started after this page
+    if (mine !== turn.current || !alive.current) return;
+    const app = cmd ? null : projectWish(withoutLead(q), buildsNow().projects ?? []);
+    if (app) return ownApp(app, mine);
     if (askTime.current && cmd?.do !== "remind") {
       // The words after "when?" belong to a private reminder: they stay here too
       if (!cmd || cmd.do === "remember") cmd = { do: "remind", text: `remind me ${q}` };
@@ -362,10 +429,11 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     setPhase("speaking");
     said(n.id);
     if (n.alert) told.current = { ip: n.ip ?? null };
+    else if (n.project) told.current = { ip: null, project: n.project };
     const mine = ++turn.current;
     silent.current = 0;
     v.current.cancelListening();
-    void say(`${callOut(who(), n.text)}${!n.alert ? "" : n.ip ? " Say show me, or block it." : " Say show me."}`, mine);
+    void say(`${callOut(who(), n.text)}${n.project ? " Say open it." : !n.alert ? "" : n.ip ? " Say show me, or block it." : " Say show me."}`, mine);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, voice.interim, voice.listening, news]);
 
@@ -597,6 +665,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
           <li>“Remind me in ten minutes to call Raj”</li>
           <li>“Remember that the audit is on Friday”, “My notes”</li>
           <li>“Open documents”, “Open users”, “New chat”</li>
+          <li>“Build me a sales dashboard”, “Add a filter to the sales dashboard”</li>
           <li>“Open notepad on my computer” (needs Atlas Fixer)</li>
           <li>“Search only in travel policy”, “Search everywhere”</li>
           <li>“Where is that from”, “Read it all”, “Repeat”</li>

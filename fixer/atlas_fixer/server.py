@@ -17,6 +17,7 @@ from . import gitops
 from .config import Config
 from .engines import claude_available
 from .chat import KEY_FILE, ChatError, ChatLink, read_config
+from . import build
 from .jobs import JobManager
 from .apps import AppError, open_app, read_apps
 from .laptop import BadRequest, OllamaStarter, Slots, find_ollama, generate, parse_generate
@@ -201,6 +202,19 @@ class Handler(BaseHTTPRequestHandler):
                                                       "message": "Ollama was started a moment ago. Wait 20 seconds."}},
                                       {"Retry-After": "20"})
                 return self._send(200, res)
+            if path in ("/v1/builds", "/v1/projects/open") and method == "POST":
+                body = self._body()
+                if body is None:
+                    return
+                if path == "/v1/builds":
+                    return self._send(202, {"id": mgr.submit_build(body).id})
+                return self._send(200, {"opened": build.open_project(self.server.cfg.projects, body.get("name"), folder=body.get("folder") is True)})
+            if method == "GET" and path == "/v1/projects":
+                running = next((j.id for j in list(mgr.jobs.values()) if j.spec.get("kind") == "build" and not j.finished()), None)
+                return self._send(200, {"folder": str(self.server.cfg.projects), "running": running,
+                                        "projects": [{k: p[k] for k in ("name", "title", "at", "checks", "problems", "summary")} for p in build.projects(self.server.cfg.projects)[:100]]})
+            if method == "GET" and path.startswith("/v1/projects/") and path.endswith("/picture"):
+                return self._send(200, {"png": build.picture(self.server.cfg.projects, path[len("/v1/projects/"):-len("/picture")])})
             if method == "GET" and path == "/v1/apps":
                 try:
                     return self._send(200, {"apps": sorted(read_apps(self.server.cfg.home))})
@@ -256,7 +270,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(202, {"id": job.id, "status": job.status})
             return self._err(405, "method_not_allowed", "method not allowed")
         except ValidationError as e:
-            code = 409 if e.code in ("bad_state", "risky_files", "diff_too_large", "no_remote") else 429 if e.code == "queue_full" else 400
+            code = 409 if e.code in ("bad_state", "risky_files", "diff_too_large", "no_remote", "build_running") else 429 if e.code == "queue_full" else 404 if e.code == "no_project" else 400
             return self._err(code, e.code, e.message)
 
     def _open_prs(self) -> dict:

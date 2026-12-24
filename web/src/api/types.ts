@@ -532,7 +532,23 @@ export interface LocalJobRequest {
   claude_model?: "sonnet" | "opus" | "haiku" | null;
 }
 /** What GET /v1/jobs/{id} says (used to finish a job when the event stream is gone). */
+/** An app that Atlas Fixer built on this computer. */
+export interface LocalProject {
+  name: string;
+  title: string;
+  at: string;
+  /** null: this computer could not run that check. */
+  checks: { tests: number | null; browser: boolean | null };
+  problems: string[];
+  summary: string;
+}
+export type BuildRequest = { title: string; what: string; data: string; extra: string } | { project: string; change: string };
 export interface LocalJobInfo {
+  /** Only for a build. */
+  title?: string;
+  step?: string;
+  seconds?: number;
+  result?: { project: string; title: string; checks: LocalProject["checks"]; problems: string[] } | null;
   status: string;
   branch?: string | null;
   pr_url?: string | null;
@@ -595,6 +611,12 @@ export interface LocalAgentApi {
   generate(body: { system: string; prompt: string; max_tokens: number | null }, onEvent: (e: LocalGenEvent) => void, o?: LocalCallOptions): Promise<void>;
   /** Starts Ollama on this laptop if it is installed (waits up to about 25 s). */
   ollamaStart(o?: LocalCallOptions): Promise<OllamaStartResult>;
+  /** New apps ("build me a sales dashboard"). Optional: an older Atlas Fixer does not have it. */
+  projects?(o?: LocalCallOptions): Promise<{ folder: string; running: string | null; projects: LocalProject[] }>;
+  startBuild?(body: BuildRequest, o?: LocalCallOptions): Promise<{ id: string }>;
+  openProject?(name: string, folder?: boolean, o?: LocalCallOptions): Promise<void>;
+  /** The first screen as PNG (base64), or null. */
+  projectPicture?(name: string, o?: LocalCallOptions): Promise<string | null>;
   startJob(body: LocalJobRequest, o?: LocalCallOptions): Promise<{ id: string }>;
   /** Resolves when the stream ends. Unknown events are ignored. */
   streamEvents(id: string, onEvent: (e: LocalJobEvent) => void, o?: LocalCallOptions): Promise<void>;

@@ -16,7 +16,7 @@ describe("role-based navigation", () => {
     renderApp({ email: "admin@example.com" });
     const nav = await screen.findByRole("navigation", { name: "Main" });
     const admin = within(nav).getByRole("list", { name: "Admin" });
-    expect(within(admin).getAllByRole("link").map((a) => a.textContent)).toEqual(["Setup", "Users", "Audit log", "AI quality", "Missing topics", expect.stringMatching(/^Security/), "Apps"]);
+    expect(within(admin).getAllByRole("link").map((a) => a.textContent)).toEqual(["Setup", "Users", "Audit log", "AI quality", "Missing topics", expect.stringMatching(/^Security/), "Software", "Apps"]);
   });
 
   it("an employee who opens /admin/users by URL gets a not-allowed notice (the API is the real guard)", async () => {

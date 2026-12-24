@@ -1,7 +1,7 @@
 // Mock Atlas Fixer for `vite --mode mock` and tests: a scripted job, no network, nothing real is touched.
 import { ApiError } from "./errors";
 import { readLocalConfig } from "../lib/localAgent";
-import type { LocalAgentApi, LocalJobEvent, LocalJobRequest } from "./types";
+import type { LocalAgentApi, LocalProject, LocalJobEvent, LocalJobRequest } from "./types";
 
 const PATCH = [
   "--- a/src/greeting.ts",
@@ -52,6 +52,9 @@ export function createMockLocalAgent(delayMs = 350): LocalAgentApi {
   let seq = 0;
   const pause = (signal?: AbortSignal) => sleep(delayMs > 0 ? 40 : 0, signal);
   let ollamaStarted = false;
+  // Mock builds: nothing is written; the steps go by in a few seconds
+  const apps: LocalProject[] = [{ name: "leave-tracker", title: "Leave tracker", at: "2026-12-20T09:00:00Z", checks: { tests: 6, browser: true }, problems: [], summary: "Shows who is away this month. You type the names in." }];
+  let build: { id: string; title: string; t0: number; off: boolean; done: boolean } | null = null;
   return {
     generate: async (body, onEvent, o) => {
       const s = o?.signal;
@@ -89,6 +92,13 @@ export function createMockLocalAgent(delayMs = 350): LocalAgentApi {
         { id: "claude", available: false },
       ],
     }),
+    projects: async () => ({ folder: "C:\\Users\\you\\Atlas Projects", running: build && !build.done && !build.off ? build.id : null, projects: [...apps] }),
+    startBuild: async (body) => {
+      build = { id: "mock-build-" + ++seq, title: "title" in body ? body.title : (apps.find((a) => a.name === body.project)?.title ?? ""), t0: Date.now(), off: false, done: false };
+      return { id: build.id };
+    },
+    openProject: async () => {},
+    projectPicture: async () => null,
     startJob: async (req) => {
       if (!/^https:\/\/github\.com\/[^/]+\/[^/]+$/.test(req.repo))
         throw new ApiError({ status: 422, code: "bad_repo", message: "The repository address is not valid." });
@@ -180,11 +190,27 @@ export function createMockLocalAgent(delayMs = 350): LocalAgentApi {
       j.decide(body);
     },
     getJob: async (id) => {
+      if (build?.id === id) {
+        const s = (Date.now() - build.t0) / 1000;
+        const base = { title: build.title, seconds: Math.round(s) };
+        if (build.off) return { ...base, status: "cancelled" };
+        if (s < 9) return { ...base, status: "running", step: s < 1 ? "plan" : s < 5 ? "edit" : s < 8 ? "test" : "review" };
+        const name = build.title.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+        const checks = { tests: 7, browser: true };
+        if (!build.done) {
+          build.done = true;
+          const old = apps.findIndex((a) => a.title === build!.title);
+          if (old >= 0) apps.splice(old, 1);
+          apps.unshift({ name, title: build.title, at: new Date().toISOString(), checks, problems: [], summary: "Demo only: nothing was really built." });
+        }
+        return { ...base, status: "done", result: { project: name, title: build.title, checks, problems: [] } };
+      }
       const j = jobs.get(id);
       if (!j) throw new ApiError({ status: 404, code: "not_found", message: "Job not found." });
       return { status: j.status };
     },
     cancel: async (id) => {
+      if (build?.id === id) build.off = true;
       jobs.get(id)?.decide(null);
     },
   };

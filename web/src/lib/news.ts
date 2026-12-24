@@ -9,6 +9,8 @@ export interface NewsItem {
   spoken: boolean;
   /** The address a "block it" right after this would mean. */
   ip?: string | null;
+  /** An app that is ready: "open it" right after this opens it. */
+  project?: string;
   /** Called once when it was told or closed: only then is it finished, so a reload never loses it. */
   done?: () => void;
 }

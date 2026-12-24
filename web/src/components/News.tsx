@@ -1,11 +1,13 @@
 import { Link } from "react-router-dom";
+import { useApp } from "../context";
 import { dismissNews, useNews } from "../lib/news";
 import { IconClose } from "./Icons";
 
 const SHOWN = 2;
 
-/** Small messages in the corner: a new security alert or a due reminder. They stay until the person closes them. */
+/** Small messages in the corner: a new security alert, a due reminder or a finished app. They stay until the person closes them. */
 export function News() {
+  const { api } = useApp();
   const news = useNews();
   return (
     <div className="news" role="status">
@@ -16,6 +18,11 @@ export function News() {
             <Link to="/admin/security" onClick={() => dismissNews(n.id)}>
               Show me
             </Link>
+          )}
+          {n.project && (
+            <button type="button" className="btn btn-small" onClick={() => void api.local?.openProject?.(n.project!).then(() => dismissNews(n.id), () => {})}>
+              Open it
+            </button>
           )}
           <button type="button" className="icon-btn" aria-label="Close this message" title="Close" onClick={() => dismissNews(n.id)}>
             <IconClose />
