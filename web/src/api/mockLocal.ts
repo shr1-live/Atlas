@@ -54,7 +54,7 @@ export function createMockLocalAgent(delayMs = 350): LocalAgentApi {
   let ollamaStarted = false;
   // Mock builds: nothing is written; the steps go by in a few seconds
   const apps: LocalProject[] = [{ name: "leave-tracker", title: "Leave tracker", at: "2026-12-20T09:00:00Z", checks: { tests: 6, browser: true }, problems: [], summary: "Shows who is away this month. You type the names in." }];
-  const watched: LocalSite[] = [
+  const watched: LocalSite[] = delayMs <= 0 ? [] : [
     { name: "Atlas", url: "https://atlas.example.com/", up: true, why: "", status: 200, ms: 310, at: Date.now() / 1000 - 90, since: Date.now() / 1000 - 9000, was_down_s: null },
     { name: "Talent Pool", url: "https://talentpool.example.com/", up: false, why: "it answers with error 503", status: 503, ms: null, at: Date.now() / 1000 - 60, since: Date.now() / 1000 - 700, was_down_s: null },
   ];
