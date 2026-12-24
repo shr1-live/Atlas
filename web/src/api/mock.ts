@@ -139,6 +139,7 @@ function mockStats(days: number, docs: number, flagged: number): AiStats {
       upload: lat(2 * days, 650, 1800, 2600),
       feedback: lat(4 * days, 12, 40, 95),
     },
+    votes: { helpful: 9, not_helpful: 2 },
     model_use: { calls_today: 7, daily_cap_per_user: 3, model_enabled: true },
     documents: { total: docs, flagged },
   };
@@ -869,6 +870,11 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
         await wait(delayMs / 2, o?.signal);
         requireAdmin();
         return structuredClone({ ...security, hours: hours ?? 24 });
+      },
+      adminActions: async (o) => {
+        await wait(delayMs / 2, o?.signal);
+        requireAdmin();
+        return { source: "memory", items: [{ at: new Date(Date.now() - 3_600_000).toISOString(), actor: me().id, action: "document.review", target: "leave-policy" }] };
       },
       blockAddress: async (ip, hours, o) => {
         await wait(delayMs / 2, o?.signal);

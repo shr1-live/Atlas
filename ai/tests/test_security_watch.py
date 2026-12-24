@@ -148,7 +148,7 @@ def test_postgres_behaves_like_memory():
         c.execute("delete from ai.security_events")
         c.execute("delete from ai.security_marks")
         from atlas_ai.service.store_pg import LATER_SQL_FILES
-        c.execute(LATER_SQL_FILES[-1].read_text(encoding="utf-8"))        # safe to run again
+        c.execute(LATER_SQL_FILES[2].read_text(encoding="utf-8"))        # safe to run again
     out = []
     for b in (None, PgBackend(st.pool)):
         w, t = watch(b)

@@ -46,3 +46,5 @@ An admin blocks one address for 24 hours, on the page or by pressing **Yes** aft
 - **Your computer and other systems.** It is not a firewall or a virus scanner.
 
 Before `sql/006_security.sql` is run, events are kept in memory and a restart deletes them. The page says so. Blocks are lost too.
+
+**Who changed what** (on the same page) lists the last 100 changes to documents, apps and addresses. `sql/007_audit.sql` keeps them for a year. The service may add rows, and cannot change or delete one that is younger than a year.

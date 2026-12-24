@@ -73,6 +73,11 @@ export interface SecurityReport {
   events: { at: string; kind: string; ip: string; user_id: string; detail: string; count: number }[];
   blocks: { ip: string; until: string; by: string }[];
 }
+/** GET /v1/admin/actions: what was changed on the AI service. Ids and action names, no text. */
+export interface AdminActions {
+  source: "memory" | "postgres";
+  items: { at: string; actor: string; action: string; target: string }[];
+}
 /** GET /v1/briefing: facts counted by the server. Admins only. */
 export interface BriefingPart {
   count: number;
@@ -370,6 +375,8 @@ export interface AiStats {
   latency_ms: Record<"ask" | "upload" | "feedback", AiLatency>;
   model_use: { calls_today: number; daily_cap_per_user: number; model_enabled: boolean };
   documents: { total: number; flagged: number };
+  /** "Was this helpful?" Left out by an older AI service. */
+  votes?: { helpful: number; not_helpful: number };
 }
 
 /** Events from POST /v1/ask/stream (docs/API-CONTRACT.md). The final answer always comes as the resolved AskResponse. */
@@ -479,6 +486,8 @@ export interface AiApi {
   deleteDocument(id: string, o?: CallOptions): Promise<void>;
   /** Admin only. */
   security(hours?: number, o?: CallOptions): Promise<SecurityReport>;
+  /** Optional: an older AI service does not have it. */
+  adminActions?(o?: CallOptions): Promise<AdminActions>;
   blockAddress(ip: string, hours: number, o?: CallOptions): Promise<void>;
   unblockAddress(ip: string, o?: CallOptions): Promise<void>;
   /** Hides the alert as it was shown (`lastAt`): anything newer brings it back. */

@@ -40,7 +40,7 @@ log = logging.getLogger("atlas.store")
 
 SQL_FILE = Path(__file__).with_name("sql") / "001_ai_schema.sql"
 ROLE_SQL_FILE = Path(__file__).with_name("sql") / "002_ai_service_role.sql"
-LATER_SQL_FILES = tuple(Path(__file__).with_name("sql") / n for n in ("004_tenant_ai_model.sql", "005_knowledge.sql", "006_security.sql"))
+LATER_SQL_FILES = tuple(Path(__file__).with_name("sql") / n for n in ("004_tenant_ai_model.sql", "005_knowledge.sql", "006_security.sql", "007_audit.sql"))
 TENANTS_SQL_FILE = Path(__file__).with_name("sql") / "003_assist_tenants.sql"   # P5: app registry + documents.external_id
 # Unicode letters and digits (not only a-z): a word like "zuerich" or "cafe" with accents must reach the keyword query.
 _WORD = re.compile(r"[^\W_]+(?:,[0-9]{3})*")

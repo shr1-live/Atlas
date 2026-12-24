@@ -154,6 +154,7 @@ export function createRealApi(
     },
     deleteDocument: (id, o) => ai("DELETE", `/v1/documents/${encodeURIComponent(id)}`, o),
     security: (hours, o) => ai("GET", `/v1/admin/security?hours=${hours ?? 24}`, o),
+    adminActions: (o) => ai("GET", "/v1/admin/actions?limit=100", o),
     blockAddress: (ip, hours, o) => ai("POST", "/v1/admin/security/block", { body: { ip, hours }, ...o }),
     unblockAddress: (ip, o) => ai("DELETE", `/v1/admin/security/block/${encodeURIComponent(ip)}`, o),
     alertSeen: (id, lastAt, o) => ai("POST", "/v1/admin/security/seen", { body: { id, last_at: lastAt }, ...o }),

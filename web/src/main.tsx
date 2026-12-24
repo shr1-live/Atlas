@@ -7,7 +7,7 @@ import { App } from "./App";
 import { createMockApi, createRealApi } from "./api";
 import { createMockAuth, createSupabaseAuth, type AuthClient } from "./auth/client";
 import { serviceBase } from "./lib/baseUrl";
-import { pickUpPairing } from "./lib/localAgent";
+import { connectAgain, pickUpPairing } from "./lib/localAgent";
 import { AppErrorBoundary, initMonitoring } from "./lib/monitoring";
 import { createRealCodeClient } from "./code/client";
 import { createMockCodeClient } from "./code/mock";
@@ -34,7 +34,7 @@ if (mock) {
 void api.wake();
 
 // One-click connect to Atlas Fixer: pick up the token it put in the address (see lib/localAgent.ts).
-pickUpPairing();
+if (!pickUpPairing() && !mock) void connectAgain();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

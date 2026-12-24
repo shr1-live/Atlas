@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import type { SecurityReport } from "../api";
+import type { AdminActions, SecurityReport } from "../api";
 import { ErrorNotice } from "../components/ErrorNotice";
 import { useApp } from "../context";
 import { refreshAlerts } from "../lib/watch";
@@ -25,6 +25,8 @@ const KIND: Record<string, string> = {
   "security.block": "Address blocked",
   "security.unblock": "Address unblocked",
   "fix.start": "Fix started from a chat",
+  "assist.document.put": "Document added by an app",
+  "assist.document.delete": "Document deleted by an app",
 };
 const LEVEL = { high: "Act now", medium: "Look at this", info: "For your information" } as const;
 const TILES: [string, string][] = [["token_refused", "Refused sign-ins"], ["forbidden", "Not allowed"], ["limited", "Over a limit"], ["blocked", "Stopped by a block"]];
@@ -38,6 +40,7 @@ export function Security() {
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
+  const [actions, setActions] = useState<AdminActions | null>(null);
   const [names, setNames] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => {
@@ -47,6 +50,7 @@ export function Security() {
     } catch (e) {
       setError(e);
     }
+    await api.ai.adminActions?.().then(setActions, () => setActions(null)); // an older service has no such list
   }, [api]);
   useEffect(() => {
     if (!isAdmin) return;
@@ -213,6 +217,38 @@ export function Security() {
               </div>
             )}
           </section>
+          {actions && (
+            <section aria-labelledby="sec-actions" className="card">
+              <h2 id="sec-actions">Who changed what</h2>
+              {actions.source === "memory" && <p className="muted small">Kept in memory: a restart empties this list. Run sql/007_audit.sql on the database to keep it for a year.</p>}
+              {actions.items.length === 0 ? (
+                <p className="muted">Nothing was changed yet.</p>
+              ) : (
+                <div className="sec-scroll" tabIndex={0} role="region" aria-label="Changes table">
+                  <table className="sec-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">Time</th>
+                        <th scope="col">Change</th>
+                        <th scope="col">On</th>
+                        <th scope="col">Person</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {actions.items.map((a, i) => (
+                        <tr key={`${a.at}|${i}`}>
+                          <td>{when(a.at)}</td>
+                          <td>{KIND[a.action] ?? a.action}</td>
+                          <td>{a.target}</td>
+                          <td>{who(a.actor)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          )}
           <section aria-labelledby="sec-limits" className="card">
             <h2 id="sec-limits">What this page cannot see</h2>
             <ul>

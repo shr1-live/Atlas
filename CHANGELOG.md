@@ -5,6 +5,8 @@ Each version is a git tag on `main`: https://github.com/shr1-live/Atlas/tags
 
 ## Unreleased
 
+- A new tab connects to Atlas Fixer by itself after the first time. The installer stops an older Atlas Fixer first.
+- Admin actions and "helpful" votes are kept over a restart (after `sql/007_audit.sql`). The Security tab shows who changed what, AI quality shows the votes.
 - "Fix issue 42" reads the GitHub issue by itself (only from people who work in the repository). "Put a meeting with Raj tomorrow at 4 in my calendar" makes a meeting file for your calendar program.
 - Real voice: Atlas can speak with a ready-made ElevenLabs voice (own key, kept in Atlas Fixer), with its other voices as reserve. The computer sound is off by default. Atlas works with Wispr Flow: dictated words are sent by themselves and answered aloud.
 - New design: navy and blue, with no green and no yellow anywhere (statuses, code changes, online dot). New logo, new typeface (Atkinson Hyperlegible Next, bundled, made for easy reading), light and dark. `web/DESIGN.md` is rewritten.

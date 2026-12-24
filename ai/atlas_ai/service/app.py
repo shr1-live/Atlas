@@ -915,6 +915,14 @@ def create_app(svc: Services) -> FastAPI:
         # The admin compares `your_address` with the real one: that shows whether the addresses here can be trusted.
         return {**svc.security.report(hours), "your_address": clean_ip(client_ip(request)) or client_ip(request), "can_block": can_block}
 
+    @app.get("/v1/admin/actions")
+    def admin_actions(limit: int = 50, c: Caller = Depends(admin_of)):
+        """What admins (and chat orders) changed on this service, newest first: ids and action names, no text."""
+        if not 1 <= limit <= 200:
+            raise ApiError(422, "validation_error", "limit must be from 1 to 200.")
+        limited(c, "security", s.documents_per_minute)
+        return {"source": svc.audit.source, "items": svc.audit.latest(limit)}
+
     @app.post("/v1/admin/security/block", status_code=204)
     def block_address(body: BlockBody, request: Request, c: Caller = Depends(admin_of)):
         """Refuse every request from one address for some hours. Only an admin's own click calls this."""
@@ -1022,6 +1030,7 @@ def create_app(svc: Services) -> FastAPI:
         out = svc.stats_log.summary(days)
         total, flagged = svc.store.count_docs(s.org_id)   # two numbers from SQL, not every document and chunk
         out["documents"] = {"total": total, "flagged": flagged}
+        out["votes"] = svc.feedback.votes(days)
         out["model_use"] = {"calls_today": out.pop("model_calls_today"),
                             "daily_cap_per_user": s.daily_model_answers,
                             "model_enabled": svc.model is not None}

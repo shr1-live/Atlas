@@ -125,3 +125,24 @@ export function pickUpPairing(): boolean {
   saveLocalConfig(LOCAL_DEFAULT_URL, value);
   return true;
 }
+
+const AGAIN_KEY = "atlas.local.again";
+/**
+ * A new tab connects by itself, when this browser was connected before (the address is saved, "Disconnect" removes it) and Atlas Fixer
+ * answers. Same way as the click: Atlas Fixer sends the token back only to an allowed address. Once per tab, only on the start page,
+ * and never while a sign-in link is being handled.
+ */
+export async function connectAgain(go: (url: string) => void = (u) => window.location.replace(u), ask: typeof fetch = (...a) => fetch(...a)): Promise<boolean> {
+  const url = savedLocalUrl();
+  if (!url || savedLocalToken() || window.location.pathname !== "/" || window.location.hash || window.location.search || get(() => sessionStorage, AGAIN_KEY)) return false;
+  put(() => sessionStorage, AGAIN_KEY, "1");
+  if (!get(() => sessionStorage, AGAIN_KEY)) return false; // storage is blocked: it would go round for ever
+  try {
+    const r = await ask(`${url}/health`, { signal: AbortSignal.timeout(2000) });
+    if (!r.ok || ((await r.json()) as { ok?: unknown }).ok !== true) return false;
+  } catch {
+    return false; // Atlas Fixer does not run on this computer now
+  }
+  go(pairUrl(url));
+  return true;
+}
