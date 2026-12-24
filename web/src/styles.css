@@ -943,7 +943,7 @@ main > h1, .docs-page > h1 { font-size: clamp(30px, 3.4vw, 42px); line-height: 1
 }
 
 /* News: an alert or a reminder, on every page */
-.news { position: fixed; bottom: var(--s-4); right: var(--s-4); z-index: 29; width: min(400px, calc(100vw - 2 * var(--s-4))); display: grid; gap: var(--s-2); pointer-events: none; }
+.news { position: fixed; top: var(--s-4); right: var(--s-4); z-index: 29; width: min(400px, calc(100vw - 2 * var(--s-4))); display: grid; gap: var(--s-2); pointer-events: none; }
 .news-item { pointer-events: auto; display: flex; align-items: center; gap: var(--s-3); padding: var(--s-2) var(--s-2) var(--s-2) var(--s-5); border-radius: var(--r-md); background: var(--chart); color: #FFFFFF; box-shadow: 0 24px 50px -20px rgba(6, 10, 28, .7); }
 .news-alert { background: #8E1B16; }
 .news-item.news-more { margin: 0; justify-self: end; padding: var(--s-2) var(--s-4); font-size: var(--fs-caption); }
@@ -957,8 +957,7 @@ main > h1, .docs-page > h1 { font-size: clamp(30px, 3.4vw, 42px); line-height: 1
 .talk-ask .btn { min-height: 44px; } .talk-ask .btn:not(.btn-primary) { background: transparent; color: #FFFFFF; border-color: #BFC9E6; }
 .talk-more .talk-notes { list-style: none; padding: 0; } .talk-notes li { display: flex; justify-content: space-between; align-items: center; gap: var(--s-2); min-height: 40px; } .talk-notes span { min-width: 0; overflow-wrap: anywhere; }
 .talk .link-btn { color: #C9D8FF; }
-.app:has(.talk) .news { right: calc(360px + 2 * var(--s-4)); }
-@media (max-width: 760px) { .app:has(.talk) .news { right: var(--s-4); } }
+@media (max-width: 760px) { .news { top: calc(var(--topbar-h) + var(--s-2)); } }
 
 /* Jarvis: rings that follow the voice, and the full screen */
 .talk .talk-orb.is-live path { animation: none; opacity: .95; }
