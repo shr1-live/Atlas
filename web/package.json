@@ -18,7 +18,7 @@
     "misaki-js": "0.2.0",
     "onnxruntime-web": "1.31.1",
     "react": "^18.3.1",
-    "react-dom": "^18.3.1",
+    "react-dom": "^19.3.1",
     "react-router-dom": "^7.18.7"
   },
   "devDependencies": {
@@ -26,7 +26,7 @@
     "@testing-library/react": "^16.1.0",
     "@testing-library/user-event": "^14.5.2",
     "@types/react": "^18.3.12",
-    "@types/react-dom": "^18.3.1",
+    "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "jsdom": "^25.0.1",
     "typescript": "^5.6.3",
