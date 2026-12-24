@@ -371,17 +371,21 @@ def command(home: Path, words: list[str], ask=getpass.getpass) -> int:
     if words != ["add"]:
         print("Use: python -m atlas_fixer calendar add     or     calendar remove", file=sys.stderr)
         return 2
-    url = ask("Paste the private ICS address of your calendar (you will not see it), then press Enter: ").strip().replace("webcal://", "https://", 1)
+    ok, say = save(home, ask("Paste the private ICS address of your calendar (you will not see it), then press Enter: ").strip())
+    print(say, file=sys.stdout if ok else sys.stderr)
+    return 0 if ok else 1
+
+
+def save(home: Path, url: str) -> tuple[bool, str]:
+    """Reads the calendar once, then keeps its address. (saved, what to say)"""
+    url = url.replace("webcal://", "https://", 1)
     if not good_address(url):
-        print("That is no ICS address of Google Calendar or Outlook. Nothing was saved.", file=sys.stderr)
-        return 1
+        return False, "That is no ICS address of Google Calendar or Outlook. Nothing was saved."
     try:
         n = len(parse(fetch(url), timezone.utc)[0])
     except (urllib.error.URLError, OSError, ValueError):
-        print("That address did not answer with a calendar. Nothing was saved.", file=sys.stderr)
-        return 1
+        return False, "That address did not answer with a calendar. Nothing was saved."
     home.mkdir(parents=True, exist_ok=True)
-    with os.fdopen(os.open(f, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as out:
+    with os.fdopen(os.open(home / "calendar.json", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as out:
         json.dump({"ics": url}, out)
-    print(f"Saved. The calendar has {n} entries. Atlas can read your day now, nothing else.")
-    return 0
+    return True, f"Saved. The calendar has {n} entries. Atlas can read your day now, nothing else."

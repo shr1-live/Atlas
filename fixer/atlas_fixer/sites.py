@@ -112,6 +112,7 @@ class Sites:
         self._state: dict[str, dict] = {}            # by url
         self._busy: set[str] = set()
         self._stop = threading.Event()
+        self.thread: threading.Thread | None = None
 
     # ---- the list
     def all(self) -> list[dict]:
@@ -232,7 +233,8 @@ class Sites:
                 continue
 
     def start(self) -> None:
-        threading.Thread(target=self.run, daemon=True, name="sites").start()
+        self.thread = threading.Thread(target=self.run, daemon=True, name="sites")
+        self.thread.start()
 
     def stop(self) -> None:
         self._stop.set()

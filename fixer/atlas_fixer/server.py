@@ -30,11 +30,18 @@ from .phone import Phone
 from . import voice
 from .voice import Voice, VoiceError
 from .sites import SiteError, Sites
+from .autopilot import Autopilot, AutopilotError
+from .doctor import Doctor
+from .setup_page import CSP, MAX_FORM, SetupPage
+from . import keep
+from .budget import BudgetError
+from .editor import open_editor
+from .memory import MemoryError_
 from .security import ValidationError, add_live_secret, redact, validate_repo
 
 MAX_BODY = 64 * 1024
 MAX_GENERATE_BODY = 512 * 1024      # 60000 + 8000 characters, up to 4 bytes each, plus JSON escapes
-_JOB_RE = __import__("re").compile(r"^/v1/jobs/([0-9a-f]{12})(/events|/approve|/cancel)?$")
+_JOB_RE = __import__("re").compile(r"^/v1/jobs/([0-9a-f]{12})(/events|/approve|/cancel|/vscode)?$")
 
 
 def load_or_create_token(home: Path, name: str = "token") -> tuple[str, Path]:
@@ -88,9 +95,37 @@ class FixerServer(ThreadingHTTPServer):
             self.manager = JobManager(cfg, token)
             self.desk = Desk(self.computer, self.manager, cfg.workdir)
             self.slots, self.starter = Slots(), OllamaStarter()
+            self.chat: ChatLink | None = None
+            self.chat_trouble = ""
+            self.closing = False
+            self.autopilot = Autopilot(cfg, self.manager, self.sites)
+            self.doctor = Doctor(self)
+            self.setup = SetupPage(self)
         except Exception:
             self.server_close()
             raise
+
+    def start_chat(self) -> None:
+        """Teams, Slack and the phone, from chat.json. Called again when the setup page changed it."""
+        if self.chat is not None:
+            self.chat.stop.set()
+            self.chat = None
+        self.chat_trouble = ""
+        try:
+            c = read_config(self.cfg.home)
+        except ChatError as e:
+            self.chat_trouble = str(e)
+            return
+        if c:
+            key, _ = load_or_create_token(self.cfg.home, KEY_FILE)
+            add_live_secret(key)
+            self.chat = ChatLink(c, key, self.manager, phone=Phone(c["phone"], self.manager, self.computer, self.sites, self.agenda, self.cfg.projects))
+            self.chat.start()
+
+    def start_parts(self) -> None:
+        self.start_chat()
+        for x in (self.sites, self.autopilot, self.doctor):
+            x.start()
 
     def process_request(self, request, client_address):
         if not self._slots.acquire(blocking=False):   # too many open connections: refuse instead of piling up threads
@@ -204,6 +239,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._health()
         if method == "GET" and path == "/pair":
             return self._pair()
+        if path == "/setup":
+            return self._setup(method)
         if not self._origin_ok():
             return self._err(403, "origin_not_allowed", "origin not allowed")
         if not self._auth():
@@ -259,6 +296,42 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     return self._send(200, pc.do(body.get("action"), body.get("name", ""), body.get("yes") is True))
                 except computer.ComputerError as e:
+                    return self._err(e.status, e.code, e.message)
+            if path == "/v1/doctor" and method == "GET":
+                return self._send(200, self.server.doctor.report())
+            if path == "/v1/doctor/heal" and method == "POST":
+                self.server.doctor.heal()
+                return self._send(200, self.server.doctor.report())
+            if path in ("/v1/autopilot", "/v1/autopilot/look"):
+                pilot = self.server.autopilot
+                try:
+                    if method == "POST":
+                        body = self._body()
+                        if body is None:
+                            return
+                        if path.endswith("/look"):
+                            pilot.look_now()
+                        else:
+                            pilot.save(body)
+                    return self._send(200, pilot.view())
+                except AutopilotError as e:
+                    return self._err(e.status, e.code, e.message)
+            if path in ("/v1/memory", "/v1/memory/change", "/v1/memory/remove", "/v1/budget"):
+                try:
+                    if method == "POST":
+                        body = self._body()
+                        if body is None:
+                            return
+                        if path == "/v1/budget":
+                            mgr.budget.set(body.get("limit"), body.get("route", True))
+                        elif path == "/v1/memory":
+                            mgr.memory.add(body.get("text"), body.get("scope", "all"))
+                        elif path.endswith("/change"):
+                            mgr.memory.change(body.get("id"), body.get("text"))
+                        else:
+                            mgr.memory.remove(body.get("id"))
+                    return self._send(200, mgr.budget.view() if path == "/v1/budget" else {"lines": mgr.memory.all()[::-1]})
+                except (MemoryError_, BudgetError) as e:
                     return self._err(e.status, e.code, e.message)
             if path == "/v1/voice":
                 try:
@@ -362,13 +435,39 @@ class Handler(BaseHTTPRequestHandler):
                 mgr.approve(job, body.get("open_pr", False), body.get("update_task", False), body.get("confirm_risky", False),
                             body.get("allow_fork", False))
                 return self._send(202, {"id": job.id, "status": job.status})
+            if method == "POST" and sub == "/vscode":
+                open_editor(self.server.cfg.projects / job.spec["project"] if job.spec.get("kind") == "build" else job.repo_dir)
+                return self._send(200, {"opened": True})
             if method == "POST" and sub == "/cancel":
                 mgr.cancel(job)
                 return self._send(202, {"id": job.id, "status": job.status})
             return self._err(405, "method_not_allowed", "method not allowed")
         except ValidationError as e:
-            code = 409 if e.code in ("bad_state", "risky_files", "diff_too_large", "no_remote", "build_running", "no_version") else 429 if e.code == "queue_full" else 404 if e.code == "no_project" else 400
+            code = 409 if e.code in ("bad_state", "risky_files", "diff_too_large", "no_remote", "build_running", "no_version") else 429 if e.code == "queue_full" else 404 if e.code in ("no_project", "no_editor") else 402 if e.code == "budget" else 400
             return self._err(code, e.code, e.message)
+
+    def _setup(self, method: str) -> None:
+        """The page for keys and switches. No answer here ever allows another origin, so no web page can read it."""
+        page, say, bad = self.server.setup, "", False
+        if method == "POST":
+            here = f"http://{self.headers.get('Host', '')}"
+            if self.headers.get("Origin") != here or self.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin":
+                return self._err(403, "origin_not_allowed", "origin not allowed")
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                n = -1
+            if not 0 < n <= MAX_FORM:
+                self.close_connection = True
+                return self._err(413, "too_large", "the form is too large")
+            say, bad = page.take(self.rfile.read(n))
+        data = page.show(say, bad)
+        self.send_response(400 if bad else 200)
+        for k, v in {"Content-Type": "text/html; charset=utf-8", "Content-Length": str(len(data)), "Cache-Control": "no-store", "Content-Security-Policy": CSP,
+                     "X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin", "Cross-Origin-Opener-Policy": "same-origin"}.items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(data)
 
     def _open_prs(self) -> dict:
         """Open pull requests of the projects in chat.json: nothing else is asked for. Kept for a minute."""
@@ -514,6 +613,8 @@ class Handler(BaseHTTPRequestHandler):
 
 def main() -> int:
     cfg = Config.from_env()
+    if sys.argv[1:] == ["keep"]:
+        return keep.keep(cfg.home, cfg.port)
     if sys.argv[1:2] == ["voice"]:
         return voice.command(cfg.home, sys.argv[2:])
     if sys.argv[1:2] == ["calendar"]:
@@ -535,17 +636,12 @@ def main() -> int:
     print(f"Token file (send its content in X-Atlas-Local-Token): {tfile}")
     print(f"Allowed origins: {', '.join(cfg.allowed_origins)}")
     print("Voice control of this computer: " + ("on" if computer.is_on(cfg.home) else "off (switch it on with: python -m atlas_fixer computer on)"))
-    try:
-        chat = read_config(cfg.home)
-        if chat:
-            key, kfile = load_or_create_token(cfg.home, KEY_FILE)
-            print(f"Chat fixes: on for {', '.join(sorted(chat['projects']))}. The value for ATLAS_FIXER_KEY in Render is in {kfile}")
-            add_live_secret(key)
-            srv.chat = ChatLink(chat, key, srv.manager, phone=Phone(chat["phone"], srv.manager, srv.computer, srv.sites, srv.agenda, cfg.projects))
-            srv.chat.start()
-    except ChatError as e:
-        print(f"Chat fixes are off: {e}", file=sys.stderr)
-    srv.sites.start()
+    srv.start_parts()
+    if srv.chat:
+        print(f"Chat fixes: on for {', '.join(sorted(srv.chat.cfg['projects']))}. The value for ATLAS_FIXER_KEY in Render is on the setup page")
+    elif srv.chat_trouble:
+        print(f"Chat fixes are off: {srv.chat_trouble}", file=sys.stderr)
+    print(f"Keys, calendar and switches: http://{cfg.host}:{cfg.port}/setup")
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

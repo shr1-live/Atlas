@@ -109,6 +109,7 @@ class ChatLink:
         self.taken: set[str] = set()
         self.stop = threading.Event()
         self.state = "starting"
+        self.thread: threading.Thread | None = None
 
     def _post(self, path: str, body: dict | None = None):
         req = urllib.request.Request(self.cfg["server"] + path, json.dumps(body or {}).encode(), method="POST",
@@ -118,7 +119,8 @@ class ChatLink:
         return json.loads(raw) if raw else None
 
     def start(self) -> None:
-        threading.Thread(target=self._loop, daemon=True, name="chat-link").start()
+        self.thread = threading.Thread(target=self._loop, daemon=True, name="chat-link")
+        self.thread.start()
 
     def _loop(self) -> None:
         while not self.stop.is_set():
@@ -188,7 +190,7 @@ class ChatLink:
         p = self.cfg["projects"][name]
         job = self.manager.submit({"task": text[:3000] + RULES, "repo": p["repo"], "engine": p.get("engine", "auto"),
                                    "base_branch": p.get("base_branch"), "trust_repo": True},
-                                  title=f"Fix from chat {jid} ({name})",
+                                  second=True, title=f"Fix from chat {jid} ({name})",
                                   asked_in=f"Asked for in a team chat by `{re.sub(r'[^A-Za-z0-9_-]', '', by)[:60]}`. **No person has read this change yet.**")
         self.tell(jid, "working", f"Project {name}.")
         self._until(job, ("queued", "running"))

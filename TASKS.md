@@ -263,3 +263,19 @@ Open:
 - [ ] P7-11 [claude] Windows log watch (failed sign-ins on this computer) in Atlas Fixer | needs: P7-8, a real Windows test
 - [ ] P7-12 [claude] Watch the Core API and Supabase sign-in logs too | needs: P7-7
 - [ ] P7-13 [owner] Try talk with a real microphone in Chrome or Edge and say what felt wrong
+
+## Phase 8: Atlas repairs by itself, and everything is on the screen (branch wave/autopilot, 2026-12-24, owner: "alternative of any ai agent ... self healing, auto fix the issue ... everything accessible from ui")
+Rules that stay: Atlas opens pull requests and never merges; the owner switches self-repair on once, per project; a key never goes through the hosted page. Guide: `docs/LOCAL-AGENT.md`, "Self-repair".
+- [ ] P8-1 [claude] Self-repair of projects: a red build on the main branch is run once more, then repaired; an issue with the label `atlas` is taken by itself; a site that answers with a server error is looked into (`fixer/atlas_fixer/autopilot.py`) | check: `cd fixer && python -m pytest tests/test_autopilot.py -q`
+- [ ] P8-2 [claude] Atlas looks after its own pull requests: failed checks and the owner's review comments are answered with a new commit on the same branch, at most 3 times (`jobs.py`, `autopilot.py`) | check: as P8-1
+- [ ] P8-3 [claude] Atlas Fixer heals itself: starts again after a crash, frees old folders, restores a broken settings file, and tells in plain words what it cannot repair (`doctor.py`, `keep.py`) | check: `cd fixer && python -m pytest tests/test_doctor.py -q`
+- [ ] P8-4 [claude] No command line any more: keys, calendar, computer control, chat and phone are set on a page that only this computer can open (`setup_page.py`, `http://127.0.0.1:8787/setup`) | check: `cd fixer && python -m pytest tests/test_setup_page.py -q`
+- [ ] P8-5 [claude] "Everything Atlas can do" on the home screen: every feature with a button, and what it still needs; self-repair with its switch and its history (`web/src/lib/abilities.ts`, `components/Abilities.tsx`, `components/SelfRepair.tsx`) | check: `cd web && npx vitest run src/test/abilities.test.tsx`
+- [ ] P8-8 [claude] Memory: Atlas keeps what it learned about you and each project, over all sessions; you see, change and delete it; review comments teach it your style (`memory.py`; owner, 2026-12-24: the ten points) | check: `cd fixer && python -m pytest tests/test_memory.py -q`
+- [ ] P8-9 [claude] Project map: every file and its names are indexed, and only what fits the task is given to the AI (`projmap.py`) | check: `cd fixer && python -m pytest tests/test_projmap.py -q`
+- [ ] P8-10 [claude] Cost: each task goes to the smallest model that fits, with an estimate before, the real use after, and a hard limit per day (`budget.py`) | check: `cd fixer && python -m pytest tests/test_budget.py -q`
+- [ ] P8-11 [claude] Second opinion: another model reads every change that Atlas makes by itself, before the pull request; "not checked" is said when it was not (`second.py`) | check: `cd fixer && python -m pytest tests/test_second.py -q`
+- [ ] P8-12 [claude] Live in VS Code: one button opens the running job there, green and red (`POST /v1/jobs/{id}/vscode`) | check: `cd fixer && python -m pytest tests/test_second.py -q`
+- [ ] P8-13 [claude] Tasks at a fixed time ("every Monday at 9 look for old packages"), and Atlas speaks only when it matters (`autopilot.py`) | check: as P8-1
+- [ ] P8-6 [claude] Independent review, full tests, docs, package | needs: P8-1 to P8-5, P8-8 to P8-13
+- [ ] P8-7 [owner] Switch self-repair on for one small project, break a test on purpose, and watch the pull request arrive | needs: P8-6, merge

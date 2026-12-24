@@ -190,20 +190,22 @@ def command(home: Path, words: list[str], ask=getpass.getpass) -> int:
     if words != ["add"]:
         print("Use: python -m atlas_fixer voice add     or     voice try     or     voice remove", file=sys.stderr)
         return 2
-    k = ask("Paste your ElevenLabs API key with the right mouse button (you will not see it), then press Enter: ").strip()
+    ok, say = save(home, ask("Paste your ElevenLabs API key with the right mouse button (you will not see it), then press Enter: ").strip())
+    print(say if not ok else f"{say} In Atlas open Talk, Voice and commands, and choose the real voice.", file=sys.stdout if ok else sys.stderr)
+    return 0 if ok else 1
+
+
+def save(home: Path, k: str) -> tuple[bool, str]:
+    """Tries the key, then keeps it. (saved, what to say)"""
     if not good_key(k):
-        print("That does not look like a key. Nothing was saved.", file=sys.stderr)
-        return 1
+        return False, "That does not look like a key. Nothing was saved."
     try:
         n = sum(1 for v in json.loads(call(k, "/v1/voices"))["voices"] if v.get("category") == "premade")
     except urllib.error.HTTPError as e:
-        print(f"ElevenLabs did not accept it (error {e.code}). The key needs the rights Text to Speech and Voices (read). Nothing was saved.", file=sys.stderr)
-        return 1
+        return False, f"ElevenLabs did not accept it (error {e.code}). The key needs the rights Text to Speech and Voices (read). Nothing was saved."
     except Exception:  # noqa: BLE001
-        print("ElevenLabs could not be reached. Nothing was saved.", file=sys.stderr)
-        return 1
+        return False, "ElevenLabs could not be reached. Nothing was saved."
     home.mkdir(parents=True, exist_ok=True)
-    with os.fdopen(os.open(f, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as out:
+    with os.fdopen(os.open(home / "voice.json", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as out:
         json.dump({"key": k}, out)
-    print(f"Saved. {n} voices are ready. In Atlas open Talk, Voice and commands, and choose the ElevenLabs voice.")
-    return 0
+    return True, f"Saved. {n} voices are ready."

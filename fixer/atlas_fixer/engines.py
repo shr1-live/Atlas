@@ -471,7 +471,10 @@ class ClaudeEngine:
             usage = ev.get("usage") or {}
             n = int(usage.get("output_tokens") or 0)
             el = max(time.monotonic() - t0, 0.001)
-            ctx.emit("stats", {"tokens": n, "tokens_per_s": round(n / el, 1), "engine": "claude",
+            cost = ev.get("total_cost_usd")
+            ctx.emit("stats", {"tokens": n, "tokens_per_s": round(n / el, 1), "engine": "claude", "seconds": round(el, 1),
+                               "tokens_in": sum(int(usage.get(k) or 0) for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")),
+                               "cost": cost if isinstance(cost, (int, float)) and not isinstance(cost, bool) else None,
                                "model": getattr(self, "model_seen", None) or self.model or "claude"})
             return str(ev.get("result") or summary)
         return None
