@@ -142,6 +142,27 @@ describe("monitoring with a DSN", () => {
     await flush();
     expect(sentry.captureException).toHaveBeenCalledTimes(1);
   });
+
+  it("the error screen shows the technical error as plain text so it can be copied", () => {
+    const Boom = () => {
+      throw new TypeError("x is undefined <img src=x onerror=alert(1)>");
+    };
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const quiet = (e: Event) => e.preventDefault();
+    window.addEventListener("error", quiet);
+    const { container } = render(
+      <AppErrorBoundary>
+        <Boom />
+      </AppErrorBoundary>,
+    );
+    window.removeEventListener("error", quiet);
+    const logged = spy.mock.calls.some((c) => String(c[0]).includes("Atlas page crash"));
+    spy.mockRestore();
+    expect(logged).toBe(true);
+    const detail = container.querySelector(".crash-detail");
+    expect(detail?.textContent).toContain("TypeError: x is undefined");
+    expect(container.querySelector("img")).toBeNull(); // text, not markup
+  });
 });
 
 describe("the scrubber", () => {

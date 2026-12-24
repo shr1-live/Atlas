@@ -33,45 +33,64 @@ public class AuthOptions
 /// <summary>
 /// Fetches the project's JWKS over HTTP (named client "jwks", replaceable in tests) and hands the keys to
 /// the JWT handler. Cached for 10 minutes; an unknown key id asks for a refresh (at most one per 30 s).
+/// The very first download happens right after a free-tier host wakes up, when the server is slow: it is one shared
+/// load with its own 50 s limit and up to three tries (so a request that gives up does not cancel it, and several
+/// requests at once do not start several loads). After a failed first load the next one waits a few seconds.
+/// A refresh with keys already cached makes one try of at most 5 s and keeps the old keys if it fails.
 /// </summary>
-public sealed class JwksConfigurationManager(IHttpClientFactory http, Microsoft.Extensions.Options.IOptions<AuthOptions> options)
+public sealed class JwksConfigurationManager(
+    IHttpClientFactory http,
+    Microsoft.Extensions.Options.IOptions<AuthOptions> options,
+    ILogger<JwksConfigurationManager>? log = null,
+    Func<int, TimeSpan>? backoff = null,
+    TimeSpan? minRefresh = null)
     : IConfigurationManager<OpenIdConnectConfiguration>
 {
     public const string ClientName = "jwks";
+    private const int FirstLoadTries = 3;
     private static readonly TimeSpan Ttl = TimeSpan.FromMinutes(10);
-    private static readonly TimeSpan MinRefresh = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan FirstLoadLimit = TimeSpan.FromSeconds(50);
+    private static readonly TimeSpan RefreshLimit = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan FailureCooldown = TimeSpan.FromSeconds(5);
+    private readonly TimeSpan _minRefresh = minRefresh ?? TimeSpan.FromSeconds(30);
+    private readonly Func<int, TimeSpan> _backoff = backoff ?? (n => TimeSpan.FromMilliseconds(500 * n));
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly object _lock = new();
     private OpenIdConnectConfiguration? _cached;
     private DateTimeOffset _fetched;
     private bool _stale;
+    private Task<OpenIdConnectConfiguration>? _firstLoad;
+    private DateTimeOffset _firstFailedAt;
 
     public async Task<OpenIdConnectConfiguration> GetConfigurationAsync(CancellationToken cancel)
     {
         var o = options.Value;
         if (!o.IsConfigured) throw new InvalidOperationException("Auth:Issuer is not configured.");
         var now = DateTimeOffset.UtcNow;
-        if (_cached is not null && !_stale && now - _fetched < Ttl) return _cached;
+        var cached = _cached;
+        if (cached is not null && !_stale && now - _fetched < Ttl) return cached;
+        if (cached is null) return await FirstLoad(o).WaitAsync(cancel);
+
         await _gate.WaitAsync(cancel);
         try
         {
             now = DateTimeOffset.UtcNow;
-            if (_cached is not null && !_stale && now - _fetched < Ttl) return _cached;
-            if (_cached is not null && now - _fetched < MinRefresh) return _cached;
+            if (!_stale && now - _fetched < Ttl) return _cached!;
+            if (now - _fetched < _minRefresh) return _cached!;
             try
             {
-                var json = await http.CreateClient(ClientName).GetStringAsync(o.ResolvedJwksUrl, cancel);
-                var set = new JsonWebKeySet(json);
-                var cfg = new OpenIdConnectConfiguration { Issuer = o.Issuer, JsonWebKeySet = set };
-                foreach (var key in set.GetSigningKeys()) cfg.SigningKeys.Add(key);
+                using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+                limit.CancelAfter(RefreshLimit);
+                var cfg = Build(await Fetch(o.ResolvedJwksUrl, limit.Token), o);
                 _cached = cfg;
-                _fetched = now;
                 _stale = false;
             }
-            catch when (_cached is not null)
+            catch (Exception e) when (!cancel.IsCancellationRequested)
             {
-                _fetched = now; // keep the old keys, retry after the minimum interval
+                log?.LogWarning(e, "JWKS refresh failed; keeping the old keys");
             }
-            return _cached ?? throw new InvalidOperationException("JWKS could not be loaded.");
+            _fetched = DateTimeOffset.UtcNow; // after the try, so a slow or failed refresh waits a full interval
+            return _cached!;
         }
         finally
         {
@@ -80,6 +99,68 @@ public sealed class JwksConfigurationManager(IHttpClientFactory http, Microsoft.
     }
 
     public void RequestRefresh() => _stale = true;
+
+    /// <summary>The one shared first load. A caller only waits for it; its own cancellation never stops the download.</summary>
+    private Task<OpenIdConnectConfiguration> FirstLoad(AuthOptions o)
+    {
+        lock (_lock)
+        {
+            var running = _firstLoad;
+            if (running is not null && (!running.IsCompleted || DateTimeOffset.UtcNow - _firstFailedAt < FailureCooldown))
+                return running;
+            return _firstLoad = LoadFirstAsync(o);
+        }
+    }
+
+    private async Task<OpenIdConnectConfiguration> LoadFirstAsync(AuthOptions o)
+    {
+        try
+        {
+            using var limit = new CancellationTokenSource(FirstLoadLimit);
+            for (var i = 1; ; i++)
+            {
+                try
+                {
+                    var cfg = Build(await Fetch(o.ResolvedJwksUrl, limit.Token), o);
+                    _cached = cfg;
+                    _fetched = DateTimeOffset.UtcNow;
+                    _stale = false;
+                    return cfg;
+                }
+                catch (Exception e) when (i < FirstLoadTries && !limit.IsCancellationRequested && Transient(e))
+                {
+                    var wait = _backoff(i);
+                    log?.LogWarning(e, "JWKS first load failed (try {Try} of {Tries}); trying again in {Wait} ms", i, FirstLoadTries, (int)wait.TotalMilliseconds);
+                    await Task.Delay(wait, limit.Token);
+                }
+            }
+        }
+        catch (Exception e)
+        {
+            _firstFailedAt = DateTimeOffset.UtcNow;
+            log?.LogError(e, "JWKS first load failed; the next try is allowed in {Seconds} s", (int)FailureCooldown.TotalSeconds);
+            throw;
+        }
+    }
+
+    private Task<string> Fetch(string url, CancellationToken cancel) => http.CreateClient(ClientName).GetStringAsync(url, cancel);
+
+    /// <summary>Worth trying again: no answer, a timeout, a server error, "too many requests". A 401, 403 or 404 will not get better.</summary>
+    private static bool Transient(Exception e) => e switch
+    {
+        HttpRequestException h => h.StatusCode is null || (int)h.StatusCode >= 500
+            || h.StatusCode is System.Net.HttpStatusCode.RequestTimeout or System.Net.HttpStatusCode.TooManyRequests,
+        TaskCanceledException => true, // the HttpClient's own 15 s limit
+        _ => false,
+    };
+
+    private static OpenIdConnectConfiguration Build(string json, AuthOptions o)
+    {
+        var set = new JsonWebKeySet(json);
+        var cfg = new OpenIdConnectConfiguration { Issuer = o.Issuer, JsonWebKeySet = set };
+        foreach (var key in set.GetSigningKeys()) cfg.SigningKeys.Add(key);
+        return cfg;
+    }
 }
 
 /// <summary>The signed-in person, loaded from the database. Nothing here comes from the token body except the id.</summary>
@@ -92,7 +173,7 @@ public static class AuthSetup
     public static IServiceCollection AddAtlasAuth(this IServiceCollection services, IConfiguration config)
     {
         services.Configure<AuthOptions>(config.GetSection(AuthOptions.Section));
-        services.AddHttpClient(JwksConfigurationManager.ClientName, c => c.Timeout = TimeSpan.FromSeconds(5));
+        services.AddHttpClient(JwksConfigurationManager.ClientName, c => c.Timeout = TimeSpan.FromSeconds(15));
         services.AddSingleton<JwksConfigurationManager>();
 
         services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();

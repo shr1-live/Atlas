@@ -148,17 +148,27 @@ export function resetMonitoringForTests(): void {
 
 interface BoundaryState {
   failed: boolean;
+  /** The error's name, message and the top of its stack, so a person can copy it into a report. Plain text only. */
+  detail?: string;
+}
+
+/** What went wrong in one short text: "TypeError: x is undefined" and the first lines of where. Never HTML. */
+export function describeCrash(error: unknown): string {
+  if (!(error instanceof Error)) return String(error).slice(0, 300);
+  const where = (error.stack ?? "").split("\n").slice(1, 5).map((l) => l.trim()).join("\n");
+  return `${error.name}: ${error.message}${where ? "\n" + where : ""}`.slice(0, 700);
 }
 
 /** Catches a crash while rendering, reports it (when Sentry is on) and shows a plain message. */
 export class AppErrorBoundary extends Component<{ children: ReactNode }, BoundaryState> {
   state: BoundaryState = { failed: false };
 
-  static getDerivedStateFromError(): BoundaryState {
-    return { failed: true };
+  static getDerivedStateFromError(error: unknown): BoundaryState {
+    return { failed: true, detail: describeCrash(error) };
   }
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
+    console.error("Atlas page crash:", error, info.componentStack);
     void ready.then((S) => {
       if (!S) return;
       S.withScope((scope) => {
@@ -175,6 +185,12 @@ export class AppErrorBoundary extends Component<{ children: ReactNode }, Boundar
       <div className="notice notice-error" role="alert" data-kind="error">
         <p className="notice-title">Something went wrong</p>
         <p>The page could not be shown. Reload to try again.</p>
+        {this.state.detail && (
+          <details>
+            <summary>Technical details (copy these into a report)</summary>
+            <pre className="crash-detail">{this.state.detail}</pre>
+          </details>
+        )}
         <button type="button" className="btn" onClick={() => window.location.reload()}>
           Reload
         </button>
