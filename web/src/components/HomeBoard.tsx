@@ -44,22 +44,24 @@ export function HomeBoard({ write }: { write: (start: string) => void }) {
   const about = useAbout(me.id);
   const day = useDay();
   const [brief, setBrief] = useState<BriefingData | null>(null);
-  const [looked, setLooked] = useState(false); // "all quiet" only after the alerts were really read
+  /** What was really read, and what could not be. "All quiet" is only said when everything was read. */
+  const [read, setRead] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const isLinked = useLinked();
 
   useEffect(() => {
     const c = new AbortController();
-    api.ai.briefing({ signal: c.signal }).then((b) => !c.signal.aborted && setBrief(b), () => {});
-    void refreshAlerts(api).then((ok) => !c.signal.aborted && setLooked(ok));
+    const mark = (what: string, ok: boolean) => !c.signal.aborted && setRead((r) => ({ ...r, [what]: ok }));
+    api.ai.briefing({ signal: c.signal }).then((b) => !c.signal.aborted && (setBrief(b), mark("the documents", true)), () => mark("the documents", false));
+    void refreshAlerts(api).then((ok) => mark("the security alerts", ok));
     if (linked()) {
-      void refreshSites(api).catch(() => {});
+      void refreshSites(api).then(() => mark("your sites", true), () => mark("your sites", false));
       void refreshProjects(api).catch(() => {});
       api.local?.computer?.().then(setComputer, () => {});
     }
     return () => c.abort();
-  }, [api]);
+  }, [api, isLinked]);
 
   const act = async (work: () => Promise<unknown>) => {
     setBusy(true);
@@ -72,7 +74,8 @@ export function HomeBoard({ write }: { write: (start: string) => void }) {
   const fine = (sites ?? []).filter((s) => s.up !== false);
   const now = Date.now();
   const built = useNews().filter((n) => n.id.startsWith("build-")); // an app that is ready, or was not built
-  const nothing = brief && looked && !built.length && !alerts.length && !down.length && !lines.length;
+  const missing = Object.keys(read).filter((k) => !read[k]);
+  const nothing = read["the documents"] && read["the security alerts"] && (!isLinked || read["your sites"]) && !built.length && !alerts.length && !down.length && !lines.length;
 
   return (
     <div className="board">
@@ -100,6 +103,7 @@ export function HomeBoard({ write }: { write: (start: string) => void }) {
         <h3 id="b-needs">
           Needs you {brief && <ReadAloudButton text={spokenBriefing(brief)} />}
         </h3>
+        {missing.length > 0 && <p className="board-calm">I could not check {missing.join(" and ")}.</p>}
         {nothing && <p className="board-calm">Nothing. All quiet.</p>}
         <ul className="board-needs">
           {built.map((n) => (

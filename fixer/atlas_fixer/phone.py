@@ -40,7 +40,8 @@ class Phone:
         m = self.manager
         if op == "info":
             on = computer.is_on(self.pc.home)
-            return {"engines": [m.claude.probe(), m.ollama.probe()], "computer": {"on": on, "works": self.pc.sys.works, "programs": []}, "agenda": self.agenda.day(1 if body.get("tomorrow") is True else 0)}
+            return {"engines": [m.claude.probe(), m.ollama.probe()], "computer": {"on": on, "works": self.pc.sys.works, "programs": []},
+                    **({"agenda": self.agenda.day(1 if body.get("tomorrow") is True else 0)} if body.get("agenda") is True else {})}
         if op == "sites":
             return {"sites": self.sites.view()}
         if op == "sites-check":

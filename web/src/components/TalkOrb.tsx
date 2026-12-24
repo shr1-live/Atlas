@@ -17,27 +17,31 @@ function ring(r: number, i: number, t = 0, push = 0): string {
 
 /** The living globe. Where the browser cannot draw it, the older rings: they follow the voice too. */
 export function TalkOrb({ level, big, mood = "calm" }: { level: () => number; big: boolean; mood?: Mood }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
+  const box = useRef<HTMLSpanElement>(null);
   const get = useRef({ level, mood });
   get.current = { level, mood };
   const [plain, setPlain] = useState(false);
   useEffect(() => {
-    if (plain || !canvas.current) return;
+    if (plain || !box.current) return;
+    const canvas = document.createElement("canvas"); // a new one for each start: the old one gives its graphics memory back
+    box.current.append(canvas);
     const still = !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches || typeof requestAnimationFrame !== "function";
     let stop: (() => void) | null = null;
     try {
-      stop = startGlobe(canvas.current, () => get.current.level(), () => get.current.mood, still);
+      stop = startGlobe(canvas, () => get.current.level(), () => get.current.mood, still, () => setPlain(true));
     } catch {
       /* a broken graphics driver: the rings then */
     }
     if (!stop) setPlain(true);
-    return () => stop?.();
+    return () => {
+      stop?.();
+      canvas.remove();
+    };
   }, [plain, big]);
   if (plain) return <Rings level={level} big={big} />;
-  return <canvas ref={canvas} className="talk-orb talk-globe" aria-hidden="true" />;
+  return <span ref={box} className="talk-orb talk-globe" aria-hidden="true" />;
 }
 
-/** The mark's light pin with contour lines around it, like a hill on a map. The lines follow the real loudness of the voice. */
 function Rings({ level, big }: { level: () => number; big: boolean }) {
   const svg = useRef<SVGSVGElement>(null);
   const get = useRef(level);

@@ -66,7 +66,7 @@ The address is like a password. It stays in the folder of Atlas Fixer. The page 
 
 These need `computer on` (see `docs/COMPUTER-VOICE.md`) and ask every time.
 
-- "What is this error on my screen?" One picture of your main screen goes to Claude, and is deleted after the answer. **Close what is private first**: customer data, passwords, mails.
+- "What is this error on my screen?" After your yes you have four seconds to bring the right window to the front. Then one picture of your main screen goes to Claude, and is deleted after the answer. **Close what is private first**: customer data, passwords, mails.
 - "Type hello team in Word." Word must be open. Atlas types and never presses Enter, so nothing is sent. It does not type into a terminal, a password program or a sign-in window, and not what looks like a password or a card number.
 
 ## From your phone
@@ -75,9 +75,9 @@ Open Atlas in the browser of your phone. "Add to Home screen" makes it an app. T
 
 Set it up once:
 
-1. Do steps 3 and 4 of `docs/CHAT-FIX.md` (the key), if you have not done it for Teams.
+1. On the computer write `.atlas-fixer/chat.json`: `{"server": "https://<your-ai>.onrender.com", "phone": ["-"]}`. If the file is there already for Teams, only add `"phone": ["-"]`. Start Atlas Fixer again, then do step 4 of `docs/CHAT-FIX.md` (the key in Render).
 2. On the phone say or type "are my sites up". Atlas answers with your user id.
-3. Write it into `chat.json` on the computer: `"phone": ["<your user id>"]`. Start Atlas Fixer again.
+3. Write it into `chat.json` on the computer in place of the `-`: `"phone": ["<your user id>"]`. Start Atlas Fixer again.
 
 Being an admin of Atlas is not enough: only people in that list are obeyed. Your words go through the Atlas server for this. They are kept in memory for at most five minutes and are not logged. The first answer can take 15 seconds.
 

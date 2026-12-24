@@ -178,7 +178,7 @@ def parse(text: str, local: tzinfo) -> tuple[list[dict], int]:
                 ev[name] = (value, params)
             elif name == "EXDATE":
                 ev["skip"] += [(v, params) for v in value.split(",")]
-            elif name in ("RRULE", "UID", "STATUS", "TRANSP", "DURATION"):
+            elif name in ("RRULE", "RDATE", "UID", "STATUS", "TRANSP", "DURATION"):
                 ev[name] = value
     good = []
     for e in events:
@@ -204,6 +204,8 @@ def _starts(first, rule: dict, until_day: date):
     if "UNTIL" in rule:
         end = datetime.strptime(rule["UNTIL"][:8], "%Y%m%d").date() if len(rule["UNTIL"]) == 8 else datetime.strptime(rule["UNTIL"].rstrip("Z"), "%Y%m%dT%H%M%S").replace(tzinfo=timezone.utc)
     whole = not isinstance(first, datetime)
+    if isinstance(end, datetime) and "UNTIL" in rule and not rule["UNTIL"].endswith("Z") and not whole:
+        end = end.replace(tzinfo=first.tzinfo)         # without Z it is the time of the event's own place
     d0 = first if whole else first.date()
     by = [re.fullmatch(r"([+-]?\d+)?([A-Z]{2})", x) for x in rule.get("BYDAY", "").split(",") if x]
     if not all(by):
@@ -212,6 +214,8 @@ def _starts(first, rule: dict, until_day: date):
     months = [int(x) for x in rule.get("BYMONTH", "").split(",") if x]
     mdays = [int(x) for x in rule.get("BYMONTHDAY", "").split(",") if x]
     week = DAYS.index(rule.get("WKST", "MO"))
+    if (rule["FREQ"] == "YEARLY" and (pairs or mdays) and not months) or (rule["FREQ"] in ("DAILY", "WEEKLY") and mdays) or (rule["FREQ"] in ("DAILY", "WEEKLY") and any(n for n, _ in pairs)):
+        raise ValueError("rule")
 
     def in_month(y: int, m: int) -> list[date]:
         size = ((date(y + m // 12, m % 12 + 1, 1)) - date(y, m, 1)).days
@@ -225,6 +229,8 @@ def _starts(first, rule: dict, until_day: date):
                         pass
                 else:
                     out += [date(y, m, x) for x in range(1, size + 1) if date(y, m, x).weekday() == wd]
+            if mdays:                                      # "Friday the 13th"
+                out = [x for x in out if x.day in mdays or x.day - size - 1 in mdays]
         else:
             out = [date(y, m, x if x > 0 else size + 1 + x) for x in (mdays or [d0.day]) if 1 <= (x if x > 0 else size + 1 + x) <= size]
         return sorted(out)
@@ -267,8 +273,12 @@ def on_day(events: list[dict], day: date, local: tzinfo) -> tuple[list[dict], in
             continue
         first = e["DTSTART"]
         whole = not isinstance(first, datetime)
-        long = _long(e, first, whole)
         try:
+            long = _long(e, first, whole)
+            if long > timedelta(days=366):
+                raise ValueError("too long")
+            if "RDATE" in e:                              # extra days that this small reader does not know
+                raise ValueError("RDATE")
             if "RRULE" in e and "RECURRENCE-ID" not in e:
                 skip = {_same(x) for x in e["skip"]}
                 starts = [s for s in _starts(first, _rule(e["RRULE"]), day + timedelta(days=1)) if (s if whole else s.date()) >= day - timedelta(days=2) - long
@@ -342,7 +352,7 @@ class Calendar:
             if not self._kept or self._kept[1] != url or time.monotonic() - self._kept[0] > FRESH_S:
                 try:
                     events, bad = parse(fetch(url), local)
-                except (urllib.error.URLError, OSError, ValueError) as e:
+                except Exception as e:  # noqa: BLE001  whatever it is: its words can hold the secret address, so they end here
                     gone = isinstance(e, urllib.error.HTTPError) and e.code in (401, 403, 404, 410)
                     raise CalendarError(502, "no_calendar", "The address of your calendar does not work any more. Add it again at the computer." if gone else "I could not read your calendar now.") from None
                 self._kept = (time.monotonic(), url, events, bad)

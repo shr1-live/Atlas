@@ -100,11 +100,11 @@ const FIXED: [RegExp, TalkCommand][] = [
   [/^call me by my (first )?name$/, { do: "call-me", as: "name" }],
   [/^(don't|do not|stop) call(ing)? me (sir|ma'?am|madam|anything)$/, { do: "call-me", as: "none" }],
   [/^(no|never mind|don't|do not|no thanks)$/, { do: "no" }],
-  [/^(what do you remember|what did i (ask|tell) you to remember|((what|show|read|tell|list|open|give) .{0,20})?my (notes|reminders))$/, { do: "notes" }],
+  [/^(what do you remember|what did i note( down)?( about .{2,40})?|what did i (ask|tell) you to remember|((what|show|read|tell|list|open|give) .{0,20})?my (notes|reminders))$/, { do: "notes" }],
   [/^(forget (everything|it all|all my notes))$/, { do: "forget" }],
   [/^(what do you know about me|my preferences|what (do|are) (i|my) (like|preferences|prefer))$/, { do: "about" }],
   [/^((what are |list |show me |tell me )?my routines|what routines do i have|routines)$/, { do: "routines" }],
-  [/^((what are )?my (meetings|calendar|appointments|schedule|plans?)( for)?( today)?|what meetings do i have( today)?|do i have (any )?(meetings|appointments)( today)?|(what is|what's|when is) my next (meeting|appointment)|how is my day|what does my day look like)$/, { do: "today" }],
+  [/^((what are )?my (meetings|calendar|appointments|schedule|plans?)( for)?( today)?|what meetings do i have( today)?|do i have (an?y? )?(meetings?|appointments?)( with .{2,30}?)?( today)?|(what is|what's|when is) my next (meeting|appointment)|how is my day|what does my day look like)$/, { do: "today" }],
   [/^((what are )?my (meetings|calendar|appointments|schedule|plans?|day)( for)? tomorrow|what (is|do i have)( on)? tomorrow|what's on tomorrow|do i have (any )?(meetings|appointments) tomorrow)$/, { do: "tomorrow" }],
   [/^((what are )?(my|the) reminders (for )?today|what (is on|do i have( on)?) today|what's on today|my day)$/, { do: "today" }],
   [/^(repeat|repeat that|say (that|it) again|again)$/, { do: "repeat" }],
@@ -127,13 +127,22 @@ const FIXED: [RegExp, TalkCommand][] = [
 /** Taste, said as a sentence about oneself. "Remember that I like tea" stays a private note. */
 const LIKE = /^(?:i (?:always|never|usually|generally) (?:want|like|use|prefer)|i (?:prefer|like|love|hate|don'?t like|do not like)|always (?:use|show|make|write|give)|never (?:use|show|make|write)|from now on|my favou?rite) .{3,}/i;
 /** Only when the screen itself is meant. "What does this policy mean" is a question for the documents. */
-const LOOK = /\b(?:on|at|read) (?:my|the|this) screen\b|^what(?:'s| is| does) this (?:error|warning|error message|pop ?up|message box)(?: (?:mean|say|about|here))?\W*$|^(?:explain|read) this (?:error|warning|error message|pop ?up)\W*$/i;
-const TYPE = /^(?:type|write|enter|dictate) (.{1,1500}?) (?:in|into|to|on) (?:the |my )?(microsoft word|word|excel|notepad|outlook|teams|powerpoint|onenote|slack|whatsapp|wordpad|visual studio code|vs code)(?: (?:window|app|document|file))?$/i;
-const MAIL = /^(?:write|draft|compose|prepare|make)(?: me)? (?:a |an |the )?(?:short |quick |polite |new )?(?:e-?mail|mail)\b((?: (?:to|about|for|saying|that|telling|asking|and)\b.*)?)$/i;
+const LOOK = /\b(?:on|at|read) (?:my|this) screen\b|^what(?:'s| is| does) this (?:error|warning|error message|pop ?up|message box)(?: (?:mean|say|about|here))?\W*$|^(?:explain|read) this (?:error|warning|error message|pop ?up)\W*$/i;
+const NO_LOOK = /\b(?:policy|policies|allowed|hours|rules?|handbook)\b/i;
+const TYPE = /^(type|write|dictate) (.{1,1500}?) (?:in|into|to|on) (?:the |my )?(microsoft word|word|excel|notepad|outlook|teams|powerpoint|onenote|slack|whatsapp|wordpad)(?: (?:window|app|document|file|chat))?(?: please)?$/i;
+/** "Write a summary of the travel policy in Word" wants new words from the documents, not this text. */
+const NEW_WORDS = /^(?:a|an|the|my) (?:\w+ ){1,3}(?:of|about|for|on)\b/i;
+const NO_MAIL = /^\s*(?:policy|policies|rules?|address(?:es)?|retention|server|security|guidelines?|templates?|tracker|app)\b/i;
+/** Every sentence that sounds like a mail or like typing is private: it is done here, or Atlas asks again. It is never sent as a question. */
+function mailWords(t: string): string | null {
+  const m = /^(?:send|write|draft|compose|prepare|make)\s+((?:[\w'’-]+\s+){0,5}?)(?:e-?mail|mail|reply)\b(.*)$/i.exec(t);
+  if (m) return NO_MAIL.test(m[2]) || /\b(?:summary|report|list|policy|dashboard|tracker)\b/i.test(m[1]) ? null : /^(?:(?:me|a|an|the|short|quick|new|polite)\s+)*$/i.test(m[1]) && !m[2].trim() ? "" : t;
+  return /^(?:e-?mail|mail)\s+(?!policy|rules|address)[\w'’.@+-]+(?: \w+)?\s+(?:that|about|and|to|saying)\b/i.test(t) || /^(?:write|reply)(?: back)? to (?!the documents)[\w'’.@+-]+(?: \w+)?\s+(?:that|about|and|saying)\b/i.test(t) ? t : null;
+}
 const LEAD = /^\s*(?:(?:hey|hi|hello|ok|okay)[\s,]+)?(?:(?:atlas|atlus|at last|jarvis)\b[\s,.!?]*)?(?:(?:please|pls|kindly|now|and|so|also|just|okay|ok|yes|yeah|well|um+|uh+|can you|could you|would you|will you|i want you to|i need you to|i'd like you to|i would like you to|i want to|i need to|i have to|i must|let me(?! know)|let's|help me)[\s,]+)*/i;
-const REMIND = /\bremind me\b|^reminder\b|^(?:(?:create|add|make|schedule|put|set|give|i need|i want|i'd like|new|another)\b.{0,20}\breminder\b)/i;
-const TELL = /^(?:wake me(?: up)?|(?:let me know|tell me|alert me|ping me|notify me)(?= (?:in (?:\d|a |an |half|one|two|three|five|ten|fifteen|twenty|thirty)|at \d|tomorrow|tonight)))\b/i;
-const NOTE = /^(?:do ?n[o']?t forget|don't let me forget|remember|(?:(?:make|take|write|add|save|create|new|another|a|an|this|that|me|quick|short|personal|private)\s+){0,4}note|save (?:this|that|it)|(?:write|jot|put) (?:this |that |it )?down|keep in mind)\b[\s:,.]*(?:(?:down|of|this|that|as a note)\b[\s:,]*)*/i;
+const REMIND = /\bremind me\b|^reminder(?=\s*[:,]|\s+(?:to|for|at|in|on|about|that|tomorrow)\b)|^(?:(?:create|add|make|schedule|put|set|give|i need|i want|i'd like|new|another)\b.{0,20}\breminder\b(?! (?:policy|policies|letters?|e?mails?|template)))/i;
+const TELL = /^(?:wake me(?: up)?|(?:let me know|tell me|alert me|ping me|notify me)(?= (?:in (?:about )?(?:\d+|an?|half an?|one|two|three|four|five|ten|fifteen|twenty|thirty) (?:sec|min|hour|day|week)|at \d|tomorrow|tonight)))\b/i;
+const NOTE = /^(?:i (?:must|should) not forget|i mustn't forget|not forget|do ?n[o']?t forget|don't let me forget|remember|(?:(?:make|take|write|add|save|create|new|another|a|an|this|that|me|quick|short|personal|private)\s+){0,4}note|save (?:this|that|it)|(?:write|jot|put) (?:this |that |it )?down|keep in mind)\b[\s:,.]*(?:(?:down|of|this|that|as a note)\b[\s:,]*)*/i;
 const INSIDE = /\b(?:remember that|note that|note down|write down|don't forget)\b/i;
 const ASKS = /^(?:what|how|when|which|who|where|why|does|do|did|is|are|was|should|must|may)\b/i;
 /**
@@ -168,11 +177,12 @@ export function talkCommand(heard: string, pages: { to: string; label: string }[
   // "create a reminder app" is an app, "create a reminder to call Raj" is a reminder
   if (wish && /\b(?:reminders?|notes?|note[- ]taking) \w+$/i.test(wish.title)) return { do: "build", ...wish };
   const raw = withoutLead(heard).trim().replace(/[.!]+$/, "");
-  if (LOOK.test(raw) && raw.split(/\s+/).length <= 25) return { do: "look", text: raw };
+  if (LOOK.test(raw) && !NO_LOOK.test(raw) && raw.split(/\s+/).length <= 25) return { do: "look", text: raw };
   const typing = TYPE.exec(raw);
-  if (typing) return { do: "type", text: typing[1].replace(/^["“](.*)["”]$/, "$1"), where: typing[2].toLowerCase() };
-  const mail = MAIL.exec(raw);
-  if (mail) return { do: "mail", text: mail[1].trim() };
+  if (typing && !(/^write$/i.test(typing[1]) && NEW_WORDS.test(typing[2]))) return { do: "type", text: typing[2].replace(/^["“](.*)["”]$/, "$1"), where: typing[3].toLowerCase() };
+  if (/^(?:type|dictate) (?!of\b)\S/i.test(raw)) return { do: "type", text: raw.replace(/^\S+ /, ""), where: "" };
+  const mail = mailWords(raw);
+  if (mail !== null) return { do: "mail", text: mail };
   // "watch my-shop.vercel.app", "watch the shop at https://...", "watch https://... as My shop"
   const eye = /^\s*(?:watch|monitor|keep an eye on)\s+(.*?)\s*((?:https?:\/\/)?(?:[a-z0-9-]+(?:\.| dot ))+[a-z]{2,}(?:\/\S*)?)\s*(?:(?:as|called|named)\s+(.{2,40}))?$/i.exec(withoutLead(heard).trim().replace(/[.!?]+$/, ""));
   if (eye) {
@@ -186,7 +196,7 @@ export function talkCommand(heard: string, pages: { to: string; label: string }[
   const drop = /^(?:delete|remove|forget) (?:my |the )?(?:routine (?:called |named )?(.{3,60})|(.{3,60}?) routine)$/.exec(t);
   if (drop) return { do: "drop-routine", text: drop[1] ?? drop[2] };
   const like = withoutLead(heard).trim().replace(/[.!]+$/, "");
-  if (LIKE.test(like) && !/\?$|\b(?:is (?:it|that|this)|can i|may i|should i|am i|do (?:i|we)|does|how|what|who|when|where|why|which|allowed)\b|^i (?:prefer|(?:don'?t |do not )?like|love|hate) (?:to|my|working|taking|being)\b/i.test(like)) return { do: "prefer", text: like };
+  if (LIKE.test(like) && !/\?$|\b(?:is (?:it|that|this)|can i|may i|should i|am i|do (?:i|we)|does|how|what|who|when|where|why|which|allowed)\b|, (?:do|does|can|is|are|will|may)\b|\bdo they\b|^i (?:(?:don'?t |do not )?like|love|hate) (?:to know|my)\b/i.test(like)) return { do: "prefer", text: like };
   const own = privateWords(heard);
   if (own) return own;
   if (wish) return { do: "build", ...wish };

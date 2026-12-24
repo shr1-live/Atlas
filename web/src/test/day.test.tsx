@@ -5,6 +5,7 @@ import { ApiError, type Api, type DayPlan, type LocalAgentApi, type SecurityRepo
 import { withRemote } from "../api/remote";
 import { spokenDay } from "../lib/day";
 import { setRemote } from "../lib/linked";
+import { isOrder } from "../lib/order";
 import { talkCommand } from "../lib/talk";
 import { closeTalk } from "../lib/talkState";
 import { renderApp } from "./utils";
@@ -31,7 +32,8 @@ describe("understanding", () => {
   it.each([
     ["what is this error on my screen", { do: "look", text: "what is this error on my screen" }], ["What does this error mean?", { do: "look", text: "What does this error mean?" }],
     ["type hello team in word", { do: "type", text: "hello team", where: "word" }], ["Atlas, please write “Good morning, Raj” in Notepad.", { do: "type", text: "Good morning, Raj", where: "notepad" }],
-    ["write a mail to raj@example.com that the report is late", { do: "mail", text: "to raj@example.com that the report is late" }], ["draft an email about the delay", { do: "mail", text: "about the delay" }],
+    ["write a mail to raj@example.com that the report is late", { do: "mail", text: "write a mail to raj@example.com that the report is late" }], ["draft an email about the delay", { do: "mail", text: "draft an email about the delay" }], ["write a mail", { do: "mail", text: "" }], ["type my salary is 5 lakh", { do: "type", text: "my salary is 5 lakh", where: "" }], ["Write I quit into Notepad please", { do: "type", text: "I quit", where: "notepad" }], ["Type hello Raj in the Teams chat", { do: "type", text: "hello Raj", where: "teams" }],
+    ["Do I have a meeting with Raj today?", { do: "today" }], ["What did I note about Raj?", { do: "notes" }], ["I must not forget to call the doctor", { do: "remember", text: "to call the doctor" }],
     ["my meetings today", { do: "today" }], ["what is on today", { do: "today" }], ["what do I have tomorrow", { do: "tomorrow" }],
   ])("%s", (t, want) => expect(talkCommand(t)).toEqual(want));
   it.each(["what does this policy mean", "what is this error code policy about", "write a summary of the leave policy", "how do I write a mail to HR", "who approves meetings", "what type of leave is in the handbook"])("still a question: %s", (t) =>
@@ -45,6 +47,14 @@ describe("understanding", () => {
     expect(spokenDay(plan({ on: false }))).toBe("");
   });
 });
+
+it.each(["Send a mail to Raj that I quit", "Email Raj that I am late", "Send Raj an email about the delay", "Write to Raj that I quit", "Write Raj a mail about it", "Write a friendly mail to the team", "Draft a reply to Raj saying no", "I prefer to be called Shri"])("private, never a question for the server: %s", (t) =>
+  expect(["mail", "prefer"]).toContain(talkCommand(t)?.do),
+);
+it.each([
+  "How many hours at the screen are allowed?", "What does the policy say about working on the screen all day?", "Write a summary of the travel policy in word", "Enter the working hours in Excel", "Tell me in one sentence what the leave policy says", "Reminder letters policy",
+  "Set a reminder policy for invoices", "I never use my leave days, do they expire", "Is payroll down?", "Is the server room policy up?", "What is the email policy", "Write a summary of the mail policy", "which types of leave exist", "type of contract for interns",
+])("a question of an admin stays one: %s", (t) => expect(isOrder(t, [], "u-admin"), JSON.stringify(talkCommand(t))).toBe(false));
 
 describe("on the home screen", () => {
   it("shows the day, and says when a meeting starts soon", async () => {
@@ -82,6 +92,12 @@ describe("on the home screen", () => {
     await waitFor(() => expect(open).toHaveBeenCalledWith("mailto:raj%40example.com?subject=Late%20report&body=Hi%20Raj%2C%0D%0Ait%20is%20late%20%26%20I%20am%20sorry.", "_self"));
     open.mockRestore();
   });
+});
+
+it("says all quiet only after everything was read", async () => {
+  app({ sites: async () => Promise.reject(new Error("x")) });
+  expect(await screen.findByText("I could not check your sites.")).toBeInTheDocument();
+  expect(screen.queryByText(/All quiet/)).toBeNull();
 });
 
 describe("from a phone", () => {

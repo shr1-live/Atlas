@@ -1074,3 +1074,4 @@ main > h1, .docs-page > h1 { font-size: clamp(30px, 3.4vw, 42px); line-height: 1
 .talk > .talk-globe { width: 208px; height: 208px; margin: -12px 0 -8px; }
 @media (max-width: 760px) { .talk:not(.talk-full) > .talk-globe { width: 76px; height: 76px; margin: 0; } }
 @media (min-width: 761px) { .talk-quiet:not(.talk-full) > .talk-globe { width: 84px; height: 84px; margin: -8px; } }
+.talk-globe canvas { display: block; width: 100%; height: 100%; }

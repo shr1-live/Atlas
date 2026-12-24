@@ -21,7 +21,7 @@ export function withRemote(local: LocalAgentApi, ai: AiApi): LocalAgentApi {
     cancel: here(local.cancel, async (id) => void (await order("cancel", { id }))),
     computer: here(local.computer!, async () => (await info()).computer),
     computerDo: here(local.computerDo!, (action) => order("computer", { action }) as Promise<{ say: string }>),
-    day: here(local.day!, async (tomorrow) => ((await order("info", { tomorrow: !!tomorrow })) as { agenda: DayPlan }).agenda),
+    day: here(local.day!, async (tomorrow) => ((await order("info", { agenda: true, tomorrow: !!tomorrow })) as { agenda: DayPlan }).agenda),
     projectPicture: here(local.projectPicture!, async () => null),
     addSite: here(local.addSite!, only),
     removeSite: here(local.removeSite!, only),

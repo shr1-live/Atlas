@@ -74,7 +74,7 @@ void main() {
 const LIFE: Record<Mood, number> = { calm: 1, listening: 1, thinking: 1, speaking: 1, off: 0.45 };
 
 /** Draws until the returned function is called. null: this browser cannot, so the page shows the drawn rings instead. */
-export function startGlobe(canvas: HTMLCanvasElement, level: () => number, mood: () => Mood, still: boolean): (() => void) | null {
+export function startGlobe(canvas: HTMLCanvasElement, level: () => number, mood: () => Mood, still: boolean, onLost: () => void = () => undefined): (() => void) | null {
   const gl = canvas.getContext?.("webgl2", { alpha: true, premultipliedAlpha: true, antialias: false, powerPreference: "low-power" }) as WebGL2RenderingContext | null;
   if (!gl) return null;
   const program = gl.createProgram();
@@ -105,7 +105,7 @@ export function startGlobe(canvas: HTMLCanvasElement, level: () => number, mood:
   let id = 0;
   let seen = true;
   function draw() {
-    const scale = Math.min(window.devicePixelRatio || 1, 2);
+    const scale = Math.min(Math.max(window.devicePixelRatio || 1, 2), 2.5); // at least double, so the lines stay fine on every screen
     const px = Math.max(1, Math.min(640, Math.round(canvas.clientWidth * scale)));
     if (canvas.width !== px || canvas.height !== px) canvas.width = canvas.height = px;
     gl!.viewport(0, 0, px, px);
@@ -142,9 +142,9 @@ export function startGlobe(canvas: HTMLCanvasElement, level: () => number, mood:
     lean.toX = -x * 1.1; // it looks towards the pointer
     lean.toY = -y * 0.9;
   };
-  const lost = (e: Event) => {
-    e.preventDefault();
+  const lost = () => {
     cancelAnimationFrame(id);
+    onLost();
   };
   canvas.addEventListener("webglcontextlost", lost);
   const eye = typeof IntersectionObserver === "function" ? new IntersectionObserver(([x]) => (seen = x.isIntersecting)) : null;
@@ -159,6 +159,7 @@ export function startGlobe(canvas: HTMLCanvasElement, level: () => number, mood:
     eye?.disconnect();
     window.removeEventListener("pointermove", move);
     canvas.removeEventListener("webglcontextlost", lost);
-    // The context itself is given back by the browser: losing it by hand would break a second start on the same canvas
+    gl.deleteProgram(program);
+    gl.getExtension("WEBGL_lose_context")?.loseContext(); // a browser allows only about 16 at a time; the canvas is not used again
   };
 }

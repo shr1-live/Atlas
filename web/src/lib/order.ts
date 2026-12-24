@@ -15,13 +15,16 @@ export const setComputer = (x: ComputerInfo | null) => {
   pc = x;
 };
 
+/** "Is payroll down?" is only an order when payroll is a site on the list. */
+const known = (s: ReturnType<typeof siteWish>) => s === "all" || (!!s && !("unknown" in s));
+
 /** Is this for Atlas itself ("build me ...", "is my shop up"), and not a question about the documents? */
 export function isOrder(text: string, pages: { to: string; label: string }[], user: string): boolean {
   const one = (t: string): boolean => {
     const cmd = talkCommand(t, pages);
     if (cmd) return TYPED.has(cmd.do);
     const w = withoutLead(t);
-    return !!(computerWish(w, pc) || siteWish(w, sitesNow() ?? []) || projectWish(w, buildsNow().projects ?? []));
+    return !!(computerWish(w, pc) || known(siteWish(w, sitesNow() ?? [])) || projectWish(w, buildsNow().projects ?? []));
   };
   return one(text) || !!routineFor(user, text) || !!routineWish(text, one) || splitSteps(withoutLead(text), one).length > 1;
 }

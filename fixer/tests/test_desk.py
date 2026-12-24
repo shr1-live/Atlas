@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from atlas_fixer import agenda, computer, phone
+from atlas_fixer import agenda, computer, desk as desk_module, phone
 from atlas_fixer.agenda import Calendar, CalendarError, on_day, parse
 from atlas_fixer.computer import ComputerError
 from atlas_fixer.desk import Desk, png
@@ -45,7 +45,8 @@ class Screen:
 
 
 @pytest.fixture
-def desk(pc, tmp_path):  # noqa: F811
+def desk(pc, tmp_path, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(desk_module, "WAIT_S", 0)
     return Desk(pc, SimpleNamespace(claude=Claude()), tmp_path / "work", Screen())
 
 
@@ -76,10 +77,11 @@ def test_typing(desk):
     assert code(desk.type, "hi", "word", False) == "needs_yes"
     assert "I did not press Enter" in desk.type("Hello Raj,\nthe report\tis ready.\r\n", "word", True) and desk.screen.typed == "Hello Raj, the report is ready."
     assert code(desk.type, "hi", "excel", True) == "not_open"
-    desk.pc.sys.open += [(8, "Windows PowerShell"), (9, "Bitwarden"), (10, "a - Notepad"), (11, "b - Notepad"), (12, "Sign in - Edge")]
+    desk.pc.sys.open += [(8, "Windows PowerShell"), (9, "Bitwarden"), (10, "a - Notepad"), (11, "b - Notepad"), (12, "Sign in - Edge"), (13, "me@box: ~ - Bash")]
     assert [code(desk.type, "hi", w, True) for w in ("powershell", "bitwarden", "notepad", "edge")] == ["not_there", "not_there", "several", "not_there"]
     for t in ("my password is tiger", "4111 1111 1111 1111", "the OTP is 4432", "ghp_abcdefghijklmnop1234"):
         assert code(desk.type, t, "word", True) == "secret"
+    assert "I typed" in desk.type("hi", "Microsoft Word", True)
     assert code(desk.type, "x" * 1501, "word", True) == "bad_text"
 
 
@@ -136,6 +138,9 @@ T = date(2026, 12, 24)                                                     # a T
     ("SUMMARY:A|DTSTART:20260124T043000Z|RRULE:FREQ=MONTHLY", [("A", "10:00")]),
     ("SUMMARY:Birthday|DTSTART;VALUE=DATE:19901224|RRULE:FREQ=YEARLY", [("Birthday", None)]),
     ("SUMMARY:A|DTSTART:20261224T043000Z|STATUS:CANCELLED", []),
+    ("SUMMARY:A|DTSTART:20260124T043000Z|RRULE:FREQ=MONTHLY;BYDAY=TH;BYMONTHDAY=24", [("A", "10:00")]),
+    ("SUMMARY:A|DTSTART:20260124T043000Z|RRULE:FREQ=MONTHLY;BYDAY=TH;BYMONTHDAY=13", []),
+    ("SUMMARY:A|DTSTART:20261201T100000|RRULE:FREQ=DAILY;UNTIL=20261224T100000", [("A", "10:00")]),
 ])
 def test_what_is_on_a_day(event, want):
     assert titles(ics(event), T) == (want, 0)
@@ -155,7 +160,8 @@ def test_the_zone_in_the_file_is_used_also_in_summer():
 
 
 def test_what_is_not_understood_is_counted_not_guessed():
-    assert titles(ics("SUMMARY:A|DTSTART;TZID=Mars/Base:20261224T100000", "SUMMARY:B|DTSTART:20261224T043000Z", "SUMMARY:C|DTSTART:20261201T043000Z|RRULE:FREQ=DAILY;BYSETPOS=2", "SUMMARY:D"), T) == ([("B", "10:00")], 3)
+    assert titles(ics("SUMMARY:A|DTSTART;TZID=Mars/Base:20261224T100000", "SUMMARY:B|DTSTART:20261224T043000Z", "SUMMARY:C|DTSTART:20261201T043000Z|RRULE:FREQ=DAILY;BYSETPOS=2", "SUMMARY:D",
+                      "SUMMARY:E|DTSTART:20261224T043000Z|DURATION:P9999999D", "SUMMARY:F|DTSTART:20260101T043000Z|RRULE:FREQ=YEARLY;BYDAY=TH", "SUMMARY:G|DTSTART:20261201T043000Z|RDATE:20261224T043000Z"), T) == ([("B", "10:00")], 6)
 
 
 def test_the_address_is_a_secret(tmp_path, monkeypatch, capsys):
@@ -169,6 +175,13 @@ def test_the_address_is_a_secret(tmp_path, monkeypatch, capsys):
     c = Calendar(tmp_path)
     assert c.day()["on"] is True and c.day()["events"][0]["what"] == "Now" and "abc123" not in json.dumps(c.day())
     assert code(c.day, 7) == "bad_day"
+    c._kept = None
+    monkeypatch.setattr(agenda, "fetch", lambda u: (_ for _ in ()).throw(RuntimeError(u)))
+    with pytest.raises(CalendarError) as e:
+        c.day()
+    assert "abc123" not in str(e.value) + repr(e.value.__cause__) and e.value.__suppress_context__
+    p = phone.Phone(["me"], SimpleNamespace(claude=Claude(), ollama=Claude()), SimpleNamespace(home=tmp_path, sys=SimpleNamespace(works=True)), None, c, None)
+    assert p.do({"by": "me", "op": "info", "body": {}})[0] == 200 and p.do({"by": "me", "op": "info", "body": {"agenda": True}})[0] == 502
     agenda.command(tmp_path, ["remove"])
     assert c.day() == {"on": False, "events": [], "missed": 0}
 

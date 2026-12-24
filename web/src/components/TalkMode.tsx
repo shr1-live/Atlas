@@ -101,6 +101,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   /** An app that Atlas asks about before it builds. The answers stay on this computer. */
   const draft = useRef<Draft | null>(null);
   const pc = useRef<ComputerInfo | null>(null); // what this computer offers
+  const looking = useRef(false);
   const goingDown = useRef(0); // until then "cancel" means the shutdown
   const files = useRef<{ list: FoundFile[]; then?: "open" | "recycle" } | null>(null); // "the second one"
   const next = useRef<ProjectWish | null>(null); // a corrected change
@@ -422,11 +423,15 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       case "look": {
         const local = api.local;
         if (!local?.askScreen) return sorry("Atlas Fixer is not set up on this computer.");
-        setPending({ until: Date.now() + 30_000, label: "Send one picture of your screen to Claude?", run: () => local.askScreen!(cmd.text, true) });
-        return plainly("I will send one picture of your screen to Claude. Close what is private first. Shall I?");
+        setPending({ until: Date.now() + 30_000, label: "Send one picture of your screen to Claude?", run: () => {
+          looking.current = true; // the person goes to another window now: that must not end this
+          return local.askScreen!(cmd.text, true).finally(() => (looking.current = false));
+        } });
+        return plainly("I will send one picture of your screen to Claude. Close what is private first. After your yes you have four seconds to bring the right window to the front. Shall I?");
       }
       case "type": {
         const local = api.local;
+        if (!cmd.where) return reply("Where? Say it like this: type hello team in Word.");
         if (!local?.typeText) return sorry("Atlas Fixer is not set up on this computer.");
         setPending({ until: Date.now() + 30_000, label: `Type this in ${cmd.where}: “${cmd.text}”`, run: () => local.typeText!(cmd.text, cmd.where, true) });
         return plainly(`I will type this in ${cmd.where}: ${cmd.text.slice(0, 200)}. Shall I?`);
@@ -449,6 +454,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
             return "It is open in your mail program. Read it, then send it yourself.";
           },
         });
+        if (typed.current) return plainly("Here is the mail. Shall I open it in your mail program?");
         return plainly(`${d.subject}. ${d.text.replace(/\s+/g, " ").slice(0, 500)} Shall I open it in your mail program?`);
       }
       case "call-me":
@@ -755,7 +761,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     // An answer is only spoken after its sources were checked. When that takes a while, Atlas says so instead of being silent.
     let moment: Promise<void> | null = null;
     const slow = window.setTimeout(() => {
-      if (mine === turn.current && phaseRef.current === "thinking") moment = v.current.speak(waitLine(call()));
+      if (mine === turn.current && phaseRef.current === "thinking" && !typed.current) moment = v.current.speak(waitLine(call()));
     }, WAIT_MS);
     const resp = h ? await h.ask(q).catch(() => "failed" as const) : ("failed" as const);
     window.clearTimeout(slow);
@@ -922,7 +928,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     mainBtn.current?.focus();
     if (!typed.current) void start(turn.current);
     const hide = () => {
-      if (document.hidden && !v.current.prefs.behind) pause();
+      if (document.hidden && !v.current.prefs.behind && !looking.current) pause();
     };
     const key = (e: KeyboardEvent) => {
       if (fullRef.current && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") return setBig(false); // "Do anything" opens on the page, not behind Talk
