@@ -6,7 +6,7 @@ import { useApp } from "../context";
 import { spokenBriefing } from "../lib/briefing";
 import { answer, newDraft, verdict, projectWish, QUESTIONS, type Draft, type ProjectWish } from "../lib/buildTalk";
 import { computerWish, pick, type ComputerWish } from "../lib/computer";
-import { buildsNow, checkedLine, refreshProjects, startBuild, STEPS, stopBuild, whyNotBuild } from "../lib/builds";
+import { buildsNow, checkedLine, refreshProjects, startBuild, STEPS, stopBuild, teamLine, whyNotBuild } from "../lib/builds";
 import { addressOf, callOut, courtesy, dry, greet, startLine, waitLine } from "../lib/butler";
 import { cleanForSpeech, stopSpeaking } from "../lib/speech";
 import { ApiError } from "../api/errors";
@@ -240,7 +240,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       }
       case "build-status": {
         const b = buildsNow();
-        if (b.building) return reply(`Not yet. ${STEPS[b.building.step] ?? "Starting"}: ${b.building.title}, ${Math.max(1, Math.round(b.building.seconds / 60))} minutes so far.`);
+        if (b.building) return reply(`Not yet. ${STEPS[b.building.step] ?? "Starting"}: ${b.building.title}, ${Math.max(1, Math.round(b.building.seconds / 60))} minutes so far. ${teamLine(b.building.agents)}`.trim());
         const last = b.failed ? null : b.projects?.[0];
         if (last) told.current = { ip: null, project: last.name };
         return plainly(b.failed || (last ? `Nothing is being built. The last one is ${last.title}. ${checkedLine(last.checks, last.problems)} Say open it.` : "Nothing is being built."));

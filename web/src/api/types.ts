@@ -530,6 +530,16 @@ export interface LocalJobRequest {
   trust_repo?: boolean;
   /** Which Claude model the Claude engine uses: sonnet, opus, haiku, or null for your account default. */
   claude_model?: "sonnet" | "opus" | "haiku" | null;
+  /** Three reviewers (QA, UX, security) read the finished change at the same time. Claude only. */
+  team?: boolean;
+}
+/** One agent of the team that works on a job. */
+export interface TeamAgent {
+  id: string;
+  name: string;
+  state: "waiting" | "working" | "done" | "stopped";
+  note: string;
+  seconds: number;
 }
 /** What GET /v1/jobs/{id} says (used to finish a job when the event stream is gone). */
 /** Voice control of this computer. The person switches it on at the computer itself. */
@@ -561,6 +571,7 @@ export interface LocalJobInfo {
   title?: string;
   step?: string;
   seconds?: number;
+  agents?: TeamAgent[];
   result?: { project: string; title: string; checks: LocalProject["checks"]; problems: string[] } | null;
   status: string;
   branch?: string | null;

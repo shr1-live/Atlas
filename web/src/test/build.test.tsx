@@ -302,6 +302,22 @@ describe("the computer by voice", () => {
   });
 });
 
+const TEAM = [{ id: "planner", name: "Planner", state: "done", note: "", seconds: 20 }, { id: "designer", name: "UI/UX designer", state: "working", note: "", seconds: 5 }, { id: "tester", name: "Tester", state: "working", note: "", seconds: 65 }] as const;
+describe("the team", () => {
+  it("shows who is working, and says it", async () => {
+    const s = setup();
+    s.job.now = { status: "running", step: "edit", title: "Sales dashboard", seconds: 120, agents: [...TEAM] };
+    await open();
+    await hear("build me a sales dashboard", /show or do/);
+    for (const [t, r] of [["totals", /Which data/], ["example data", /Anything else/], ["no", /Shall I/], ["yes", /I have started/]] as [string, RegExp][]) await hear(t, r);
+    await userEvent.click(screen.getByRole("link", { name: "Software" }));
+    const list = await screen.findByRole("list", { name: "The team" }, { timeout: 8000 });
+    expect(list).toHaveTextContent("UI/UX designerWorking, 5 s");
+    expect(list).toHaveTextContent("TesterWorking, 1 min");
+    await hear("who is working", /2 agents are working at the same time: UI\/UX designer and Tester\./);
+  });
+});
+
 describe("the Software page", () => {
   it("starts a build from the form, lists the apps and opens one", async () => {
     const s = setup({}, [SALES]);

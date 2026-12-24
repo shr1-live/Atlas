@@ -196,7 +196,9 @@ export function createMockLocalAgent(delayMs = 350): LocalAgentApi {
     getJob: async (id) => {
       if (build?.id === id) {
         const s = (Date.now() - build.t0) / 1000;
-        const base = { title: build.title, seconds: Math.round(s) };
+        const agent = (id: string, name: string, from: number, to: number) => ({ id, name, note: id === "qa" && s > to ? "2 findings" : "", state: s < from ? ("waiting" as const) : s < to ? ("working" as const) : ("done" as const), seconds: Math.max(0, Math.round(Math.min(s, to) - from)) });
+        const team = [agent("planner", "Planner", 0, 1), agent("designer", "UI/UX designer", 1, 4), agent("logic", "Developer, calculations", 1, 4), agent("screen", "Developer, screen", 1, 5), agent("tester", "Tester", 1, 3), ...(s < 5 ? [] : [agent("qa", "QA reviewer", 5, 7), agent("ux", "UX reviewer", 5, 8), agent("security", "Security reviewer", 5, 7)])];
+        const base = { title: build.title, seconds: Math.round(s), agents: team };
         if (build.off) return { ...base, status: "cancelled" };
         if (s < 9) return { ...base, status: "running", step: s < 1 ? "plan" : s < 5 ? "edit" : s < 8 ? "test" : "review" };
         const name = build.title.toLowerCase().replace(/[^a-z0-9]+/g, "-");

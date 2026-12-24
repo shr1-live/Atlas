@@ -89,7 +89,7 @@ const FIXED: [RegExp, TalkCommand][] = [
   [/^(full screen|go full screen|big screen|show the big screen)$/, { do: "full-screen" }],
   [/^(small screen|exit full screen|leave full screen|close full screen|make it small)$/, { do: "small" }],
   [/^((show me |what are |list |open )?my (apps|projects|software)|what (have|did) you (built|build))$/, { do: "projects" }],
-  [/^(is it (ready|done|finished)( yet)?|how is the (build|app|dashboard|software) (going|coming along)|(is the )?(build|app|dashboard|software) (ready|done|finished)|build status)$/, { do: "build-status" }],
+  [/^(is it (ready|done|finished)( yet)?|how is the (build|app|dashboard|software) (going|coming along)|(is the )?(build|app|dashboard|software) (ready|done|finished)|build status|who is working|what is the team doing|what are the agents doing)$/, { do: "build-status" }],
   [/^(stop|cancel) (the )?(build|building)$/, { do: "build-stop" }],
   [/^call me sir$/, { do: "call-me", as: "sir" }],
   [/^call me (ma'?am|madam)$/, { do: "call-me", as: "ma'am" }],

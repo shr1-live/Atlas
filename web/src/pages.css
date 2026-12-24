@@ -116,6 +116,11 @@
 .sw-now ol { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-5); margin: 0 0 var(--s-3); padding: 0; list-style: none; color: #BFC9E6; }
 .sw-now li[aria-current] { color: #FFFFFF; font-weight: var(--fw-title); text-decoration: underline; text-underline-offset: 6px; text-decoration-thickness: 2px; }
 .sw-now .btn { background: transparent; color: #FFFFFF; border-color: #BFC9E6; }
+.sw-team { list-style: none; margin: 0 0 var(--s-4); padding: 0; display: grid; gap: var(--s-2); grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr)); }
+.sw-agent { display: grid; padding: var(--s-3) var(--s-4); border-radius: 10px; background: #1E2C5E; color: #FFFFFF; }
+.sw-agent span { color: #BFC9E6; font-size: var(--fs-caption); }
+.sw-working { background: #FFD966; color: #14204A; }
+.sw-working span { color: #14204A; }
 .sw-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-4); grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); }
 .sw-list > li { border-radius: var(--r-md); background: var(--surface); box-shadow: var(--sheet); overflow: hidden; min-width: 0; }
 .sw-list img, .sw-blank { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; object-position: top; border-bottom: 1px solid var(--border); }

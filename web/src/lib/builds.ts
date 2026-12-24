@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react";
-import { ApiError, type Api, type BuildRequest, type LocalJobInfo, type LocalProject } from "../api";
+import { ApiError, type Api, type BuildRequest, type LocalJobInfo, type LocalProject, type TeamAgent } from "../api";
 import { useApp } from "../context";
 import { readLocalConfig } from "./localAgent";
 import { addNews } from "./news";
@@ -13,6 +13,8 @@ export interface Building {
   title: string;
   step: string;
   seconds: number;
+  /** Empty: one agent does it alone (a local model, or a change). */
+  agents: TeamAgent[];
 }
 interface State {
   projects: LocalProject[] | null;
@@ -35,7 +37,7 @@ function keep(b: Building | null) {
 function kept(): Building | null {
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? "null");
-    return typeof v?.id === "string" && typeof v.title === "string" ? { id: v.id, title: v.title, step: "", seconds: 0 } : null;
+    return typeof v?.id === "string" && typeof v.title === "string" ? { id: v.id, title: v.title, step: "", seconds: 0, agents: [] } : null;
   } catch {
     return null;
   }
@@ -57,7 +59,7 @@ export function useBuilds(): State {
   );
 }
 
-const fromJob = (id: string, j: LocalJobInfo): Building => ({ id, title: j.title ?? "app", step: j.step ?? "", seconds: j.seconds ?? 0 });
+const fromJob = (id: string, j: LocalJobInfo): Building => ({ id, title: j.title ?? "app", step: j.step ?? "", seconds: j.seconds ?? 0, agents: j.agents ?? [] });
 
 /** Reads the list of apps, and finds a build that is still running (after a reload of the page). */
 export async function refreshProjects(api: Api): Promise<void> {
@@ -70,12 +72,19 @@ export async function refreshProjects(api: Api): Promise<void> {
 
 export async function startBuild(api: Api, body: BuildRequest, title: string): Promise<void> {
   const { id } = await api.local!.startBuild!(body);
-  set({ building: { id, title, step: "", seconds: 0 }, failed: "" });
+  set({ building: { id, title, step: "", seconds: 0, agents: [] }, failed: "" });
 }
 export async function stopBuild(api: Api): Promise<void> {
   const b = state.building;
   if (!b) return;
   await api.local!.cancel(b.id);
+}
+
+/** "The designer and the tester are working." Empty without a team. */
+export function teamLine(agents: TeamAgent[]): string {
+  const now = agents.filter((a) => a.state === "working").map((a) => a.name);
+  if (!now.length) return "";
+  return now.length === 1 ? `The ${now[0]} is working.` : `${now.length} agents are working at the same time: ${now.slice(0, -1).join(", ")} and ${now[now.length - 1]}.`;
 }
 
 /** What was really checked. Nothing is claimed that this computer could not test. */
