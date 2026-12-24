@@ -1,0 +1,2 @@
+# Slack's own published example value (its guide for signed requests), used to test the signature check. Not a secret.
+37d3889179b5a593f5fb58cd6bd31bd205d79d0f:ai/tests/test_chat_apps.py:generic-api-key:59
