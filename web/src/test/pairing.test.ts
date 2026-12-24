@@ -66,6 +66,16 @@ describe("a new tab connects by itself", () => {
     expect(await connectAgain(go, up as never)).toBe(false);
     expect(up).not.toHaveBeenCalled();
   });
+  it("does not interrupt somebody who began to type, or who went to another page", async () => {
+    const go = vi.fn();
+    for (const act of [() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "a" })), () => window.history.replaceState(null, "", "/documents")]) {
+      sessionStorage.clear();
+      window.history.replaceState(null, "", "/ask");
+      localStorage.setItem("atlas.local.url", "http://127.0.0.1:8787");
+      expect(await connectAgain(go, (async () => (act(), new Response(JSON.stringify({ ok: true })))) as never)).toBe(false);
+    }
+    expect(go).not.toHaveBeenCalled();
+  });
   it("stays on the page when Atlas Fixer is off", async () => {
     localStorage.setItem("atlas.local.url", "http://127.0.0.1:8787");
     const go = vi.fn();

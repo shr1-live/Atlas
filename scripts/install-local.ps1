@@ -18,7 +18,7 @@ sh.Run """$py"" -m atlas_fixer", 0, False
 "@ | Set-Content -Path $vbs -Encoding ASCII
 Write-Host "Installed: $vbs"
 # An older Atlas Fixer would keep the port. Only a python that runs atlas_fixer is stopped, nothing else.
-Get-CimInstance Win32_Process -Filter "Name='python.exe' OR Name='pythonw.exe'" |
+Get-CimInstance Win32_Process -Filter "Name LIKE 'python%.exe'" |
   Where-Object { $_.CommandLine -match '-m\s+atlas_fixer\s*$' } |
   ForEach-Object { Write-Host "Stopping the older Atlas Fixer ($($_.ProcessId))"; Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 Start-Sleep -Seconds 1

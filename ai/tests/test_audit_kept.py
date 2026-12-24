@@ -32,28 +32,33 @@ def test_memory_and_postgres_give_the_same_and_postgres_survives_a_restart():
 
 
 def test_the_limited_role_may_add_but_not_change_or_delete_a_new_row():
-    from conftest import pg_store
     import psycopg
+    from atlas_ai.service.store_pg import LATER_SQL_FILES, ROLE_SQL_FILE
+    from conftest import pg_store
     pool = pg_store().pool
-    put(PgAuditLog(pool), 1)
     with pool.connection() as c:
-        if not c.execute("select 1 from pg_roles where rolname = 'atlas_ai'").fetchone():
-            pytest.skip("this scratch database has no limited role")
+        c.execute(ROLE_SQL_FILE.read_text(encoding="utf-8"))
+        c.execute(LATER_SQL_FILES[3].read_text(encoding="utf-8"))
+    put(PgAuditLog(pool), 1)
+    with pool.connection() as c, c.transaction():
         c.execute("set local role atlas_ai")
+        assert c.execute("select current_user").fetchone()[0] == "atlas_ai"
         c.execute("insert into ai.audit_log (actor, action, target) values ('a', 'b', 'c')")
         assert c.execute("delete from ai.audit_log").rowcount == 0
         with pytest.raises(psycopg.errors.InsufficientPrivilege), c.transaction():
             c.execute("update ai.audit_log set actor = 'x'")
-        c.rollback()
 
 
 def test_a_broken_database_does_not_break_the_action(caplog):
     class Broken:
-        def connection(self):
+        def connection(self, timeout=None):
             raise OSError("secret host name")
     a = PgAuditLog(Broken())
     put(a, 1)
     assert a.rows[0]["document_id"] == "d1"
+    f = PgFeedbackStore(Broken())
+    f.put("u", "r", True)
+    assert f.votes(7) is None
     assert "OSError" in caplog.text and "secret" not in caplog.text
 
 
@@ -68,3 +73,15 @@ def test_only_admins_read_it_and_votes_are_in_the_numbers():
     assert got["source"] == "memory" and got["items"][0]["target"] == "d7" and set(got["items"][0]) == {"at", "actor", "action", "target"}
     e.svc.feedback.put("u1", "r1", True)
     assert e.client.get("/v1/admin/stats", headers=e.h("u-admin")).json()["votes"] == {"helpful": 1, "not_helpful": 0}
+
+
+def test_an_address_is_not_kept_whole():
+    from atlas_ai.service.logs import short_address
+    assert short_address("8.8.4.4") == "8.8.4.x" and short_address("2001:4860:4860::8888") == "2001:4860:4860:x"
+
+
+def test_votes_in_memory_do_not_grow_for_ever():
+    f = FeedbackStore()
+    for n in range(10_050):
+        f.put("u", f"r{n}", True)
+    assert len(f.rows) == len(f._at) == 10_000 and ("u", "r10049") in f.rows

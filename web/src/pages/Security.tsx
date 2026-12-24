@@ -25,6 +25,9 @@ const KIND: Record<string, string> = {
   "security.block": "Address blocked",
   "security.unblock": "Address unblocked",
   "fix.start": "Fix started from a chat",
+  "remote.computer": "Order from a phone",
+  "remote.build": "App started from a phone",
+  "remote.cancel": "Work stopped from a phone",
   "assist.document.put": "Document added by an app",
   "assist.document.delete": "Document deleted by an app",
 };

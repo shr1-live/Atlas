@@ -38,7 +38,7 @@ from .gaps import GapStore, MemoryGapStore
 from .injection import scan
 from .limits import (DailyCounter, FailureLimiter, InMemoryDailyCounter, InMemoryRateLimiter,
                      RateLimiter)
-from .logs import AuditLog, FeedbackStore, RequestLog
+from .logs import AuditLog, FeedbackStore, RequestLog, short_address
 from .security import MAX_BLOCK_HOURS, SecurityWatch, blockable, clean_ip
 from .stats import MemoryStatsLog, StatsLog, kind_of
 from .tenants import CachedTenants, InMemoryTenantStore
@@ -936,7 +936,7 @@ def create_app(svc: Services) -> FastAPI:
         if ip == clean_ip(client_ip(request)):       # also catches a proxy that hides everybody behind one address
             raise ApiError(409, "own_address", "You are using this address yourself. Blocking it would lock you out.")
         svc.security.block(ip, body.hours, c.user_id)
-        svc.audit.write(actor=c.user_id, action="security.block", document_id=f"ip:{ip}", request_id=request.state.request_id)
+        svc.audit.write(actor=c.user_id, action="security.block", document_id=f"ip:{short_address(ip)}", request_id=request.state.request_id)
         return Response(status_code=204)
 
     @app.delete("/v1/admin/security/block/{ip:path}", status_code=204)
@@ -945,7 +945,7 @@ def create_app(svc: Services) -> FastAPI:
         good = clean_ip(ip)
         if good is None or not svc.security.unblock(good):
             raise ApiError(404, "not_found", "Not found.")
-        svc.audit.write(actor=c.user_id, action="security.unblock", document_id=f"ip:{good}", request_id=request.state.request_id)
+        svc.audit.write(actor=c.user_id, action="security.unblock", document_id=f"ip:{short_address(good)}", request_id=request.state.request_id)
         return Response(status_code=204)
 
     @app.post("/v1/admin/security/seen", status_code=204)
@@ -1030,7 +1030,9 @@ def create_app(svc: Services) -> FastAPI:
         out = svc.stats_log.summary(days)
         total, flagged = svc.store.count_docs(s.org_id)   # two numbers from SQL, not every document and chunk
         out["documents"] = {"total": total, "flagged": flagged}
-        out["votes"] = svc.feedback.votes(days)
+        votes = svc.feedback.votes(days)
+        if votes is not None:
+            out["votes"] = votes
         out["model_use"] = {"calls_today": out.pop("model_calls_today"),
                             "daily_cap_per_user": s.daily_model_answers,
                             "model_enabled": svc.model is not None}

@@ -199,6 +199,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._err(403, "bad_host", "bad Host header")
         path = urlparse(self.path).path
         if method == "GET" and path == "/health":
+            if urlparse(self.path).query == "quick=1":
+                return self._send(200, {"ok": True, "version": __version__})      # "is it there?": no look at Claude or Ollama, those can take seconds
             return self._health()
         if method == "GET" and path == "/pair":
             return self._pair()

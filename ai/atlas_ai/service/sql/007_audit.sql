@@ -1,7 +1,7 @@
 -- Admin actions and answer votes, so that a restart does not lose them. Run ONCE by the database owner, after 001 to 006.
 -- Safe to run many times. Touches schema ai only. Until it has run: both are kept in memory only and everything else works.
 --
--- ai.audit_log: who did what to which document, app or address. Ids and action names, no text. Rows go after 365 days.
+-- ai.audit_log: who did what to which document, app or address. Ids and action names, no text; a blocked internet address without its last part. Rows go after 365 days.
 create table if not exists ai.audit_log (
   id         bigint generated always as identity primary key,
   at         timestamptz not null default now(),
