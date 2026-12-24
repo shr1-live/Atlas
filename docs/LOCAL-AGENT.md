@@ -68,6 +68,8 @@ If a push or PR step fails (network, permissions) the job keeps its workspace an
 `GET /v1/day`, `/v1/day/tomorrow` -> `{"on","events","missed"}` (`agenda.py`). `POST /v1/screen` `{"question","yes"}`, `POST /v1/type` `{"text","where","yes"}` -> `{"say"}`; `POST /v1/draft` `{"what"}` -> `{"subject","text"}` (`desk.py`). `POST /v1/files/columns` `{"file"}` -> `{"columns"}`.
 `GET /v1/sites`, `POST /v1/sites` `{"name","url"}`, `POST /v1/sites/remove` `{"name"}`, `POST /v1/sites/check` `{"name"?}` -> `{"sites": [...]}`: the watched web sites (`sites.py`, `docs/ASSISTANT.md`).
 `POST /v1/builds` `{"title","what","data","extra","engine"?,"file"?}` or `{"project","change","engine"?}` -> 202 `{"id"}`: a new small app, or a change to one (`docs/BUILD-SOFTWARE.md`). 409 `build_running`: one at a time. Follow it with `GET /v1/jobs/{id}`, which then also has `kind`, `title`, `step`, `seconds`.
+`GET /v1/voice` -> `{"on","voices":[{"id","name","about"}],"left"}`; `POST /v1/voice` `{"text","voice","speed"?}` -> `audio/mpeg`. ElevenLabs with the key from `python -m atlas_fixer voice add` (kept in `voice.json` in the Fixer folder, never returned). 409 `no_voice`/`bad_key`, 402 `used_up`, 429 `busy`.
+
 `GET /v1/computer` -> `{"on","works","programs":[names]}`; `POST /v1/computer` `{"action","name","yes"?}` -> `{"say","files"?}`. Fixed actions only, 403 `computer_off` until switched on at the computer, 409 `needs_yes` for serious ones (`docs/COMPUTER-VOICE.md`). `POST /v1/projects/undo` `{"name"}` -> `{"title"}`.
 `GET /v1/projects` -> `{"folder","running":id or null,"projects":[{name,title,at,checks,problems,summary}]}`; `POST /v1/projects/open` `{"name","folder"?}`; `GET /v1/projects/{name}/picture` -> `{"png":base64 or null}`. 404 `no_project`.
 

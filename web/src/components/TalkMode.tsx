@@ -22,10 +22,11 @@ import { alertsNow, refreshAlerts, spokenAlerts } from "../lib/watch";
 import { askHandler, talkSupported, typedDone, typedNow, useTyped, waitForAsk } from "../lib/talkState";
 import { openEar, type Ear } from "../voice/ear";
 import { audio, chime, jarvisSounds, loadJarvis, prepare, voiceLevel } from "../voice/jarvis";
-import { useVoice } from "../voice/useVoice";
+import { readPrefs, useVoice } from "../voice/useVoice";
 import { britishVoice } from "../voice/voices";
 import { IconClose, IconExpand, IconShrink } from "./Icons";
 import { JarvisSettings } from "./JarvisSettings";
+import { RealVoiceSettings } from "./RealVoiceSettings";
 import { TalkOrb } from "./TalkOrb";
 import { TalkNumbers } from "./TalkNumbers";
 
@@ -57,12 +58,14 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   const navigate = useNavigate();
   const { pathname } = useLocation();
   /** Typed words are answered on the screen: no voice, no microphone, until the person presses "Start listening". */
-  const typed = useRef(typedNow() !== null || !talkSupported()); // no speech in this browser: then only typed
+  const typed = useRef(typedNow() !== null || !talkSupported() || readPrefs().dictation); // no speech in this browser: then only typed
   const [quiet, setQuietState] = useState(typed.current);
   const setQuiet = (on: boolean) => {
     typed.current = on;
     setQuietState(on);
   };
+  /** Typed and read on the screen. With a dictation program the words come typed too, but Atlas answers aloud. */
+  const readsOnly = () => typed.current && !v.current.prefs.dictation;
   const words = useTyped();
   const [line, setLine] = useState("");
   const lineBox = useRef<HTMLInputElement>(null);
@@ -90,6 +93,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   /** What was cut off, for "go on". */
   const cutOff = useRef("");
   const ear = useRef<Ear | null>(null);
+  const [voiceNote, setVoiceNote] = useState("");
   const [talkOverNote, setTalkOverNote] = useState("");
   const falseStops = useRef(0);
   const myTurn = useRef(false); // the person interrupted: no news until they spoke or stayed silent
@@ -125,7 +129,12 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   const path = useRef(pathname);
   path.current = pathname;
 
-  const voice = useVoice({ onFinal: (text) => void onHeard(text) });
+  const voice = useVoice({
+    onFinal: (text) => void onHeard(text),
+    real: api.local?.voiceSay && linked() ? (text, id, speed, signal) => api.local!.voiceSay!(text, id, speed, { signal }) : undefined,
+    onRealWorks: () => setVoiceNote(""),
+    onRealFailed: (e) => setVoiceNote(`${e instanceof ApiError && e.message && e.code !== "local_unreachable" ? e.message : "The real voice did not answer."} Atlas speaks with its other voice.`),
+  });
   const v = useRef(voice);
   v.current = voice;
 
@@ -133,7 +142,8 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     if (!alive.current) return;
     if (typed.current) {
       setPhase("paused");
-      lineBox.current?.focus();
+      const at = document.activeElement; // never pull the cursor out of another field
+      if (!v.current.prefs.dictation || !at || at === document.body || box.current?.contains(at)) lineBox.current?.focus();
       return;
     }
     setPhase(as);
@@ -151,6 +161,11 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     const more = typed.current && !!todo.current && todo.current.at > 1;
     setSaying((was) => (more && was ? `${was}\n${text}` : text));
     setBusy("");
+    if (typed.current && v.current.prefs.dictation) {
+      setPhase("speaking");
+      await v.current.speak(text);
+      if (!alive.current || mine !== turn.current) return;
+    }
     if (typed.current) {
       await new Promise((r) => setTimeout(r, 0)); // the question that belongs to it is on the screen now
       if (!alive.current || mine !== turn.current) return;
@@ -228,13 +243,16 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   }
 
   /** The box in this panel and the one on the home screen. */
+  const sendSoon = useRef(0);
+  useEffect(() => () => window.clearTimeout(sendSoon.current), []);
   function typeIn(text: string) {
+    window.clearTimeout(sendSoon.current);
     const q = text.trim().slice(0, MAX_Q);
     if (!q) return;
     if (phaseRef.current === "thinking") askHandler()?.cancel();
     setQuiet(true);
     v.current.cancelListening();
-    v.current.stopSpeaking();
+    cutOff.current = v.current.stopSpeaking() || cutOff.current;
     const mine = ++turn.current;
     silent.current = 0;
     setHeard(q);
@@ -764,7 +782,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     // An answer is only spoken after its sources were checked. When that takes a while, Atlas says so instead of being silent.
     let moment: Promise<void> | null = null;
     const slow = window.setTimeout(() => {
-      if (mine === turn.current && phaseRef.current === "thinking" && !typed.current) moment = v.current.speak(waitLine(call()));
+      if (mine === turn.current && phaseRef.current === "thinking" && !readsOnly()) moment = v.current.speak(waitLine(call()));
     }, WAIT_MS);
     const resp = h ? await h.ask(q).catch(() => "failed" as const) : ("failed" as const);
     window.clearTimeout(slow);
@@ -777,7 +795,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     lastResp.current = resp;
     const rest = restOfAnswer(resp);
     if (rest) setBig(false); // "The rest is on the screen"
-    await say(typed.current ? "The answer is on the page." : spokenAnswer(resp), mine);
+    await say(readsOnly() ? "The answer is on the page." : spokenAnswer(resp), mine);
     if (rest && !cutOff.current && lastResp.current === resp) cutOff.current = rest; // for "go on"
   }
 
@@ -812,7 +830,8 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
 
   // Speaks first: an alert or a due reminder is said as soon as nobody is talking. Never while paused.
   useEffect(() => {
-    if (typed.current || (phase !== "listening" && phase !== "waiting") || voice.interim || myTurn.current) return;
+    const idle = typed.current ? v.current.prefs.dictation && phase === "paused" && !line : phase === "listening" || phase === "waiting";
+    if (!idle || voice.interim || myTurn.current) return;
     if (phaseRef.current === "speaking" || phaseRef.current === "thinking") return; // the screen is one step behind: do not cut in
     if (todo.current) return; // first the orders that were given
     if ((pendingRef.current?.until ?? 0) > Date.now() || pendingRef.current?.voice || draft.current) return; // a question is open: news waits, so that nobody says yes to the wrong thing
@@ -831,7 +850,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     if (rest.length && !n.project) return void say(`${callOut(who(), n.text)} So I did not go on with: ${rest.join(", ")}.`, mine);
     void say(`${callOut(who(), n.text)}${rest.length ? "" : n.project ? " Say open it." : !n.alert ? "" : n.ip ? " Say show me, or block it." : " Say show me."}`, mine);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase, voice.interim, voice.listening, news, pending]);
+  }, [phase, voice.interim, voice.listening, news, pending, line]);
 
   // A question about the computer goes away by itself, so that news can be told again
   useEffect(() => {
@@ -849,7 +868,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     const p = pendingRef.current;
     if (!p) return;
     setPending(null);
-    mainBtn.current?.focus();
+    (v.current.prefs.dictation && typed.current ? lineBox : mainBtn).current?.focus();
     const mine = ++turn.current;
     v.current.stopSpeaking();
     v.current.cancelListening();
@@ -864,6 +883,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   async function start(mine: number) {
     audio();
     chime();
+    if (v.current.prefs.engine === "real") void loadJarvis(false); // the second voice, if it was downloaded before
     const [, , brief, prs] = await Promise.all([
       v.current.prefs.engine === "jarvis"
         ? within(loadJarvis(false).then((ready) => ready && prepare([`${greet(who())}.`], v.current.prefs.jarvisVoice, v.current.prefs.rate)), 6000) // the greeting is made while the facts load
@@ -928,8 +948,13 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     alive.current = true;
     const opener = document.activeElement as HTMLElement | null;
     stopSpeaking(); // a "Read aloud" that is still running
-    mainBtn.current?.focus();
-    if (!typed.current) void start(turn.current);
+    (typed.current && v.current.prefs.dictation ? lineBox : mainBtn).current?.focus();
+    if (typed.current && v.current.prefs.dictation) {
+      audio();
+      const mine = turn.current;
+      const own = v.current.prefs.engine === "browser" ? null : loadJarvis(false); // the voice that was downloaded before
+      if (typedNow() === null) void Promise.resolve(v.current.prefs.engine === "jarvis" ? within(own!, 6000) : null).then(() => say(`${greet(who())}.`, mine));
+    } else if (!typed.current) void start(turn.current);
     const hide = () => {
       if (document.hidden && !v.current.prefs.behind && !looking.current) pause();
     };
@@ -969,6 +994,11 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   }
   function main() {
     if (phase === "listening" || phase === "waiting") return pause();
+    if (typed.current && v.current.prefs.dictation && phase !== "paused") {
+      pause(); // only quiet: the microphone belongs to the dictation program
+      lineBox.current?.focus();
+      return;
+    }
     if (phase === "thinking") askHandler()?.cancel();
     const mine = ++turn.current;
     silent.current = 0;
@@ -1010,6 +1040,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
           ))}
         </ol>
       )}
+      {voiceNote && voice.prefs.engine === "real" && <p className="talk-more small">{voiceNote}</p>}
       {talkOverNote && <p className="talk-more small">{talkOverNote}</p>}
       {voice.error && (
         <p className="field-error talk-more" role="alert">
@@ -1039,6 +1070,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
         className="talk-type"
         onSubmit={(e) => {
           e.preventDefault();
+          if (line.length > MAX_Q) return;
           typeIn(line);
           setLine("");
         }}
@@ -1046,7 +1078,23 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
         <label htmlFor="talk-line" className="sr-only">
           Type to Atlas
         </label>
-        <input id="talk-line" ref={lineBox} value={line} maxLength={MAX_Q} autoComplete="off" placeholder="Or type it here" onChange={(e) => setLine(e.target.value)} />
+        <input id="talk-line" ref={lineBox} value={line} maxLength={voice.prefs.dictation ? 5000 : MAX_Q} autoComplete="off" placeholder={quiet && voice.prefs.dictation ? "Click here, then speak with Wispr Flow" : "Or type it here"} onChange={(e) => {
+          const text = e.target.value;
+          // A dictation program writes many letters at once; a hand writes one. Then it is sent after a short rest.
+          const spoken = quiet && voice.prefs.dictation && text.length <= MAX_Q && text.length - line.length > 1;
+          window.clearTimeout(sendSoon.current);
+          setLine(text);
+          if (spoken)
+            sendSoon.current = window.setTimeout(() => {
+              typeIn(text);
+              setLine("");
+            }, 1200);
+        }} />
+        {line.length > MAX_Q && (
+          <p className="field-error" role="alert">
+            That is {line.length} letters. {MAX_Q} fit in one message. Nothing was sent: make it shorter.
+          </p>
+        )}
       </form>
       <div className="talk-main">
         {(talkSupported() || phase === "thinking") && (
@@ -1083,9 +1131,21 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       )}
       <details className="talk-more">
         <summary>Voice and commands</summary>
+        <RealVoiceSettings voice={voice} />
         <JarvisSettings voice={voice} />
+        <label className="check">
+          <input type="checkbox" checked={voice.prefs.dictation} onChange={(e) => {
+            voice.setPrefs({ dictation: e.target.checked });
+            if (!e.target.checked) return;
+            if (phaseRef.current !== "paused") pause();
+            setQuiet(true);
+            lineBox.current?.focus();
+          }} />
+          I speak with Wispr Flow
+        </label>
+        <p className="muted small">Wispr Flow is your own program: it writes what you say into the box. Atlas then sends it after a second, answers aloud, and keeps its own microphone off.</p>
         <div className="field">
-          <label htmlFor="talk-voice">{voice.prefs.engine === "jarvis" ? "Browser voice, when the Atlas voice cannot speak" : "Voice"}</label>
+          <label htmlFor="talk-voice">{voice.prefs.engine !== "browser" ? "Browser voice, when the other voice cannot speak" : "Voice"}</label>
           <select id="talk-voice" value={voice.prefs.voiceURI ?? ""} onChange={(e) => voice.setPrefs({ voiceURI: e.target.value || null })}>
             <option value="">Best voice of this browser</option>
             {voice.voices.map((x) => (

@@ -648,6 +648,13 @@ export interface GithubStatus {
   permission: string | null;
   can_push: boolean | null;
 }
+/** GET /v1/voice */
+export interface RealVoiceInfo {
+  on: boolean;
+  voices: { id: string; name: string; about: string }[];
+  /** Letters left this month, or null when ElevenLabs does not tell. */
+  left: number | null;
+}
 export interface LocalAgentApi {
   health(o?: LocalCallOptions): Promise<LocalHealth>;
   /** Programs and folders the owner listed in apps.json on this computer. Only a name is ever sent. */
@@ -667,6 +674,9 @@ export interface LocalAgentApi {
   addSite?(name: string, url: string, o?: LocalCallOptions): Promise<LocalSite[]>;
   removeSite?(name: string, o?: LocalCallOptions): Promise<LocalSite[]>;
   checkSites?(name?: string, o?: LocalCallOptions): Promise<LocalSite[]>;
+  /** The real voice (ElevenLabs), when its key was added at that computer. */
+  voice?(o?: LocalCallOptions): Promise<RealVoiceInfo>;
+  voiceSay?(text: string, voice: string, speed: number, o?: LocalCallOptions): Promise<ArrayBuffer>;
   day?(tomorrow?: boolean, o?: LocalCallOptions): Promise<DayPlan>;
   /** One picture of the screen goes to Claude on that computer. Only after a yes. */
   askScreen?(question: string, yes: boolean, o?: LocalCallOptions): Promise<string>;

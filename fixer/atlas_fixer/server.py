@@ -27,6 +27,8 @@ from . import agenda
 from .agenda import Calendar, CalendarError
 from .desk import Desk
 from .phone import Phone
+from . import voice
+from .voice import Voice, VoiceError
 from .sites import SiteError, Sites
 from .security import ValidationError, add_live_secret, redact, validate_repo
 
@@ -78,6 +80,7 @@ class FixerServer(ThreadingHTTPServer):
         self.computer = computer.Computer(cfg.home)
         self.sites = Sites(cfg.home)
         self.agenda = Calendar(cfg.home)
+        self.voice = Voice(cfg.home)
         self.prs: tuple[float, dict] | None = None
         self.prs_lock = threading.Lock()
         self._slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
@@ -146,6 +149,13 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         if body:
             self.wfile.write(body)
+
+    def _sound(self, data: bytes) -> None:
+        self.send_response(200)
+        for k, v in {"Content-Type": "audio/mpeg", "Content-Length": str(len(data)), "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", **self._cors()}.items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(data)
 
     def _err(self, code: int, err: str, message: str) -> None:
         self._send(code, {"error": {"code": err, "message": message}})
@@ -247,6 +257,16 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     return self._send(200, pc.do(body.get("action"), body.get("name", ""), body.get("yes") is True))
                 except computer.ComputerError as e:
+                    return self._err(e.status, e.code, e.message)
+            if path == "/v1/voice":
+                try:
+                    if method == "GET":
+                        return self._send(200, self.server.voice.info())
+                    body = self._body()
+                    if body is None:
+                        return
+                    return self._sound(self.server.voice.say(body.get("text"), body.get("voice"), body.get("speed", 1.0)))
+                except VoiceError as e:
                     return self._err(e.status, e.code, e.message)
             if method == "GET" and path in ("/v1/day", "/v1/day/tomorrow"):
                 try:
@@ -492,6 +512,8 @@ class Handler(BaseHTTPRequestHandler):
 
 def main() -> int:
     cfg = Config.from_env()
+    if sys.argv[1:2] == ["voice"]:
+        return voice.command(cfg.home, sys.argv[2:])
     if sys.argv[1:2] == ["calendar"]:
         return agenda.command(cfg.home, sys.argv[2:])
     if sys.argv[1:2] == ["computer"]:

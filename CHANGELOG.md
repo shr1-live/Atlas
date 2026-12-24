@@ -5,6 +5,7 @@ Each version is a git tag on `main`: https://github.com/shr1-live/Atlas/tags
 
 ## Unreleased
 
+- Real voice: Atlas can speak with a ready-made ElevenLabs voice (own key, kept in Atlas Fixer), with its other voices as reserve. The computer sound is off by default. Atlas works with Wispr Flow: dictated words are sent by themselves and answered aloud.
 - New design: navy and blue, with no green and no yellow anywhere (statuses, code changes, online dot). New logo, new typeface (Atkinson Hyperlegible Next, bundled, made for easy reading), light and dark. `web/DESIGN.md` is rewritten.
 - Answers: the sources sit beside the answer on wide screens, and the sentences that match the answer are highlighted.
 - Home: the documents you can ask about are listed with "Summarise" and "Ask in it".

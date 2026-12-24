@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { speakJarvis, stopJarvis } from "./jarvis";
+import { ApiError } from "../api/errors";
+import { speakReal, type RealVoice } from "./eleven";
+import { jarvisStatus, speakJarvis, stopJarvis } from "./jarvis";
 import { bestVoice, chunkForSpeech, rankVoices } from "./voices";
 import { readPrefs, writePrefs, type VoicePrefs } from "./prefs";
 import { dictationErrorMessage, getRecognition } from "../lib/speech";
@@ -51,6 +53,10 @@ export function useVoice(opts: {
   onFinal: (text: string) => void;
   serverTts?: (text: string, voice?: string) => Promise<Blob | null>;
   serverAvailable?: boolean;
+  real?: RealVoice;
+  /** The real voice could not speak; another one says it. */
+  onRealFailed?: (e: unknown) => void;
+  onRealWorks?: () => void;
 }): UseVoice {
   const lang = opts.lang ?? (typeof navigator !== "undefined" ? navigator.language : "en-US") ?? "en-US";
   const synth = typeof window !== "undefined" && "speechSynthesis" in window ? window.speechSynthesis : null;
@@ -150,8 +156,13 @@ export function useVoice(opts: {
     }
   }, [lang, synth]);
 
+  const optsRef = useRef(opts);
+  optsRef.current = opts;
+  const turn = useRef(0);
+  const restUntil = useRef({ at: 0, voice: "" }); // after a failure the real voice is left alone for a while: no waiting before every sentence
   const now = useRef<{ parts: string[]; said: number } | null>(null); // what the browser voice is saying
   const stopSpeaking = useCallback(() => {
+    turn.current += 1;
     const rest = stopJarvis() || (now.current?.parts.slice(now.current.said).join(" ") ?? "");
     now.current = null;
     synth?.cancel();
@@ -186,7 +197,20 @@ export function useVoice(opts: {
           return;
         }
       }
-      if (p.engine === "jarvis") {
+      if (p.engine === "real" && optsRef.current.real && (Date.now() > restUntil.current.at || restUntil.current.voice !== p.realVoice)) {
+        setSpeaking(true);
+        const mine = ++turn.current;
+        const unsaid = await speakReal(clean, { get: optsRef.current.real, voice: p.realVoice, speed: p.rate, failed: (e) => {
+          const code = e instanceof ApiError ? e.code : "late";
+          restUntil.current = { at: Date.now() + (code === "busy" ? 10_000 : code === "used_up" ? 1_800_000 : 120_000), voice: p.realVoice };
+          optsRef.current.onRealFailed?.(e);
+        } });
+        if (mine !== turn.current) return; // stopped meanwhile
+        setSpeaking(false);
+        if (!unsaid) return optsRef.current.onRealWorks?.();
+        clean = unsaid;
+      }
+      if (p.engine === "jarvis" || (p.engine === "real" && jarvisStatus().state === "ready")) {
         setSpeaking(true);
         const unsaid = await speakJarvis(clean, { voice: p.jarvisVoice, speed: p.rate, robot: p.robot });
         setSpeaking(false);

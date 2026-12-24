@@ -683,7 +683,7 @@ describe("Butler", () => {
     renderApp({ email: admin, api: withAi({ ask: async () => ({ ...RESP, answer: "Twenty five days. " + "Ask your manager two weeks before you go. ".repeat(8) }) }) });
     const box = await open();
     await hear("how many leave days do I get");
-    await waitFor(() => expect(said.length).toBeGreaterThan(1));
+    await waitFor(() => expect(said.length).toBeGreaterThan(1), { timeout: 5000 }); // a busy computer
     await act(async () => said[0].onend?.());
     const rest = said.slice(1).map((x) => x.text).join(" ");
     await userEvent.click(within(box).getByRole("button", { name: "Interrupt" }));

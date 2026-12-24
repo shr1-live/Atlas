@@ -1,3 +1,4 @@
+import { readPrefs } from "../voice/prefs";
 import { useSyncExternalStore } from "react";
 import type { AskResponse } from "../api";
 import { canSpeak, getRecognition } from "./speech";
@@ -20,7 +21,8 @@ const set = (v: boolean) => {
   listeners.forEach((l) => l());
 };
 
-export const talkSupported = () => getRecognition() !== null && canSpeak();
+/** With a dictation program (Wispr Flow) the browser needs no speech recognition of its own. */
+export const talkSupported = () => (getRecognition() !== null || readPrefs().dictation) && canSpeak();
 export const talkOpen = () => open;
 export const openTalk = () => set(true);
 export const closeTalk = () => set(false);

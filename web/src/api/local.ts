@@ -1,7 +1,7 @@
 import { ApiError, isAbort } from "./errors";
 import { readSse } from "./http";
 import { readLocalConfig, normalizeLocalUrl } from "../lib/localAgent";
-import type { DayPlan, ComputerInfo, FoundFile, GithubStatus, LocalAgentApi, LocalCallOptions, LocalGenEvent, LocalHealth, LocalJobEvent, LocalJobInfo, LocalProject, LocalSite, OllamaStartResult, OpenPrs } from "./types";
+import type { DayPlan, ComputerInfo, FoundFile, GithubStatus, LocalAgentApi, LocalCallOptions, LocalGenEvent, LocalHealth, LocalJobEvent, LocalJobInfo, LocalProject, LocalSite, OllamaStartResult, OpenPrs, RealVoiceInfo } from "./types";
 
 const EVENTS = new Set(["step", "team", "token", "stats", "file", "test", "diff", "awaiting_approval", "approve_failed", "done", "error"]);
 
@@ -69,6 +69,8 @@ export function createLocalAgent(fetchImpl?: typeof fetch): LocalAgentApi {
     addSite: async (name, url, o) => ((await (await call("POST", "/v1/sites", o, { name, url })).json()) as { sites: LocalSite[] }).sites,
     removeSite: async (name, o) => ((await (await call("POST", "/v1/sites/remove", o, { name })).json()) as { sites: LocalSite[] }).sites,
     checkSites: async (name, o) => ((await (await call("POST", "/v1/sites/check", o, { name: name ?? null })).json()) as { sites: LocalSite[] }).sites,
+    voice: async (o) => (await (await call("GET", "/v1/voice", o)).json()) as RealVoiceInfo,
+    voiceSay: async (text, voice, speed, o) => (await call("POST", "/v1/voice", o, { text, voice, speed }, "audio/mpeg")).arrayBuffer(),
     day: async (tomorrow, o) => (await (await call("GET", tomorrow ? "/v1/day/tomorrow" : "/v1/day", o)).json()) as DayPlan,
     askScreen: async (question, yes, o) => ((await (await call("POST", "/v1/screen", o, { question, yes })).json()) as { say: string }).say,
     typeText: async (text, where, yes, o) => ((await (await call("POST", "/v1/type", o, { text, where, yes })).json()) as { say: string }).say,

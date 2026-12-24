@@ -246,9 +246,22 @@ const seconds = (text: string, speed: number) => text.length / 15 / speed; // ab
 export async function speakJarvis(said: string, o: SpeakOptions): Promise<string> {
   const text = sayable(said);
   const c = status.state === "ready" && english(text) ? audio() : null;
-  if (!c || !input) return text;
-  stopJarvis();
+  if (!c) return text;
+  stopJarvis(); // before anything new is made: stopping also drops what waits
   const parts = speechParts(text);
+  const jobs = parts.map((p) => make(p, o.voice, o.speed));
+  return play(c, text, parts, async (i) => {
+    const s = await jobs[i];
+    if (!s) return null;
+    const b = c.createBuffer(1, s.length, RATE);
+    b.copyToChannel(s as Float32Array<ArrayBuffer>, 0);
+    return b;
+  }, { robot: o.robot, late: () => end({ state: "failed", why: "the voice took too long" }), slow: (i, b) => (i === 0 && cost > 1 && parts.length > 1 ? Math.min(2.5, Math.max(0, parts.slice(1).reduce((n, p) => n + seconds(p, o.speed), 0) * (cost - 1) - b.duration)) : 0) });
+}
+/** Any voice that can make a sentence into sound: in order, without gaps, and it can be stopped. Returns what was not said. */
+export async function play(c: AudioContext, text: string, parts: string[], sound: (i: number) => Promise<AudioBuffer | null>, o: { robot?: boolean; late?: () => void; slow?: (i: number, b: AudioBuffer) => number; stopped?: () => void; limit?: number; ahead?: boolean }): Promise<string> {
+  if (!input) return text;
+  stopJarvis();
   if (!parts.length) return "";
   let stopped = false;
   let saying = 0;
@@ -258,6 +271,7 @@ export async function speakJarvis(said: string, o: SpeakOptions): Promise<string
   const me = {
     stop: () => {
       stopped = true;
+      o.stopped?.();
       sources.forEach((s) => {
         s.onended = null;
         s.stop();
@@ -276,36 +290,38 @@ export async function speakJarvis(said: string, o: SpeakOptions): Promise<string
       return text; // the browser allows no sound here yet
     }
   }
-  const jobs = parts.map((p) => make(p, o.voice, o.speed));
+  let begins = 0; // when the newest part starts
   let from = 0; // when the next part starts, in the time of the audio chain
   let last: Promise<unknown> | null = null;
   let unsaid = "";
   for (let i = 0; i < parts.length; i++) {
+    // A voice that costs credits is asked for the next part only when the part before it has begun.
+    if (o.ahead && i > 1) {
+      const wait = begins - c.currentTime;
+      if (wait > 0) await Promise.race([new Promise((r) => setTimeout(r, wait * 1000)), halted]);
+      if (stopped) break;
+    }
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<"late">((r) => (timer = setTimeout(() => r("late"), limits.sentence)));
-    const s = await Promise.race([jobs[i], halted, late]);
+    const late = new Promise<"late">((r) => (timer = setTimeout(() => r("late"), o.limit ?? limits.sentence)));
+    const s = await Promise.race([sound(i).catch(() => null), halted, late]);
     clearTimeout(timer);
     if (stopped) break;
-    if (s === "late") end({ state: "failed", why: "the voice took too long" });
+    if (s === "late") o.late?.();
     if (!s || s === "late") {
       // Never leave a sentence out: "Not for taxis" could be the important one. Another voice says all that is left.
       unsaid = parts.slice(i).join(" ");
       break;
     }
     // On a slow computer: wait a little now, instead of a gap in the middle of the answer.
-    if (i === 0 && cost > 1 && parts.length > 1) {
-      const left = parts.slice(1).reduce((n, p) => n + seconds(p, o.speed), 0);
-      const wait = Math.min(2.5, Math.max(0, left * (cost - 1) - s.length / RATE));
-      if (wait > 0.2) await Promise.race([new Promise((r) => setTimeout(r, wait * 1000)), halted]);
-      if (stopped) break;
-    }
-    const b = c.createBuffer(1, s.length, RATE);
-    b.copyToChannel(s as Float32Array<ArrayBuffer>, 0);
+    const wait = o.slow?.(i, s) ?? 0;
+    if (wait > 0.2) await Promise.race([new Promise((r) => setTimeout(r, wait * 1000)), halted]);
+    if (stopped) break;
     const n = c.createBufferSource();
-    n.buffer = b;
+    n.buffer = s;
     n.connect(o.robot ? input.robot : input.clean);
     const at = Math.max(c.currentTime + 0.02, from);
-    from = at + b.duration;
+    begins = at;
+    from = at + s.duration;
     sources.push(n);
     last = new Promise<void>((r) => {
       n.onended = () => {

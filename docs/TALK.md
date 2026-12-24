@@ -46,13 +46,40 @@ Atlas Fixer must run on your computer (`docs/LOCAL-AGENT.md`). Create the file `
 
 A list starts that program with exactly these words. A single text opens that folder. The web page can only send a name, so it can never start something that is not in your file.
 
+## A real voice (ElevenLabs)
+
+This is the voice that sounds like a person. It uses **your own** ElevenLabs account and works on the computer where Atlas Fixer runs.
+
+1. Make a free account at elevenlabs.io. Under **API keys** make a key with the rights **Text to Speech**, **Voices (read)** and **User (read)**. The last one is only for showing your credits.
+2. On your computer, in the `fixer` folder: `python -m atlas_fixer voice add`. Paste the key there with the right mouse button. You do not see it while you paste. Never put it in a chat, a page or a file.
+3. Hear it at once: `python -m atlas_fixer voice try`, or with a name, for example `voice try Daniel`. One try costs about 60 credits.
+4. Restart Atlas Fixer. In Atlas: Talk, **Voice and commands**, **Use the real voice**. British men are first in the list.
+
+What to know:
+
+- The free plan has 10,000 credits a month: about 20 minutes of speech with the fast model that Atlas uses. It is for private use, not for business, and shared recordings must name ElevenLabs. Prices and limits can change: see elevenlabs.io/pricing.
+- Everything Atlas says aloud then goes to ElevenLabs, also your meetings, reminders and words from documents.
+- No credits or no internet: Atlas says the same sentence with its other voice, tells you why, and tries the real voice again after some minutes.
+- Only ready-made voices are offered. No copy of a film actor or another real person.
+- Remove it: `python -m atlas_fixer voice remove`.
+
+## Speak with Wispr Flow
+
+Wispr Flow is a program of its own. It writes what you say into the box where the cursor is. The free plan slows down after about 2,000 words a week on Windows.
+
+1. Install Wispr Flow from wisprflow.ai and sign in.
+2. In Atlas: Talk, **Voice and commands**, tick **I speak with Wispr Flow**.
+3. Hold the Wispr Flow keys and speak. The words appear in the box, Atlas sends them after about a second, and answers aloud. The microphone of Atlas stays off.
+
+Atlas cannot start Wispr Flow for you, and "Hey Atlas" does not work in this mode. Text that you paste yourself is sent too, also a "yes" to a question. More than 500 letters are not sent: Atlas tells you.
+
 ## The Atlas voice
 
 Open Talk, **Voice and commands**, **Get the Atlas voice** (92 MB, once). It is a calm British voice from a free model (Kokoro). It is **not** the voice of the film actor.
 
 - It runs in your browser. What Atlas says is not sent anywhere. If it cannot run, Atlas uses the browser voice.
 - The first words need a moment. On a slow computer there are short pauses between sentences.
-- You choose: the voice (George, Daniel, Fable, Lewis), the light computer sound, and how Atlas calls you: sir, ma'am, your name, or nothing.
+- You choose: the voice (George, Daniel, Fable, Lewis), the light computer sound (off unless you tick it), and how Atlas calls you: sir, ma'am, your name, or nothing.
 - Atlas speaks an answer only after its sources were checked. If that takes long, it says "One moment, sir."
 
 | Say or do | What happens |
