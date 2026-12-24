@@ -171,7 +171,7 @@ Limits that cannot be switched off:
 
 - It never merges and never pushes to a main branch. You merge.
 - It does not change files that decide what a build or a test run does (workflows, `package.json`, configs, scripts). Then it asks you.
-- It does not push when the tests fail here, when its change would take tests away or skip them, or when the second model still sees a fault.
+- It does not push when the tests fail here, when its change would take tests away or skip them, or when the second model saw a fault that nobody saw repaired. The push holds exactly the files that were checked.
 - Two tries for a problem, one open pull request for each. A pull request that you close without merging means no.
 - A number of jobs for a day (you choose, 5 at first), and one at a time. Your own work goes first.
 - When the limit of Claude is reached, it waits an hour. That does not count as a try.
@@ -183,7 +183,7 @@ It needs `gh` signed in and Claude Code, and this computer must be on. Settings:
 
 - **Memory** (`memory.json`): your rules, facts and decisions, for all projects or one. You see, change and delete every line in Atlas. Atlas adds lines from your review comments when they sound like a rule ("always", "never", "we use"), from what you merged or closed, and the command that runs the tests. A line that looks like a key is refused. The lines go to the AI with each task of that project. API: `/v1/memory`, `/v1/memory/change`, `/v1/memory/remove`.
 - **Project map**: for each job, Atlas lists the files and the names in them, finds the 12 that fit the task best, and gives that short list and the versions of your packages to the AI. Nothing is stored.
-- **Cost** (`spend.json`): what each job used, from the numbers of Claude Code. A clearly small task (a typo, a colour) goes to the small model first; when the tests do not pass, the normal model does it again. A limit for a day stops new jobs, and a running job at its next step. So a step that already runs can go over the limit. API: `GET/POST /v1/budget`.
+- **Cost** (`spend.json`): what each job used, from the numbers of Claude Code. A clearly small task (a typo, a colour) goes to the small model first; when the tests do not pass, the normal model does it again. A limit for a day stops new jobs, and a running job at its next step. So a step that already runs can go over the limit. A run that is stopped tells no price; then the usual price for its tokens is used. API: `GET/POST /v1/budget`.
 - **Second opinion**: another Claude model reads each change that nobody reads before it is pushed (self-repair, Teams, Slack). What it finds is repaired once and read again. The pull request says what it found, or "NOT CHECKED" when it could not read it.
 - **Watch in VS Code**: a button on a running code job. The folder of the job opens in VS Code; press Ctrl+Shift+G there. `POST /v1/jobs/{id}/vscode`.
 

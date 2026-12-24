@@ -85,6 +85,7 @@ const plain = (t: string) =>
     .replace(/\s+/g, " ")
     .trim();
 
+const ABLE = /^(?:(?:hey |ok |okay |so+ |and |please )*(?:atlas[, ]+)?)*(?:what (?:all |else )?can (?:you|u|atlas) (?:all )?do(?: for (?:me|now|us))*(?: now)?|(?:show|tell)(?: me)? (?:everything|all|what) (?:that )?(?:you|u|atlas) can do|everything (?:you|u|atlas) can do|(?:what are|show me|open|list) (?:all )?(?:your|atlas) (?:features|abilities|capabilities)|what are (?:the )?(?:features|capabilities) of atlas)$/i;
 const FIXED: [RegExp, TalkCommand][] = [
   [/^(stop|stop talking|goodbye|good bye|bye|that's all|that is all|close|exit|quit|end|cancel)$/, { do: "stop" }],
   [/^(pause|go to sleep|sleep|stop listening|microphone off|mute)$/, { do: "pause" }],
@@ -97,12 +98,11 @@ const FIXED: [RegExp, TalkCommand][] = [
   [/^(small screen|exit full screen|leave full screen|close full screen|make it small)$/, { do: "small" }],
   [/^((show me |what are |list |open )?my (apps|projects|software)|what (have|did) you (built|build))$/, { do: "projects" }],
   [/^(is it (ready|done|finished)( yet)?|how is the (build|app|dashboard|software) (going|coming along)|(is the )?(build|app|dashboard|software) (ready|done|finished)|build status|who is working|what is the team doing|what are the agents doing)$/, { do: "build-status" }],
-  [/^(what (did|have) you (repair|fix|repaired|fixed)( today)?|(is )?self repair( on| off| status)?|how is (the )?self repair|what are you (repairing|fixing)|any repairs)$/, { do: "repairs" }],
-  [/^(open|show|show me) (the )?self repair$/, { do: "hub", tab: "repair" }],
-  [/^((open|show|show me) )?everything (you|atlas) can do$|^(what are|show me|open) (all )?(your|the) (features|abilities)$/, { do: "hub", tab: "all" }],
-  [/^(open|show|show me) (your|the) memory$/, { do: "hub", tab: "memory" }],
-  [/^(open|show|show me) (the )?(costs?|budget)$|^how much did (you|it) (cost|use)( today)?$/, { do: "hub", tab: "cost" }],
-  [/^(are you (healthy|all right|fine)|check yourself|repair yourself|heal yourself|(open|show|show me) (your|the) health)$/, { do: "hub", tab: "health" }],
+  [/^(what (did|have) (you|u) (repair|fix|repaired|fixed)( today| so far)?|(is )?self repair status|is self repair (on|off)|how is (the )?self repair|what are (you|u) (repairing|fixing))$/, { do: "repairs" }],
+  [/^((open|show|show me|set up|start|stop|turn on|turn off|switch on|switch off|pause) (the )?self repair|self repair( on| off)?|(turn|switch) (the )?self repair (on|off)|(repair|fix|heal) my projects)$/, { do: "hub", tab: "repair" }],
+  [/^(open|show|show me) (your |atlas )?memory$|^(open|show|show me) what (you|u) remember$/, { do: "hub", tab: "memory" }],
+  [/^(open|show|show me) your (costs?|budget)$|^how much (did|do) (you|u) (cost|use)( today)?$/, { do: "hub", tab: "cost" }],
+  [/^(are (you|u) (healthy|all right|fine)|check yourself|(repair|heal|fix) yourself|(open|show|show me) your health)$/, { do: "hub", tab: "health" }],
   [/^(stop|cancel) (the )?(build|building)$/, { do: "build-stop" }],
   [/^call me sir$/, { do: "call-me", as: "sir" }],
   [/^call me (ma'?am|madam)$/, { do: "call-me", as: "ma'am" }],
@@ -177,6 +177,7 @@ export const withoutLead = (heard: string) => heard.replace(LEAD, "");
 /** Only a whole sentence counts, so "how do I stop my pension" stays a question. No command deletes, sends or approves anything. */
 export function talkCommand(heard: string, pages: { to: string; label: string }[] = []): TalkCommand | null {
   const t = plain(heard);
+  if (ABLE.test(heard.trim().replace(/[?.!]+$/, ""))) return { do: "hub", tab: "all" }; // before "can you" is taken away as politeness
   for (const [rx, cmd] of FIXED) if (rx.test(t)) return cmd;
   const theme = /^(?:switch to |turn on |use )?(?:the )?(dark|light) (?:mode|theme)$/.exec(t);
   if (theme) return { do: "theme", theme: theme[1] as "light" | "dark" };

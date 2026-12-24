@@ -1118,7 +1118,7 @@ main > h1, .docs-page > h1 { font-size: clamp(30px, 3.4vw, 42px); line-height: 1
 .job-editor { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-4); }
 @media (max-width: 640px) { .hub .settings-panel { padding: var(--s-3) var(--s-4) var(--s-6); } .hub-line, .hub-list > li { flex-wrap: wrap; } }
 /* White words on a white button: the documents on the dark home screen need their own colours */
-.shelf .btn { color: #FFFFFF; background: rgba(255, 255, 255, .13); box-shadow: none; }
-.shelf .btn:hover:not(:disabled) { background: rgba(255, 255, 255, .22); }
+.board ~ .shelf .btn { color: #FFFFFF; background: rgba(255, 255, 255, .13); box-shadow: none; }
+.board ~ .shelf .btn:hover:not(:disabled) { background: rgba(255, 255, 255, .22); }
 .hub .set-row.check { display: flex; width: 100%; }
 .board-all { order: -1; margin-bottom: calc(-1 * var(--s-2)); }

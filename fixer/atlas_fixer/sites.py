@@ -20,6 +20,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from . import store
+
 MAX = 20
 TIMEOUT = 75                    # a free Render service needs up to a minute to wake up
 EVERY_S = 5 * 60
@@ -135,7 +137,7 @@ class Sites:
         self.file.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.file.with_suffix(".new")
         tmp.write_text(json.dumps(rows, ensure_ascii=False, indent=1), "utf-8")
-        os.replace(tmp, self.file)
+        store.replace(tmp, self.file)
 
     def add(self, name, url) -> dict:
         name, url = clean(name, url)

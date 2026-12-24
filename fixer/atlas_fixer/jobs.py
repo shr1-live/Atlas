@@ -114,6 +114,7 @@ class Job:
         self.kind = ""                          # small, code or build: for the estimate of the next one
         self.second: dict | None = None         # the second opinion: {"done", "model", "found"}
         self.on_stats = None
+        self.start = ""                         # the commit this job began with
         self.committed = False
         self.task_updated = False
         self.pr_url: str | None = None
@@ -212,16 +213,17 @@ class JobManager:
             raise ValidationError("bad_claude_model", "claude_model must be sonnet, opus, haiku or a claude-... model id")
         return {"task": task.strip(), "engine": engine, "base_branch": base, "task_ref": ref, "claude_model": model}
 
-    def submit(self, body: dict, title: str = "", asked_in: str = "", extra: str = "", onto: str = "", second: bool = False) -> Job:
+    def submit(self, body: dict, title: str = "", asked_in: str = "", extra: str = "", onto: str = "", second: bool = False, report_ok: bool = False) -> Job:
         """`title`, `asked_in`: for a job from a chat. Its text can hold private data, so only the title is ever published.
         `extra`: words for the agent only (a log). `onto`: go on with this branch that Atlas Fixer made before, instead of a new one. `second`: nobody reads it before
-        it is pushed, so another model does."""
+        it is pushed, so another model does. `report_ok`: an answer
+        without a change is a result too."""
         if onto:
             assert_pushable(onto)
         team = body.get("team", True)            # Atlas decides who works; false: always one alone
         if not isinstance(team, bool):
             raise ValidationError("bad_request", "team must be a boolean")
-        spec = {**self.validate_spec(body), "title": title, "team": team, "second": second}
+        spec = {**self.validate_spec(body), "title": title, "team": team, "second": second, "report_ok": report_ok}
         self._money()
         source = validate_repo(body.get("repo"), self.cfg.local_roots)
         trust = body.get("trust_repo", False)
@@ -329,6 +331,9 @@ class JobManager:
     def _sanitize(self, job: Job) -> None:
         """The engine or the tests may have planted hooks or edited .git/config: undo that before any later git command."""
         gitops.sanitize_git_dir(job.repo_dir, job.home)
+        if job.start and not job.committed:
+            # A commit that a test or the engine made would not show in any check or review, but it would be pushed
+            gitops.git(["reset", "-q", "--mixed", job.start], job.repo_dir, job.home)
 
     def _read_issue(self, job: Job, slug: str) -> None:
         """"fix issue 42": its words are fetched for the agent. Only an issue of somebody who may work in the repository: on a public
@@ -372,6 +377,7 @@ class JobManager:
             gitops.clone(source, job.repo_dir, job.home, job.base_branch, job.is_cancelled)
             gitops.snapshot_git_config(job.repo_dir, job.home)
             gitops.git(["checkout", "-B", job.branch], job.repo_dir, job.home)
+            job.start = gitops.git(["rev-parse", "HEAD"], job.repo_dir, job.home).strip()
         except gitops.GitError as e:
             job.step("clone", "failed")
             return self._fail(job, e.code, e.message)
@@ -382,7 +388,7 @@ class JobManager:
             except ValidationError as e:
                 return self._fail(job, e.code, e.message)
             except gitops.GitError as e:
-                return self._fail(job, "issue", f"The GitHub issue could not be read: {e.message}")
+                return self._fail(job, "issue_read", f"The GitHub issue could not be read: {e.message}")
         # plan
         job.step("plan", "running")
         probe = Toolbox(job.repo_dir, lambda k, d: None, lambda: {})
@@ -447,7 +453,7 @@ class JobManager:
                 self._sanitize(job)
                 engine_ok = True
                 job.files = self._changed_files(job)
-                if not job.files and job.summary.strip() and _READ_ONLY_TASK.search(job.spec["task"]):
+                if not job.files and job.summary.strip() and (job.spec.get("report_ok") or _READ_ONLY_TASK.search(job.spec["task"])):
                     report_only = True      # the task asked for no changes: the engine's answer IS the result
                     break
                 if not job.files:
@@ -526,6 +532,7 @@ class JobManager:
         """Another model reads the change. What it finds is repaired once and read again. Not finished means "not checked", never "fine"."""
         name = second.other_model(getattr(engine, "model_seen", None) or getattr(engine, "model", None))
         job.second = {"done": False, "model": name, "found": []}
+        found: list[str] | None = []
         for again in (False, True):
             if time.monotonic() > deadline - 60 or self.budget.over():
                 return
@@ -536,16 +543,16 @@ class JobManager:
                 said = reader.run(EngineCtx(job.repo_dir, second.ASK + self._change_words(job), tree, job.emit, toolbox, Budget(self.cfg.max_steps, deadline), job.is_cancelled, None,
                                             set_proc=lambda p: setattr(job, "proc", p), read_only=True, system=second.SYSTEM))
             except (EngineUnavailable, BudgetExceeded):
-                job.second = {"done": False, "model": name, "found": []}
-                return
+                return                         # what the first look found stays: nobody saw that it is gone
             finally:
                 job.proc = None
                 self._sanitize(job)
-            found = second.read_answer(said)
-            job.second = {"done": found is not None, "model": name, "found": found or []}
+            before, found = found, second.read_answer(said)
+            job.second = {"done": found is not None, "model": name, "found": before or [] if found is None else found}
             job.emit("token", {"text": f"\n[atlas-fixer] second opinion ({name}): " + ("it gave no clear answer" if found is None else "; ".join(found) or "nothing found") + "\n"})
             if not found or again:
                 return
+            job.second = {"done": False, "model": name, "found": found}          # until it was read again
             self._repair(job, engine, found, tree, toolbox, deadline)
 
     def _repair(self, job: Job, engine, found: list[str], tree: str, toolbox: Toolbox, deadline: float) -> None:
@@ -664,6 +671,11 @@ class JobManager:
                 msg = f"Atlas Fixer: {_title(job)}\n\nProduced by Atlas Fixer ({job.engine_used})."
                 gitops.git([*gitops.GIT_ID, "commit", "-m", msg], repo, home)
                 job.committed = True
+            if job.start:
+                n = gitops.git(["rev-list", "--count", f"{job.start}..HEAD"], repo, home).strip()
+                sent = {x for x in gitops.git(["diff", "--name-only", "--no-renames", "-z", job.start, "HEAD"], repo, home).split("\0") if x}
+                if n != "1" or not sent <= set(job.files):
+                    raise ValidationError("not_what_was_checked", "the commit holds something that nobody checked, so it was not pushed")
             login = None
             head = job.branch
             perm = gitops.gh(["repo", "view", slug, "--json", "viewerPermission", "-q", ".viewerPermission"], repo, home).strip()
@@ -724,6 +736,8 @@ class JobManager:
     def _second_line(job: Job) -> str:
         if job.second is None:
             return ""
+        if not job.second["done"] and job.second["found"]:
+            return f"Second opinion ({job.second['model']}): it found a fault. The repair was NOT CHECKED again. Read the change with care.\n\n"
         if not job.second["done"]:
             return "Second opinion: NOT CHECKED (no second model could read it).\n\n"
         n = len(job.second["found"])

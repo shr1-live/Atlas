@@ -7,12 +7,13 @@ from __future__ import annotations
 import json
 import math
 import re
+import time
 from collections import Counter
 from pathlib import Path
 
 from .security import is_artifact_path
 
-MAX_FILES, MAX_SIZE, MAX_WORDS = 6000, 300_000, 4500
+MAX_FILES, MAX_SIZE, MAX_WORDS, MAX_S = 6000, 300_000, 4500, 6.0
 CODE = {".py", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cs", ".java", ".kt", ".go", ".rb", ".php", ".rs", ".swift", ".dart", ".vue", ".svelte", ".sql", ".css", ".scss", ".html", ".md"}
 _NAMES = re.compile(
     r"^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:def|class|function|interface|type|enum|struct|trait|fn|func|record)\s+(?:\([^)]*\)\s*)?([A-Za-z_]\w*)"
@@ -40,8 +41,14 @@ class Map:
         self.root = root
         self.files: dict[str, list[str]] = {}
         self._words: dict[str, Counter] = {}
+        self._size: dict[str, int] = {}
         self.more = False
+        end = time.monotonic() + MAX_S
         for rel in self._list():
+            if time.monotonic() > end:                 # a very large project on a slow computer: the rest is only known by its name
+                self.files[rel], self._words[rel] = [], Counter({w: 6 for w in parts(rel)})
+                self._size[rel] = 6 * len(self._words[rel]) or 1
+                continue
             f = root / rel
             try:
                 text = f.read_text("utf-8", "replace") if f.stat().st_size <= MAX_SIZE else ""
@@ -55,9 +62,10 @@ class Map:
             for n in names:
                 for w in parts(n):
                     c[w] += 3
-            for w in parts(text[:60_000]):
+            for w in parts(text[:15_000]):
                 c[w] += 1
             self._words[rel] = c
+            self._size[rel] = sum(c.values()) or 1
 
     def _list(self) -> list[str]:
         out = []
@@ -92,7 +100,7 @@ class Map:
         ask = Counter(parts(task))
         if not ask or not self._words:
             return []
-        n, avg = len(self._words), sum(sum(c.values()) for c in self._words.values()) / len(self._words) or 1
+        n, avg = len(self._words), sum(self._size.values()) / len(self._words)
         score: dict[str, float] = {}
         for w, times in ask.items():
             has = [r for r, c in self._words.items() if w in c]
@@ -100,7 +108,7 @@ class Map:
                 continue
             rare = math.log(1 + (n - len(has) + 0.5) / (len(has) + 0.5))
             for r in has:
-                tf, size = self._words[r][w], sum(self._words[r].values())
+                tf, size = self._words[r][w], self._size[r]
                 score[r] = score.get(r, 0) + rare * min(times, 3) * tf * 2.2 / (tf + 1.2 * (0.25 + 0.75 * size / avg))
         for r in list(score):                          # a file that the task names with its path is always in
             if r.lower() in task.lower() or Path(r).name.lower() in task.lower():

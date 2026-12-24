@@ -7,6 +7,7 @@ import pytest
 
 from atlas_fixer import autopilot, gitops
 from atlas_fixer.autopilot import Autopilot, AutopilotError, clean, log_end
+from atlas_fixer.budget import Budget
 from atlas_fixer.config import Config
 from atlas_fixer.memory import Memory
 from atlas_fixer.security import ValidationError
@@ -40,9 +41,10 @@ class Job:
 class Manager:
     def __init__(self, home):
         self.jobs, self.ends, self.made, self.memory = {}, [], [], Memory(home)
+        self.budget = Budget(home)
 
-    def submit(self, body, title="", asked_in="", extra="", onto="", second=False):
-        assert second is True
+    def submit(self, body, title="", asked_in="", extra="", onto="", second=False, report_ok=False):
+        assert second is True and body["engine"] == "claude"
         j = Job({**body, "title": title, "asked_in": asked_in, "extra": extra, "onto": onto}, self.ends.pop(0) if self.ends else {})
         self.jobs[j.id] = j
         self.made.append(j)
@@ -204,7 +206,7 @@ def test_no_claude_is_a_break_and_no_lost_try(a):
     a.manager.ends = [{"error": "engine_unavailable", "message": "limit reached"}]
     a.g.runs = [run(attempt=2)]
     a.once(time.time())
-    assert a.view()["paused"] > 3000 and a.state()["problems"][f"check:{REPO}:tests"]["tries"] == 0
+    assert a.view()["paused"] > 3000 and f"check:{REPO}:tests" not in a.state()["problems"]
     assert a.once(time.time() + 60) is False
     a._paused = 0
     a.look_now()
@@ -303,7 +305,9 @@ def test_a_broken_settings_file_means_off(a):
     assert a.settings()["on"] is False and a.settings()["broken"] is True
 
 
-@pytest.mark.parametrize("patch,lost", [("-def test_a():\n+def test_b():", False), ("-  it('x', () => {", True), ("+    it.skip('x')", True), ("-    [Fact]", True), ("--- a/test_x.py\n+++ b/test_x.py\n-a\n+b", False), ("+xfail = 1", False)])
+@pytest.mark.parametrize("patch,lost", [("-def test_a():\n+def test_b():", False), ("-  it('x', () => {", True), ("+    it.skip('x')", True), ("-    [Fact]", True), ("--- a/test_x.py\n+++ b/test_x.py\n-a\n+b", False), ("+xfail = 1", False),
+    ("+  it.only('x', f)", True), ("+xit('x')", True), ("+    @unittest.skip('x')", True), ("+        self.skipTest('x')", True), ("+pytestmark = pytest.mark.skip", True), ("+\tt.Skip()", True), ("+  [Fact(DisplayName = \"x\", Skip = \"y\")]", True), ("+@Ignore", True),
+    ("diff --git a/tests/data.json b/tests/data.json\ndeleted file mode 100644", True), ("diff --git a/src/old.py b/src/old.py\ndeleted file mode 100644", False), ("+skipped = rows.skip(3)", False), ("+const fitting = fit(x)", False)])
 def test_taking_tests_away_is_seen(patch, lost):
     assert autopilot.tests_lost(patch) is lost
 
@@ -368,3 +372,53 @@ def test_it_learns_from_the_review_and_from_the_end(withpr):
     a.go()
     lines = [r["text"] for r in a.manager.memory.all()]
     assert "Always use the word total." in lines and not any("Line 4" in x for x in lines) and "You merged: Repair the check tests" in lines
+
+
+def test_no_money_left_burns_no_issue(a):
+    a.manager.budget.set(1, True)
+    a.manager.budget.add("x", "code", "opus", 1, 1, 2, 1)
+    a.g.issues = [{"number": 7, "title": "x"}]
+    a.go(3)
+    assert a.manager.made == [] and a.state()["problems"] == {}
+
+
+@pytest.mark.parametrize("code", ["engine_unavailable", "git_failed", "queue_full"])
+def test_trouble_that_is_not_the_task_costs_no_review_and_no_repair(withpr, code):
+    a = withpr
+    before = a.state()["prs"][0]
+    a.manager.ends = [{"error": code}]
+    a.g.pr["reviews"] = [{"authorAssociation": "OWNER", "state": "CHANGES_REQUESTED", "body": "shorter", "submittedAt": "2099-01-01T00:00:00Z"}]
+    a.go()
+    assert len(a.manager.made) == 2 and a.state()["prs"][0] == before and a.view()["paused"] > 0
+    a._paused = 0
+    a.go()
+    assert "shorter" in a.manager.made[2].spec["extra"]
+
+
+def test_ended_in_the_middle_is_no_try(a):
+    a._write("autopilot-state.json", {"problems": {"issue:acme/demo:7": {"sha": "", "tries": 1}}, "prs": [], "history": [], "now": {"key": "issue:acme/demo:7", "old": None, "pr": None}})
+    a.start()
+    a.stop()
+    a.thread.join(5)
+    assert a.state()["problems"] == {} and "now" not in a.state()
+
+
+def test_no_log_is_told_once_and_stops_nothing_else(a, monkeypatch):
+    real = a.g.__call__
+
+    def gh(args, *x, **k):
+        if args[:2] == ["run", "view"]:
+            raise gitops.GitError("gh_failed", "log not found")
+        return real(args, *x, **k)
+    monkeypatch.setattr(gitops, "gh", gh)
+    a.g.runs, a.g.issues = [run(attempt=2)], [{"number": 7, "title": "x"}]
+    a.go(4)
+    assert texts(a).count("gives no log") == 1 and len(a.manager.made) == 1 and a.manager.made[0].spec["task_ref"]["ref"] == "7"
+
+
+def test_a_damaged_memory_is_not_taken_for_an_empty_one(a):
+    a.g.issues = [{"number": 7, "title": "x"}]
+    a.go()
+    (a.cfg.home / "autopilot-state.json").write_text("{oh")
+    a.go(3)
+    assert len(a.manager.made) == 1 and "could not be read" in a.view()["trouble"]["Atlas"] and (a.cfg.home / "autopilot-state.json").read_text() == "{oh"

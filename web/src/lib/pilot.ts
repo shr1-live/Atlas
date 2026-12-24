@@ -21,16 +21,18 @@ export const usePilot = () =>
     () => pilot,
   );
 
-const lastTold = () => {
+/** Ids that were told or closed. null: this browser never looked before. */
+function told(): string[] | null {
   try {
-    return Number(localStorage.getItem(KEY)) || 0;
+    const v = JSON.parse(localStorage.getItem(KEY) ?? "null");
+    return Array.isArray(v) ? v.filter((x) => typeof x === "string") : null;
   } catch {
-    return 0;
+    return null;
   }
-};
-function told(at: number) {
+}
+function mark(ids: string[]) {
   try {
-    if (at > lastTold()) localStorage.setItem(KEY, String(at));
+    localStorage.setItem(KEY, JSON.stringify([...new Set([...(told() ?? []), ...ids])].slice(-200)));
   } catch {
     /* blocked: told again after a reload */
   }
@@ -39,15 +41,18 @@ function told(at: number) {
 export const worthTelling = (h: PilotNews) => h.kind === "pr" || h.kind === "needs-you" || (h.kind === "good" && /waits for you|green again|works again/.test(h.text));
 
 function tell(p: Pilot) {
-  const since = lastTold();
-  if (!since) return told(p.history[0]?.at ?? Date.now() / 1000); // the first look on this browser: old news is no news
-  for (const h of p.history.filter((x) => x.at > since && worthTelling(x)).reverse())
-    addNews({ id: `pilot-${h.id}`, text: h.text, alert: false, to: "/ask", done: () => told(h.at) });
+  const known = told();
+  if (!known) return mark(p.history.map((h) => h.id)); // the first look on this browser: old news is no news
+  for (const h of p.history.filter((x) => !known.includes(x.id) && worthTelling(x)).reverse())
+    addNews({ id: `pilot-${h.id}`, text: h.text, alert: false, to: "/ask", done: () => mark([h.id]) });
 }
 
+let watching = 0; // 0: nobody is signed in who may see this
 export async function refreshPilot(api: Api): Promise<void> {
   if (!api.local?.pilot || viaServer()) return;
+  const mine = watching;
   const p = await api.local.pilot();
+  if (mine !== watching) return; // signed out meanwhile
   takePilot(p);
   tell(p);
 }
@@ -58,11 +63,13 @@ export function usePilotWatch(enabled: boolean) {
   const isLinked = useLinked();
   useEffect(() => {
     if (!enabled || !api.local?.pilot) return;
+    watching = Date.now();
     const go = () => void (linked() && document.visibilityState !== "hidden" && refreshPilot(api).catch(() => {}));
     go();
     const t = window.setInterval(go, POLL_MS);
     return () => {
       window.clearInterval(t);
+      watching = 0;
       takePilot(null);
     };
   }, [enabled, api, isLinked]);

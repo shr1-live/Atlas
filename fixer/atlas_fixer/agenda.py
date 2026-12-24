@@ -22,6 +22,8 @@ from datetime import date, datetime, timedelta, timezone, tzinfo
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from . import store
+
 HOSTS = ("calendar.google.com", "outlook.live.com", "outlook.office365.com", "outlook.office.com")
 FRESH_S = 5 * 60
 MAX_BYTES = 20_000_000
@@ -363,9 +365,8 @@ class Calendar:
 
 def command(home: Path, words: list[str], ask=getpass.getpass) -> int:
     """python -m atlas_fixer calendar add | remove"""
-    f = home / "calendar.json"
     if words == ["remove"]:
-        f.unlink(missing_ok=True)
+        store.forget(home, "calendar.json")
         print("The calendar is removed.")
         return 0
     if words != ["add"]:

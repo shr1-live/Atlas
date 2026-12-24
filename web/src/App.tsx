@@ -632,7 +632,6 @@ function Frame({ auth, me }: { auth: AuthClient; me: Me }) {
             </button>
           </div>
         )}
-        {hub && <Hub key={hub} start={hub} onClose={() => setHub(null)} />}
         <Palette
           onHub={me.role === "admin" ? openHub : undefined}
           nav={navFor(me)}
@@ -645,6 +644,7 @@ function Frame({ auth, me }: { auth: AuthClient; me: Me }) {
           onNewChat={newChat}
           onTalk={canTalk ? openTalk : undefined}
         />
+        {hub && <Hub key={hub} start={hub} onClose={() => setHub(null)} />}
         {talks && talking && <TalkMode nav={navFor(me)} onTheme={setThemeTo} onNewChat={newChat} onClose={closeTalk} />}
         {narrow && menuOpen && <div className="scrim" aria-hidden="true" onClick={() => setMenuOpen(false)} />}
         <aside id="sidebar" className="sidebar" aria-label="Sidebar" hidden={sidebarHidden}>

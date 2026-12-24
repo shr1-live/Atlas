@@ -9,13 +9,12 @@ from __future__ import annotations
 import hmac
 import html
 import json
-import os
 import re
 import secrets
 from pathlib import Path
 from urllib.parse import parse_qs
 
-from . import agenda, computer, voice
+from . import agenda, computer, store, voice
 from .chat import FILE as CHAT_FILE, KEY_FILE, ChatError, read_config
 from .security import ValidationError, validate_repo
 
@@ -92,15 +91,13 @@ class SetupPage:
             ok, say = voice.save(self.home, f.get("key", "").strip())
             return say, not ok
         if do == "voice-remove":
-            (self.home / "voice.json").unlink(missing_ok=True)
-            (self.home / "good" / "voice.json").unlink(missing_ok=True)
+            store.forget(self.home, "voice.json")
             return "The key is removed.", False
         if do == "calendar":
             ok, say = agenda.save(self.home, f.get("ics", "").strip())
             return say, not ok
         if do == "calendar-remove":
-            (self.home / "calendar.json").unlink(missing_ok=True)
-            (self.home / "good" / "calendar.json").unlink(missing_ok=True)
+            store.forget(self.home, "calendar.json")
             return "The calendar is removed.", False
         if do == "chat":
             return self._save_chat(f)
@@ -131,7 +128,7 @@ class SetupPage:
         self.home.mkdir(parents=True, exist_ok=True)
         tmp = file.with_suffix(".new")
         tmp.write_text(json.dumps(new, ensure_ascii=False, indent=1), "utf-8")
-        os.replace(tmp, file)
+        store.replace(tmp, file)
         try:
             read_config(self.home)
         except ChatError:

@@ -132,6 +132,7 @@ export function Palette({ nav, theme, onTheme, onNewChat, onTalk, onHub }: Props
     function onKey(e: KeyboardEvent) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
+        if (document.querySelector("[aria-modal=true]:not(.palette)") && !document.querySelector(".palette")) return; // another window is open: this one would be behind it
         opener.current = document.activeElement;
         setText("");
         setCursor(0);

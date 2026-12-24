@@ -6,6 +6,7 @@ import { ABILITIES, missing, search } from "../lib/abilities";
 import { clearNews } from "../lib/news";
 import { isOrder } from "../lib/order";
 import { spokenPilot, worthTelling } from "../lib/pilot";
+import { siteWish } from "../lib/sites";
 import { talkCommand } from "../lib/talk";
 import { closeTalk } from "../lib/talkState";
 import { renderApp } from "./utils";
@@ -35,7 +36,7 @@ describe("the list", () => {
     for (const a of all) expect([a.name, !!(a.say || a.write || a.go || a.tab || a.needs)]).toEqual([a.name, true]);
   });
   it("every sentence that a button says is really understood", () => {
-    for (const a of ABILITIES.flatMap((g) => g.items).filter((x) => x.say)) expect([a.say, !!talkCommand(a.say!) || /computer/.test(a.say!)]).toEqual([a.say, true]);
+    for (const a of ABILITIES.flatMap((g) => g.items).filter((x) => x.say)) expect([a.say, !!talkCommand(a.say!) || !!siteWish(a.say!, []) || /computer/.test(a.say!)]).toEqual([a.say, true]);
   });
   it("tells what is missing", () => {
     const build = ABILITIES.flatMap((g) => g.items).find((a) => a.name === "Build an app")!;
@@ -113,7 +114,7 @@ describe("self-repair", () => {
   });
   it("tells only what matters, once, and nothing old on the first look", async () => {
     const h = (id: string, at: number, kind: Pilot["history"][0]["kind"], text: string) => ({ id, at, kind, text, repo: "me/shop", url: "" });
-    localStorage.setItem("atlas-pilot-told", "100");
+    localStorage.setItem("atlas-pilot-told", JSON.stringify(["1"]));
     app({ pilot: async () => ({ ...PILOT, on: true, history: [h("4", 104, "needs-you", "Something needs you."), h("3", 103, "work", "I work on it: x."), h("2", 102, "quiet", "y: nothing to report."), h("1", 90, "pr", "An old one.")] }) });
     expect((await screen.findAllByText("Something needs you.")).length).toBeGreaterThan(0);
     expect(screen.queryByText("An old one.")).toBeNull();
@@ -124,8 +125,8 @@ describe("self-repair", () => {
     expect(spokenPilot(PILOT)).toMatch(/off/);
     expect(spokenPilot({ ...PILOT, on: true })).toBe("Nothing had to be repaired yet.");
     expect(spokenPilot({ ...PILOT, on: true, prs: [{ repo: "a/b", url: "", title: "Repair x", repairs: 0 }] })).toBe("One pull request waits for you: Repair x.");
-    for (const [t, d] of [["what did you repair", "repairs"], ["Is self-repair on?", "repairs"], ["show me everything you can do", "hub"], ["are you healthy", "hub"], ["how much did it cost today", "hub"]]) expect([t, talkCommand(t)?.do, isOrder(t, [], "u")]).toEqual([t, d, true]);
-    for (const t of ["what did you fix in the travel policy", "how much does a hotel cost", "show me the memory of the meeting", "who repairs the coffee machine"]) expect([t, isOrder(t, [], "u")]).toEqual([t, false]);
+    for (const [t, d] of [["what did you repair", "repairs"], ["Is self-repair on?", "repairs"], ["show me everything you can do", "hub"], ["are you healthy", "hub"], ["how much did you cost today", "hub"], ["what can you do", "hub"], ["So what can atlas do for now", "hub"], ["what can u do?", "hub"], ["turn on self repair", "hub"], ["self-repair off", "hub"], ["what did u fix", "repairs"], ["show memory", "hub"], ["help", "help"]]) expect([t, talkCommand(t)?.do, isOrder(t, [], "u")]).toEqual([t, d, true]);
+    for (const t of ["what did you fix in the travel policy", "how much does a hotel cost", "show me the memory of the meeting", "who repairs the coffee machine", "How much did it cost?", "Show the budget", "Show me the costs", "Show me the health", "Show me the memory", "What are the features?", "Any repairs?", "what can you do with a company phone", "what can managers do"]) expect([t, isOrder(t, [], "u")]).toEqual([t, false]);
   });
 });
 
@@ -171,4 +172,41 @@ it("health: what needs you comes first, and it can be repaired from here", async
   await waitFor(() => expect(box.getAllByRole("listitem")[0]).toHaveTextContent("GitHubNeeds you"));
   await userEvent.click(box.getByRole("button", { name: "Check and repair now" }));
   expect(await box.findByText(/I deleted 2 old working folders/)).toBeInTheDocument();
+});
+
+it("a limit that is no number never takes the limit away", async () => {
+  const none = { jobs: 0, tokens: 0, cost: 0 };
+  const b = { limit: 3 as number | null, route: true, today: none, days: [], models: [], guess: { small: null, code: null, build: null } };
+  const setBudget = vi.fn(async (limit: number | null, route: boolean) => ({ ...b, limit, route }));
+  const box = await hub("Cost", { budget: async () => b, setBudget });
+  const field = await box.findByLabelText(/Limit for a day/);
+  await userEvent.clear(field);
+  await userEvent.type(field, "about five{Enter}");
+  expect(box.getByRole("alert")).toHaveTextContent("was not changed");
+  expect(setBudget).not.toHaveBeenCalled();
+  for (const [t, n] of [["$5", 5], ["5,50", 5.5], ["6 dollars", 6]] as const) {
+    await userEvent.clear(field);
+    await userEvent.type(field, `${t}{Enter}`);
+    expect(setBudget).toHaveBeenLastCalledWith(n, true);
+  }
+});
+it("opened from Ctrl+K the keyboard is in the window, and Ctrl+K does not open a second one behind it", async () => {
+  app();
+  await userEvent.click(await screen.findByLabelText("Ask about your documents"));
+  await userEvent.keyboard("{Control>}k{/Control}");
+  await userEvent.click(await screen.findByText("Cost and limit"));
+  const box = await screen.findByRole("dialog", { name: "Everything Atlas can do" });
+  await waitFor(() => expect(box.contains(document.activeElement)).toBe(true));
+  await userEvent.keyboard("{Control>}k{/Control}");
+  expect(screen.getAllByRole("dialog")).toHaveLength(1);
+});
+it("closing the newer news does not lose the older one", async () => {
+  const h = (id: string, at: number, text: string) => ({ id, at, kind: "needs-you" as const, text, repo: "me/shop", url: "" });
+  localStorage.setItem("atlas-pilot-told", "[]");
+  const over = { pilot: async () => ({ ...PILOT, on: true, history: [h("b", 2, "The newer one."), h("a", 1, "The older one.")] }) };
+  const view = app(over);
+  const row = (await screen.findAllByText("The newer one.")).map((x) => x.closest("li")).find((x) => x?.querySelector(".board-x"))!;
+  await userEvent.click(within(row).getByRole("button", { name: "Close this message" }));
+  expect(JSON.parse(localStorage.getItem("atlas-pilot-told")!)).toEqual(["b"]);
+  (view as unknown as { unmount: () => void } | undefined)?.unmount?.();
 });

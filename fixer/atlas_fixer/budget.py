@@ -6,14 +6,14 @@ next step. A small task goes to the small, cheap model first; when the tests do 
 """
 from __future__ import annotations
 
-import json
-import os
 import re
 import statistics
 import threading
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
+
+from . import store
 
 FILE = "spend.json"
 SMALL_MODEL = "haiku"
@@ -39,22 +39,18 @@ class Budget:
         self._lock = threading.RLock()
 
     def _read(self) -> dict:
-        try:
-            d = json.loads(self.file.read_text("utf-8-sig"))
-            if isinstance(d, dict) and isinstance(d.get("rows"), list):
-                return {"limit": d["limit"] if isinstance(d.get("limit"), (int, float)) and not isinstance(d.get("limit"), bool) and d["limit"] > 0 else None, "route": d.get("route") is not False,
-                        "rows": [r for r in d["rows"] if isinstance(r, dict) and isinstance(r.get("at"), (int, float))]}
-        except (OSError, ValueError):
-            pass
-        return {"limit": None, "route": True, "rows": []}
+        """store.Broken when it cannot be read: a limit that is lost must not become "no limit"."""
+        d = store.read(self.file.parent, FILE, lambda d: isinstance(d, dict) and isinstance(d.get("rows"), list))
+        if d is None:
+            return {"limit": None, "route": True, "rows": []}
+        limit = d.get("limit")
+        return {"limit": limit if isinstance(limit, (int, float)) and not isinstance(limit, bool) and limit > 0 else None, "route": d.get("route") is not False,
+                "rows": [r for r in d["rows"] if isinstance(r, dict) and isinstance(r.get("at"), (int, float))]}
 
     def _write(self, d: dict) -> None:
         since = time.time() - KEEP_DAYS * 86400
         d["rows"] = [r for r in d["rows"] if r["at"] >= since][-MAX_ROWS:]
-        self.file.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.file.with_suffix(".new")
-        tmp.write_text(json.dumps(d), "utf-8")
-        os.replace(tmp, self.file)
+        store.write(self.file.parent, FILE, d)
 
     def set(self, limit, route) -> None:
         if limit is not None and (not isinstance(limit, (int, float)) or isinstance(limit, bool) or not 0.1 <= limit <= 1000):
@@ -68,9 +64,15 @@ class Budget:
         try:
             with self._lock:
                 d = self._read()
-                d["rows"].append({"at": time.time(), "job": job, "kind": kind, "model": str(model)[:60], "in": int(tokens_in), "out": int(tokens_out), "cost": round(float(cost), 5) if cost is not None else None, "s": round(seconds, 1)})
+                if cost is None:                       # a run that was stopped tells no price: reckon with the usual one
+                    known = [r for r in d["rows"] if r.get("cost") and not r.get("guess")]
+                    per = sum(r["cost"] for r in known) / max(1, sum(r["in"] + r["out"] for r in known)) if known else 3e-6
+                    cost, guessed = per * (tokens_in + tokens_out), True
+                else:
+                    guessed = False
+                d["rows"].append({"at": time.time(), "job": job, "kind": kind, "model": str(model)[:60], "in": int(tokens_in), "out": int(tokens_out), "cost": round(float(cost), 5) if cost is not None else None, "s": round(seconds, 1), **({"guess": True} if guessed else {})})
                 self._write(d)
-        except (OSError, ValueError, TypeError):
+        except (OSError, ValueError, TypeError, store.Broken):
             pass                                       # a number that is lost must not stop the work
 
     @staticmethod
@@ -83,12 +85,18 @@ class Budget:
         return None if d["limit"] is None else d["limit"] - sum(r["cost"] or 0 for r in self._day(d["rows"], datetime.now().date()))
 
     def over(self) -> bool:
-        left = self.left()
+        try:
+            left = self.left()
+        except store.Broken:
+            return True
         return left is not None and left <= 0
 
     @property
     def route(self) -> bool:
-        return self._read()["route"]
+        try:
+            return self._read()["route"]
+        except store.Broken:
+            return False
 
     def guess(self, kind: str) -> dict | None:
         """What such a job took before (the middle one of the last 10). None: there was none yet, so there is no honest guess."""
@@ -103,7 +111,10 @@ class Budget:
         return {"jobs": len(last), **{k: round(statistics.median(j[k] for j in last), 3) for k in ("tokens", "cost", "s")}} if last else None
 
     def view(self) -> dict:
-        d = self._read()
+        try:
+            d = self._read()
+        except store.Broken:
+            raise BudgetError(500, "budget_broken", "spend.json in the Fixer folder could not be read, so nothing new starts. Delete it to begin fresh.") from None
         today = datetime.now().date()
 
         def sum_up(rows: list[dict]) -> dict:

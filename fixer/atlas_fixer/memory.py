@@ -6,8 +6,6 @@ that runs the tests). The lines go to the AI with each task of that project. A l
 """
 from __future__ import annotations
 
-import json
-import os
 import re
 import threading
 import time
@@ -15,6 +13,7 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
+from . import store
 from .security import redact
 
 FILE = "memory.json"
@@ -37,18 +36,13 @@ class Memory:
 
     def all(self) -> list[dict]:
         try:
-            rows = json.loads(self.file.read_text("utf-8-sig"))
-        except FileNotFoundError:
-            return []
-        except (OSError, ValueError):
+            rows = store.read(self.file.parent, FILE)
+        except store.Broken:
             raise MemoryError_(500, "memory_broken", "memory.json could not be read.") from None
         return [r for r in rows if isinstance(r, dict) and all(isinstance(r.get(k), str) for k in ("id", "scope", "kind", "text", "from"))] if isinstance(rows, list) else []
 
     def _write(self, rows: list[dict]) -> None:
-        self.file.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.file.with_suffix(".new")
-        tmp.write_text(json.dumps(rows, ensure_ascii=False, indent=1), "utf-8")
-        os.replace(tmp, self.file)
+        store.write(self.file.parent, FILE, rows)
 
     @staticmethod
     def _clean(text) -> str:
@@ -110,9 +104,10 @@ class Memory:
             pass
 
     def learn_review(self, words: str, scope: str) -> None:
+        words = "\n".join(x for x in words.splitlines() if not re.match(r"\s*(?:[\w./-]+, line \w+:\s*)?>", x))      # only quoted: somebody else said that
         for s in re.split(r"(?<=[.!?])\s+|\n+", words):
             s = re.sub(r"^[\w./-]+, line \w+:\s*", "", s.strip())
-            if _RULE.search(s) and len(s) <= MAX_TEXT:
+            if not s.startswith(">") and _RULE.search(s) and len(s) <= MAX_TEXT:
                 self.learn(s, scope, "rule", "your review")
 
     def words(self, scope: str | None) -> str:

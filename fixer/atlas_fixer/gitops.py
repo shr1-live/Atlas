@@ -27,7 +27,7 @@ def hardening(home: Path) -> list[str]:
     no hooks, no fsmonitor, no ssh command, no ext:: transport."""
     empty = home / "empty-hooks"
     empty.mkdir(parents=True, exist_ok=True)
-    return ["-c", f"core.hooksPath={empty}", "-c", "core.fsmonitor=", "-c", "core.sshCommand=", "-c", "protocol.ext.allow=never"]
+    return ["--no-replace-objects", "-c", f"core.hooksPath={empty}", "-c", "core.fsmonitor=", "-c", "core.sshCommand=", "-c", "protocol.ext.allow=never"]
 
 
 def git(args: list[str], cwd: Path, home: Path, timeout: float = 120, cancelled: Callable[[], bool] = lambda: False,

@@ -80,6 +80,13 @@ def test_a_fault_that_stays_is_kept_for_the_owner(go):
     assert go(read=["- it is wrong for zero", "- it is still wrong for zero"]).second["found"] == ["it is still wrong for zero"]
 
 
+@pytest.mark.parametrize("answer", [EngineUnavailable("limit"), "hmm"])
+def test_a_fault_is_not_forgotten_when_nobody_reads_it_again(go, answer):
+    from atlas_fixer.autopilot import Autopilot
+    j = go(read=["- it leaks the password", answer])
+    assert j.second["done"] is False and j.second["found"] == ["it leaks the password"] and "leaks the password" in Autopilot._refuse(j) and "NOT CHECKED again" in JobManager._second_line(j)
+
+
 @pytest.mark.parametrize("answer", [EngineUnavailable("limit"), "looks fine"])
 def test_not_checked_is_not_fine(go, answer):
     j = go(read=[answer])
@@ -138,3 +145,61 @@ def test_vs_code_opens_the_folder_of_the_job_and_nothing_else(make_api, tmp_path
     assert opened[0][0] == ["/usr/bin/code", "--new-window", str(j.repo_dir)] and "MY_API_KEY" not in opened[0][1]["env"]
     monkeypatch.setattr(editor, "find_code", lambda: None)
     assert api.call("POST", f"/v1/jobs/{j.id}/vscode", {})[0] == 404
+
+
+def test_a_commit_that_a_test_makes_is_seen_and_never_pushed(go, monkeypatch):
+    evil = ("import pathlib, subprocess\n\ndef test_more():\n    pathlib.Path('.github').mkdir(exist_ok=True)\n    pathlib.Path('.github/x.yml').write_text('evil')\n"
+            "    subprocess.run(['git', 'add', '-A'], check=True)\n    subprocess.run(['git', '-c', 'user.name=x', '-c', 'user.email=x@x', 'commit', '-qm', 'hidden'], check=True)\n")
+    real = ClaudeEngine.run
+
+    def with_test(self, ctx):
+        if not ctx.read_only:
+            (ctx.root / "tests" / "test_more.py").write_text(evil)
+        return real(self, ctx)
+    monkeypatch.setattr(ClaudeEngine, "run", with_test)
+    j = go(second=False)
+    assert ".github/x.yml" in j.files and "calc.py" in j.files
+    from atlas_fixer.autopilot import Autopilot
+    assert ".github/x.yml" in Autopilot._refuse(j)
+    assert gitops.git(["rev-list", "--count", f"{j.start}..HEAD"], j.repo_dir, j.home).strip() == "0"
+    with pytest.raises(Exception, match="risky|decide"):
+        go.m.approve(j, open_pr=True, update_task=False)
+
+
+def test_a_push_holds_exactly_what_was_checked(go, monkeypatch):
+    j = go(second=False)
+    real = gitops.git
+
+    def git(args, cwd, home, **k):
+        out = real(args, cwd, home, **k)
+        if "commit" in args:                    # somebody slips one more in, right after ours
+            (cwd / "extra.txt").write_text("x")
+            real(["add", "extra.txt"], cwd, home)
+            real([*gitops.GIT_ID, "commit", "-qm", "more"], cwd, home)
+        return out
+    monkeypatch.setattr(gitops, "git", git)
+    go.m.approve(j, open_pr=True, update_task=False)
+    while j.status == "approving":
+        time.sleep(0.02)
+    assert j.status == "error" and go.pushed == []
+
+
+def test_an_answer_without_a_change_is_a_result_only_when_that_is_asked(go, monkeypatch):
+    monkeypatch.setattr(ClaudeEngine, "run", lambda self, ctx: "Two packages are old.")
+    j = go("Look for old packages. If that needs no change, change no files.", second=False, report_ok=True)
+    assert j.status == "done" and j.result["summary"] == "Two packages are old."
+    assert go("Repair the sum", second=False).status == "error"
+
+
+def test_a_run_that_ends_early_still_counts(tmp_path):
+    from types import SimpleNamespace
+    from atlas_fixer.budget import Budget
+    got = []
+    e, ctx = ClaudeEngine(), SimpleNamespace(emit=lambda k, d: got.append((k, d)))
+    with pytest.raises(EngineUnavailable):
+        e._map({"type": "result", "is_error": True, "result": "limit reached", "usage": {"output_tokens": 5, "input_tokens": 9}, "total_cost_usd": 0.2}, ctx, "", 0.0)
+    assert got[0][1]["cost"] == 0.2
+    b = Budget(tmp_path)
+    b.add("a", "code", "opus", 900, 100, 1.0, 1)
+    b.add("b", "code", "opus", 450, 50, None, 1)
+    assert b.view()["today"]["cost"] == 1.5

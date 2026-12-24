@@ -387,6 +387,9 @@ def claude_error_text(text: str) -> str:
     return "Claude reported an error and did not change anything: " + cap(redact(text or "unknown"), 160)
 
 
+_USE = ("output_tokens", "input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
+
+
 class ClaudeEngine:
     id = "claude"
     parallel = True                # several can run at the same time (agents.py)
@@ -417,6 +420,8 @@ class ClaudeEngine:
             except OSError:
                 pass
         summary, t0 = "", time.monotonic()
+        self_use: dict[str, dict] = {}              # by message: what a run used that ends without a result
+        told = False
         late = threading.Event()
         # a silent claude sends no line, so the loop below would never look at the clock
         alarm = threading.Timer(ctx.budget.time_left() + 2, lambda: (late.set(), kill_tree(p)))
@@ -433,6 +438,9 @@ class ClaudeEngine:
                     ev = json.loads(line)
                 except ValueError:
                     continue
+                if ev.get("type") == "assistant" and isinstance((ev.get("message") or {}).get("usage"), dict):
+                    self_use[str(ev["message"].get("id"))] = ev["message"]["usage"]
+                told = told or ev.get("type") == "result"
                 summary = self._map(ev, ctx, summary, t0) or summary
                 if ev.get("type") == "assistant":
                     ctx.budget.take()
@@ -447,9 +455,18 @@ class ClaudeEngine:
             alarm.cancel()
             if p.poll() is None:
                 kill_tree(p)
+            if not told and self_use:
+                self._stats(ctx, {k: sum(int(u.get(k) or 0) for u in self_use.values()) for k in _USE}, None, t0)
         if p.returncode not in (0, None) and not summary:
             raise EngineUnavailable(f"claude exited with code {p.returncode}")
         return summary
+
+    def _stats(self, ctx: EngineCtx, usage: dict, cost: float | None, t0: float) -> None:
+        n, el = int(usage.get("output_tokens") or 0), max(time.monotonic() - t0, 0.001)
+        read = sum(int(usage.get(k) or 0) for k in _USE[1:])
+        if n or read or cost:
+            ctx.emit("stats", {"tokens": n, "tokens_per_s": round(n / el, 1), "engine": "claude", "seconds": round(el, 1), "tokens_in": read, "cost": cost,
+                               "model": getattr(self, "model_seen", None) or self.model or "claude"})
 
     def _map(self, ev: dict, ctx: EngineCtx, summary: str, t0: float) -> str | None:
         t = ev.get("type")
@@ -466,16 +483,10 @@ class ClaudeEngine:
                     if action and isinstance(real, str) and real.strip():
                         ctx.emit("file", {"path": _rel(ctx.root, real), "action": action})
         elif t == "result":
+            cost = ev.get("total_cost_usd")
+            self._stats(ctx, ev.get("usage") or {}, cost if isinstance(cost, (int, float)) and not isinstance(cost, bool) else None, t0)
             if ev.get("is_error"):
                 raise EngineUnavailable(claude_error_text(str(ev.get("result") or "")))
-            usage = ev.get("usage") or {}
-            n = int(usage.get("output_tokens") or 0)
-            el = max(time.monotonic() - t0, 0.001)
-            cost = ev.get("total_cost_usd")
-            ctx.emit("stats", {"tokens": n, "tokens_per_s": round(n / el, 1), "engine": "claude", "seconds": round(el, 1),
-                               "tokens_in": sum(int(usage.get(k) or 0) for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")),
-                               "cost": cost if isinstance(cost, (int, float)) and not isinstance(cost, bool) else None,
-                               "model": getattr(self, "model_seen", None) or self.model or "claude"})
             return str(ev.get("result") or summary)
         return None
 

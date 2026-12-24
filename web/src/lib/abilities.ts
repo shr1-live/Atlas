@@ -8,6 +8,8 @@ export interface Ability {
   say?: string;
   write?: string;
   go?: string;
+  /** Opens the voice window. */
+  talk?: boolean;
   tab?: "repair" | "memory" | "cost" | "health";
   /** Ids of the health list that must be ready. "fixer": Atlas Fixer is connected. */
   needs?: string[];
@@ -30,7 +32,7 @@ export const ABILITIES: AbilityGroup[] = [
     title: "Software",
     items: [
       { name: "Build an app", line: "Describe it. A team of agents plans, writes and tests it, then opens it for you.", write: "Build me a ", needs: ["fixer", "claude"] },
-      { name: "Change an app", line: "\u201cAdd a filter to the sales dashboard\u201d. You can undo it.", write: "Add a filter to the ", needs: ["fixer", "claude"] },
+      { name: "Change an app", line: "Use the name of one of your apps: \u201cAdd a filter to the sales dashboard\u201d. You can undo it.", write: "Add a filter to the ", needs: ["fixer", "claude"] },
       { name: "Change code in a project", line: "Watch each change live, also in VS Code. You approve it before anything is pushed.", go: "/code", needs: ["fixer", "github"] },
       { name: "Self-repair", line: "Red checks, issues with the label \u201catlas\u201d, server errors and your review comments are worked on by themselves.", tab: "repair", needs: ["fixer", "github", "claude"] },
       { name: "Tasks at a fixed time", line: "\u201cEvery Monday at 9, look for old packages.\u201d You hear only what matters.", tab: "repair", needs: ["fixer", "github", "claude"] },
@@ -58,7 +60,8 @@ export const ABILITIES: AbilityGroup[] = [
   {
     title: "Watching",
     items: [
-      { name: "Your web sites", line: "Atlas tells you when one is down and when it is back.", write: "Watch ", needs: ["fixer"] },
+      { name: "Your web sites", line: "Write the address, like my-shop.com. Atlas tells you when it is down and when it is back.", write: "Watch ", needs: ["fixer"] },
+      { name: "Are my sites up", line: "Looks at all of them now.", say: "Are my sites up", needs: ["fixer"] },
       { name: "Security", line: "Refused sign-ins, alerts, and a button to block an address.", go: "/admin/security" },
       { name: "Health of Atlas", line: "What works, what is missing, and what Atlas repaired on itself.", tab: "health", needs: ["fixer"] },
     ],
@@ -68,8 +71,18 @@ export const ABILITIES: AbilityGroup[] = [
     items: [
       { name: "Memory", line: "Your rules and what was decided in each project. You see and change every line.", tab: "memory", needs: ["fixer"] },
       { name: "Cost and limit", line: "Small tasks go to a small model. You set a limit for a day.", tab: "cost", needs: ["fixer"] },
-      { name: "Voice", line: "Talk with Atlas, with a voice that sounds like a person.", say: "Good morning", needs: ["fixer", "voice"] },
+      { name: "Voice", line: "Talk with Atlas. For a voice that sounds like a person, save an ElevenLabs key under Health.", say: "Good morning", talk: true },
       { name: "Teams, Slack and your phone", line: "\u201c@Atlas fix this\u201d, and simple orders when you are away.", needs: ["fixer", "chat"] },
+    ],
+  },
+  {
+    title: "People and settings",
+    items: [
+      { name: "Users", line: "Invite people, give them a role and departments.", go: "/admin/users" },
+      { name: "Log of changes", line: "Who changed people, roles and departments.", go: "/admin/audit" },
+      { name: "AI quality", line: "How many questions were answered or refused, how fast, and what people found helpful.", go: "/admin/stats" },
+      { name: "Setup", line: "What the server still needs.", go: "/admin/setup" },
+      { name: "Atlas in your other apps", line: "Give another app a key, so that people can ask Atlas there.", go: "/apps" },
     ],
   },
 ];

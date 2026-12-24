@@ -22,6 +22,7 @@ import urllib.request
 from collections import OrderedDict
 from pathlib import Path
 
+from . import store
 from .security import add_live_secret
 
 API = "https://api.elevenlabs.io"
@@ -180,11 +181,10 @@ def _try(v: Voice, name: str) -> int:
 
 def command(home: Path, words: list[str], ask=getpass.getpass) -> int:
     """python -m atlas_fixer voice add | try [name] | remove"""
-    f = home / "voice.json"
     if words[:1] == ["try"]:
         return _try(Voice(home), " ".join(words[1:]).strip().lower())
     if words == ["remove"]:
-        f.unlink(missing_ok=True)
+        store.forget(home, "voice.json")
         print("The ElevenLabs key is removed.")
         return 0
     if words != ["add"]:

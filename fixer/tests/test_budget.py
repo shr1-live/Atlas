@@ -46,7 +46,7 @@ def test_view_and_old_rows_go(tmp_path):
     b.file.write_text(json.dumps({"rows": [{"at": time.time() - 100 * 86400, "job": "a", "kind": "code", "model": "m", "in": 1, "out": 1, "cost": 1, "s": 1}]}))
     b.add("j", "build", "sonnet", 10, 5, None, 3)
     v = b.view()
-    assert v["today"] == {"jobs": 1, "tokens": 15, "cost": 0} and len(v["days"]) == 14 and v["models"][0]["model"] == "sonnet" and len(b._read()["rows"]) == 1
+    assert v["today"]["tokens"] == 15 and v["today"]["jobs"] == 1 and len(v["days"]) == 14 and v["models"][0]["model"] == "sonnet" and len(b._read()["rows"]) == 1
 
 
 def test_a_reached_limit_stops_new_work(make_api):
@@ -58,6 +58,16 @@ def test_a_reached_limit_stops_new_work(make_api):
     assert api.call("GET", "/v1/budget")[1]["today"]["cost"] == 1.2 and api.call("POST", "/v1/budget", {"limit": "x"})[0] == 400
 
 
-def test_a_broken_file_is_an_empty_one(tmp_path):
-    (tmp_path / budget.FILE).write_text("{oh")
-    assert Budget(tmp_path).view()["today"]["jobs"] == 0
+def test_a_damaged_file_never_means_no_limit(tmp_path):
+    b = Budget(tmp_path)
+    b.set(2, True)
+    raw = b.file.read_text()
+    b.file.write_text("{oh")
+    assert b.over()
+    b.add("j", "code", "opus", 1, 1, 1, 1)
+    assert b.file.read_text() == "{oh"
+    with pytest.raises(BudgetError):
+        b.view()
+    (tmp_path / "good").mkdir()
+    (tmp_path / "good" / budget.FILE).write_text(raw)
+    assert b.view()["limit"] == 2 and not b.over()

@@ -7,7 +7,7 @@ import { useLinked, viaServer } from "../lib/linked";
 import { normalizeRepo, openLocalSettings, savedLocalUrl, LOCAL_DEFAULT_URL } from "../lib/localAgent";
 import { takePilot, usePilot, writeInBox, type HubTab } from "../lib/pilot";
 import { useSites } from "../lib/sites";
-import { tellAtlas } from "../lib/talkState";
+import { openTalk, talkSupported, tellAtlas } from "../lib/talkState";
 import { IconClose } from "./Icons";
 
 const TABS: { id: HubTab; label: string }[] = [
@@ -17,7 +17,7 @@ const TABS: { id: HubTab; label: string }[] = [
   { id: "cost", label: "Cost" },
   { id: "health", label: "Health" },
 ];
-const said = (e: unknown) => (e instanceof ApiError && e.message ? (e.status === 404 ? "This Atlas Fixer is too old for that. Update it, then start it again." : e.message) : "That did not work. Try again.");
+const said = (e: unknown) => (e instanceof ApiError && e.message ? (e.status === 404 && e.code !== "not_there" ? "This Atlas Fixer is too old for that. Update it, then start it again." : e.message) : "That did not work. Try again.");
 const setupUrl = () => `${savedLocalUrl() || LOCAL_DEFAULT_URL}/setup`;
 const when = (s: number) => new Date(s * 1000).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
@@ -116,7 +116,7 @@ export function Hub({ start, onClose }: { start: HubTab; onClose: () => void }) 
             ) : tab === "cost" ? (
               <Cost />
             ) : (
-              <Health report={report} heal={() => load(true)} again={() => void load()} />
+              <Health report={report} trouble={!!trouble} heal={() => load(true)} again={() => void load()} />
             )}
           </div>
         </div>
@@ -146,6 +146,7 @@ function All({ linked, report, go, onClose }: { linked: boolean; report: FixerRe
     if (a.tab) return go(a.tab);
     onClose();
     if (a.go) navigate(a.go);
+    else if (a.talk && talkSupported()) openTalk();
     else if (a.say) tellAtlas(a.say);
     else if (a.write) {
       navigate("/ask");
@@ -189,7 +190,7 @@ function All({ linked, report, go, onClose }: { linked: boolean; report: FixerRe
                       {a.write ? "Start" : a.say ? "Try" : "Open"}
                     </button>
                   ) : (
-                    <span className="hub-ready">Ready</span>
+                    <span className="hub-ready">{report ? "Ready" : "Not known here"}</span>
                   )}
                 </li>
               );
@@ -439,6 +440,7 @@ function Memory() {
   const [text, setText] = useState("");
   const [scope, setScope] = useState("all");
   const [edit, setEdit] = useState<{ id: string; text: string } | null>(null);
+  const [gone, setGone] = useState("");
   const take = useCallback((work: Promise<MemoryLine[]>) => work.then((x) => (setLines(x), setBad(""), true), (e) => (setBad(said(e)), false)), []);
   useEffect(() => void take(api.local!.memory!()), [api, take]);
   const scopes = [...new Set(["all", ...(pilot?.projects.map((p) => p.repo) ?? []), ...(lines ?? []).map((l) => l.scope)])];
@@ -502,7 +504,7 @@ function Memory() {
                         <button type="button" className="link-btn" aria-label={`Change: ${l.text}`} onClick={() => setEdit({ id: l.id, text: l.text })}>
                           Change
                         </button>
-                        <button type="button" className="link-btn" aria-label={`Forget: ${l.text}`} onClick={() => void take(api.local!.removeMemory!(l.id))}>
+                        <button type="button" className="link-btn" aria-label={`Forget: ${l.text}`} disabled={gone === l.id} onClick={() => (setGone(l.id), void take(api.local!.removeMemory!(l.id)).then((ok) => ok || setGone("")))}>
                           Forget
                         </button>
                       </span>
@@ -529,6 +531,12 @@ function Cost() {
   const take = useCallback((work: Promise<BudgetView>, say = "") => work.then((x) => (setB(x), setLimit(x.limit === null ? "" : String(x.limit)), setBad(""), setOk(say)), (e) => (setOk(""), setBad(said(e)))), []);
   useEffect(() => void take(api.local!.budget!()), [api, take]);
   if (!b) return bad ? <p className="field-error" role="alert">{bad}</p> : <p role="status">Loading</p>;
+  function saveLimit(e: FormEvent) {
+    e.preventDefault();
+    const words = limit.replace(/dollars?|usd|\$|\s/gi, "").replace(/^(\d+),(\d{1,2})$/, "$1.$2");
+    if (words && !/^\d+(?:\.\d+)?$/.test(words)) return setOk(""), setBad("Write only a number, like 5. The limit was not changed.");
+    void take(api.local!.setBudget!(words ? Number(words) : null, b!.route), words ? "Saved." : "Saved: there is no limit now.");
+  }
   const most = Math.max(1, ...b.days.map((d) => d.tokens));
   const g = b.guess.code;
   return (
@@ -552,7 +560,7 @@ function Cost() {
         ))}
       </div>
       <p className="set-hint">The last 14 days</p>
-      <form className="hub-add" onSubmit={(e) => (e.preventDefault(), void take(api.local!.setBudget!(limit.trim() ? Number(limit) : null, b.route), "Saved."))} noValidate>
+      <form className="hub-add" onSubmit={saveLimit} noValidate>
         <div className="field">
           <label htmlFor="hub-limit">Limit for a day in dollars (empty: none)</label>
           <input id="hub-limit" inputMode="decimal" autoComplete="off" value={limit} onChange={(e) => setLimit(e.target.value)} />
@@ -590,10 +598,17 @@ function Cost() {
   );
 }
 
-function Health({ report, heal, again }: { report: FixerReport | null; heal: () => Promise<void>; again: () => void }) {
+function Health({ report, trouble, heal, again }: { report: FixerReport | null; trouble: boolean; heal: () => Promise<void>; again: () => void }) {
   const { api } = useApp();
   const [busy, setBusy] = useState(false);
-  if (!report) return <p role="status">Looking</p>;
+  if (!report)
+    return trouble ? (
+      <button type="button" className="btn" onClick={again}>
+        Try again
+      </button>
+    ) : (
+      <p role="status">Looking</p>
+    );
   const act = async (work: () => Promise<unknown>) => {
     setBusy(true);
     await work().catch(() => {});
