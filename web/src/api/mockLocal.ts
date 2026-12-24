@@ -113,6 +113,13 @@ export function createMockLocalAgent(delayMs = 350): LocalAgentApi {
       for (const x of watched) if (x.up === null) Object.assign(x, { up: true, status: 200, ms: 240, at: Date.now() / 1000, since: Date.now() / 1000 });
       return [...watched];
     },
+    day: async (tomorrow) => {
+      const at = (h: number, m = 0) => Math.floor(new Date().setHours(h, m, 0, 0) / 1000) + (tomorrow ? 86400 : 0);
+      return { on: delayMs > 0, events: delayMs > 0 ? [{ what: "Stand-up", where: "Room 2", all_day: false, start: at(10), end: at(10, 15) }, { what: "Review with Raj", where: "", all_day: false, start: at(16), end: at(17) }] : [], missed: 0 };
+    },
+    askScreen: async () => "Demo only: no picture was taken.",
+    typeText: async (text, where) => `Demo only: “${text}” in ${where}.`,
+    draftMail: async (what) => ({ subject: "Demo", text: `Hi,\n\n${what.trim()}\n\nBest regards` }),
     fileColumns: async () => ["Date", "Region", "Amount"],
     projects: async () => ({ folder: "C:\\Users\\you\\Atlas Projects", running: build && !build.done && !build.off ? build.id : null, projects: [...apps] }),
     startBuild: async (body) => {

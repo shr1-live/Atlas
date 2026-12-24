@@ -20,7 +20,7 @@ Open it from the sidebar, the button in the question box, or Ctrl+K. Use Chrome 
 | "Slower", "Faster", "British voice", "Dark mode", "New chat" | Changes that |
 | "Pause", "Stop" | Microphone off; end |
 
-## New: Jarvis helps and watches
+## New: Atlas helps and watches
 
 | Say | What happens |
 |---|---|
@@ -46,9 +46,9 @@ Atlas Fixer must run on your computer (`docs/LOCAL-AGENT.md`). Create the file `
 
 A list starts that program with exactly these words. A single text opens that folder. The web page can only send a name, so it can never start something that is not in your file.
 
-## The Jarvis voice
+## The Atlas voice
 
-Open Talk, **Voice and commands**, **Get the Jarvis voice** (92 MB, once). It is a calm British voice from a free model (Kokoro). It is **not** the voice of the film actor.
+Open Talk, **Voice and commands**, **Get the Atlas voice** (92 MB, once). It is a calm British voice from a free model (Kokoro). It is **not** the voice of the film actor.
 
 - It runs in your browser. What Atlas says is not sent anywhere. If it cannot run, Atlas uses the browser voice.
 - The first words need a moment. On a slow computer there are short pauses between sentences.
@@ -61,7 +61,7 @@ Open Talk, **Voice and commands**, **Get the Jarvis voice** (92 MB, once). It is
 | "Go on" | It continues with the sentence that was cut |
 | "Full screen", or the button in the corner | Big rings and live numbers: alerts, reminders, open pull requests, questions, documents. Escape makes it small again |
 | "Call me sir", "Call me ma'am", "Call me by my name" | Changes how it calls you |
-| "Jarvis, ..." | Works like "Atlas, ..." |
+| "Atlas, ..." | Works like "Atlas, ..." |
 
 Open pull requests are counted only for the projects in `chat.json` (`docs/CHAT-FIX.md`), when Atlas Fixer runs.
 

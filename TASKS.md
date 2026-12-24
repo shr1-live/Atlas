@@ -247,7 +247,11 @@ Open:
 - [ ] P7-25 [owner] Say "build me ..." for something large with Claude on, watch the team on the Software page, and note the minutes and how much of your Claude limit it used | needs: P7-24
 - [ ] P7-26 [claude] Several orders in one sentence, routines, and preferences (`web/src/lib/steps.ts`, `about.ts`, Assistant page; owner, 2026-12-24: "making atlas jarvis") | check: `cd web && npx vitest run src/test/assistant.test.tsx`
 - [ ] P7-27 [claude] Watch web sites, and new apps that fit the person's own file (`fixer/atlas_fixer/sites.py`, `columns.py`) | check: `cd fixer && python -m pytest tests/test_sites.py -q`
-- [ ] P7-28 [owner] Add your sites on the Assistant page, make a "good morning" routine, and say what is wrong | needs: P7-26, P7-27
+- [ ] P7-28 [owner] On the home screen: watch your sites, make a "good morning" routine, add your calendar, and say what is wrong | needs: P7-26, P7-27
+- [ ] P7-29 [claude] One home screen instead of new pages, Manage tabs, a living globe, the name is Atlas (owner, 2026-12-24) | check: `cd web && npx vitest run`
+- [ ] P7-30 [claude] Calendar, mail drafts, the screen, typing (`fixer/atlas_fixer/agenda.py`, `desk.py`) | check: `cd fixer && python -m pytest tests/test_desk.py -q`
+- [ ] P7-31 [claude] The own computer from a phone, through the server (`ai/atlas_ai/service/remote.py`, `fixer/atlas_fixer/phone.py`, `web/src/api/remote.ts`) | check: `python -m pytest ai/tests/test_remote.py -q`
+- [ ] P7-32 [owner] Set up the phone (`docs/ASSISTANT.md`, "From your phone") and try "what is this error on my screen" on Windows | needs: P7-30, P7-31
 - [ ] P7-23 [owner] Switch it on (`docs/COMPUTER-VOICE.md`) and try ten commands on Windows | needs: P7-22
 - [ ] P7-21 [owner] Say "build me a sales dashboard" on your own computer with Claude, and say what is wrong with the result | needs: P7-20
 - [ ] P7-7 [claude] Run `ai/atlas_ai/service/sql/006_security.sql` on the live Supabase project | needs: merge

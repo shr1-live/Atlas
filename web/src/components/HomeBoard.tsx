@@ -4,8 +4,9 @@ import type { Briefing as BriefingData, LocalProject, LocalSite } from "../api";
 import { useApp } from "../context";
 import { useAbout } from "../lib/about";
 import { briefingLines, spokenBriefing } from "../lib/briefing";
+import { eventTime, useDay } from "../lib/day";
 import { checkedLine, refreshProjects, STEPS, stopBuild, useBuilds } from "../lib/builds";
-import { readLocalConfig } from "../lib/localAgent";
+import { linked, useLinked } from "../lib/linked";
 import { formatWhen, useNotebook } from "../lib/notebook";
 import { setComputer } from "../lib/order";
 import { checkSites, refreshSites, takeSites, useSites } from "../lib/sites";
@@ -41,17 +42,18 @@ export function HomeBoard({ write }: { write: (start: string) => void }) {
   const builds = useBuilds();
   const book = useNotebook(me.id);
   const about = useAbout(me.id);
+  const day = useDay();
   const [brief, setBrief] = useState<BriefingData | null>(null);
   const [looked, setLooked] = useState(false); // "all quiet" only after the alerts were really read
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
-  const linked = !!readLocalConfig();
+  const isLinked = useLinked();
 
   useEffect(() => {
     const c = new AbortController();
     api.ai.briefing({ signal: c.signal }).then((b) => !c.signal.aborted && setBrief(b), () => {});
     void refreshAlerts(api).then((ok) => !c.signal.aborted && setLooked(ok));
-    if (readLocalConfig()) {
+    if (linked()) {
       void refreshSites(api).catch(() => {});
       void refreshProjects(api).catch(() => {});
       api.local?.computer?.().then(setComputer, () => {});
@@ -153,7 +155,20 @@ export function HomeBoard({ write }: { write: (start: string) => void }) {
             ))}
           </ul>
         )}
+        {day?.on && !day.events.length && !day.missed && <p className="board-calm">No meetings today.</p>}
+        {!!day?.missed && <p className="board-calm">{day.missed === 1 ? "One entry" : `${day.missed} entries`} of your calendar could not be read.</p>}
         <ul>
+          {(day?.events ?? []).slice(0, 6).map((e, i) => (
+            <li key={`${e.start}-${i}`} className={!e.all_day && (e.end ?? e.start ?? 0) * 1000 < now ? "is-past" : undefined}>
+              <span>
+                {e.what}
+                <small>
+                  {eventTime(e)}
+                  {e.where && !/^https?:/.test(e.where) && `, ${e.where}`}
+                </small>
+              </span>
+            </li>
+          ))}
           {book.reminders.slice(0, 5).map((r) => (
             <Row key={r.id} label={`Delete the reminder ${r.what}`} onRemove={() => book.remove(r.id)} hot={r.at <= now}>
               {r.what}
@@ -177,6 +192,7 @@ export function HomeBoard({ write }: { write: (start: string) => void }) {
           <button type="button" onClick={() => write("Remind me at 5 pm to ")}>Reminder</button>
           <button type="button" onClick={() => write("When I say good morning, ")}>Routine</button>
           <button type="button" onClick={() => write("I prefer ")}>Preference</button>
+          <button type="button" onClick={() => write("Write a mail to ")}>Mail</button>
         </p>
       </section>
 
@@ -189,7 +205,7 @@ export function HomeBoard({ write }: { write: (start: string) => void }) {
             </button>
           )}
         </h3>
-        {linked ? (
+        {isLinked ? (
           <>
             <ul>
               {[...down, ...fine].map((s) => (

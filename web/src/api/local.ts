@@ -1,7 +1,7 @@
 import { ApiError, isAbort } from "./errors";
 import { readSse } from "./http";
 import { readLocalConfig, normalizeLocalUrl } from "../lib/localAgent";
-import type { ComputerInfo, FoundFile, GithubStatus, LocalAgentApi, LocalCallOptions, LocalGenEvent, LocalHealth, LocalJobEvent, LocalJobInfo, LocalProject, LocalSite, OllamaStartResult, OpenPrs } from "./types";
+import type { DayPlan, ComputerInfo, FoundFile, GithubStatus, LocalAgentApi, LocalCallOptions, LocalGenEvent, LocalHealth, LocalJobEvent, LocalJobInfo, LocalProject, LocalSite, OllamaStartResult, OpenPrs } from "./types";
 
 const EVENTS = new Set(["step", "team", "token", "stats", "file", "test", "diff", "awaiting_approval", "approve_failed", "done", "error"]);
 
@@ -69,6 +69,10 @@ export function createLocalAgent(fetchImpl?: typeof fetch): LocalAgentApi {
     addSite: async (name, url, o) => ((await (await call("POST", "/v1/sites", o, { name, url })).json()) as { sites: LocalSite[] }).sites,
     removeSite: async (name, o) => ((await (await call("POST", "/v1/sites/remove", o, { name })).json()) as { sites: LocalSite[] }).sites,
     checkSites: async (name, o) => ((await (await call("POST", "/v1/sites/check", o, { name: name ?? null })).json()) as { sites: LocalSite[] }).sites,
+    day: async (tomorrow, o) => (await (await call("GET", tomorrow ? "/v1/day/tomorrow" : "/v1/day", o)).json()) as DayPlan,
+    askScreen: async (question, yes, o) => ((await (await call("POST", "/v1/screen", o, { question, yes })).json()) as { say: string }).say,
+    typeText: async (text, where, yes, o) => ((await (await call("POST", "/v1/type", o, { text, where, yes })).json()) as { say: string }).say,
+    draftMail: async (what, o) => (await (await call("POST", "/v1/draft", o, { what })).json()) as { subject: string; text: string },
     fileColumns: async (id, o) => ((await (await call("POST", "/v1/files/columns", o, { file: id })).json()) as { columns: string[] }).columns,
     projects: async (o) => (await (await call("GET", "/v1/projects", o)).json()) as { folder: string; running: string | null; projects: LocalProject[] },
     startBuild: async (body, o) => (await (await call("POST", "/v1/builds", o, body)).json()) as { id: string },

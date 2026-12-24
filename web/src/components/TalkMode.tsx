@@ -4,6 +4,7 @@ import type { AskResponse, ComputerInfo, FoundFile } from "../api";
 import type { NavItem } from "../App";
 import { useApp } from "../context";
 import { likesLine, routineFor, useAbout, whyNotRoutine } from "../lib/about";
+import { spokenDay } from "../lib/day";
 import { checkSites, sitesNow, takeSites, siteWish, spokenSites } from "../lib/sites";
 import { phraseOf, routineWish, splitSteps } from "../lib/steps";
 import { spokenBriefing } from "../lib/briefing";
@@ -13,7 +14,7 @@ import { buildsNow, checkedLine, refreshProjects, startBuild, STEPS, stopBuild, 
 import { addressOf, callOut, courtesy, dry, greet, startLine, waitLine } from "../lib/butler";
 import { cleanForSpeech, stopSpeaking } from "../lib/speech";
 import { ApiError } from "../api/errors";
-import { readLocalConfig } from "../lib/localAgent";
+import { linked } from "../lib/linked";
 import { formatWhen, parseReminder, useNotebook } from "../lib/notebook";
 import { nextToSay, said, useNews } from "../lib/news";
 import { afterWakeWord, fromAi, maybeCommand, restOfAnswer, spokenAnswer, spokenSources, spokenStats, talkCommand, withoutLead, type TalkCommand } from "../lib/talk";
@@ -407,7 +408,48 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       case "today": {
         const end = new Date().setHours(24, 0, 0, 0);
         const due = book.reminders.filter((r) => r.at < end);
+        const day = linked() && api.local?.day ? await within(api.local.day(false), 25_000) : null;
+        const cal = day ? spokenDay(day) : "";
+        if (cal) return plainly(`${cal}${due.length ? ` Reminders: ${due.slice(0, 8).map((r) => `${r.what}, ${formatWhen(r.at)}`).join(". ")}.` : ""}`);
         return reply(due.length ? `Today: ${due.slice(0, 8).map((r) => `${r.what}, ${formatWhen(r.at)}`).join(". ")}.` : "You have no reminders for today.");
+      }
+      case "tomorrow": {
+        if (!linked() || !api.local?.day) return sorry("For that Atlas Fixer must run on your computer.");
+        const day = await api.local.day(true).catch((e: unknown) => (e instanceof ApiError && e.message ? e.message : "I could not read your calendar."));
+        if (typeof day === "string") return sorry(day);
+        return plainly(day.on ? spokenDay(day, true) : "I do not know your calendar yet. At the computer, run: python -m atlas_fixer calendar add.");
+      }
+      case "look": {
+        const local = api.local;
+        if (!local?.askScreen) return sorry("Atlas Fixer is not set up on this computer.");
+        setPending({ until: Date.now() + 30_000, label: "Send one picture of your screen to Claude?", run: () => local.askScreen!(cmd.text, true) });
+        return plainly("I will send one picture of your screen to Claude. Close what is private first. Shall I?");
+      }
+      case "type": {
+        const local = api.local;
+        if (!local?.typeText) return sorry("Atlas Fixer is not set up on this computer.");
+        setPending({ until: Date.now() + 30_000, label: `Type this in ${cmd.where}: “${cmd.text}”`, run: () => local.typeText!(cmd.text, cmd.where, true) });
+        return plainly(`I will type this in ${cmd.where}: ${cmd.text.slice(0, 200)}. Shall I?`);
+      }
+      case "mail": {
+        const local = api.local;
+        if (!cmd.text) return reply("Say it in one sentence, for example: write a mail to Raj that the report comes tomorrow.");
+        if (!local?.draftMail) return sorry("Atlas Fixer is not set up on this computer.");
+        setBusy("Writing the mail");
+        setPhase("thinking");
+        const to = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/.exec(cmd.text)?.[0] ?? "";
+        const d = await local.draftMail(cmd.text).catch((e: unknown) => (e instanceof ApiError && e.message ? (e.code === "local_unreachable" ? "Atlas Fixer does not answer. Start it on this computer." : e.message) : "That did not work."));
+        if (mine !== turn.current || !alive.current) return;
+        if (typeof d === "string") return sorry(d);
+        setPending({
+          voice: true,
+          label: `${d.subject}\n\n${d.text}`,
+          run: async () => {
+            window.open(`mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(d.subject)}&body=${encodeURIComponent(d.text.replace(/\r?\n/g, "\r\n"))}`, "_self");
+            return "It is open in your mail program. Read it, then send it yourself.";
+          },
+        });
+        return plainly(`${d.subject}. ${d.text.replace(/\s+/g, " ").slice(0, 500)} Shall I open it in your mail program?`);
       }
       case "call-me":
         v.current.setPrefs({ callMe: cmd.as });
@@ -484,7 +526,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       if (list.some((s) => s.up === false)) told.current = { ip: null, to: "/ask" };
       return say(courtesy(spokenSites(w === "all" ? list : list.filter((s) => s.name === w.name)), call()), mine);
     } catch (e) {
-      return fail(e instanceof ApiError && e.status === 404 ? "Your Atlas Fixer is too old for this. Update it, then start it again." : "Atlas Fixer does not answer. Start it on this computer.", mine);
+      return fail(e instanceof ApiError && e.status === 404 ? "Your Atlas Fixer is too old for this. Update it, then start it again." : e instanceof ApiError && e.message && e.status === 403 && e.code !== "local_token" ? e.message : "Atlas Fixer does not answer. Start it on this computer.", mine);
     }
   }
 
@@ -643,7 +685,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       draft.current = answer(draft.current, q);
       return askNext(mine);
     }
-    if (!cmd && !buildsNow().projects && readLocalConfig()) await within(refreshProjects(api), 1500); // Atlas Fixer was started after this page
+    if (!cmd && !buildsNow().projects && linked()) await within(refreshProjects(api), 1500); // Atlas Fixer was started after this page
     if (mine !== turn.current || !alive.current) return;
     const which = files.current && pick(withoutLead(q), files.current.list.length);
     if (files.current && which) {
@@ -657,7 +699,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       files.current = null;
       noMore(); // something new was said
     }
-    if ((!cmd || cmd.do === "open-app") && !pc.current?.on && api.local?.computer && readLocalConfig()) {
+    if ((!cmd || cmd.do === "open-app") && !pc.current?.on && api.local?.computer && linked()) {
       setPhase("thinking");
       pc.current = await within(api.local.computer(), 1500); // it may have been switched on after Talk was opened
       if (mine !== turn.current || !alive.current) return;
@@ -821,7 +863,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       within(api.ai.briefing(), 2000),
       api.local?.openPrs ? within(api.local.openPrs(), 2000) : null,
     ]);
-    if (api.local?.computer && readLocalConfig()) void api.local.computer().then((x) => (pc.current = x), () => {});
+    if (api.local?.computer && linked()) void api.local.computer().then((x) => (pc.current = x), () => {});
     const today = new Date().setHours(24, 0, 0, 0);
     await say(startLine(who(), {
       alerts: nextToSay()?.alert ? 0 : alertsNow().length, // an alert that was not told yet comes next, in full
@@ -943,7 +985,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       <button type="button" className="icon-btn talk-close" aria-label="End talk" title="End talk (Escape)" onClick={onClose}>
         <IconClose />
       </button>
-      <TalkOrb level={() => (phaseRef.current === "listening" ? (ear.current?.level() ?? 0) : phaseRef.current === "speaking" ? voiceLevel() : 0)} big={full} />
+      <TalkOrb level={() => (phaseRef.current === "listening" ? (ear.current?.level() ?? 0) : phaseRef.current === "speaking" ? voiceLevel() : 0)} big={full} mood={phase === "paused" ? (quiet ? "calm" : "off") : phase === "waiting" ? "calm" : phase} />
       {full && <TalkNumbers reminders={book.reminders.length} />}
       <p className="talk-state" role="status">
         {(phase === "thinking" && busy) || (quiet && phase === "paused" ? "Atlas" : quiet && phase === "thinking" ? "Working on it" : LABEL[phase])}
@@ -1069,6 +1111,8 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
           <li>“Build me a sales dashboard”, “Add a filter to the sales dashboard”, “Undo the change in the sales dashboard”</li>
           <li>“Open Chrome, volume up, and then what’s new”: several things in one sentence</li>
           <li>“When I say good night, lock my computer”, “My routines”</li>
+          <li>“What is on today”, “My meetings tomorrow”</li>
+          <li>“What is this error on my screen”, “Type hello team in Word”, “Write a mail to Raj about the delay”</li>
           <li>“Are my sites up”, “Is Talent Pool up”</li>
           <li>“I prefer charts in rupees”, “What do you know about me”</li>
           <li>“Open Chrome”, “Open youtube”, “Find my budget file”, “Volume up”, “Take a screenshot”</li>

@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { ApiError, type Api, type BuildRequest, type LocalJobInfo, type LocalProject, type TeamAgent } from "../api";
 import { useApp } from "../context";
-import { readLocalConfig } from "./localAgent";
+import { linked, useLinked } from "./linked";
 import { addNews } from "./news";
 
 /**
@@ -122,9 +122,10 @@ async function look(api: Api): Promise<void> {
 /** Runs once for a signed-in admin, on every page. Without Atlas Fixer in the settings it does nothing. */
 export function useBuildWatch(enabled: boolean) {
   const { api } = useApp();
+  const isLinked = useLinked(); // starts again when the computer comes within reach
   useEffect(() => {
     if (!enabled || !api.local?.projects) return;
-    if (readLocalConfig()) {
+    if (linked()) {
       const b = kept();
       if (b) set({ building: b });
       void refreshProjects(api).catch(() => {});
@@ -139,7 +140,7 @@ export function useBuildWatch(enabled: boolean) {
       window.clearInterval(t);
       state = { projects: null, folder: "", building: null, failed: "" }; // signed out; the build goes on, and is remembered
     };
-  }, [enabled, api]);
+  }, [enabled, api, isLinked]);
 }
 
 /** Why nothing can be built right now, or "" when it can. */
@@ -153,6 +154,7 @@ export async function whyNotBuild(api: Api): Promise<string> {
     if (!h.engines.some((e) => e.available)) return "There is no AI on this computer that can build. Install Claude Code or a local model first.";
     return "";
   } catch (e) {
+    if (e instanceof ApiError && (e.code === "not_you" || e.code === "phone_off")) return e.message;
     if (e instanceof ApiError && e.code === "local_not_configured") return "Atlas Fixer is not connected. Open the Code page and connect it first.";
     if (e instanceof ApiError && e.status === 404) return "Your Atlas Fixer is too old for this. Update it, then start it again.";
     return e instanceof ApiError && e.code === "local_token" ? e.message : "Atlas Fixer does not answer. Start it on this computer, then say it again.";

@@ -160,9 +160,11 @@ def test_the_file(tmp_path):
     assert read_config(tmp_path) is None
     good = {"server": "https://a.example/", "projects": {"Talent Pool": {"repo": "https://github.com/a/b"}}}
     (tmp_path / "chat.json").write_text(json.dumps(good), encoding="utf-8-sig")          # Notepad adds these bytes
-    assert read_config(tmp_path) == {"server": "https://a.example", "projects": {"talentpool": {"repo": "https://github.com/a/b"}}, "default": "talentpool"}
+    assert read_config(tmp_path) == {"server": "https://a.example", "projects": {"talentpool": {"repo": "https://github.com/a/b"}}, "default": "talentpool", "phone": []}
+    (tmp_path / "chat.json").write_text(json.dumps({"server": "https://a.example", "phone": ["me"]}))
+    assert read_config(tmp_path)["projects"] == {} and read_config(tmp_path)["phone"] == ["me"]
     for bad in ({**good, "server": "http://a.example"}, {**good, "projects": {}}, {**good, "default": "x"}, {**good, "projects": {"a": {}}},
-                {**good, "projects": {"a": {"repo": "x", "open_pr": "yes"}}}, [], {}):
+                {**good, "projects": {"a": {"repo": "x", "open_pr": "yes"}}}, [], {}, {**good, "phone": "me"}, {"server": "https://a.example", "phone": []}):
         (tmp_path / "chat.json").write_text(json.dumps(bad))
         with pytest.raises(ChatError):
             read_config(tmp_path)

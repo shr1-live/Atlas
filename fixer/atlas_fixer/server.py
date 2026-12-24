@@ -23,6 +23,10 @@ from . import computer
 from .jobs import JobManager
 from .apps import AppError, open_app, read_apps
 from .laptop import BadRequest, OllamaStarter, Slots, find_ollama, generate, parse_generate
+from . import agenda
+from .agenda import Calendar, CalendarError
+from .desk import Desk
+from .phone import Phone
 from .sites import SiteError, Sites
 from .security import ValidationError, add_live_secret, redact, validate_repo
 
@@ -73,11 +77,13 @@ class FixerServer(ThreadingHTTPServer):
         self.cfg, self.token = cfg, token
         self.computer = computer.Computer(cfg.home)
         self.sites = Sites(cfg.home)
+        self.agenda = Calendar(cfg.home)
         self.prs: tuple[float, dict] | None = None
         self.prs_lock = threading.Lock()
         self._slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
         try:
             self.manager = JobManager(cfg, token)
+            self.desk = Desk(self.computer, self.manager, cfg.workdir)
             self.slots, self.starter = Slots(), OllamaStarter()
         except Exception:
             self.server_close()
@@ -240,6 +246,24 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 try:
                     return self._send(200, pc.do(body.get("action"), body.get("name", ""), body.get("yes") is True))
+                except computer.ComputerError as e:
+                    return self._err(e.status, e.code, e.message)
+            if method == "GET" and path in ("/v1/day", "/v1/day/tomorrow"):
+                try:
+                    return self._send(200, self.server.agenda.day(1 if path.endswith("tomorrow") else 0))
+                except CalendarError as e:
+                    return self._err(e.status, e.code, e.message)
+            if method == "POST" and path in ("/v1/screen", "/v1/type", "/v1/draft"):
+                body = self._body()
+                if body is None:
+                    return
+                desk = self.server.desk
+                try:
+                    if path == "/v1/screen":
+                        return self._send(200, {"say": desk.look(body.get("question"), body.get("yes"))})
+                    if path == "/v1/draft":
+                        return self._send(200, desk.draft(body.get("what")))
+                    return self._send(200, {"say": desk.type(body.get("text"), body.get("where"), body.get("yes"))})
                 except computer.ComputerError as e:
                     return self._err(e.status, e.code, e.message)
             if method == "POST" and path == "/v1/files/columns":
@@ -468,6 +492,8 @@ class Handler(BaseHTTPRequestHandler):
 
 def main() -> int:
     cfg = Config.from_env()
+    if sys.argv[1:2] == ["calendar"]:
+        return agenda.command(cfg.home, sys.argv[2:])
     if sys.argv[1:2] == ["computer"]:
         return computer.command(cfg.home, sys.argv[2:])
     for a in sys.argv[1:]:
@@ -491,7 +517,7 @@ def main() -> int:
             key, kfile = load_or_create_token(cfg.home, KEY_FILE)
             print(f"Chat fixes: on for {', '.join(sorted(chat['projects']))}. The value for ATLAS_FIXER_KEY in Render is in {kfile}")
             add_live_secret(key)
-            srv.chat = ChatLink(chat, key, srv.manager)
+            srv.chat = ChatLink(chat, key, srv.manager, phone=Phone(chat["phone"], srv.manager, srv.computer, srv.sites, srv.agenda, cfg.projects))
             srv.chat.start()
     except ChatError as e:
         print(f"Chat fixes are off: {e}", file=sys.stderr)

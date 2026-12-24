@@ -14,7 +14,7 @@ Atlas builds a small app on your computer. For admins only.
 4. Atlas says the plan. Say **"yes"**, or say what should be different, or "no".
 5. Atlas tells you when it is ready. Say "open it".
 
-Without voice: the **Software** page has the same thing as a form, and shows all your apps.
+Without voice: type the same into the box on the home screen. Your apps are there too.
 
 | Say | What happens |
 |---|---|
@@ -39,7 +39,7 @@ You can put your own files there. Atlas never reads, sends, changes or deletes t
 
 ## The team
 
-With Claude, Atlas decides who works on it: one developer, or a team at the same time. You see it on the Software page, and you can ask "who is working?". See `docs/AGENTS-TEAM.md`.
+With Claude, Atlas decides who works on it: one developer, or a team at the same time. You see it on the home screen, and you can ask "who is working?". See `docs/AGENTS-TEAM.md`.
 
 ## How it is made
 

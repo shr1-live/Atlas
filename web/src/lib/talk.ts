@@ -66,7 +66,10 @@ export type TalkCommand =
   | { do: "search-in"; name: string }
   | { do: "open-app"; name: string }
   | { do: "remind" | "remember" | "prefer" | "drop-routine" | "unwatch"; text: string }
-  | { do: "watch"; url: string; name: string };
+  | { do: "watch"; url: string; name: string }
+  | { do: "look" | "mail"; text: string }
+  | { do: "tomorrow" }
+  | { do: "type"; text: string; where: string };
 
 const plain = (t: string) =>
   t
@@ -101,6 +104,8 @@ const FIXED: [RegExp, TalkCommand][] = [
   [/^(forget (everything|it all|all my notes))$/, { do: "forget" }],
   [/^(what do you know about me|my preferences|what (do|are) (i|my) (like|preferences|prefer))$/, { do: "about" }],
   [/^((what are |list |show me |tell me )?my routines|what routines do i have|routines)$/, { do: "routines" }],
+  [/^((what are )?my (meetings|calendar|appointments|schedule|plans?)( for)?( today)?|what meetings do i have( today)?|do i have (any )?(meetings|appointments)( today)?|(what is|what's|when is) my next (meeting|appointment)|how is my day|what does my day look like)$/, { do: "today" }],
+  [/^((what are )?my (meetings|calendar|appointments|schedule|plans?|day)( for)? tomorrow|what (is|do i have)( on)? tomorrow|what's on tomorrow|do i have (any )?(meetings|appointments) tomorrow)$/, { do: "tomorrow" }],
   [/^((what are )?(my|the) reminders (for )?today|what (is on|do i have( on)?) today|what's on today|my day)$/, { do: "today" }],
   [/^(repeat|repeat that|say (that|it) again|again)$/, { do: "repeat" }],
   [/^(read (it|that) all|read (me )?(the )?(full|whole) answer|read everything)$/, { do: "full" }],
@@ -121,6 +126,10 @@ const FIXED: [RegExp, TalkCommand][] = [
 
 /** Taste, said as a sentence about oneself. "Remember that I like tea" stays a private note. */
 const LIKE = /^(?:i (?:always|never|usually|generally) (?:want|like|use|prefer)|i (?:prefer|like|love|hate|don'?t like|do not like)|always (?:use|show|make|write|give)|never (?:use|show|make|write)|from now on|my favou?rite) .{3,}/i;
+/** Only when the screen itself is meant. "What does this policy mean" is a question for the documents. */
+const LOOK = /\b(?:on|at|read) (?:my|the|this) screen\b|^what(?:'s| is| does) this (?:error|warning|error message|pop ?up|message box)(?: (?:mean|say|about|here))?\W*$|^(?:explain|read) this (?:error|warning|error message|pop ?up)\W*$/i;
+const TYPE = /^(?:type|write|enter|dictate) (.{1,1500}?) (?:in|into|to|on) (?:the |my )?(microsoft word|word|excel|notepad|outlook|teams|powerpoint|onenote|slack|whatsapp|wordpad|visual studio code|vs code)(?: (?:window|app|document|file))?$/i;
+const MAIL = /^(?:write|draft|compose|prepare|make)(?: me)? (?:a |an |the )?(?:short |quick |polite |new )?(?:e-?mail|mail)\b((?: (?:to|about|for|saying|that|telling|asking|and)\b.*)?)$/i;
 const LEAD = /^\s*(?:(?:hey|hi|hello|ok|okay)[\s,]+)?(?:(?:atlas|atlus|at last|jarvis)\b[\s,.!?]*)?(?:(?:please|pls|kindly|now|and|so|also|just|okay|ok|yes|yeah|well|um+|uh+|can you|could you|would you|will you|i want you to|i need you to|i'd like you to|i would like you to|i want to|i need to|i have to|i must|let me(?! know)|let's|help me)[\s,]+)*/i;
 const REMIND = /\bremind me\b|^reminder\b|^(?:(?:create|add|make|schedule|put|set|give|i need|i want|i'd like|new|another)\b.{0,20}\breminder\b)/i;
 const TELL = /^(?:wake me(?: up)?|(?:let me know|tell me|alert me|ping me|notify me)(?= (?:in (?:\d|a |an |half|one|two|three|five|ten|fifteen|twenty|thirty)|at \d|tomorrow|tonight)))\b/i;
@@ -158,6 +167,12 @@ export function talkCommand(heard: string, pages: { to: string; label: string }[
   const wish = buildWish(withoutLead(heard));
   // "create a reminder app" is an app, "create a reminder to call Raj" is a reminder
   if (wish && /\b(?:reminders?|notes?|note[- ]taking) \w+$/i.test(wish.title)) return { do: "build", ...wish };
+  const raw = withoutLead(heard).trim().replace(/[.!]+$/, "");
+  if (LOOK.test(raw) && raw.split(/\s+/).length <= 25) return { do: "look", text: raw };
+  const typing = TYPE.exec(raw);
+  if (typing) return { do: "type", text: typing[1].replace(/^["“](.*)["”]$/, "$1"), where: typing[2].toLowerCase() };
+  const mail = MAIL.exec(raw);
+  if (mail) return { do: "mail", text: mail[1].trim() };
   // "watch my-shop.vercel.app", "watch the shop at https://...", "watch https://... as My shop"
   const eye = /^\s*(?:watch|monitor|keep an eye on)\s+(.*?)\s*((?:https?:\/\/)?(?:[a-z0-9-]+(?:\.| dot ))+[a-z]{2,}(?:\/\S*)?)\s*(?:(?:as|called|named)\s+(.{2,40}))?$/i.exec(withoutLead(heard).trim().replace(/[.!?]+$/, ""));
   if (eye) {

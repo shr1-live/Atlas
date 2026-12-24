@@ -33,7 +33,7 @@ Then open **Talk with Atlas**, open "Voice and commands", and tick **Keep listen
 
 ## What it does not do, on purpose
 
-- No passwords, no payments, no typing into other programs, no commands, no admin rights.
+- No passwords, no payments, no commands, no admin rights. Typing and looking at the screen only after a yes, each time (`docs/ASSISTANT.md`).
 - No deleting for good. A file goes to the Recycle Bin.
 - "Close" asks the program to close, so it can still ask you to save. If you close the browser that Atlas is open in, Atlas closes too; the question says so.
 - A shutdown waits 30 seconds: say "cancel". It does not force programs to close, so a program with unsaved work can hold it up. Save first anyway.

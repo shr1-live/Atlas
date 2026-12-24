@@ -3,7 +3,7 @@
 const ASKS = /^(?:what|how|when|which|who|where|why|is|are|do|does|can|summari[sz]e|compare)\b/i;
 const SEP = /\s*[,;.]?\s*\b(and then|and after that|after that|and also|then|and)\b\s*,?\s*|\s*[,;]\s+|\.\s+/gi;
 /** After these the words are free text, so a plain "and" belongs to them: "remind me to call Raj and open the door". */
-const FREE = /^(?:remind|remember|note|don'?t forget|search|google|look up|build|create|make|develop|generate|design|prepare|i need|i want|when i say|whenever i say|add|change|i (?:always|never|usually|generally|prefer|like|love|hate|don'?t like)|always|never|from now on|my favou?rite)\b/i;
+const FREE = /^(?:type|write|enter|dictate|draft|compose|remind|remember|note|don'?t forget|search|google|look up|build|create|make|develop|generate|design|prepare|i need|i want|when i say|whenever i say|add|change|i (?:always|never|usually|generally|prefer|like|love|hate|don'?t like)|always|never|from now on|my favou?rite)\b/i;
 /** "When I say sick leave does it need a certificate" is a question, not a routine. */
 const QUESTION = /\b(?:what|how|why|who|which|does|do i|do we|is it|is that|can i|should i|must i|will)\b/i;
 const VERB = /^(open|close|start|launch)\s/i;

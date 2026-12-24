@@ -51,6 +51,10 @@ import { Gaps } from "./pages/Gaps";
 import { Security } from "./pages/Security";
 import { useBuildWatch } from "./lib/builds";
 import { useSiteWatch } from "./lib/sites";
+import { useDayWatch } from "./lib/day";
+import { setRemote } from "./lib/linked";
+import { readLocalConfig } from "./lib/localAgent";
+import { useApp } from "./context";
 import { ManageTabs } from "./components/ManageTabs";
 import { News } from "./components/News";
 import { useAlerts, useWatch } from "./lib/watch";
@@ -549,6 +553,19 @@ function Frame({ auth, me }: { auth: AuthClient; me: Me }) {
   };
   const talking = useTalkOpen();
   useBuildWatch(me.role === "admin"); // apps that are being built on this computer
+  const { api } = useApp();
+  useEffect(() => {
+    // On a phone there is no Atlas Fixer: is the own computer connected to the server?
+    if (me.role !== "admin" || !api.ai.remote) return;
+    const ask = () => void (!readLocalConfig() && document.visibilityState !== "hidden" && api.ai.remote!.online().then(setRemote, () => setRemote(false)));
+    ask();
+    const t = window.setInterval(ask, 60_000);
+    return () => {
+      window.clearInterval(t);
+      setRemote(false);
+    };
+  }, [api, me.role]);
+  useDayWatch(me.role === "admin"); // the own calendar: a meeting that starts soon
   useSiteWatch(me.role === "admin"); // the owner's web sites, when Atlas Fixer watches some
   useWatch(me.role === "admin"); // security alerts and reminders, on every page
   const talks = me.role === "admin"; // typed words need no microphone

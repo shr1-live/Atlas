@@ -992,7 +992,7 @@ main > h1, .docs-page > h1 { font-size: clamp(30px, 3.4vw, 42px); line-height: 1
 @media (min-width: 1300px) { .app:not(:has(.talk)) .news { top: auto; bottom: var(--s-4); } }   /* beside the question box, never on it */
 
 /* ===== The home screen of an admin: one night chart. No boxes, no forms; what matters stands on the map. ===== */
-.chat-page.is-home { background: radial-gradient(1100px 620px at 78% 4%, rgba(48, 76, 168, .75), transparent 70%), url("/contours.svg") 100% -160px / 1300px auto repeat-y, #0F1A3D; }
+.chat-page.is-home { background: radial-gradient(1100px 620px at 78% 4%, rgba(48, 76, 168, .75), transparent 70%), linear-gradient(rgba(15, 26, 61, .25), rgba(15, 26, 61, .8) 420px), url("/contours.svg") 100% -160px / 1300px auto repeat-y, #0F1A3D; }
 .chat-page.is-home .chat-col { max-width: 1180px; padding-top: clamp(28px, 5vh, 56px); }
 .chat-page.is-home .chat-hero { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: var(--s-8); margin-bottom: var(--s-5); }
 .chat-page.is-home .chat-hero::before { display: none; }
@@ -1000,7 +1000,8 @@ main > h1, .docs-page > h1 { font-size: clamp(30px, 3.4vw, 42px); line-height: 1
 .chat-page.is-home .chat-hero-title { align-self: end; margin-bottom: var(--s-3); font-size: clamp(36px, 5vw, 60px); }
 .chat-page.is-home .chat-hero p { grid-column: 1; align-self: start; margin: 0; }
 .home-orb { grid-column: 2; grid-row: 1 / span 2; display: grid; justify-items: center; gap: 2px; padding: 0 var(--s-4) var(--s-2); border: 0; border-radius: 24px; background: none; color: #FFFFFF; font: inherit; font-weight: var(--fw-title); cursor: pointer; }
-.home-orb .talk-orb { width: 148px; height: 148px; }
+.home-orb .talk-orb { width: 196px; height: 196px; margin: -14px -14px -10px; transition: transform .35s var(--ease); }
+.home-orb:hover .talk-globe { transform: scale(1.06); } .home-orb:active .talk-globe { transform: scale(.97); }
 .home-orb:hover .talk-orb path { stroke: #FFFFFF; opacity: 1; }
 .home-orb:hover span { text-decoration: underline; text-underline-offset: 5px; }
 .is-home .composer-foot { color: #BFC9E6; }
@@ -1048,7 +1049,7 @@ main > h1, .docs-page > h1 { font-size: clamp(30px, 3.4vw, 42px); line-height: 1
 @media (max-width: 1100px) { .board { grid-template-columns: 1fr 1fr; } .board-col:first-of-type { grid-column: 1 / -1; } }
 @media (max-width: 760px) {
   .board { grid-template-columns: minmax(0, 1fr); gap: var(--s-6); }
-  .home-orb { padding: 0; font-size: var(--fs-caption); } .home-orb .talk-orb { width: 84px; height: 84px; }
+  .home-orb { padding: 0; font-size: var(--fs-caption); } .home-orb .talk-orb { width: 112px; height: 112px; margin: -8px; }
   .chat-page.is-home .chat-hero { column-gap: var(--s-3); }
 }
 /* Typed words in the talk panel */
@@ -1067,3 +1068,9 @@ main > h1, .docs-page > h1 { font-size: clamp(30px, 3.4vw, 42px); line-height: 1
   .talk-quiet:not(.talk-full) > .talk-orb { grid-column: 1; width: 56px; height: 56px; } .talk-quiet:not(.talk-full) > .talk-state { grid-column: 2; padding-right: 88px; align-self: center; }
   .talk-quiet:not(.talk-full) > :not(.talk-orb):not(.talk-state):not(.talk-close):not(.talk-big) { grid-column: 1 / -1; } .talk-quiet .talk-heard { text-align: left; }
   .talk-quiet:not(.talk-full) > .talk-big { left: auto; right: 52px; } }
+.board .is-past { opacity: .6; }
+.talk-ask p { white-space: pre-line; max-height: 40vh; overflow: auto; }
+.talk-globe { display: block; }
+.talk > .talk-globe { width: 208px; height: 208px; margin: -12px 0 -8px; }
+@media (max-width: 760px) { .talk:not(.talk-full) > .talk-globe { width: 76px; height: 76px; margin: 0; } }
+@media (min-width: 761px) { .talk-quiet:not(.talk-full) > .talk-globe { width: 84px; height: 84px; margin: -8px; } }

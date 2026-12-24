@@ -1,6 +1,7 @@
 import { makeDownload, makeHttp, makeStream, type TokenGetter } from "./http";
 import { ApiError } from "./errors";
 import { createLocalAgent } from "./local";
+import { withRemote } from "./remote";
 import type { Api, AiApi, AskResponse, CoreApi, DocumentUploadResult } from "./types";
 
 export function createRealApi(
@@ -60,6 +61,22 @@ export function createRealApi(
     ...(o?.provider ? { provider: o.provider } : {}), // only when the person picked one
   });
   const aiApi: AiApi = {
+    remote: {
+      online: async (o) => ((await ai("GET", "/v1/remote", o)) as { online: boolean }).online === true,
+      order: async (op, body, o) => {
+        const { id } = (await ai("POST", "/v1/remote/orders", { body: { op, body }, ...o })) as { id: string };
+        // The computer asks the server every 15 seconds, and more often once somebody uses the phone
+        for (const end = Date.now() + 80_000; Date.now() < end; ) {
+          await new Promise((r) => setTimeout(r, 1000));
+          const r = (await ai("GET", `/v1/remote/orders/${encodeURIComponent(id)}`, o)) as { done: boolean; status: number; answer: unknown };
+          if (!r.done) continue;
+          const e = (r.answer as { error?: { code?: string; message?: string } } | null)?.error;
+          if (r.status >= 400) throw new ApiError({ status: r.status, code: e?.code ?? "computer", message: e?.message ?? "The computer refused this." });
+          return r.answer;
+        }
+        throw new ApiError({ status: 0, code: "local_unreachable", message: "Your computer did not answer." });
+      },
+    },
     ask: (question, o) =>
       ai("POST", "/v1/ask", { body: askBody(question, o), signal: o?.signal }),
     askContext: (question, o) =>
@@ -166,7 +183,7 @@ export function createRealApi(
   return {
     core: coreApi,
     ai: aiApi,
-    local: createLocalAgent(fetchImpl),
+    local: withRemote(createLocalAgent(fetchImpl), aiApi),
     wake: async () => {
       await Promise.all([ping(coreUrl, "/health/ready"), ping(aiUrl, "/health/live")]);
     },

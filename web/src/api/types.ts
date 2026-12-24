@@ -463,6 +463,8 @@ export interface AppUpdateInput {
 }
 
 export interface AiApi {
+  /** The own computer from another device, through the server. Optional: an older server does not have it. */
+  remote?: { online(o?: CallOptions): Promise<boolean>; order(op: RemoteOp, body: Record<string, unknown>, o?: CallOptions): Promise<unknown> };
   /** Retrieval for the laptop model: a refusal shaped like AskResponse, or the prompt and passages to verify against. */
   askContext(question: string, o?: { documentId?: string; previous?: string; signal?: AbortSignal }): Promise<AskContext>;
   ask(question: string, o?: AskOptions): Promise<AskResponse>;
@@ -565,6 +567,14 @@ export interface LocalProject {
   problems: string[];
   summary: string;
 }
+/** The own calendar for one day, read by Atlas Fixer. `on` false: no calendar was added at the computer. */
+export interface DayPlan {
+  on: boolean;
+  events: { what: string; where: string; all_day: boolean; start: number | null; end: number | null }[];
+  /** Entries that could not be understood: never kept silent. */
+  missed: number;
+}
+export type RemoteOp = "info" | "sites" | "sites-check" | "projects" | "build" | "job" | "cancel" | "computer";
 /** A web site that Atlas Fixer watches. Times are seconds since 1970; `up` null: not looked at yet. */
 export interface LocalSite {
   name: string;
@@ -657,6 +667,11 @@ export interface LocalAgentApi {
   addSite?(name: string, url: string, o?: LocalCallOptions): Promise<LocalSite[]>;
   removeSite?(name: string, o?: LocalCallOptions): Promise<LocalSite[]>;
   checkSites?(name?: string, o?: LocalCallOptions): Promise<LocalSite[]>;
+  day?(tomorrow?: boolean, o?: LocalCallOptions): Promise<DayPlan>;
+  /** One picture of the screen goes to Claude on that computer. Only after a yes. */
+  askScreen?(question: string, yes: boolean, o?: LocalCallOptions): Promise<string>;
+  typeText?(text: string, where: string, yes: boolean, o?: LocalCallOptions): Promise<string>;
+  draftMail?(what: string, o?: LocalCallOptions): Promise<{ subject: string; text: string }>;
   /** The column names of a found file: exactly what the AI would get from it. */
   fileColumns?(id: string, o?: LocalCallOptions): Promise<string[]>;
   /** New apps ("build me a sales dashboard"). Optional: an older Atlas Fixer does not have it. */

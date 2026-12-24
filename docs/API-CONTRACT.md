@@ -77,6 +77,10 @@ Errors on every authenticated route: 401 `unauthorized`, 403 `account_disabled` 
 | GET | `/v1/admin/gaps` | admin | `[{key, question, people, last_asked, done}]`, open and most asked first | 503 `gaps_not_ready` |
 | PATCH, DELETE | `/v1/admin/gaps/{key}` | admin | Body `{done}` for PATCH. 204 | 404 |
 | POST | `/mcp` | any | Only with `ATLAS_MCP=1`. See `docs/mcp.md` | JSON-RPC errors |
+| GET | `/v1/remote` | admin | Only when `ATLAS_FIXER_KEY` is set. `{online}`: is the own computer connected | 404 |
+| POST | `/v1/remote/orders` | admin | `{op, body}` for the own computer; `op` is one of info, sites, sites-check, projects, build, job, cancel, computer. 202 `{id}` | 409 `computer_offline`, 413, 422, 429 |
+| GET | `/v1/remote/orders/{id}` | admin | `{done, status, answer}`. Only for the person who gave the order; the answer can be read once | 404 |
+| POST | `/v1/fixer/orders/{id}` | `X-Atlas-Fixer-Key` | `{status, answer}` from the computer. 204 | 401, 404, 413 |
 | POST | `/v1/fixer/next` | `X-Atlas-Fixer-Key` | Only when `ATLAS_FIXER_KEY` is set. `{job: {id, text, by} or null, open_pr: [id]}` (`docs/CHAT-FIX.md`) | 401, 429 |
 | POST | `/v1/fixer/{id}` | `X-Atlas-Fixer-Key` | `{status: working, waiting, done or failed, note, url}`. The url must be a pull request on github.com. 204 | 401, 404, 422 |
 | POST | `/v1/chat/slack`, `/v1/chat/teams` | signed by the chat app | Only when the secret is set. See `docs/CHAT-APPS.md` | 401 when the signature or the time is wrong |

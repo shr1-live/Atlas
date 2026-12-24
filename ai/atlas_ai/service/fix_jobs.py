@@ -26,6 +26,7 @@ from typing import Literal
 from fastapi import FastAPI, Request, Response
 from pydantic import BaseModel, Field
 
+from . import remote
 from .auth import Caller
 from .errors import ApiError
 
@@ -262,7 +263,7 @@ def quoted_text(msg: dict) -> str:
     return html.unescape(re.sub(r"<[^>]{0,500}>", " ", text)).strip()[:MAX_TEXT]
 
 
-def install(app: FastAPI, svc, *, caller_ip, failures) -> FixChat:
+def install(app: FastAPI, svc, *, caller_ip, failures, admin_of=None) -> FixChat:
     chat = FixChat(svc)
     key = svc.settings.fixer_key
     if not key:
@@ -279,10 +280,18 @@ def install(app: FastAPI, svc, *, caller_ip, failures) -> FixChat:
         failures.record(who)
         raise ApiError(401, "unauthorized", "The key is not right.")
 
+    if admin_of is not None:
+        remote.install(app, svc, admin_of=admin_of, queue=chat.queue, check=check)      # before /v1/fixer/{job_id}
+
     @app.post("/v1/fixer/next")
     def fixer_next(request: Request):
         check(request)
-        return chat.queue.next()
+        out = chat.queue.next()
+        if admin_of is not None:
+            orders, soon = app.state.remote_orders.fetch()
+            if orders or soon:
+                out |= {"orders": orders, "soon": soon}
+        return out
 
     @app.post("/v1/fixer/{job_id}", status_code=204)
     def fixer_update(job_id: str, body: UpdateBody, request: Request):

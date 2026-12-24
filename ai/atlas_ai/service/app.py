@@ -1052,7 +1052,7 @@ def create_app(svc: Services) -> FastAPI:
     if s.mcp_http:
         mcp_http.install(app, svc, caller_of=caller_of, limited=limited, pipeline=pipeline, log_answer=log_answer)
     chat_apps.install(app, svc, caller_ip=client_ip, failures=failures, pipeline=pipeline, choice=(default_model, default_id),
-                      log_answer=log_answer, fixes=fix_jobs.install(app, svc, caller_ip=client_ip, failures=failures))
+                      log_answer=log_answer, fixes=fix_jobs.install(app, svc, caller_ip=client_ip, failures=failures, admin_of=admin_of))
 
     # ---------- middleware (last added = outermost) ----------
     app.add_middleware(_Middleware, svc=svc)

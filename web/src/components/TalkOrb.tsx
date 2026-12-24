@@ -1,4 +1,5 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { startGlobe, type Mood } from "./globe";
 
 const RINGS = [34, 48, 62, 76, 90];
 
@@ -14,8 +15,30 @@ function ring(r: number, i: number, t = 0, push = 0): string {
   return `M${p.join("L")}Z`;
 }
 
+/** The living globe. Where the browser cannot draw it, the older rings: they follow the voice too. */
+export function TalkOrb({ level, big, mood = "calm" }: { level: () => number; big: boolean; mood?: Mood }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const get = useRef({ level, mood });
+  get.current = { level, mood };
+  const [plain, setPlain] = useState(false);
+  useEffect(() => {
+    if (plain || !canvas.current) return;
+    const still = !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches || typeof requestAnimationFrame !== "function";
+    let stop: (() => void) | null = null;
+    try {
+      stop = startGlobe(canvas.current, () => get.current.level(), () => get.current.mood, still);
+    } catch {
+      /* a broken graphics driver: the rings then */
+    }
+    if (!stop) setPlain(true);
+    return () => stop?.();
+  }, [plain, big]);
+  if (plain) return <Rings level={level} big={big} />;
+  return <canvas ref={canvas} className="talk-orb talk-globe" aria-hidden="true" />;
+}
+
 /** The mark's light pin with contour lines around it, like a hill on a map. The lines follow the real loudness of the voice. */
-export function TalkOrb({ level, big }: { level: () => number; big: boolean }) {
+function Rings({ level, big }: { level: () => number; big: boolean }) {
   const svg = useRef<SVGSVGElement>(null);
   const get = useRef(level);
   get.current = level;

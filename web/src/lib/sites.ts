@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import type { Api, LocalSite } from "../api";
 import { useApp } from "../context";
-import { readLocalConfig } from "./localAgent";
+import { linked, useLinked } from "./linked";
 import { addNews, keepNews } from "./news";
 
 /** The owner's web sites. Atlas Fixer on this computer looks at them; this store reads the result and tells what changed. */
@@ -101,14 +101,15 @@ export function siteWish(said: string, list: LocalSite[]): LocalSite | "all" | {
 /** Runs once for a signed-in admin, on every page. */
 export function useSiteWatch(enabled: boolean) {
   const { api } = useApp();
+  const isLinked = useLinked(); // starts again when the computer comes within reach
   useEffect(() => {
     if (!enabled || !api.local?.sites) return;
-    const go = () => void (readLocalConfig() && document.visibilityState !== "hidden" && refreshSites(api).catch(() => {}));
+    const go = () => void (linked() && document.visibilityState !== "hidden" && refreshSites(api).catch(() => {}));
     go();
     const t = window.setInterval(go, POLL_MS);
     return () => {
       window.clearInterval(t);
       set(null);
     };
-  }, [enabled, api]);
+  }, [enabled, api, isLinked]);
 }
