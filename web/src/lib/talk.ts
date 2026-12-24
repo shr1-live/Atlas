@@ -71,7 +71,8 @@ export type TalkCommand =
   | { do: "remind" | "remember" | "prefer" | "drop-routine" | "unwatch"; text: string }
   | { do: "watch"; url: string; name: string }
   | { do: "look" | "mail" | "meeting"; text: string }
-  | { do: "tomorrow" }
+  | { do: "lookup" | "database" | "account"; text: string }
+  | { do: "tomorrow" | "backup" }
   | { do: "type"; text: string; where: string };
 
 const plain = (t: string) =>
@@ -102,6 +103,12 @@ const FIXED: [RegExp, TalkCommand][] = [
   [/^((open|show|show me|set up|start|stop|turn on|turn off|switch on|switch off|pause) (the )?self repair|self repair( on| off)?|(turn|switch) (the )?self repair (on|off)|(repair|fix|heal) my projects)$/, { do: "hub", tab: "repair" }],
   [/^(open|show|show me) (your |atlas )?memory$|^(open|show|show me) what (you|u) remember$/, { do: "hub", tab: "memory" }],
   [/^(open|show|show me) your (costs?|budget)$|^how much (did|do) (you|u) (cost|use)( today)?$/, { do: "hub", tab: "cost" }],
+  [/^(open|show|show me) (the |your )?log$|^what (did|have) (you|u) (do|done)( today| so far)?$|^(open|show|show me) what (you|u) did$/, { do: "hub", tab: "log" }],
+  [/^(open|show|show me|connect) (my )?(other )?accounts$/, { do: "hub", tab: "accounts" }],
+  [/^((do i have |any |show me |read |check )?(my )?(new |unread )(e ?mails?|mails?)|(check|read|show me) my (e ?mails?|mails?|inbox|gmail)|what is in my inbox)$/, { do: "account", text: "gmail" }],
+  [/^((what are |show me |list |read |check )?my (open )?(jira )?(tickets|jira tasks|jira issues|jira tickets|jira)|what do i have in jira)$/, { do: "account", text: "jira" }],
+  [/^((is|are) (the |my )?(last )?(deploys?|deployments?) (done|ready|finished|live|okay|fine)|(check|show me|how are|how is) (the |my )?(last )?(deploys?|deployments?)|did the (last )?(deploy|deployment) (work|fail)|(deploy|deployment) status)$/, { do: "account", text: "deploys" }],
+  [/^((make|create|start|do|take) (a |the )?(backup|copy)( of)?( the| my)?( database)?( now)?|back ?up (the|my) database( now)?)$/, { do: "backup" }],
   [/^(are (you|u) (healthy|all right|fine)|check yourself|(repair|heal|fix) yourself|(open|show|show me) your health)$/, { do: "hub", tab: "health" }],
   [/^(stop|cancel) (the )?(build|building)$/, { do: "build-stop" }],
   [/^call me sir$/, { do: "call-me", as: "sir" }],
@@ -148,6 +155,14 @@ function mailWords(t: string): string | null {
   if (m) return NO_MAIL.test(m[2]) || /\b(?:summary|report|list|policy|dashboard|tracker)\b/i.test(m[1]) ? null : /^(?:(?:me|a|an|the|short|quick|new|polite)\s+)*$/i.test(m[1]) && !m[2].trim() ? "" : t;
   return /^(?:e-?mail|mail)\s+(?!policy|rules|address)[\w'’.@+-]+(?: \w+)?\s+(?:that|about|and|to|saying)\b/i.test(t) || /^(?:write|reply)(?: back)? to (?!the documents)[\w'’.@+-]+(?: \w+)?\s+(?:that|about|and|saying)\b/i.test(t) ? t : null;
 }
+/** Clearly for the internet: "look up ...", or any question that ends with "on the internet". Everything about a policy or a document stays here. */
+function lookupWords(t: string): string | null {
+  const said = t.replace(/\?+$/, "").trim();
+  const end = /^(.{3,470}?)\s+(?:on|from|in) the (?:internet|web)$/i.exec(said) ?? /^((?:look|check|search|find|what|which|who|when|how|where|is|are)\b.{3,470}?)\s+online$/i.exec(said);
+  if (end && !/^(?:search|google|look)(?: up)?$/i.test(end[1])) return end[1].replace(/^(?:please )?(?:look up|look for|search for|check|find out|find)\s+/i, "");
+  const up = /^look up (?!(?:the )?(?:web|internet|google|online)\b)(.{3,480})$/i.exec(said);
+  return up && !NO_LOOK.test(up[1]) && !/\b(?:documents?|leave|handbook|my)\b/i.test(up[1]) ? up[1] : null;
+}
 const LEAD = /^\s*(?:(?:hey|hi|hello|ok|okay)[\s,]+)?(?:(?:atlas|atlus|at last|jarvis)\b[\s,.!?]*)?(?:(?:please|pls|kindly|now|and|so|also|just|okay|ok|yes|yeah|well|um+|uh+|can you|could you|would you|will you|i want you to|i need you to|i'd like you to|i would like you to|i want to|i need to|i have to|i must|let me(?! know)|let's|help me)[\s,]+)*/i;
 const REMIND = /\bremind me\b|^reminder(?=\s*[:,]|\s+(?:to|for|at|in|on|about|that|tomorrow)\b)|^(?:(?:create|add|make|schedule|put|set|give|i need|i want|i'd like|new|another)\b.{0,20}\breminder\b(?! (?:policy|policies|letters?|e?mails?|template)))/i;
 const TELL = /^(?:wake me(?: up)?|(?:let me know|tell me|alert me|ping me|notify me)(?= (?:in (?:about )?(?:\d+|an?|half an?|one|two|three|four|five|ten|fifteen|twenty|thirty) (?:sec|min|hour|day|week)|at \d|tomorrow|tonight)))\b/i;
@@ -188,6 +203,10 @@ export function talkCommand(heard: string, pages: { to: string; label: string }[
   if (wish && /\b(?:reminders?|notes?|note[- ]taking) \w+$/i.test(wish.title)) return { do: "build", ...wish };
   const raw = withoutLead(heard).trim().replace(/[.!]+$/, "");
   if (LOOK.test(raw) && !NO_LOOK.test(raw) && raw.split(/\s+/).length <= 25) return { do: "look", text: raw };
+  const db = /^(?:ask|check|look in|query) (?:the|my) database(?: for| about| if| how|,|:)?\s+(.{3,480})$/i.exec(raw);
+  if (db) return { do: "database", text: /^(?:ask|check|look in|query) (?:the|my) database how/i.test(raw) ? `how ${db[1]}` : db[1] };
+  const web = lookupWords(raw);
+  if (web) return { do: "lookup", text: web };
   const typing = TYPE.exec(raw);
   if (typing && !(/^write$/i.test(typing[1]) && NEW_WORDS.test(typing[2]))) return { do: "type", text: typing[2].replace(/^["“](.*)["”]$/, "$1"), where: typing[3].toLowerCase() };
   if (/^(?:type|dictate) (?!of\b)\S/i.test(raw)) return { do: "type", text: raw.replace(/^\S+ /, ""), where: "" };

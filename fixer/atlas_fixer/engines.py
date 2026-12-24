@@ -72,7 +72,9 @@ class EngineCtx:
     feedback: str | None = None          # failing test output from the previous attempt
     set_proc: Callable[[object], None] = lambda p: None
     read_only: bool = False               # a reviewer: no tool that writes
+    web: bool | str = False               # may look things up (lookup.py); "only": nothing else, no files
     system: str = ""                      # instead of SYSTEM_PROMPT, one line (a Windows .cmd shim cuts at a line break)
+    asked: dict = field(default_factory=dict)      # looked up, no answer yet
 
 
 def build_user_prompt(ctx: EngineCtx) -> str:
@@ -337,7 +339,7 @@ def write_guard_settings(folder: Path) -> str:
     which would read the `|` in the matcher as a pipe. Forward slashes: the hook runs through Git Bash, which eats backslashes."""
     py = sys.executable.replace("\\", "/")
     guard = str(Path(__file__).with_name("claude_guard.py")).replace("\\", "/")
-    data = {"hooks": {"PreToolUse": [{"matcher": "Read|Grep|Glob|Edit|Write|MultiEdit|Bash",
+    data = {"hooks": {"PreToolUse": [{"matcher": "Read|Grep|Glob|Edit|Write|MultiEdit|Bash|WebFetch|WebSearch",
                                        "hooks": [{"type": "command", "command": f'"{py}" "{guard}"'}]}]}}
     path = folder / f"claude-guard-{os.urandom(6).hex()}.json"      # an own file for each run: several can start at the same time
     path.write_text(json.dumps(data), encoding="utf-8")
@@ -357,10 +359,12 @@ def guard_selftest() -> bool:
 
 
 def claude_command(exe: str, prompt: str, model: str | None = None, via_stdin: bool = False, settings_path: str | None = None,
-                   system: str = "", read_only: bool = False) -> list[str]:
+                   system: str = "", read_only: bool = False, web: bool | str = False) -> list[str]:
     """The `claude -p` command line. Keep --append-system-prompt LAST: its value has line breaks, and through the Windows
     claude.cmd shim every argument after it is dropped (a --model or --settings placed after it silently did nothing)."""
     tools = "Read,Grep,Glob" if read_only else "Read,Grep,Glob,Edit,Write"
+    if web:                                            # which pages: claude_guard.py
+        tools = "WebSearch,WebFetch" if web == "only" else tools + ",WebSearch,WebFetch"
     cmd = [exe, "-p"] + ([] if via_stdin else [prompt]) + [
            "--output-format", "stream-json", "--verbose",
            "--tools", tools, "--allowedTools", tools,
@@ -408,7 +412,7 @@ class ClaudeEngine:
             raise EngineUnavailable("the safety guard for Claude did not start, so Claude was not run (fail closed)")
         prompt = build_user_prompt(ctx)
         via_stdin = uses_shim(exe) or len(prompt) > 15_000      # Windows allows 32,000 characters in a command line
-        cmd = claude_command(exe, prompt, self.model, settings_path=write_guard_settings(ctx.root.parent), system=ctx.system, read_only=ctx.read_only, **({"via_stdin": True} if via_stdin else {}))
+        cmd = claude_command(exe, prompt, self.model, settings_path=write_guard_settings(ctx.root.parent), system=ctx.system, read_only=ctx.read_only, **({"web": ctx.web} if ctx.web else {}), **({"via_stdin": True} if via_stdin else {}))
         p = subprocess.Popen(cmd, cwd=str(ctx.root), env=claude_env(), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                              stdin=subprocess.PIPE if via_stdin else subprocess.DEVNULL, shell=False, text=True,
                              encoding="utf-8", errors="replace", **popen_extra())
@@ -472,6 +476,13 @@ class ClaudeEngine:
         t = ev.get("type")
         if t == "system" and ev.get("model"):
             self.model_seen = ev["model"]
+        if t == "user":                                 # what came back: a page that could not be opened was not read
+            said = (ev.get("message") or {}).get("content")
+            for block in said if isinstance(said, list) else []:
+                if isinstance(block, dict) and block.get("type") == "tool_result" and block.get("tool_use_id") in ctx.asked:
+                    page = ctx.asked.pop(block["tool_use_id"])
+                    if not block.get("is_error"):
+                        ctx.emit("page", page)
         if t == "assistant":
             for block in (ev.get("message") or {}).get("content") or []:
                 if block.get("type") == "text" and block.get("text"):
@@ -479,6 +490,8 @@ class ClaudeEngine:
                 elif block.get("type") == "tool_use":
                     name, inp = block.get("name", ""), block.get("input") or {}
                     action = "write" if name in ("Edit", "Write") else "read" if name in ("Read", "Grep", "Glob") else None
+                    if name in ("WebFetch", "WebSearch"):
+                        ctx.asked[str(block.get("id"))] = {"url": str(inp.get("url"))[:300]} if name == "WebFetch" else {"search": str(inp.get("query"))[:200]}
                     real = inp.get("file_path") or inp.get("path")      # a Grep/Glob pattern is not a file: never report it as one
                     if action and isinstance(real, str) and real.strip():
                         ctx.emit("file", {"path": _rel(ctx.root, real), "action": action})

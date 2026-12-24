@@ -2,10 +2,11 @@ import { TeamList } from "./TeamList";
 import { useEffect, useState } from "react";
 import { useApp } from "../context";
 import { viaServer } from "../lib/linked";
-import { approveCodeJob, retryCodeJob, STEP_ORDER, stopCodeJob, useCodeJob, type CodeJob } from "../lib/codeJobs";
+import { approveCodeJob, backCodeJob, retryCodeJob, STEP_ORDER, stopCodeJob, useCodeJob, type CodeJob } from "../lib/codeJobs";
 import { isHttps } from "../lib/localAgent";
 import type { GithubStatus, LocalStepName } from "../api";
 import { IconCheckSmall, IconClose, IconInfo, IconSpinner, IconStop } from "./Icons";
+import { UndoPr } from "./HubMore";
 import { LiveSpeed } from "./Speed";
 
 const STEP_LABEL: Record<LocalStepName, string> = {
@@ -118,6 +119,7 @@ export function CodeJobView({ jobId }: { jobId: string }) {
   const j = useCodeJob(jobId);
   const [reviewed, setReviewed] = useState(false);
   const [editor, setEditor] = useState("");
+  const [back, setBack] = useState("");
   if (!j) return null;
   const busy = j.status === "starting" || j.status === "running";
   const lines = j.diff ? j.diff.split("\n") : [];
@@ -206,6 +208,23 @@ export function CodeJobView({ jobId }: { jobId: string }) {
         </section>
       )}
 
+      {!!j.pages?.length && (
+        <section aria-labelledby={`pages-${j.id}`}>
+          <h3 className="job-h" id={`pages-${j.id}`}>
+            Looked up
+          </h3>
+          <ul className="job-files">
+            {j.pages.map((u) => (
+              <li key={u}>
+                <a href={u} target="_blank" rel="noopener noreferrer">
+                  {u.replace(/^https:\/\//, "")}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {j.test && (
         <section aria-labelledby={`test-${j.id}`}>
           <h3 className="job-h" id={`test-${j.id}`}>
@@ -214,6 +233,7 @@ export function CodeJobView({ jobId }: { jobId: string }) {
           <p>
             <span className={j.test.passed ? "chip chip-ready" : "chip chip-failed"}>{j.test.passed ? "Tests passed" : "Tests failed"}</span>{" "}
             <code>{j.test.command}</code>
+            {j.boxed && <span className="muted small"> in a sandbox without internet</span>}
           </p>
           {j.test.output_tail && (
             <pre className="job-pre" tabIndex={0} aria-label="Test output">
@@ -283,7 +303,15 @@ export function CodeJobView({ jobId }: { jobId: string }) {
             <button type="button" className="btn" onClick={() => void stopCodeJob(api, j.id, "discarded")}>
               Discard
             </button>
+            {j.approval.back && !viaServer() && (
+              <button type="button" className="btn" onClick={() => void backCodeJob(j.id).then((name) => setBack(`This is the change from before: ${name}.`), (e: unknown) => setBack(e instanceof Error && e.message ? e.message : "That did not work."))}>
+                One step back
+              </button>
+            )}
           </div>
+          <p className="muted small" role="status">
+            {back}
+          </p>
         </div>
       )}
       {j.status === "approving" && (
@@ -300,7 +328,8 @@ export function CodeJobView({ jobId }: { jobId: string }) {
             <p>
               <a href={j.result.pr_url} target="_blank" rel="noopener noreferrer">
                 Open the pull request
-              </a>
+              </a>{" "}
+              {!viaServer() && <UndoPr url={j.result.pr_url!} name={j.task} />}
             </p>
           ) : (
             <p className="muted">

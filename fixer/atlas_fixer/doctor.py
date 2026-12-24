@@ -14,13 +14,13 @@ import threading
 import time
 from pathlib import Path
 
-from . import computer, gitops
+from . import computer, connections, gitops, sandbox
 from .engines import claude_available
 from .jobs import _JOB_DIR, JOB_MARKER, rm_tree
 from .laptop import find_ollama
 from .security import redact
 
-FILES = ("sites.json", "chat.json", "autopilot.json", "autopilot-state.json", "apps.json", "voice.json", "calendar.json", "memory.json", "spend.json")
+FILES = ("sites.json", "chat.json", "autopilot.json", "autopilot-state.json", "apps.json", "voice.json", "calendar.json", "memory.json", "spend.json", "connections.json", "backups.json", "work.json")
 EVERY_S = 5 * 60
 LOW_BYTES = 2 * 1024 ** 3
 OLD_S = 3 * 60 * 60
@@ -73,7 +73,7 @@ class Doctor:
 
     def parts(self) -> list[tuple[str, object]]:
         s = self.srv
-        return [(n, x) for n, x in (("watching your sites", s.sites), ("orders from a chat or phone", s.chat), ("self-repair of projects", s.autopilot)) if x is not None and x.thread is not None]
+        return [(n, x) for n, x in (("watching your sites", s.sites), ("orders from a chat or phone", s.chat), ("self-repair of projects", s.autopilot), ("backups", s.backups)) if x is not None and x.thread is not None]
 
     def _parts(self) -> None:
         for name, x in self.parts():
@@ -125,6 +125,19 @@ class Doctor:
         row("voice", "Real voice", True if s.voice.key() else None, "The key is there." if s.voice.key() else "No ElevenLabs key yet.", "" if s.voice.key() else "setup")
         cal = (self.home / "calendar.json").is_file()
         row("calendar", "Your calendar", True if cal else None, "Connected." if cal else "Not connected yet.", "" if cal else "setup")
+        try:
+            on = [x["name"] for x in s.links.view() if x["on"]]
+            row("accounts", "Your other accounts", True if on else None, f"Connected: {', '.join(on)}." if on else "Gmail, Jira, Figma, a database, Render or Vercel: none is connected yet.", "setup")
+        except connections.ConnectionFailed as e:
+            row("accounts", "Your other accounts", False, e.message, "setup")
+        b = s.backups.view()
+        row("backups", "Backups of the database", None if not b["on"] else not b["trouble"], b["trouble"] if b["on"] and b["trouble"] else f"On. {len(b['files'])} kept." if b["on"] else "Off.")
+        box = sandbox.settings(self.home)["sandbox"]
+        if box == "off":
+            row("sandbox", "Sandbox for tests", None, "Switched off. Tests of your projects run directly on this computer.")
+        else:
+            runs = sandbox.docker_runs()
+            row("sandbox", "Sandbox for tests", True if runs else False if box == "on" else None, "Docker runs. Tests run in a container without internet." if runs else "Docker does not run, so tests of your projects run directly on this computer." if box == "auto" else "Docker does not run, and you allow tests only in the sandbox. Start Docker.")
         if s.chat is None:
             row("chat", "Teams, Slack and phone", None, s.chat_trouble or "Not set up yet.", "setup")
         else:

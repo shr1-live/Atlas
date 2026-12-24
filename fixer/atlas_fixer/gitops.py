@@ -141,7 +141,14 @@ def clone(source: str, dest: Path, home: Path, base_branch: str | None, cancelle
     if base_branch:
         args += ["--branch", validate_branch_name(base_branch)]
     args += ["--", source, str(dest)]
-    git(args, dest.parent, home, timeout=300, cancelled=cancelled)
+    try:
+        git(args, dest.parent, home, timeout=300, cancelled=cancelled)
+    except GitError as e:
+        # A private repository: once more with the sign-in of the gh program
+        if not source.startswith("https://github.com/") or not re.search(r"could not read Username|Authentication failed|not found|terminal prompts disabled", e.message, re.IGNORECASE) or not shutil.which("gh"):
+            raise
+        shutil.rmtree(dest, ignore_errors=True)
+        git(["-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential", *args], dest.parent, home, timeout=300, cancelled=cancelled, env=push_env())
 
 
 PREFERRED_BASE = "develop01"

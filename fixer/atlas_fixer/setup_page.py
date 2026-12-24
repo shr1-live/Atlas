@@ -14,7 +14,7 @@ import secrets
 from pathlib import Path
 from urllib.parse import parse_qs
 
-from . import agenda, computer, store, voice
+from . import agenda, computer, connections, store, voice
 from .chat import FILE as CHAT_FILE, KEY_FILE, ChatError, read_config
 from .security import ValidationError, validate_repo
 
@@ -27,7 +27,7 @@ main{max-width:720px;margin:0 auto;padding:40px 20px 80px}h1{font-size:30px;marg
 section{background:var(--panel);border-radius:14px;padding:22px 24px;margin-top:18px}p{margin:8px 0}.soft{color:var(--soft);font-size:15px}
 label{display:block;font-weight:600;margin:14px 0 4px}input,textarea{width:100%;font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:inherit}
 textarea{min-height:92px}button{font:inherit;font-weight:600;margin:14px 8px 0 0;padding:10px 18px;border:0;border-radius:9px;background:var(--main);color:var(--on);cursor:pointer}
-button.quiet{background:transparent;color:var(--main);box-shadow:inset 0 0 0 1px var(--line)}:focus-visible{outline:3px solid var(--main);outline-offset:2px}
+details{margin-top:10px}summary{cursor:pointer;font-weight:600}button.quiet{background:transparent;color:var(--main);box-shadow:inset 0 0 0 1px var(--line)}:focus-visible{outline:3px solid var(--main);outline-offset:2px}
 .say{border-left:4px solid var(--main);padding:12px 16px;background:var(--panel);border-radius:0 10px 10px 0;margin-top:18px}.say.bad{border-color:var(--bad)}code{word-break:break-all}a{color:var(--main)}"""
 
 
@@ -57,12 +57,22 @@ class SetupPage:
 {form('voice-remove', '<button class=quiet>Remove the key</button>') if has_key else form('voice', '<label for=k>ElevenLabs key</label><input id=k name=key type=password required><button>Save the key</button>')}</section>
 <section><h2>Your calendar</h2><p>{'Your calendar is connected. Atlas can read it, not change it.' if has_cal else 'In Google Calendar or Outlook, copy the private address in iCal (ICS) form.'}</p>
 {form('calendar-remove', '<button class=quiet>Remove the calendar</button>') if has_cal else form('calendar', '<label for=c>Private ICS address</label><input id=c name=ics type=password required><button>Connect the calendar</button>')}</section>
+{self._accounts(form)}
 <section><h2>Teams, Slack and your phone</h2><p>{e(chat['say'])}</p>
 {form('chat', f'''<label for=s>Address of the Atlas AI service (on Render)</label><input id=s name=server value="{e(chat['server'], quote=True)}" placeholder="https://your-ai-service.onrender.com" required>
 <label for=r>Projects Atlas may repair from a chat, one per line</label><textarea id=r name=projects placeholder="shop = https://github.com/you/shop">{e(chat['projects'])}</textarea>
 <label for=f>Atlas user ids that may use the phone, one per line</label><textarea id=f name=phone>{e(chat['phone'])}</textarea><button>Save</button>''')}{key}</section>
 {f'<p><a href="{e(back, quote=True)}">Back to Atlas</a></p>' if back else ''}"""
         return f'<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Atlas on this computer</title><style>{_STYLE}</style><main>{body}</main></html>'.encode()
+
+    def _accounts(self, form) -> str:
+        """Gmail, Jira, Figma, database, Render, Vercel. A key that is saved is never shown again."""
+        e, out = html.escape, []
+        for x in self.srv.links.view():
+            fields = "".join(f'<label for="{x["id"]}-{f}">{e(label)}</label><input id="{x["id"]}-{f}" name="{f}"{" type=password" if secret else ""} required>' for f, label, secret in connections.KINDS[x["id"]][1])
+            out.append(f"<details><summary>{x['name']}: {'connected' if x['on'] else 'not connected'}</summary>" + (form(f"off-{x['id']}", "<button class=quiet>Remove the key</button>") if x["on"] else form(f"link-{x['id']}", fields + "<button>Connect</button>")) + "</details>")
+        return ("<section><h2>Your other accounts</h2><p>Atlas only reads there. It changes nothing.</p><p class=soft>Each key goes only to the service it belongs to. Use a key that may only read, when the service offers one.</p>"
+                + "".join(out) + "</section>")
 
     def _chat_now(self) -> dict:
         try:
@@ -99,6 +109,15 @@ class SetupPage:
         if do == "calendar-remove":
             store.forget(self.home, "calendar.json")
             return "The calendar is removed.", False
+        if do and do.split("-", 1)[0] in ("link", "off") and do.split("-", 1)[-1] in connections.KINDS:
+            kind = do.split("-", 1)[1]
+            try:
+                if do.startswith("off-"):
+                    self.srv.links.remove(kind)
+                    return f"{connections.KINDS[kind][0]} is removed.", False
+                return f"{connections.KINDS[kind][0]} is connected. {self.srv.links.save(kind, f)}", False
+            except connections.ConnectionFailed as err:
+                return err.message, True
         if do == "chat":
             return self._save_chat(f)
         return "I do not know that button.", True

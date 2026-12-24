@@ -260,6 +260,8 @@ class AskBody(BaseModel):
     # Optional: the person's question before this one in the same chat, so "and for part-time staff?" is understood.
     # Text only: it is searched with the caller's own access, and Atlas stores no chat here.
     previous: str | None = Field(default=None, max_length=1100)
+    # "Regenerate": do not use an answer that was kept from before.
+    fresh: bool = False
 
 
 class ContextBody(BaseModel):
@@ -477,7 +479,7 @@ def create_app(svc: Services) -> FastAPI:
     if svc.model is not None:
         providers.setdefault(default_id, svc.model)  # type: ignore[arg-type]
     default_model = providers.get(default_id) if default_id else None
-    pipeline = AskPipeline(svc.store, s, default_model, svc.daily, provider=default_id)
+    pipeline = AskPipeline(svc.store, s, default_model, svc.daily, provider=default_id, others=providers)
 
     def choose_provider(requested: str | None) -> tuple[Model | None, str | None]:
         """(model, provider id) for this request. Unknown id: 422. Known but not set up here: 409."""
@@ -512,7 +514,7 @@ def create_app(svc: Services) -> FastAPI:
         return question, document, choice
 
     def log_answer(request: Request, question: str, out: AskOutcome) -> None:
-        tried_model = (out.generator == "llm" or out.tokens_in > 0
+        tried_model = not out.reused and (out.generator == "llm" or out.tokens_in > 0
                        or out.fallback_reason in ("timeout", "model_error", "key_rejected", "unverified"))
         request.state.log.update(
             reason=out.reason, used_model=out.generator == "llm", model_calls=(1 if tried_model else 0) + out.extra_model_calls,
@@ -527,7 +529,7 @@ def create_app(svc: Services) -> FastAPI:
         # Plain def: FastAPI runs it in a worker thread, so a slow model or store cannot stall
         # the event loop (and /health/live).
         question, document, (model, pid) = ask_prelude(body, c)
-        out = pipeline.run(question, c, document, model=model, provider=pid, previous=body.previous)
+        out = pipeline.run(question, c, document, model=model, provider=pid, previous=body.previous, fresh=body.fresh)
         log_answer(request, question, out)
         return out.body(request.state.request_id)
 
@@ -559,12 +561,12 @@ def create_app(svc: Services) -> FastAPI:
         Auth, validation, the rate limit and the document check run first (JSON errors)."""
         question, document, choice = await run_in_threadpool(ask_prelude, body, c)   # the store may block
         rid = request.state.request_id
-        return StreamingResponse(_ask_events(request, question, document, c, rid, choice, body.previous),
+        return StreamingResponse(_ask_events(request, question, document, c, rid, choice, body.previous, body.fresh),
                                  media_type="text/event-stream",
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
     async def _ask_events(request: Request, question: str, document: DocRecord | None, c: Caller,
-                          rid: str, choice: tuple, previous: str | None = None) -> AsyncIterator[str]:
+                          rid: str, choice: tuple, previous: str | None = None, fresh: bool = False) -> AsyncIterator[str]:
         loop = asyncio.get_running_loop()
         queue: asyncio.Queue = asyncio.Queue()
         cancel = threading.Event()
@@ -574,7 +576,7 @@ def create_app(svc: Services) -> FastAPI:
             # event to the event loop. It checks `cancel` between steps and model pieces.
             try:
                 for ev in pipeline.events(question, c, document, stream=True, cancel=cancel,
-                                         model=choice[0], provider=choice[1], previous=previous):
+                                         model=choice[0], provider=choice[1], previous=previous, fresh=fresh):
                     loop.call_soon_threadsafe(queue.put_nowait, ev)
                     if cancel.is_set():
                         break

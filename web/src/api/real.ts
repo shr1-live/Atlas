@@ -54,10 +54,11 @@ export function createRealApi(
     },
   };
 
-  const askBody = (question: string, o?: { documentId?: string; provider?: string; previous?: string }) => ({
+  const askBody = (question: string, o?: { documentId?: string; provider?: string; previous?: string; fresh?: boolean }) => ({
     question,
     ...(o?.documentId ? { document_id: o.documentId } : {}),
     ...(o?.previous ? { previous: o.previous } : {}),
+    ...(o?.fresh ? { fresh: true } : {}),
     ...(o?.provider ? { provider: o.provider } : {}), // only when the person picked one
   });
   const aiApi: AiApi = {

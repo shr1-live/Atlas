@@ -1,9 +1,9 @@
 import { ApiError, isAbort } from "./errors";
 import { readSse } from "./http";
 import { readLocalConfig, normalizeLocalUrl } from "../lib/localAgent";
-import type { BudgetView, FixerReport, MemoryLine, Pilot, DayPlan, ComputerInfo, FoundFile, GithubStatus, LocalAgentApi, LocalCallOptions, LocalGenEvent, LocalHealth, LocalJobEvent, LocalJobInfo, LocalProject, LocalSite, OllamaStartResult, OpenPrs, RealVoiceInfo } from "./types";
+import type { AccountRead, BackupView, BudgetView, DatabaseAnswer, Estimate, LogRow, WorkSettings, FixerReport, MemoryLine, Pilot, DayPlan, ComputerInfo, FoundFile, GithubStatus, LocalAgentApi, LocalCallOptions, LocalGenEvent, LocalHealth, LocalJobEvent, LocalJobInfo, LocalProject, LocalSite, OllamaStartResult, OpenPrs, RealVoiceInfo } from "./types";
 
-const EVENTS = new Set(["step", "team", "token", "stats", "file", "test", "diff", "awaiting_approval", "approve_failed", "done", "error"]);
+const EVENTS = new Set(["step", "team", "page", "token", "stats", "file", "test", "diff", "awaiting_approval", "approve_failed", "done", "error"]);
 
 /** Client for Atlas Fixer on this laptop. The token goes only in X-Atlas-Local-Token, only to 127.0.0.1 or localhost. */
 export function createLocalAgent(fetchImpl?: typeof fetch): LocalAgentApi {
@@ -102,6 +102,19 @@ export function createLocalAgent(fetchImpl?: typeof fetch): LocalAgentApi {
     removeMemory: async (id, o) => lines(await call("POST", "/v1/memory/remove", o, { id })),
     budget: async (o) => (await (await call("GET", "/v1/budget", o)).json()) as BudgetView,
     setBudget: async (limit, route, o) => (await (await call("POST", "/v1/budget", o, { limit, route })).json()) as BudgetView,
+    estimate: async (task, build = false, o) => (await (await call("POST", "/v1/estimate", o, { task, build })).json()) as Estimate,
+    jobBack: async (id, o) => ((await (await call("POST", `/v1/jobs/${encodeURIComponent(id)}/back`, o, {})).json()) as { name: string }).name,
+    undoPr: async (pr, o) => (await (await call("POST", "/v1/undo", o, { pr })).json()) as { say: string; url: string | null },
+    lookup: async (question, o) => (await (await call("POST", "/v1/lookup", o, { question })).json()) as { say: string; pages: string[] },
+    log: async (o) => ((await (await call("GET", "/v1/log", o)).json()) as { rows: LogRow[] }).rows,
+    work: async (o) => (await (await call("GET", "/v1/work", o)).json()) as WorkSettings,
+    setWork: async (web, sandbox, o) => (await (await call("POST", "/v1/work", o, { web, sandbox })).json()) as WorkSettings,
+    accounts: async (o) => ((await (await call("GET", "/v1/connections", o)).json()) as { accounts: { id: string; name: string; on: boolean }[] }).accounts,
+    readAccount: async (id, o) => (await (await call("POST", "/v1/connections/read", o, { id })).json()) as AccountRead,
+    askDatabase: async (question, o) => (await (await call("POST", "/v1/database", o, { question })).json()) as DatabaseAnswer,
+    backups: async (o) => (await (await call("GET", "/v1/backups", o)).json()) as BackupView,
+    setBackups: async (on, o) => (await (await call("POST", "/v1/backups", o, { on })).json()) as BackupView,
+    backupNow: async (o) => (await (await call("POST", "/v1/backups/now", o, {})).json()) as BackupView,
     openEditor: async (id, o) => void (await call("POST", `/v1/jobs/${encodeURIComponent(id)}/vscode`, o, {})),
     getJob: async (id, o) => (await (await call("GET", `/v1/jobs/${encodeURIComponent(id)}`, o)).json()) as LocalJobInfo,
     approve: async (id, body, o) => void (await call("POST", `/v1/jobs/${encodeURIComponent(id)}/approve`, o, body)),

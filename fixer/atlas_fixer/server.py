@@ -16,6 +16,10 @@ from . import __version__
 from . import gitops
 from .config import Config
 from .engines import claude_available
+from . import lookup, sandbox, undo, watch
+from .backup import Backups
+from .connections import ConnectionFailed, Connections
+from .journal import Journal
 from .chat import KEY_FILE, ChatError, ChatLink, read_config
 from . import build
 from . import columns
@@ -41,7 +45,7 @@ from .security import ValidationError, add_live_secret, redact, validate_repo
 
 MAX_BODY = 64 * 1024
 MAX_GENERATE_BODY = 512 * 1024      # 60000 + 8000 characters, up to 4 bytes each, plus JSON escapes
-_JOB_RE = __import__("re").compile(r"^/v1/jobs/([0-9a-f]{12})(/events|/approve|/cancel|/vscode)?$")
+_JOB_RE = __import__("re").compile(r"^/v1/jobs/([0-9a-f]{12})(/events|/approve|/cancel|/vscode|/back)?$")
 
 
 def load_or_create_token(home: Path, name: str = "token") -> tuple[str, Path]:
@@ -88,11 +92,15 @@ class FixerServer(ThreadingHTTPServer):
         self.sites = Sites(cfg.home)
         self.agenda = Calendar(cfg.home)
         self.voice = Voice(cfg.home)
+        self.journal = Journal(cfg.home)
+        self.links = Connections(cfg.home)
+        self.backups = Backups(cfg.home, cfg.backups, self.links, lambda what, detail, ok: self.journal.add(what, detail, by="Atlas", ok=ok))
         self.prs: tuple[float, dict] | None = None
         self.prs_lock = threading.Lock()
         self._slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
         try:
             self.manager = JobManager(cfg, token)
+            self.manager.links, self.manager.journal = self.links, self.journal
             self.desk = Desk(self.computer, self.manager, cfg.workdir)
             self.slots, self.starter = Slots(), OllamaStarter()
             self.chat: ChatLink | None = None
@@ -124,7 +132,7 @@ class FixerServer(ThreadingHTTPServer):
 
     def start_parts(self) -> None:
         self.start_chat()
-        for x in (self.sites, self.autopilot, self.doctor):
+        for x in (self.sites, self.autopilot, self.backups, self.doctor):
             x.start()
 
     def process_request(self, request, client_address):
@@ -173,6 +181,7 @@ class Handler(BaseHTTPRequestHandler):
         return {}
 
     def _send(self, code: int, obj=None, extra: dict | None = None) -> None:
+        self.answered = code
         body = b"" if obj is None else json.dumps(obj).encode()
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
@@ -215,6 +224,7 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(data, dict):
             self._err(400, "bad_json", "JSON object expected")
             return None
+        self.said = data
         return data
 
     # ---- routes
@@ -227,6 +237,17 @@ class Handler(BaseHTTPRequestHandler):
         self._route("GET")
 
     def do_POST(self):
+        self.said: dict | None = None
+        self.answered = 0
+        try:
+            self._post()
+        finally:
+            path = urlparse(self.path).path
+            m = _JOB_RE.match(path)
+            if self.answered and self.answered not in (401, 403) and path != "/setup":
+                self.server.journal.request((m.group(2) or "/")[1:] if m else path, self.said, self.answered)
+
+    def _post(self):
         self._route("POST")
 
     def _route(self, method: str):
@@ -247,6 +268,62 @@ class Handler(BaseHTTPRequestHandler):
             return self._err(401, "unauthorized", "missing or wrong X-Atlas-Local-Token")
         mgr = self.server.manager
         try:
+            if method == "GET" and path == "/v1/jobs":
+                return self._send(200, {"jobs": [{"id": j.id, "status": j.status, "title": " ".join((j.spec.get("title") or j.spec.get("task") or "").split())[:120]} for j in list(mgr.jobs.values()) if not j.finished()]})
+            if method == "POST" and path == "/v1/estimate":
+                body = self._body()
+                if body is None:
+                    return
+                task = body.get("task")
+                if not isinstance(task, str) or len(task) > 4000:
+                    return self._err(400, "bad_task", "task must be a text of at most 4000 characters")
+                return self._send(200, mgr.budget.estimate(task, body.get("build") is True))
+            if method == "GET" and path == "/v1/log":
+                return self._send(200, {"rows": self.server.journal.last()})
+            if path == "/v1/work":
+                if method == "POST":
+                    body = self._body()
+                    if body is None:
+                        return
+                    try:
+                        sandbox.save(self.server.cfg.home, body.get("web"), body.get("sandbox"))
+                    except ValueError as e:
+                        return self._err(400, "bad_request", str(e))
+                return self._send(200, {**sandbox.settings(self.server.cfg.home), "docker": sandbox.docker_runs()})
+            if path == "/v1/undo" and method == "POST":
+                body = self._body()
+                if body is None:
+                    return
+                try:
+                    return self._send(200, undo.take_back(body.get("pr"), self.server.cfg.workdir))
+                except gitops.GitError as e:
+                    return self._err(502, e.code, e.message)
+            if path in ("/v1/lookup", "/v1/connections", "/v1/connections/read", "/v1/database", "/v1/backups", "/v1/backups/now"):
+                links = self.server.links
+                try:
+                    if method == "GET":
+                        if path == "/v1/connections":
+                            return self._send(200, {"accounts": links.view()})
+                        return self._send(200, self.server.backups.view()) if path == "/v1/backups" else self._err(405, "method_not_allowed", "method not allowed")
+                    body = self._body()
+                    if body is None:
+                        return
+                    if path == "/v1/lookup":
+                        if not sandbox.settings(self.server.cfg.home)["web"]:
+                            return self._err(409, "web_off", "Looking things up on the internet is switched off. You can change that in Atlas under Health.")
+                        return self._send(200, lookup.ask(mgr, body.get("question")))
+                    if path == "/v1/database":
+                        return self._send(200, links.ask_database(mgr, body.get("question")))
+                    if path == "/v1/connections/read":
+                        return self._send(200, links.read(body.get("id")))
+                    if path == "/v1/backups/now":
+                        return self._send(200, self.server.backups.make())
+                    if path == "/v1/backups":
+                        self.server.backups.set(body.get("on"))
+                        return self._send(200, self.server.backups.view())
+                    return self._err(405, "method_not_allowed", "method not allowed")
+                except (lookup.LookupFailed, ConnectionFailed) as e:
+                    return self._err(e.status, e.code, e.message)
             if method == "POST" and path == "/v1/jobs":
                 body = self._body()
                 if body is None:
@@ -435,6 +512,8 @@ class Handler(BaseHTTPRequestHandler):
                 mgr.approve(job, body.get("open_pr", False), body.get("update_task", False), body.get("confirm_risky", False),
                             body.get("allow_fork", False))
                 return self._send(202, {"id": job.id, "status": job.status})
+            if method == "POST" and sub == "/back":
+                return self._send(200, {"name": mgr.back(job)})
             if method == "POST" and sub == "/vscode":
                 open_editor(self.server.cfg.projects / job.spec["project"] if job.spec.get("kind") == "build" else job.repo_dir)
                 return self._send(200, {"opened": True})
@@ -443,7 +522,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(202, {"id": job.id, "status": job.status})
             return self._err(405, "method_not_allowed", "method not allowed")
         except ValidationError as e:
-            code = 409 if e.code in ("bad_state", "risky_files", "diff_too_large", "no_remote", "build_running", "no_version") else 429 if e.code == "queue_full" else 404 if e.code in ("no_project", "no_editor") else 402 if e.code == "budget" else 400
+            code = 409 if e.code in ("bad_state", "risky_files", "diff_too_large", "no_remote", "build_running", "no_version", "closed", "not_mine", "conflict", "several", "no_commit") else 429 if e.code == "queue_full" else 404 if e.code in ("no_project", "no_editor") else 402 if e.code == "budget" else 400
             return self._err(code, e.code, e.message)
 
     def _setup(self, method: str) -> None:
@@ -461,6 +540,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.close_connection = True
                 return self._err(413, "too_large", "the form is too large")
             say, bad = page.take(self.rfile.read(n))
+            if not bad:
+                self.server.journal.add("Setup page", say)
         data = page.show(say, bad)
         self.send_response(400 if bad else 200)
         for k, v in {"Content-Type": "text/html; charset=utf-8", "Content-Length": str(len(data)), "Cache-Control": "no-store", "Content-Security-Policy": CSP,
@@ -615,6 +696,8 @@ def main() -> int:
     cfg = Config.from_env()
     if sys.argv[1:] == ["keep"]:
         return keep.keep(cfg.home, cfg.port)
+    if sys.argv[1:] == ["watch"]:
+        return watch.command(cfg.home, cfg.port)
     if sys.argv[1:2] == ["voice"]:
         return voice.command(cfg.home, sys.argv[2:])
     if sys.argv[1:2] == ["calendar"]:

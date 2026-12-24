@@ -16,7 +16,7 @@ import { buildsNow, checkedLine, refreshProjects, startBuild, STEPS, stopBuild, 
 import { addressOf, callOut, courtesy, dry, greet, startLine, waitLine } from "../lib/butler";
 import { cleanForSpeech, stopSpeaking } from "../lib/speech";
 import { ApiError } from "../api/errors";
-import { linked } from "../lib/linked";
+import { linked, viaServer } from "../lib/linked";
 import { formatWhen, parseReminder, useNotebook } from "../lib/notebook";
 import { nextToSay, said, useNews } from "../lib/news";
 import { afterWakeWord, fromAi, maybeCommand, restOfAnswer, spokenAnswer, spokenSources, spokenStats, talkCommand, withoutLead, type TalkCommand } from "../lib/talk";
@@ -485,6 +485,35 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       case "repairs":
         if (api.local?.pilot && linked()) await within(refreshPilot(api), 3000);
         return plainly(spokenPilot(pilotNow()));
+      case "lookup":
+      case "database":
+      case "account":
+      case "backup": {
+        const local = api.local;
+        if (!linked() || viaServer()) return sorry("For that, Atlas Fixer must run on this computer.");
+        if (!local?.lookup) return sorry("This Atlas Fixer is too old for that. Update it, then start it again.");
+        setBusy({ lookup: "Looking on the internet", database: "Asking the database", account: "Reading", backup: "Making a copy of the database" }[cmd.do]);
+        setPhase("thinking");
+        const work = async (): Promise<string> => {
+          if (cmd.do === "lookup") return (await local.lookup!(cmd.text)).say;
+          if (cmd.do === "backup") return (await local.backupNow!(), "The copy of the database is made and checked.");
+          if (cmd.do === "database") {
+            const a = await local.askDatabase!(cmd.text);
+            const first = a.table.length > 1 || a.columns.length > 1 ? a.table.slice(0, 5).map((r) => r.join(", ")).join(". ") : "";
+            return `${a.say} ${first}`.trim();
+          }
+          if (cmd.do === "account" && cmd.text === "deploys") {
+            const on = (await local.accounts!()).filter((a) => a.on && (a.id === "render" || a.id === "vercel"));
+            if (!on.length) return "Neither Render nor Vercel is connected. Say open my accounts.";
+            return (await Promise.all(on.map((a) => local.readAccount!(a.id).then((r) => r.say, (e: unknown) => `${a.name}: ${e instanceof ApiError && e.message ? e.message : "it did not answer."}`)))).join(" ");
+          }
+          const r = await local.readAccount!((cmd as { text: string }).text);
+          return `${r.say} ${r.rows.slice(0, 5).map((x) => (x.note && cmd.do === "account" && cmd.text === "gmail" ? `${x.title}, from ${x.note.replace(/\s*<[^>]*>/, "")}` : x.title)).join(". ")}`.trim();
+        };
+        const out = await work().catch((e: unknown) => ({ bad: e instanceof ApiError && e.message ? e.message : "That did not work." }));
+        if (mine !== turn.current || !alive.current) return;
+        return typeof out === "string" ? plainly(out) : sorry(out.bad);
+      }
       case "hub":
         setBig(false);
         openHub(cmd.tab);

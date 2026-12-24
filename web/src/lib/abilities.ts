@@ -10,7 +10,7 @@ export interface Ability {
   go?: string;
   /** Opens the voice window. */
   talk?: boolean;
-  tab?: "repair" | "memory" | "cost" | "health";
+  tab?: "repair" | "memory" | "cost" | "health" | "accounts" | "log";
   /** Ids of the health list that must be ready. "fixer": Atlas Fixer is connected. */
   needs?: string[];
 }
@@ -34,6 +34,7 @@ export const ABILITIES: AbilityGroup[] = [
       { name: "Build an app", line: "Describe it. A team of agents plans, writes and tests it, then opens it for you.", write: "Build me a ", needs: ["fixer", "claude"] },
       { name: "Change an app", line: "Use the name of one of your apps: \u201cAdd a filter to the sales dashboard\u201d. You can undo it.", write: "Add a filter to the ", needs: ["fixer", "claude"] },
       { name: "Change code in a project", line: "Watch each change live, also in VS Code. You approve it before anything is pushed.", go: "/code", needs: ["fixer", "github"] },
+      { name: "Take a change back", line: "Before you approve: \u201cOne step back\u201d. After it: \u201cTake it back\u201d in the log, also when it was merged.", tab: "log", needs: ["fixer", "github"] },
       { name: "Self-repair", line: "Red checks, issues with the label \u201catlas\u201d, server errors and your review comments are worked on by themselves.", tab: "repair", needs: ["fixer", "github", "claude"] },
       { name: "Tasks at a fixed time", line: "\u201cEvery Monday at 9, look for old packages.\u201d You hear only what matters.", tab: "repair", needs: ["fixer", "github", "claude"] },
     ],
@@ -58,6 +59,15 @@ export const ABILITIES: AbilityGroup[] = [
     ],
   },
   {
+    title: "Your accounts and the internet",
+    items: [
+      { name: "Look something up", line: "On the internet, with the address of each page. While it writes code, Atlas reads the current docs too.", write: "Look up ", needs: ["fixer", "claude"] },
+      { name: "Mails, Jira, Figma, deploys", line: "Atlas reads them and changes nothing.", tab: "accounts", needs: ["fixer", "accounts"] },
+      { name: "Ask your database", line: "\u201cAsk my database how many orders came in this week.\u201d It can only read.", tab: "accounts", needs: ["fixer", "claude", "accounts"] },
+      { name: "Backups", line: "A copy of the database every day, on your computer.", tab: "accounts", needs: ["fixer", "accounts"] },
+    ],
+  },
+  {
     title: "Watching",
     items: [
       { name: "Your web sites", line: "Write the address, like my-shop.com. Atlas tells you when it is down and when it is back.", write: "Watch ", needs: ["fixer"] },
@@ -70,6 +80,7 @@ export const ABILITIES: AbilityGroup[] = [
     title: "How Atlas works for you",
     items: [
       { name: "Memory", line: "Your rules and what was decided in each project. You see and change every line.", tab: "memory", needs: ["fixer"] },
+      { name: "Log", line: "Everything Atlas did on this computer, and who asked for it.", tab: "log", needs: ["fixer"] },
       { name: "Cost and limit", line: "Small tasks go to a small model. You set a limit for a day.", tab: "cost", needs: ["fixer"] },
       { name: "Voice", line: "Talk with Atlas. For a voice that sounds like a person, save an ElevenLabs key under Health.", say: "Good morning", talk: true },
       { name: "Teams, Slack and your phone", line: "\u201c@Atlas fix this\u201d, and simple orders when you are away.", needs: ["fixer", "chat"] },

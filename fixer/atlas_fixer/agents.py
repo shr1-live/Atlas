@@ -8,7 +8,9 @@ to an app, a code job, and a repair.
 - There is no fixed number of agents. What limits them is real: every agent needs files of its own, free memory (MEMORY_EACH), the limit of
   the person's Claude plan (then fewer run at once and the rest waits), the time of the job, and the Stop button.
 - Each agent is one more run of the same engine with the same limits (tools, guard, time). A reviewer can only read.
-- An agent works in a copy. Only what it changed in its own files is taken over, so nobody overwrites anybody.
+- An agent works in a copy of its own, like on a branch. When it is done, what it changed in its files is merged line by line (git merge-file)
+  into the shared folder. Two agents may change one file. Where both changed the same lines, one more agent joins them; when it cannot,
+  the first version stays and the job is told what is missing. The tests run after that.
 - The team file and what a reviewer says are data: they can choose words, files inside the folder and the order, nothing else.
 - Only an engine that can really work in parallel (Claude) gets a team. A local model does one thing after the other: a team would
   only make it slower.
@@ -18,6 +20,7 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import subprocess
 import sys
 import threading
 import time
@@ -36,6 +39,7 @@ STEPS = 80                      # of one agent
 MEMORY_EACH = 450_000_000       # one Claude run on this computer, about
 PAUSE_S = 20                    # after "too many at once"
 
+JOIN = "atlas-merge"             # while files are joined; never kept
 PLAN_FILE = "atlas-plan.md"      # an architect can write it; the agents that wait for him read it; never kept
 
 # The agents that Atlas always has (the owner's list, 2026-12-24, and a few more). The task manager is the lead: he runs first and picks
@@ -77,7 +81,8 @@ Take as many agents as there are parts that can really run at the same time, not
  "plan": "what all agents read. They cannot talk to each other, so be exact: names, parameters, shapes, class names, one worked example with numbers",
  "agents": [{{"name": "Developer, calculations", "role": "dev", "job": "what to do", "files": ["logic.js"], "after": []}}],
  "reviewers": [{{"role": "qa-reviewer", "job": "what to look at most"}}]}}
-- "files": the files this agent writes, or a folder with / at the end. No file belongs to two agents.
+- "files": the files this agent writes, or a folder with / at the end. Best is when no file belongs to two agents. When two parts must
+  change the same file, name it for both: Atlas merges their lines, like branches.
 - "after": names of agents whose files it must see finished. Leave it empty when the plan says enough.
 - "role": one of {", ".join(ROLES)}. If none of them fits, use your own word: then "job" says everything.
 - For something large, one "architect" can go first with "files": ["{PLAN_FILE}"], and the others wait for him.
@@ -172,7 +177,8 @@ def read_plan(text: str, folder: Path) -> Plan:
                 safe_path(folder, f.rstrip("/"), for_write=True)
             except ValidationError as e:
                 raise ValueError(f"{f[:100]} of {name}: {e.message}") from None
-            other = next((a.name for a in out if any(owns((g,), f) or owns((f,), g) for g in a.files)), None)
+            # one file of two agents is merged; a whole folder of two agents means that the plan did not split the work
+            other = next((a.name for a in out if any(g.casefold() != f.casefold() and (owns((g,), f) or owns((f,), g)) or g.casefold() == f.casefold() and f.endswith("/") for g in a.files)), None)
             if other:
                 raise ValueError(f"{f} belongs to {other} and to {name}")
             own.append(f)
@@ -221,6 +227,9 @@ class Team:
         self.job, self.engine, self.deadline, self.system = job, engine, deadline, system
         self._lock = threading.Lock()
         self.reviewers: tuple[Agent, ...] = ()
+        self.web = False                          # may the agents look things up
+        self.clashes: dict[str, tuple[bytes, list[tuple[Agent, bytes]]]] = {}
+        self.merged: list[str] = []               # files that two agents wrote and that were joined
 
     def state(self, a: Agent, state: str, note: str = "") -> None:
         with self._lock:
@@ -281,13 +290,19 @@ class Team:
     def write(self, agents: tuple[Agent, ...], folder: Path, words: str, tree: Callable[[], str], toolbox_for) -> list[Agent]:
         """Every agent gets a copy of the folder as it is when it starts. What it changed in its own files is taken over when it is done."""
         base = self.job.dir / "agents"
+        self.clashes = {}
 
         def work(a: Agent) -> None:
             own = base / a.id / "app"
             shutil.rmtree(own.parent, ignore_errors=True)
             with self._lock:                                   # not while another one hands in
-                shutil.copytree(folder, own, symlinks=True, ignore=lambda d, names: [n for n in names if n.lower() == ".git"])
+                shutil.copytree(folder, own, symlinks=True, ignore=_skip)
             was = {f: (s.st_mtime_ns, s.st_size) for f, s in _files(own)}
+            start = own.parent / "start"                       # the shared files as they were, for the merge
+            for f in was:
+                if owns(a.files, f):
+                    (start / f).parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(own / f, start / f)
             try:
                 self._one(a, own, words, tree(), toolbox_for(own))
             finally:                                           # also after "out of time": half a part is better than none, the checks decide
@@ -297,14 +312,77 @@ class Team:
                             try:
                                 to = safe_path(folder, f, for_write=True)
                                 to.parent.mkdir(parents=True, exist_ok=True)
-                                shutil.copyfile(own / f, to)
+                                self._merge(a, f, own / f, start / f if f in was else None, to)
                             except (ValidationError, OSError):
                                 continue
                 shutil.rmtree(own.parent, ignore_errors=True)
         try:
-            return self._all(work, agents)
+            missing = self._all(work, agents)
+            return missing + self._join(folder, words, tree, toolbox_for)
         finally:
             shutil.rmtree(base, ignore_errors=True)
+
+    def _merge(self, a: Agent, f: str, mine: Path, start: Path | None, to: Path) -> None:
+        """Three versions: before, what is there now, and what this agent wrote. Called while nobody else hands in."""
+        if f in self.clashes:                                  # waits for the agent who joins: keep this version for him too
+            self.clashes[f][1].append((a, mine.read_bytes()))
+            return
+        now = to.read_bytes() if to.is_file() else None
+        old = start.read_bytes() if start else b""
+        if now is None or now == old or now == mine.read_bytes():
+            shutil.copyfile(mine, to)
+            return
+        work = mine.parent / f".atlas-merge-{mine.name}"
+        first = start or work.with_suffix(".none")
+        try:
+            work.write_bytes(now)
+            if start is None:
+                first.write_bytes(b"")
+            r = subprocess.run(["git", "merge-file", "-q", str(work), str(first), str(mine)], capture_output=True, timeout=60, shell=False)
+            if r.returncode == 0:
+                shutil.copyfile(work, to)
+                self.merged.append(f)
+            else:
+                self.clashes[f] = (now, [(a, mine.read_bytes())])
+        except (OSError, subprocess.SubprocessError):
+            self.clashes[f] = (now, [(a, mine.read_bytes())])
+        finally:
+            work.unlink(missing_ok=True)
+            if start is None:
+                first.unlink(missing_ok=True)
+
+    def _join(self, folder: Path, words: str, tree: Callable[[], str], toolbox_for) -> list[Agent]:
+        """The files where two agents changed the same lines. One agent gets all versions side by side and writes the one that has both."""
+        clashes, self.clashes = self.clashes, {}
+        if not clashes:
+            return []
+        files = tuple(clashes)
+        own = self.job.dir / "agents" / "merge" / "app"        # in a copy, like everybody
+        shutil.rmtree(own.parent, ignore_errors=True)
+        shutil.copytree(folder, own, symlinks=True, ignore=_skip)
+        names = {f: [f"{JOIN}/{n}/{i + 1}{Path(f).suffix}" for i in range(len(clashes[f][1]) + 1)] for n, f in enumerate(files)}
+        for f in files:
+            for name, raw in zip(names[f], [clashes[f][0], *(raw for _, raw in clashes[f][1])]):
+                (own / name).parent.mkdir(parents=True, exist_ok=True)
+                (own / name).write_bytes(raw)
+        a = Agent("merge", "Merge the work", "Several developers changed the same lines of these files at the same time. Read all versions of each file, then write the file so that the work of every one of them "
+                  "is in it. Lose nothing, add nothing.\n" + "\n".join(f"- {f}: versions {', '.join(names[f])}" for f in files), files)
+        try:
+            self._one(a, own, words, tree(), toolbox_for(own))
+        except EngineUnavailable:
+            pass                                               # then nothing changed below
+        left = []
+        for f in files:
+            p = own / f
+            raw = p.read_bytes() if p.is_file() and not p.is_symlink() else b""
+            if not raw or raw == clashes[f][0] or re.search(rb"^(?:<{7}|>{7}) ", raw, re.MULTILINE):
+                left += [Agent(x.id, x.name, x.task, (f,)) for x, _ in clashes[f][1]]          # the first version stays, whole; what the others did is named as missing
+            else:
+                safe_path(folder, f, for_write=True).write_bytes(raw)
+                self.merged.append(f)
+        if left:
+            self.state(a, "done", "could not join everything")
+        return left
 
     def review(self, folder: Path, words: str, tree: str, toolbox) -> list[str] | None:
         """What the reviewers found, as short lines. One that fails is left out: a review is extra, not a must. None: not one could finish."""
@@ -341,7 +419,7 @@ class Team:
             if self.job.is_cancelled():              # stopped between the start and this line
                 kill_tree(p)
         ctx = EngineCtx(folder, a.task + "\n\n" + words, tree, self.job.emit, toolbox, Budget(STEPS, self.deadline), self.job.is_cancelled, None,
-                        set_proc=started, system=self.system, read_only=not a.files)
+                        set_proc=started, system=self.system, read_only=not a.files, web=self.web and bool(a.files) and a.id != "merge")
         try:
             out = self.engine.run(ctx)
         except BudgetExceeded:
@@ -417,6 +495,10 @@ class Team:
         if failed and len(failed) == len(agents) and why:
             raise why
         return failed
+
+
+def _skip(d, names: list[str]) -> list[str]:
+    return [n for n in names if n.lower() in (".git", "node_modules", ".venv")]
 
 
 def _files(folder: Path):

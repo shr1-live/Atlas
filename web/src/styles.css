@@ -1122,3 +1122,18 @@ main > h1, .docs-page > h1 { font-size: clamp(30px, 3.4vw, 42px); line-height: 1
 .board ~ .shelf .btn:hover:not(:disabled) { background: rgba(255, 255, 255, .22); }
 .hub .set-row.check { display: flex; width: 100%; }
 .board-all { order: -1; margin-bottom: calc(-1 * var(--s-2)); }
+
+/* accounts, log, answer extras */
+.hub-account { align-items: flex-start !important; }
+.hub-account > div { flex: 1; min-width: 0; }
+.hub-read { margin-top: var(--s-2); }
+.hub-read ul { margin: var(--s-1) 0 0; padding: 0; list-style: none; }
+.hub-read li { padding: 3px 0; overflow-wrap: anywhere; }
+.hub-read small { color: var(--text-2); } .hub-read .is-bad small { color: var(--danger); }
+.hub-table { overflow: auto; max-height: 320px; border: 1px solid var(--border); border-radius: 8px; }
+.hub-table table { width: 100%; border-collapse: collapse; font-size: var(--fs-label); }
+.hub-table th, .hub-table td { padding: var(--s-2) var(--s-3); text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.hub-answer details { margin-top: var(--s-3); } .hub-answer .job-pre { white-space: pre-wrap; }
+.answer-sums { margin: var(--s-3) 0; padding-left: var(--s-4); border-left: 3px solid var(--accent-bg); }
+.answer-sums p { margin: 0; color: var(--text-2); } .answer-sums ul { margin: 2px 0 0; padding: 0; list-style: none; font-variant-numeric: tabular-nums; }
+.job-estimate { margin: 0 0 var(--s-2); padding: 0 var(--s-2); }

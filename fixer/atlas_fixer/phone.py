@@ -36,6 +36,10 @@ class Phone:
         except Exception as e:  # noqa: BLE001
             return _err(500, "did_not_work", f"Something went wrong on the computer ({type(e).__name__}).")
 
+    def _note(self, what: str, detail: str = "") -> None:
+        if getattr(self.manager, "journal", None):
+            self.manager.journal.add(what, detail, by="phone")
+
     def _do(self, op, body: dict) -> dict:
         m = self.manager
         if op == "info":
@@ -50,17 +54,20 @@ class Phone:
             running = next((j.id for j in list(m.jobs.values()) if j.spec.get("kind") == "build" and not j.finished()), None)
             return {"folder": "", "running": running, "projects": [{k: p[k] for k in ("name", "title", "at", "checks", "problems", "summary")} for p in build.projects(self.projects)[:30]]}
         if op == "build":
+            self._note("App build started")
             return {"id": m.submit_build({k: body[k] for k in ("title", "what", "data", "extra", "project", "change") if k in body}).id}
         if op in ("job", "cancel"):
             j = m.get(str(body.get("id")))
             if j is None or j.spec.get("kind") != "build":            # a code job shows code: only at the computer
                 raise computer.ComputerError(404, "not_found", "job not found")
             if op == "cancel":
+                self._note("Job stopped")
                 m.cancel(j)
             return j.view()
         if op == "computer":
             if body.get("action") not in SAFE:
                 raise computer.ComputerError(403, "not_from_phone", "That works only at the computer.")
+            self._note("Computer", body["action"])
             return self.pc.do(body["action"])
         raise computer.ComputerError(400, "bad_action", "I do not know this order.")
 

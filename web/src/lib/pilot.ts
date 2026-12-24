@@ -86,7 +86,7 @@ export function spokenPilot(p: Pilot | null): string {
 }
 
 /** Opens the window with everything Atlas can do, on one of its parts. */
-export type HubTab = "all" | "repair" | "memory" | "cost" | "health";
+export type HubTab = "all" | "repair" | "memory" | "cost" | "health" | "accounts" | "log";
 export const openHub = (tab: HubTab = "all") => window.dispatchEvent(new CustomEvent("atlas:open-hub", { detail: tab }));
 /** Puts the beginning of a sentence into the question box on the home screen. */
 export const writeInBox = (text: string) => window.dispatchEvent(new CustomEvent("atlas:write", { detail: text }));

@@ -3,7 +3,7 @@ import { greeting } from "../lib/briefing";
 import { isOrder } from "../lib/order";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { ApiError, isAbort, type AskResponse, type DocumentRecord, type DocumentUploadInput, type LlmProviderId, type LlmStatus } from "../api";
+import { ApiError, isAbort, type AskResponse, type DocumentRecord, type DocumentUploadInput, type Estimate, type LlmProviderId, type LlmStatus } from "../api";
 import { newId, useChats, type ChatDocument, type ThreadItem } from "../chat";
 import { AnswerText, markFresh, useReveal } from "../components/AnswerText";
 import { CodeJobView } from "../components/CodeJobView";
@@ -28,6 +28,7 @@ import { DictateButton, ReadAloudButton } from "../components/Voice";
 import { useApp } from "../context";
 import { canAsk } from "../lib/askable";
 import { jobSummary, startCodeJob } from "../lib/codeJobs";
+import { linked } from "../lib/linked";
 import { normalizeRepo, openLocalSettings, readMode, readProvider, saveMode, saveProvider, type Mode } from "../lib/localAgent";
 import { askWithLaptop, laptopState } from "../lib/laptop";
 import { useLocalAgent, useOnline } from "../lib/useLocalAgent";
@@ -240,6 +241,31 @@ function AskForTopic({ question }: { question: string }) {
 }
 const CAN_REQUEST = new Set(["no_evidence", "low_evidence", "no_documents"]);
 
+/** What jobs like this one took before, while the task is written. Nothing is guessed when there was none yet. */
+function JobEstimate({ task, engine }: { task: string; engine: string }) {
+  const { api } = useApp();
+  const [e, setE] = useState<Estimate | null>(null);
+  const words = task.trim();
+  useEffect(() => {
+    if (words.length < 4 || engine === "ollama" || !api.local?.estimate || !linked()) return setE(null);
+    let live = true;
+    const t = window.setTimeout(() => void api.local!.estimate!(words).then((x) => live && setE(x), () => live && setE(null)), 500);
+    return () => {
+      live = false;
+      window.clearTimeout(t);
+    };
+  }, [api, words, engine]);
+  if (!e) return null;
+  const usd = (n = 0) => `$${n.toFixed(2)}`;
+  return (
+    <p className="set-hint job-estimate" role="status">
+      {e.known ? `Jobs like this took about ${usd(e.usual)} (${usd(e.low)} to ${usd(e.high)}) and ${Math.max(1, Math.round((e.s ?? 0) / 60))} min of AI time.` : "The cost is not known yet: this is the first job of this kind."}
+      {e.small_first && " The small model goes first."}
+      {e.left !== null && ` ${usd(e.left)} is left of today\u2019s limit.`}
+    </p>
+  );
+}
+
 /** One Atlas reply: the answer with its sources, or a calm refusal. Each has its own Helpful buttons. */
 function AnswerMessage({ resp, question, onRegenerate, onAskAlone }: { resp: AskResponse; question: string | null; onRegenerate?: () => void; onAskAlone?: () => void }) {
   const { api } = useApp();
@@ -317,7 +343,26 @@ function AnswerMessage({ resp, question, onRegenerate, onAskAlone }: { resp: Ask
               {resp.sources.length > 1 ? "A document behind this answer" : "The document behind this answer"} is past its review day. Check with its owner before you rely on it.
             </p>
           )}
-          {done && caption && <p className="gen-caption">{caption}</p>}
+          {done && !!resp.calculations?.length && (
+            <div className="answer-sums">
+              <p className="small">Worked out by code, not by the AI:</p>
+              <ul>
+                {resp.calculations.map((c) => (
+                  <li key={c}>{c}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {done && resp.second?.verdict === "doubts" && (
+            <p className="notice notice-warning review-note">Not sure: a second AI model does not agree with this answer. Read the source before you rely on it.</p>
+          )}
+          {done && caption && (
+            <p className="gen-caption">
+              {caption}
+              {resp.second?.verdict === "agrees" && ". A second model checked it"}
+              {resp.reused && ". Kept from an earlier question, so it cost nothing"}
+            </p>
+          )}
           {done && quoted && !caption && (
             <p className="msg-quiet">
               <IconInfo size={14} />
@@ -714,6 +759,7 @@ export function Ask() {
           signal: c.signal,
           documentId: doc?.id,
           previous,
+          fresh: !!again,
           provider: provider || undefined, // only when the person picked one
           onEvent: (e) => {
             if (e.type === "status") mine((s) => ({ ...s, phase: e.phase }));
@@ -1232,6 +1278,7 @@ export function Ask() {
                 }
               }}
             />
+            {code && <JobEstimate task={q} engine={engine} />}
             <p id="ask-hint" className="sr-only">
               Up to {max} characters. Enter to send, Shift+Enter for a new line.
             </p>

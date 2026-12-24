@@ -15,6 +15,7 @@ class Config:
     home: Path = field(default_factory=lambda: Path.home() / ".atlas-fixer")
     workdir: Path = field(default_factory=lambda: Path(tempfile.gettempdir()) / "atlas-fixer-ws")
     projects: Path = field(default_factory=lambda: Path.home() / "Atlas Projects")   # new apps made with "build me ..."
+    backups: Path = field(default_factory=lambda: Path.home() / "Atlas Backups")     # copies of the database
     allowed_origins: list[str] = field(default_factory=lambda: ["http://localhost:5173", "http://127.0.0.1:5173", "https://atlas-wheat-eta.vercel.app"])
     local_roots: list[Path] = field(default_factory=list)
     ollama_url: str = "http://127.0.0.1:11434"
@@ -38,6 +39,8 @@ class Config:
             c.workdir = Path(e["FIXER_WORKDIR"])
         if e.get("FIXER_PROJECTS"):
             c.projects = Path(e["FIXER_PROJECTS"])
+        if e.get("FIXER_BACKUPS"):
+            c.backups = Path(e["FIXER_BACKUPS"])
         if e.get("FIXER_ALLOWED_ORIGINS"):
             c.allowed_origins = [o.strip().rstrip("/") for o in e["FIXER_ALLOWED_ORIGINS"].split(",") if o.strip()]
         c.local_roots = parse_roots(e.get("FIXER_LOCAL_ROOTS"))

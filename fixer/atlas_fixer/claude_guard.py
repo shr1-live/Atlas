@@ -12,6 +12,7 @@ import json
 import os
 import re
 import sys
+from urllib.parse import urlsplit
 
 NEVER_WRITE_DIRS = (".git", ".github", ".githooks", ".claude")
 NEVER_WRITE_FILES = ("evals/baseline.json",)
@@ -19,6 +20,12 @@ NEVER_WRITE_GLOBS = (".atlas/settings*.json", ".env", ".env.*")
 NEVER_READ_GLOBS = (".env", ".env.*", "*.pem", "*.key", "id_rsa*", "id_ed25519*", ".npmrc", ".pypirc")
 ENV_EXAMPLES = (".env.example", ".env.sample", ".env.template")
 BLOCKED_COMMANDS = (r"\bgit\b[^\n;&|]*\bpush\b", r"\bsudo\b", r"\brm\b[^\n;&|]*\s-\S*[rR]\S*[^\n;&|]*\s[\x22\x27]?(/|~|\$HOME|\$\{HOME\})\S*", r"--no-preserve-root", r"/access-requests/[^/\s]+/(approve|reject)", r"\b(curl|wget)\b[^\n;&|]*\|\s*(ba)?sh\b")
+DOC_HOSTS = ("docs.python.org", "developer.mozilla.org", "react.dev", "learn.microsoft.com", "nodejs.org", "www.typescriptlang.org", "www.postgresql.org", "registry.npmjs.org", "pypi.org",
+             "docs.github.com", "supabase.com", "vercel.com", "render.com", "fastapi.tiangolo.com", "docs.pydantic.dev", "vite.dev", "vitest.dev", "reactrouter.com", "tailwindcss.com", "nextjs.org",
+             "vuejs.org", "angular.dev", "svelte.dev", "docs.djangoproject.com", "flask.palletsprojects.com", "docs.sqlalchemy.org", "docs.pytest.org", "numpy.org", "pandas.pydata.org", "go.dev", "pkg.go.dev",
+             "docs.rs", "doc.rust-lang.org", "kotlinlang.org", "docs.oracle.com", "docs.spring.io", "www.php.net", "laravel.com", "docs.docker.com", "kubernetes.io", "playwright.dev", "jestjs.io", "eslint.org",
+             "docs.npmjs.com", "api.nuget.org", "www.nuget.org", "code.claude.com", "platform.claude.com", "docs.claude.com", "ai.google.dev", "redis.io", "www.mongodb.com", "dev.mysql.com", "sqlite.org")
+_KEYLIKE = re.compile(r"gh[pousr]_|github_pat_|sk-|AIza|eyJ|-----BEGIN|\b[A-Za-z0-9+/_-]{40,}")
 WRITE_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 READ_TOOLS = {"Read", "Grep", "Glob", "NotebookRead"}
 
@@ -48,6 +55,24 @@ def _search_scope_unsafe(tool_input: dict, cwd: str) -> bool:
     return "!" not in str(tool_input.get("glob") or "")
 
 
+def web_reason(tool: str, tool_input: dict) -> str | None:
+    """The internet: a search with a few words, or a page of a known documentation site. The address must be too short and too plain to carry data out."""
+    if tool == "WebSearch":
+        q = str(tool_input.get("query") or "")
+        return "a search is up to 200 letters, without keys or code" if not q or len(q) > 200 or "\n" in q or _KEYLIKE.search(q) else None
+    url = str(tool_input.get("url") or "")
+    try:
+        p = urlsplit(url)
+        fine = p.scheme in ("https", "http") and p.hostname in DOC_HOSTS and p.port in (None, 443) and not p.username and not p.password
+    except ValueError:
+        fine = False
+    if not fine:
+        return "only pages of known documentation sites may be read; use WebSearch for the rest"
+    if len(url) > 300 or len(p.query) > 80 or _KEYLIKE.search(url):
+        return "that address is too long; open the plain page"
+    return None
+
+
 def check(tool: str, tool_input: dict, cwd: str) -> str | None:
     """The reason to block this call, or None to allow it."""
     if tool in WRITE_TOOLS or tool in READ_TOOLS:
@@ -73,6 +98,8 @@ def check(tool: str, tool_input: dict, cwd: str) -> str | None:
         elif _matches(rel, NEVER_READ_GLOBS) and rel.rsplit("/", 1)[-1] not in ENV_EXAMPLES:
             return f"{rel} must not be read by the agent (may hold secrets)"
         return None
+    if tool in ("WebFetch", "WebSearch"):
+        return web_reason(tool, tool_input)
     if tool == "Bash":
         cmd = str(tool_input.get("command") or "")
         for pat in BLOCKED_COMMANDS:

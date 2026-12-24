@@ -110,6 +110,25 @@ class Budget:
         last = list(jobs.values())[-10:]
         return {"jobs": len(last), **{k: round(statistics.median(j[k] for j in last), 3) for k in ("tokens", "cost", "s")}} if last else None
 
+    def estimate(self, task: str, build: bool = False) -> dict:
+        """Before one job starts: what jobs like it took, from the cheapest to the dearest of the last ten. "known" is false when there was none yet."""
+        kind = "build" if build else "small" if is_small(task) else "code"
+        jobs: dict[str, dict] = {}
+        d = self._read()
+        for r in d["rows"]:
+            if r.get("kind") == kind:
+                j = jobs.setdefault(r["job"], {"cost": 0.0, "tokens": 0, "s": 0.0})
+                j["cost"] += r["cost"] or 0
+                j["tokens"] += r["in"] + r["out"]
+                j["s"] += r["s"]
+        last = list(jobs.values())[-10:]
+        left = self.left()
+        out: dict = {"kind": kind, "small_first": kind == "small" and d["route"], "known": bool(last), "jobs": len(last), "left": None if left is None else round(max(0.0, left), 3)}
+        if last:
+            cost = sorted(j["cost"] for j in last)
+            out.update(low=round(cost[0], 3), usual=round(statistics.median(cost), 3), high=round(cost[-1], 3), tokens=int(statistics.median(j["tokens"] for j in last)), s=round(statistics.median(j["s"] for j in last)))
+        return out
+
     def view(self) -> dict:
         try:
             d = self._read()

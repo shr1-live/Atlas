@@ -78,6 +78,8 @@ class Settings:
     min_score: float = 0.60          # D-053 evidence gate
     soft_min_score: float = 0.50     # ATLAS_SOFT_MIN_SCORE: between this and min_score only a checked MODEL answer may be shown
     deeper_search: bool = False      # ATLAS_DEEPER_SEARCH: when the first search finds too little, the model words it again (on from env)
+    keep_answers: bool = False       # ATLAS_KEEP_ANSWERS: the same question over the same passages is not paid twice (on from env; in memory only)
+    second_check: bool = False       # ATLAS_SECOND_CHECK: when two answer engines are set, the other one checks each answer (on from env)
     rerank: bool = False             # ATLAS_RERANK=1: a second small model orders the passages (about 105 MB more memory)
     ocr: bool = False                # ATLAS_OCR=1: read scanned PDF pages with tesseract (both programs must be installed)
     ocr_max_pages: int = 10          # ATLAS_OCR_MAX_PAGES
@@ -167,6 +169,8 @@ class Settings:
             min_score=_number("ATLAS_MIN_SCORE", e.get("ATLAS_MIN_SCORE", d.min_score), float, 0.0, 1.0),
             soft_min_score=_number("ATLAS_SOFT_MIN_SCORE", e.get("ATLAS_SOFT_MIN_SCORE", d.soft_min_score), float, 0.0, 1.0),
             deeper_search=e.get("ATLAS_DEEPER_SEARCH", "1").strip() == "1",
+            keep_answers=e.get("ATLAS_KEEP_ANSWERS", "1").strip() == "1",
+            second_check=e.get("ATLAS_SECOND_CHECK", "1").strip() == "1",
             rerank=e.get("ATLAS_RERANK", "").strip() == "1",
             ocr=e.get("ATLAS_OCR", "").strip() == "1",
             ocr_max_pages=_number("ATLAS_OCR_MAX_PAGES", e.get("ATLAS_OCR_MAX_PAGES", d.ocr_max_pages), int, 1, 100),

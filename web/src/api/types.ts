@@ -145,6 +145,12 @@ export interface AskResponse {
   fallback_reason: string | null;
   /** Set when the question was read together with the one before it. */
   standalone_question?: string;
+  /** Worked out by code, not by the AI: "3 x 450 = 1,350". */
+  calculations?: string[];
+  /** Another AI model read this answer. */
+  second?: { provider: string; verdict: "agrees" | "doubts" | "not_checked" };
+  /** The same question over the same passages was answered before. */
+  reused?: boolean;
   sources: Source[];
   timing_ms?: { retrieve: number; generate: number; total: number };
   /** The parts of a question that were searched on their own ("compare A and B"). Absent for a normal question. */
@@ -323,6 +329,8 @@ export interface AskOptions extends CallOptions {
   provider?: LlmProviderId;
   /** The question before this one in the same chat, so "and in London?" is understood. */
   previous?: string;
+  /** Regenerate: do not take an answer that was kept from before. */
+  fresh?: boolean;
 }
 
 export interface CoreApi {
@@ -621,7 +629,8 @@ export type LocalJobEvent =
   | { type: "file"; path: string; action: string }
   | { type: "test"; command: string; passed: boolean; output_tail: string }
   | { type: "diff"; patch: string }
-  | { type: "awaiting_approval"; branch: string; files: string[]; risky_files?: string[]; diff_truncated?: boolean }
+  | { type: "awaiting_approval"; branch: string; files: string[]; risky_files?: string[]; diff_truncated?: boolean; back?: boolean; pages?: string[]; where?: string }
+  | { type: "page"; url?: string; search?: string }
   | { type: "approve_failed"; message: string; code?: string }
   | { type: "done"; branch: string; pr_url: string | null; task_updated: boolean; summary: string }
   | { type: "error"; code: string; message: string };
@@ -746,6 +755,52 @@ export interface RealVoiceInfo {
   /** Letters left this month, or null when ElevenLabs does not tell. */
   left: number | null;
 }
+export interface Estimate {
+  kind: "small" | "code" | "build";
+  small_first: boolean;
+  /** false: no such job ran yet, so there is no honest number. */
+  known: boolean;
+  jobs: number;
+  low?: number;
+  usual?: number;
+  high?: number;
+  tokens?: number;
+  s?: number;
+  /** Dollars left today; null: no limit. */
+  left: number | null;
+}
+export interface LogRow {
+  at: number;
+  what: string;
+  detail: string;
+  by: string;
+  ok: boolean;
+  url?: string;
+}
+export interface WorkSettings {
+  web: boolean;
+  sandbox: "auto" | "on" | "off";
+  docker: boolean;
+}
+export interface AccountRead {
+  say: string;
+  rows: { title: string; note: string; url: string; bad?: boolean }[];
+}
+export interface DatabaseAnswer {
+  say: string;
+  sql: string;
+  columns: string[];
+  table: string[][];
+}
+export interface BackupView {
+  on: boolean;
+  trouble: string;
+  folder: string;
+  busy: boolean;
+  keep: number;
+  connected: boolean;
+  files: { name: string; size: number; at: number }[];
+}
 export interface LocalAgentApi {
   health(o?: LocalCallOptions): Promise<LocalHealth>;
   /** Programs and folders the owner listed in apps.json on this computer. Only a name is ever sent. */
@@ -803,6 +858,21 @@ export interface LocalAgentApi {
   removeMemory?(id: string, o?: LocalCallOptions): Promise<MemoryLine[]>;
   budget?(o?: LocalCallOptions): Promise<BudgetView>;
   setBudget?(limit: number | null, route: boolean, o?: LocalCallOptions): Promise<BudgetView>;
+  /** What jobs like this one took before. Optional: an older Atlas Fixer does not have these. */
+  estimate?(task: string, build?: boolean, o?: LocalCallOptions): Promise<Estimate>;
+  /** The change as it was one step earlier. */
+  jobBack?(id: string, o?: LocalCallOptions): Promise<string>;
+  undoPr?(url: string, o?: LocalCallOptions): Promise<{ say: string; url: string | null }>;
+  lookup?(question: string, o?: LocalCallOptions): Promise<{ say: string; pages: string[] }>;
+  log?(o?: LocalCallOptions): Promise<LogRow[]>;
+  work?(o?: LocalCallOptions): Promise<WorkSettings>;
+  setWork?(web: boolean, sandbox: WorkSettings["sandbox"], o?: LocalCallOptions): Promise<WorkSettings>;
+  accounts?(o?: LocalCallOptions): Promise<{ id: string; name: string; on: boolean }[]>;
+  readAccount?(id: string, o?: LocalCallOptions): Promise<AccountRead>;
+  askDatabase?(question: string, o?: LocalCallOptions): Promise<DatabaseAnswer>;
+  backups?(o?: LocalCallOptions): Promise<BackupView>;
+  setBackups?(on: boolean, o?: LocalCallOptions): Promise<BackupView>;
+  backupNow?(o?: LocalCallOptions): Promise<BackupView>;
   /** The folder of a running job in VS Code on that computer. */
   openEditor?(id: string, o?: LocalCallOptions): Promise<void>;
   getJob(id: string, o?: LocalCallOptions): Promise<LocalJobInfo>;

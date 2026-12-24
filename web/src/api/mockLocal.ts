@@ -1,7 +1,7 @@
 // Mock Atlas Fixer for `vite --mode mock` and tests: a scripted job, no network, nothing real is touched.
 import { ApiError } from "./errors";
 import { readLocalConfig } from "../lib/localAgent";
-import type { BudgetView, FixerReport, MemoryLine, Pilot, LocalAgentApi, LocalProject, LocalSite, LocalJobEvent, LocalJobRequest } from "./types";
+import type { BackupView, LogRow, WorkSettings, BudgetView, FixerReport, MemoryLine, Pilot, LocalAgentApi, LocalProject, LocalSite, LocalJobEvent, LocalJobRequest } from "./types";
 
 const PATCH = [
   "--- a/src/greeting.ts",
@@ -64,7 +64,11 @@ export function createMockLocalAgent(delayMs = 350): LocalAgentApi {
     ] : [],
   };
   const item = (id: string, name: string, ok: boolean | null, say: string, fix: "" | "setup" = "") => ({ id, name, ok, say, fix });
-  const report: FixerReport = { healed: [], items: [item("git", "Git", true, "Ready."), item("github", "GitHub", true, "Signed in as you."), item("claude", "Claude Code", true, "Ready."), item("disk", "Free disk space", true, "120 GB free."), item("computer", "Control of this computer", true, "On."), item("voice", "Real voice", null, "No ElevenLabs key yet.", "setup"), item("calendar", "Your calendar", demo ? true : null, demo ? "Connected." : "Not connected yet.", demo ? "" : "setup"), item("chat", "Teams, Slack and phone", null, "Not set up yet.", "setup")] };
+  const work: WorkSettings = { web: true, sandbox: "auto", docker: false };
+  const copies: BackupView = { on: false, trouble: "", folder: "Atlas Backups", busy: false, keep: 14, connected: demo, files: demo ? [{ name: "atlas-20261223-091200.dump", size: 479000, at: ago(1500) }] : [] };
+  const log: LogRow[] = demo ? [{ at: ago(4), what: "Computer", detail: "open-program chrome", by: "you", ok: true }, { at: ago(50), what: "Pull request opened", detail: "you/shop: Repair the check tests", by: "self-repair", ok: true, url: "https://github.com/you/shop/pull/12" }, { at: ago(75), what: "Looked something up", detail: "", by: "you", ok: true }, { at: ago(1500), what: "Backup of the database", detail: "atlas-20261223-091200.dump", by: "Atlas", ok: true }] : [];
+  const row = (what: string, detail = "") => void log.unshift({ at: Date.now() / 1000, what, detail, by: "you", ok: true });
+  const report: FixerReport = { healed: [], items: [item("git", "Git", true, "Ready."), item("github", "GitHub", true, "Signed in as you."), item("claude", "Claude Code", true, "Ready."), item("disk", "Free disk space", true, "120 GB free."), item("computer", "Control of this computer", true, "On."), item("voice", "Real voice", null, "No ElevenLabs key yet.", "setup"), item("calendar", "Your calendar", demo ? true : null, demo ? "Connected." : "Not connected yet.", demo ? "" : "setup"), item("accounts", "Your other accounts", demo ? true : null, demo ? "Connected: Jira, Database, Render." : "None is connected yet.", "setup"), item("chat", "Teams, Slack and phone", null, "Not set up yet.", "setup")] };
   const memory: MemoryLine[] = demo ? [{ id: "m1", scope: "all", kind: "rule", text: "Show money in rupees", from: "you", at: ago(3000) }, { id: "m2", scope: "you/shop", kind: "fact", text: "The tests run with: npm test", from: "earlier work", at: ago(200) }] : [];
   const none = { jobs: 0, tokens: 0, cost: 0 };
   const budget: BudgetView = { limit: null, route: true, today: demo ? { jobs: 2, tokens: 48200, cost: 0.31 } : none, days: Array.from({ length: 14 }, (_, i) => ({ day: new Date(Date.now() - (13 - i) * 86_400_000).toISOString().slice(0, 10), ...(demo ? { jobs: i % 4, tokens: (i % 4) * 21000, cost: (i % 4) * 0.14 } : none) })), models: demo ? [{ model: "claude-sonnet", jobs: 9, tokens: 260000, cost: 1.7 }, { model: "claude-haiku", jobs: 6, tokens: 90000, cost: 0.1 }] : [], guess: { small: null, code: demo ? { jobs: 9, tokens: 24000, cost: 0.15, s: 190 } : null, build: null } };
@@ -249,6 +253,23 @@ export function createMockLocalAgent(delayMs = 350): LocalAgentApi {
     addMemory: async (text, scope) => (memory.unshift({ id: String(++seq), scope, kind: "rule", text, from: "you", at: Date.now() / 1000 }), [...memory]),
     changeMemory: async (id, text) => (memory.forEach((m) => m.id === id && Object.assign(m, { text, from: "you" })), [...memory]),
     removeMemory: async (id) => (memory.splice(memory.findIndex((m) => m.id === id), 1), [...memory]),
+    estimate: async (task) => ({ kind: /typo|text/.test(task) ? "small" : "code", small_first: /typo|text/.test(task), known: demo, jobs: demo ? 9 : 0, left: null, ...(demo ? { low: 0.06, usual: 0.15, high: 0.42, tokens: 24000, s: 190 } : {}) }),
+    undoPr: async (url) => (row("Took a pull request back", url), { say: "I closed the pull request. Nothing was merged.", url }),
+    lookup: async (q) => ({ say: `Demo only: here would be what the internet says about ${q}.`, pages: [] }),
+    log: async () => [...log],
+    work: async () => ({ ...work }),
+    setWork: async (web, sandbox) => (Object.assign(work, { web, sandbox }), { ...work }),
+    accounts: async () => ["Gmail", "Jira", "Figma", "Database", "Render", "Vercel"].map((name) => ({ id: name.toLowerCase(), name, on: demo && ["Jira", "Database", "Render"].includes(name) })),
+    readAccount: async (id) => {
+      if (id === "jira") return { say: "2 open tasks for you in Jira.", rows: [{ title: "SHOP-12: The cart loses items", note: "To do", url: "https://example.atlassian.net/browse/SHOP-12" }, { title: "SHOP-9: Add a filter", note: "In progress", url: "https://example.atlassian.net/browse/SHOP-9" }] };
+      if (id === "render") return { say: "Render: 1 project, no failed deploy.", rows: [{ title: "atlas-api", note: "Live, 2026-12-24 10:12", url: "", bad: false }] };
+      if (id === "database") return { say: "2 tables in the database.", rows: [{ title: "public.orders", note: "about 1,204 rows", url: "" }, { title: "public.customers", note: "about 310 rows", url: "" }] };
+      throw new ApiError({ status: 409, code: "not_connected", message: "That account is not connected yet." });
+    },
+    askDatabase: async () => ({ say: "2 rows.", sql: "SELECT city, count(*) FROM public.orders GROUP BY city", columns: ["city", "count"], table: [["Pune", "31"], ["Goa", "12"]] }),
+    backups: async () => structuredClone(copies),
+    setBackups: async (on) => (Object.assign(copies, { on }), structuredClone(copies)),
+    backupNow: async () => (copies.files.unshift({ name: "atlas-20261224-101500.dump", size: 482000, at: Date.now() / 1000 }), structuredClone(copies)),
     budget: async () => structuredClone(budget),
     setBudget: async (limit, route) => (Object.assign(budget, { limit, route }), structuredClone(budget)),
     openEditor: async () => undefined,

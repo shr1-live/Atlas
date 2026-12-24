@@ -1,25 +1,25 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useNavigate } from "react-router-dom";
-import { ApiError, type BudgetView, type FixerReport, type MemoryLine, type Pilot, type PilotProject, type PilotSettings } from "../api";
+import { type BudgetView, type FixerReport, type MemoryLine, type Pilot, type PilotProject, type PilotSettings } from "../api";
 import { useApp } from "../context";
 import { ABILITIES, missing, search, type Ability } from "../lib/abilities";
 import { useLinked, viaServer } from "../lib/linked";
-import { normalizeRepo, openLocalSettings, savedLocalUrl, LOCAL_DEFAULT_URL } from "../lib/localAgent";
+import { normalizeRepo, openLocalSettings } from "../lib/localAgent";
 import { takePilot, usePilot, writeInBox, type HubTab } from "../lib/pilot";
 import { useSites } from "../lib/sites";
 import { openTalk, talkSupported, tellAtlas } from "../lib/talkState";
+import { Accounts, Log, Work, said, setupUrl, when } from "./HubMore";
 import { IconClose } from "./Icons";
 
 const TABS: { id: HubTab; label: string }[] = [
   { id: "all", label: "What Atlas can do" },
   { id: "repair", label: "Self-repair" },
   { id: "memory", label: "Memory" },
+  { id: "accounts", label: "Accounts" },
   { id: "cost", label: "Cost" },
+  { id: "log", label: "Log" },
   { id: "health", label: "Health" },
 ];
-const said = (e: unknown) => (e instanceof ApiError && e.message ? (e.status === 404 && e.code !== "not_there" ? "This Atlas Fixer is too old for that. Update it, then start it again." : e.message) : "That did not work. Try again.");
-const setupUrl = () => `${savedLocalUrl() || LOCAL_DEFAULT_URL}/setup`;
-const when = (s: number) => new Date(s * 1000).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
 /** Everything Atlas can do, and how it works for you, in one window. Admins only: it rules the program on the own computer. */
 export function Hub({ start, onClose }: { start: HubTab; onClose: () => void }) {
@@ -115,6 +115,10 @@ export function Hub({ start, onClose }: { start: HubTab; onClose: () => void }) 
               <Memory />
             ) : tab === "cost" ? (
               <Cost />
+            ) : tab === "accounts" ? (
+              <Accounts />
+            ) : tab === "log" ? (
+              <Log />
             ) : (
               <Health report={report} trouble={!!trouble} heal={() => load(true)} again={() => void load()} />
             )}
@@ -649,6 +653,7 @@ function Health({ report, trouble, heal, again }: { report: FixerReport | null; 
           Keys and switches
         </a>
       </p>
+      <Work again={again} />
       {report.healed.length > 0 && (
         <>
           <h3 className="hub-group">What it repaired on itself</h3>
