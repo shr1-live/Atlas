@@ -200,7 +200,7 @@ def test_a_build_gets_the_names_only(make_api, tmp_path, monkeypatch):
     f.write_text("Date,Region,Sales\n2026-01-01,North,777\n")
     api.srv.computer._found["abc"] = f
     got = []
-    api.srv.manager.submit_build = lambda body, said="": got.append(said) or SimpleNamespace(id="x")
+    api.srv.manager.submit_build = lambda body, said="": got.append(said) or SimpleNamespace(id="x", spec={})
     want = {"title": "Sales", "what": "totals", "data": "", "extra": "", "file": "abc"}
     assert api.call("POST", "/v1/builds", want)[0] == 202 and "Date; Region; Sales" in got[0] and "777" not in got[0] and str(tmp_path) not in got[0]
     assert api.call("POST", "/v1/builds", {**want, "file": "../x"})[0] == 404

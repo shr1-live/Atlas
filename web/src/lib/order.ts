@@ -1,3 +1,4 @@
+import { appOrder, heldOrder, readOrder } from "./buildOrder";
 import { buildsNow } from "./builds";
 import { projectWish } from "./buildTalk";
 import { computerWish } from "./computer";
@@ -22,9 +23,9 @@ const known = (s: ReturnType<typeof siteWish>) => s === "all" || (!!s && !("unkn
 export function isOrder(text: string, pages: { to: string; label: string }[], user: string): boolean {
   const one = (t: string): boolean => {
     const cmd = talkCommand(t, pages);
-    if (cmd) return TYPED.has(cmd.do);
+    if (cmd) return TYPED.has(cmd.do) || (cmd.do === "go-on" && !!heldOrder(user)); // "go on" with the order that waited for Atlas Fixer
     const w = withoutLead(t);
     return !!(computerWish(w, pc) || known(siteWish(w, sitesNow() ?? [])) || projectWish(w, buildsNow().projects ?? []));
   };
-  return one(text) || !!routineFor(user, text) || !!routineWish(text, one) || splitSteps(withoutLead(text), one).length > 1;
+  return one(text) || !!readOrder(text) || appOrder(text) || !!routineFor(user, text) || !!routineWish(text, one) || splitSteps(withoutLead(text), one).length > 1;
 }

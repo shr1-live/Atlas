@@ -104,7 +104,7 @@ def test_undo(go):
     start(api, {"project": "sales-dashboard", "change": "x", "engine": "ollama"})
     assert (d / "extra.js").exists()
     assert api.call("POST", "/v1/projects/undo", {"name": "sales-dashboard"})[1] == {"title": "Sales dashboard"}
-    assert (d / "app.js").read_text() == FILES["app.js"] and not (d / "extra.js").exists() and list((d / ".versions").iterdir()) == []
+    assert (d / "app.js").read_text("utf-8") == FILES["app.js"] and not (d / "extra.js").exists() and list((d / ".versions").iterdir()) == []
 
 
 def test_undo_does_not_touch_the_persons_own_file(go):
@@ -226,9 +226,26 @@ def test_nothing_written_and_no_engine_are_errors(go, make_api, tmp_path):
 
 
 @pytest.mark.parametrize("body", [{}, {"title": "", "what": "x"}, {"title": "x", "what": ""}, {"title": "x" * 61, "what": "x"}, {"title": 5, "what": "x"}, {"title": "x", "what": "y", "engine": "gpt"},
-                                  {"title": "x", "what": "y" * 2001}])
+                                  {"title": "x", "what": "y" * 2001}, {"title": "x", "what": "y", "document": "z" * 6001}, {"title": "x", "what": "y", "document": 5}])
 def test_bad_requests(go, body):
     assert go([]).call("POST", "/v1/builds", body)[0] == 400
+
+
+def test_an_app_from_a_document(go, monkeypatch):
+    api, seen = go(GOOD + REVIEW), []
+    real = api.srv.manager.ollama.run
+    monkeypatch.setattr(api.srv.manager.ollama, "run", lambda ctx: seen.append(ctx.task) or real(ctx))
+    code, r, _ = api.call("POST", "/v1/builds", {**WISH, "data": "", "document": "Annual leave: 18 days.\nSick leave: 7 days.", "document_title": "Leave Policy"})
+    assert code == 202 and r["document"] is True
+    assert api.wait_status(r["id"], {"done", "error", "cancelled"}, 200) == "done"
+    assert "| Annual leave: 18 days.\n| Sick leave: 7 days.\n" in seen[0] and '"Leave Policy"' in seen[0] and "The data: the document below" in seen[0]
+    marker = (api.root / "sales-dashboard" / build.MARKER).read_text("utf-8")
+    assert "Made from the document: Leave Policy" in marker and "18 days" not in marker
+
+
+def test_without_a_document_nothing_is_said_about_one(tmp_path):
+    spec = build.validate(WISH, tmp_path)
+    assert spec["document"] == "" and "document" not in build.task_text(spec, []).split("HOW THE APP IS MADE")[0]
 
 
 @pytest.mark.parametrize("name", ["../x", "nope", "", None, 5, "..", "C:\\Windows"])
@@ -243,9 +260,10 @@ def test_open_starts_the_page_and_nothing_from_the_request(go, monkeypatch):
     api = go(GOOD + REVIEW)
     start(api)
     calls = []
-    monkeypatch.setattr(build.subprocess, "Popen", lambda a, **k: calls.append(a))
+    monkeypatch.setattr(build.subprocess, "Popen", lambda a, **k: calls.append(a[-1]))
+    monkeypatch.setattr(build.os, "startfile", calls.append, raising=False)      # Windows: else the test opens a real page
     assert api.call("POST", "/v1/projects/open", {"name": "sales-dashboard"})[1] == {"opened": "Sales dashboard"}
-    assert calls == [["xdg-open", str(api.root / "sales-dashboard" / "index.html")]]
+    assert calls == [str(api.root / "sales-dashboard" / "index.html")]
 
 
 def test_names_are_safe():

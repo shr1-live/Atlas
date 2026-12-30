@@ -70,7 +70,13 @@ export interface Draft {
   next: "title" | "what" | "data" | "extra" | "yes";
   /** The person's own file, when it was found just before. */
   file?: { id: string; name: string; columns?: string[] };
+  /** The document it is made from. `part`: only its beginning fits. */
+  document?: { title: string; text: string; part: boolean };
+  /** What it should be made with: "Angular", "React", "Vue". */
+  tech?: string;
 }
+/** Said to the plan of an Angular or React app: then nothing goes to GitHub. */
+export const SIMPLE = /^(?:(?:hey|jarvis|atlas|no|yes|just|only|make|build|use|keep|i want|as|it|me|please|a|an|rather)[, ]+)*(?:simple|plain|normal) (?:web ?)?page\b(?! for\b)|\b(?:without|not?|don'?t use|no need (?:of|for)) (?:(?:on|in|to|use|using) )?(?:git ?hub|angular|react)\b|\b(?:keep|stay|only) (?:it )?(?:on|in) (?:this|my) (?:computer|laptop|pc)\b/i;
 export const QUESTIONS: Record<Exclude<Draft["next"], "yes">, string> = {
   title: "What should I build? For example: a sales dashboard.",
   what: "What should it show or do? For example: total sales, sales by month, and best customers.",
@@ -82,7 +88,9 @@ const NOTHING = /^(?:no|nope|nothing|nothing else|no thanks|no thank you|that'?s
 
 /** "from it", "with that file": the file that was found just before. */
 export const meansFile = (what: string) => /^(?:(?:from|with|using|out of|of|on|based on) )?(?:it|that|this|(?:that|this|the) (?:file|sheet|data))$/i.test(what.trim());
-export function newDraft(w: BuildWish, file?: { id: string; name: string; columns?: string[] }): Draft {
+export function newDraft(w: BuildWish, file?: Draft["file"], document?: Draft["document"]): Draft {
+  // With a document there is enough to make a plan at once. What should be different is said to the plan.
+  if (document) return { title: w.title, what: w.what || "What is most useful in the document. Choose it yourself", data: "", extra: "", document, next: w.title ? "yes" : "title" };
   const what = file && meansFile(w.what) ? "" : w.what;
   return { title: w.title, what, data: "", extra: "", file, next: !w.title ? "title" : !what ? "what" : file ? "extra" : "data" };
 }
@@ -94,6 +102,7 @@ export function answer(d: Draft, said: string): Draft {
     case "title": {
       const w = buildWish(/^(?:build|make|create)\b/i.test(t) ? t : `build me ${t}`);
       const title = cap((w?.title || t.replace(/^(?:a|an|the)\s+/i, "")).slice(0, 60));
+      if (d.document) return free ? { ...d, title: "Dashboard", next: "yes" } : { ...d, title, next: "yes" };
       return free ? d : { ...d, title, what: d.what || w?.what || "", next: d.what || w?.what ? (d.file ? "extra" : "data") : "what" };
     }
     case "what":
@@ -105,7 +114,7 @@ export function answer(d: Draft, said: string): Draft {
   }
 }
 
-const YES = /^(?:(?:yes|yeah|yep|ya|haan|sure|go ahead|do it|build it|make it|change it|start it|start|confirm)(?:[, ]+(?:yes|please|sure|go ahead|do it|do that|build it|make it|change it|start it|start|confirm|thanks|thank you))*|(?:that'?s |that is )?(?:right|correct|fine|perfect)|(?:ok|okay)(?:[, ]+(?:yes|sure|please|go ahead|do it|build it|make it|change it|start(?: it)?))*)$/i;
+const YES = /^(?:(?:yes|yeah|yep|ya|haan|sure|go ahead|do it|build it|make it|change it|start it|start|confirm)(?:[, ]+(?:yes|please|sure|i do|you can|you may|of course|exactly|that'?s right|right|correct|go ahead|do it|do that|build it|make it|change it|start it|start|confirm|thanks|thank you))*|(?:that'?s |that is )?(?:right|correct|fine|perfect)|(?:ok|okay)(?:[, ]+(?:yes|sure|please|go ahead|do it|build it|make it|change it|start(?: it)?))*)$/i;
 /** For the computer only a clear yes counts: "okay thanks" or "right" is what people say to each other. */
 const CLEAR_YES = /^(?:yes|yeah|haan|confirm|go ahead|do it)(?:[, ]+(?:yes|please|sure|go ahead|do it|confirm|close it|close them|move it|(?:shut (?:it )?down|restart|sleep)(?: (?:it|the computer|my computer))?))*$/i;
 const NO = /^(?:(?:no|nope|don'?t|do not|cancel|stop|never mind|leave it|forget it|no thanks)(?:[, ]+(?:no|please|thanks|don'?t|do not|stop|cancel|leave it))*(?:[, ]*(?:build|do|change|make|start|close|delete|shut down)?(?: (?:it|that|this|down))?)?)$/i;

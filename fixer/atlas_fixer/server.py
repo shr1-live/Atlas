@@ -21,7 +21,7 @@ from .backup import Backups
 from .connections import ConnectionFailed, Connections
 from .journal import Journal
 from .chat import KEY_FILE, ChatError, ChatLink, read_config
-from . import build
+from . import build, frameworks
 from . import columns
 from . import computer
 from .jobs import JobManager
@@ -41,6 +41,7 @@ from . import keep
 from .budget import BudgetError
 from .editor import open_editor
 from .memory import MemoryError_
+from .understand import understand
 from .security import ValidationError, add_live_secret, redact, validate_repo
 
 MAX_BODY = 64 * 1024
@@ -298,6 +299,14 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(200, undo.take_back(body.get("pr"), self.server.cfg.workdir))
                 except gitops.GitError as e:
                     return self._err(502, e.code, e.message)
+            if path == "/v1/understand" and method == "POST":
+                body = self._body()
+                if body is None:
+                    return
+                try:
+                    return self._send(200, understand(mgr, body.get("said"), self.server.cfg.projects, self.server.autopilot.settings()["projects"], body.get("repo"), body.get("local") is True))
+                except lookup.LookupFailed as e:
+                    return self._err(e.status, e.code, e.message)
             if path in ("/v1/lookup", "/v1/connections", "/v1/connections/read", "/v1/database", "/v1/backups", "/v1/backups/now"):
                 links = self.server.links
                 try:
@@ -350,7 +359,8 @@ class Handler(BaseHTTPRequestHandler):
                             said = columns.note(self.server.computer.file(body["file"]))
                         except computer.ComputerError as e:
                             return self._err(e.status, e.code, e.message)
-                    return self._send(202, {"id": mgr.submit_build(body, said).id})
+                    job = mgr.submit_build(body, said)
+                    return self._send(202, {"id": job.id, "document": bool(job.spec.get("document"))})      # the page sees that this version reads documents
                 if path == "/v1/projects/undo":
                     if any(j.spec.get("kind") == "build" and not j.finished() for j in list(mgr.jobs.values())):
                         return self._err(409, "build_running", "an app is being built. Wait until it is ready")
@@ -359,7 +369,9 @@ class Handler(BaseHTTPRequestHandler):
             if method == "GET" and path == "/v1/projects":
                 running = next((j.id for j in list(mgr.jobs.values()) if j.spec.get("kind") == "build" and not j.finished()), None)
                 return self._send(200, {"folder": str(self.server.cfg.projects), "running": running,
-                                        "projects": [{k: p[k] for k in ("name", "title", "at", "checks", "problems", "summary")} for p in build.projects(self.server.cfg.projects)[:100]]})
+                                        "projects": [{k: p[k] for k in ("name", "title", "at", "checks", "problems", "summary", "stack")} for p in build.projects(self.server.cfg.projects)[:100]]})
+            if method == "GET" and path == "/v1/builds/place":
+                return self._send(200, frameworks.place(self.server.cfg))
             if method == "GET" and path.startswith("/v1/projects/") and path.endswith("/picture"):
                 return self._send(200, {"png": build.picture(self.server.cfg.projects, path[len("/v1/projects/"):-len("/picture")])})
             if path == "/v1/computer":
