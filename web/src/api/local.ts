@@ -1,7 +1,7 @@
 import { ApiError, isAbort } from "./errors";
 import { readSse } from "./http";
 import { readLocalConfig, normalizeLocalUrl } from "../lib/localAgent";
-import type { AccountRead, BackupView, BudgetView, DatabaseAnswer, Estimate, LogRow, WorkSettings, FixerReport, MemoryLine, Pilot, DayPlan, ComputerInfo, FoundFile, GithubStatus, LocalAgentApi, LocalCallOptions, LocalGenEvent, LocalHealth, LocalJobEvent, LocalJobInfo, LocalProject, LocalSite, OllamaStartResult, OpenPrs, RealVoiceInfo } from "./types";
+import type { AccountRead, BackupView, BudgetView, DatabaseAnswer, Estimate, LogRow, Work, WorkSettings, FixerReport, MemoryLine, Pilot, DayPlan, ComputerInfo, FoundFile, GithubStatus, LocalAgentApi, LocalCallOptions, LocalGenEvent, LocalHealth, LocalJobEvent, LocalJobInfo, LocalProject, LocalSite, OllamaStartResult, OpenPrs, RealVoiceInfo } from "./types";
 
 const EVENTS = new Set(["step", "team", "page", "token", "stats", "file", "test", "diff", "awaiting_approval", "approve_failed", "done", "error"]);
 
@@ -78,7 +78,7 @@ export function createLocalAgent(fetchImpl?: typeof fetch): LocalAgentApi {
     draftMail: async (what, o) => (await (await call("POST", "/v1/draft", o, { what })).json()) as { subject: string; text: string },
     fileColumns: async (id, o) => ((await (await call("POST", "/v1/files/columns", o, { file: id })).json()) as { columns: string[] }).columns,
     projects: async (o) => (await (await call("GET", "/v1/projects", o)).json()) as { folder: string; running: string | null; projects: LocalProject[] },
-    startBuild: async (body, o) => (await (await call("POST", "/v1/builds", o, body)).json()) as { id: string },
+    startBuild: async (body, o) => (await (await call("POST", "/v1/builds", o, body)).json()) as { id: string; document?: boolean },
     openProject: async (name, folder = false, o) => void (await call("POST", "/v1/projects/open", o, { name, folder })),
     undoProject: async (name, o) => void (await call("POST", "/v1/projects/undo", o, { name })),
     projectPicture: async (name, o) => ((await (await call("GET", `/v1/projects/${encodeURIComponent(name)}/picture`, o)).json()) as { png: string | null }).png,
@@ -106,6 +106,7 @@ export function createLocalAgent(fetchImpl?: typeof fetch): LocalAgentApi {
     jobBack: async (id, o) => ((await (await call("POST", `/v1/jobs/${encodeURIComponent(id)}/back`, o, {})).json()) as { name: string }).name,
     undoPr: async (pr, o) => (await (await call("POST", "/v1/undo", o, { pr })).json()) as { say: string; url: string | null },
     lookup: async (question, o) => (await (await call("POST", "/v1/lookup", o, { question })).json()) as { say: string; pages: string[] },
+    understand: async (said, repo, o) => (await (await call("POST", "/v1/understand", o, { said, repo, local: !!o?.here })).json()) as Work,
     log: async (o) => ((await (await call("GET", "/v1/log", o)).json()) as { rows: LogRow[] }).rows,
     work: async (o) => (await (await call("GET", "/v1/work", o)).json()) as WorkSettings,
     setWork: async (web, sandbox, o) => (await (await call("POST", "/v1/work", o, { web, sandbox })).json()) as WorkSettings,

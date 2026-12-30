@@ -41,6 +41,7 @@ from . import keep
 from .budget import BudgetError
 from .editor import open_editor
 from .memory import MemoryError_
+from .understand import understand
 from .security import ValidationError, add_live_secret, redact, validate_repo
 
 MAX_BODY = 64 * 1024
@@ -298,6 +299,14 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(200, undo.take_back(body.get("pr"), self.server.cfg.workdir))
                 except gitops.GitError as e:
                     return self._err(502, e.code, e.message)
+            if path == "/v1/understand" and method == "POST":
+                body = self._body()
+                if body is None:
+                    return
+                try:
+                    return self._send(200, understand(mgr, body.get("said"), self.server.cfg.projects, self.server.autopilot.settings()["projects"], body.get("repo"), body.get("local") is True))
+                except lookup.LookupFailed as e:
+                    return self._err(e.status, e.code, e.message)
             if path in ("/v1/lookup", "/v1/connections", "/v1/connections/read", "/v1/database", "/v1/backups", "/v1/backups/now"):
                 links = self.server.links
                 try:
@@ -350,7 +359,8 @@ class Handler(BaseHTTPRequestHandler):
                             said = columns.note(self.server.computer.file(body["file"]))
                         except computer.ComputerError as e:
                             return self._err(e.status, e.code, e.message)
-                    return self._send(202, {"id": mgr.submit_build(body, said).id})
+                    job = mgr.submit_build(body, said)
+                    return self._send(202, {"id": job.id, "document": bool(job.spec.get("document"))})      # the page sees that this version reads documents
                 if path == "/v1/projects/undo":
                     if any(j.spec.get("kind") == "build" and not j.finished() for j in list(mgr.jobs.values())):
                         return self._err(409, "build_running", "an app is being built. Wait until it is ready")

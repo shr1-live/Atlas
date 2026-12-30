@@ -9,6 +9,7 @@ import { answer, buildWish, newDraft, projectWish, QUESTIONS } from "../lib/buil
 import { checkedLine } from "../lib/builds";
 import { talkCommand } from "../lib/talk";
 import { closeTalk } from "../lib/talkState";
+import { forgetUnderstood } from "../lib/understand";
 import { renderApp } from "./utils";
 
 const SALES: LocalProject = { name: "sales-dashboard", title: "Sales dashboard", at: "2026-12-24T09:00:00Z", checks: { tests: 7, browser: true }, problems: [], summary: "Shows sales." };
@@ -73,6 +74,7 @@ beforeEach(() => {
   sessionStorage.setItem("atlas.local.token", "t".repeat(20));
   recs = [];
   said = [];
+  forgetUnderstood();
   w.SpeechRecognition = class {
     onresult = null;
     onend = null;
@@ -230,6 +232,182 @@ describe("by voice", () => {
     setup({ projects: async () => { throw new ApiError({ status: status as number, code: code as string, message: "x" }); } });
     await open();
     await hear("build me a sales dashboard", why as RegExp);
+  });
+  it("keeps the order while Atlas Fixer is off, and goes on with it when it runs", async () => {
+    let off = true;
+    const s = setup({ projects: async () => {
+      if (off) throw new ApiError({ status: 0, code: "local_unreachable", message: "x" });
+      return { folder: "", running: null, projects: [] };
+    } });
+    await open();
+    await hear("build me a sales dashboard", /does not answer\. Start it: .*python -m atlas_fixer\. I kept your order/);
+    expect(s.ask).not.toHaveBeenCalled(); // never a question for the documents
+    off = false;
+    await hear("go on", /What should it show or do/);
+  });
+  const LEAVE = { id: "d1", title: "E2E Leave Policy", status: "ready", chunk_count: 2 };
+  const docs = (list: unknown[], startBuild: LocalAgentApi["startBuild"]) => {
+    const spy = { ask: vi.fn(), askContext: vi.fn(async () => ({ refused: false, passages: [{ n: 1, text: "Annual leave: 18 days." }, { n: 2, text: "Sick leave: 7 days." }] })), cancel: vi.fn(async () => {}) };
+    renderApp({ email: admin, api: (b: Api): Api => ({
+      ...b,
+      ai: { ...b.ai, security: async () => CALM, listDocuments: async () => list as never, askContext: spy.askContext as never, ask: spy.ask as never, command: async () => ({ command: null, text: null }) },
+      local: { ...b.local!, health: async () => ({ ok: true, version: "1", offline: false, engines: [{ id: "claude", available: true }] }) as never, projects: async () => ({ folder: "", running: null, projects: [] }), projectPicture: async () => null, startBuild, cancel: spy.cancel, getJob: async () => ({ status: "running" }) as never },
+    }) });
+    return spy;
+  };
+  it("builds from a document after one Yes, and says that it is not React", async () => {
+    const start = vi.fn(async () => ({ id: "b1", document: true }));
+    const s = docs([LEAVE], start as never);
+    await open();
+    await hear("Atlas Designer dashboard in React which show me my leaves based on my document.", /made from your document E2E Leave Policy\. It will not be in React.*Shall I build it\?/);
+    expect(screen.getByRole("group", { name: "Confirm" })).toHaveTextContent(/That text goes to the AI that Atlas Fixer uses/);
+    expect(start).not.toHaveBeenCalled();
+    await hear("yes", /I have started/);
+    expect(start).toHaveBeenCalledWith(expect.objectContaining({ title: "Leave dashboard", document: "Annual leave: 18 days.\n\nSick leave: 7 days.", document_title: "E2E Leave Policy" }));
+    expect(s.ask).not.toHaveBeenCalled();
+  });
+  it("asks which document, and stops an Atlas Fixer that is too old for documents", async () => {
+    const start = vi.fn(async () => ({ id: "b1" }));
+    const s = docs([LEAVE, { ...LEAVE, id: "d2", title: "Travel Policy" }], start as never);
+    await open();
+    await hear("build me a dashboard based on the policy", /Which document should I use\? E2E Leave Policy\. Travel Policy\./);
+    await hear("the second one", /made from your document Travel Policy/);
+    expect(s.askContext).toHaveBeenCalledWith("Summarise this document", { documentId: "d2" });
+    await hear("yes", /too old to use a document, so I stopped the build/);
+    expect(s.cancel).toHaveBeenCalledWith("b1");
+  });
+  it("asks first when it is not sure that it is an order", async () => {
+    const s = setup();
+    await open();
+    await hear("E React Dashboard.", /Do you want me to build “Dashboard”\?/);
+    await hear("no", /did nothing/);
+    await hear("E React Dashboard.", /Do you want me to build/);
+    await hear("Yes, I do.", /What should it show or do/);
+    expect(s.ask).not.toHaveBeenCalled();
+  });
+  it("takes \"yes\" with more words as yes, and keeps the words", async () => {
+    const s = docs([LEAVE], vi.fn() as never);
+    await open();
+    await hear("E React Dashboard.", /Do you want me to build/);
+    await hear("Yes, from my leave document", /Shall I build it\?/);
+    expect(screen.getByRole("group", { name: "Confirm" })).toHaveTextContent(/your document “E2E Leave Policy”/);
+    expect(s.ask).not.toHaveBeenCalled();
+  });
+  describe("free words", () => {
+    const CODE = { do: "code" as const, repo: "https://github.com/acme/shop", name: "shop", branch: "develop01", what: "Fix the cart total." };
+    it("starts a coding task after the plan and one Yes, and asks no document", async () => {
+      const startJob = vi.fn(async () => ({ id: "j1" }));
+      const s = setup({ understand: async () => CODE, startJob, streamEvents: async () => new Promise<void>(() => {}) });
+      await open();
+      await hear("the cart in the shop adds up wrong, sort that out", /In acme\/shop I will do this: Fix the cart total\. Its tests run on this computer, so say yes only if you trust it\. Shall I start\?/);
+      expect(screen.getByRole("group", { name: "Confirm" })).toHaveTextContent(/acme\/shop, branch develop01.*only when you trust it.*nothing is pushed before you approve it/);
+      await hear("also add a test", /Fix the cart total\. add a test\. Its tests run/);
+      await hear("right", /I need a clear yes/); // said to somebody else in the room
+      expect(startJob).not.toHaveBeenCalled();
+      await hear("yes", /I have started\. You see every step in the chat/);
+      expect(startJob).toHaveBeenCalledTimes(1);
+      expect((startJob.mock.calls as unknown[][])[0][0]).toMatchObject({ repo: CODE.repo, base_branch: "develop01", trust_repo: true, task: expect.stringContaining("add a test") });
+      expect(s.ask).not.toHaveBeenCalled();
+    });
+    it("asks back, and puts the answer to the first sentence", async () => {
+      const understand = vi.fn(async (said: string) => (said.includes("My answer") ? CODE : { do: "question" as const, question: "In which project? talentpool, shop." }));
+      const startJob = vi.fn();
+      setup({ understand, startJob });
+      await open();
+      await hear("add dark mode", /In which project\?/);
+      await hear("the shop", /In acme\/shop I will do this/);
+      expect(understand.mock.calls[1][0]).toBe("add dark mode\nYou asked me: In which project? talentpool, shop.\nMy answer: the shop");
+      await hear("no", /did nothing/);
+      expect(startJob).not.toHaveBeenCalled();
+    });
+    it("builds or changes an app that was described in free words", async () => {
+      const works = [{ do: "change" as const, project: "sales-dashboard", what: "bigger numbers" }, { do: "build" as const, title: "Photo sorter", what: "sorts photos by year", from: "" }];
+      const s = setup({ understand: async () => works.shift()! }, [SALES]);
+      await open();
+      await hear("the numbers on my sales thing are tiny, enlarge them", /I will change Sales dashboard: bigger numbers\. Shall I\?/);
+      await hear("no", /did nothing/);
+      await hear("something that puts my photos in order by year", /Which data should it use/);
+      expect(s.startBuild).not.toHaveBeenCalled();
+    });
+    it("says why it cannot, instead of a line from a document", async () => {
+      const s = setup({ understand: async () => { throw new ApiError({ status: 503, code: "no_ai", message: "Your Claude usage limit is reached." }); } });
+      await open();
+      await hear("the cart in the shop adds up wrong, sort that out", /usage limit is reached/);
+      expect(s.ask).not.toHaveBeenCalled();
+    });
+    it("keeps the order when the answer could not be understood", async () => {
+      let calls = 0;
+      const understand = vi.fn(async (said: string) => {
+        calls += 1;
+        if (calls === 2) throw new ApiError({ status: 504, code: "too_long", message: "I thought about that for too long." });
+        return said.includes("My answer") ? CODE : { do: "question" as const, question: "In which project?" };
+      });
+      const s = setup({ understand });
+      await open();
+      await hear("the numbers look odd to me", /In which project\?/);
+      await hear("the shop", /thought about that for too long/);
+      await hear("I mean the shop", /In acme\/shop I will do this/);
+      expect(understand.mock.calls[2][0]).toContain("the numbers look odd to me");
+      expect(s.ask).not.toHaveBeenCalled();
+    });
+    it("takes an answer that sounds like another order as the answer", async () => {
+      const understand = vi.fn(async (said: string) => (said.includes("My answer: Yes, build a new app") ? { do: "build" as const, title: "Photo sorter", what: "sorts photos", from: "" } : { do: "question" as const, question: "Should I build a new one?" }));
+      setup({ understand });
+      await open();
+      await hear("my photos need some order", /Should I build a new one\?/);
+      await hear("Yes, build a new app", /Which data should it use/);
+    });
+    it("a clear order that names a project goes to the AI first", async () => {
+      const understand = vi.fn(async () => CODE);
+      const s = setup({ understand });
+      await open();
+      await hear("build a tracker in the shop project", /In acme\/shop I will do this/);
+      expect(s.startBuild).not.toHaveBeenCalled();
+    });
+    it("says so when Atlas Fixer does not take the job", async () => {
+      setup({ understand: async () => CODE, startJob: async () => Promise.reject(new ApiError({ status: 409, code: "full", message: "Two jobs are running already." })) });
+      await open();
+      await hear("fix the cart in the shop", /In acme\/shop I will do this/);
+      await hear("yes", /I started nothing\./);
+    });
+    it("an old plan does not take the place of what was said after it", async () => {
+      let go = () => {};
+      const wait = new Promise<void>((r) => (go = r));
+      setup({
+        understand: async () => ({ do: "change" as const, project: "sales-dashboard", what: "bigger numbers" }),
+        health: async () => (await wait, { ok: true, version: "1", offline: false, engines: [{ id: "claude", available: true }] }) as never,
+      }, [SALES]);
+      await open();
+      await act(async () => {
+        const r = recs[recs.length - 1];
+        r.onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: "the numbers on my sales thing are tiny, enlarge them" }], { isFinal: true })] });
+        r.onend?.();
+      });
+      await userEvent.click(await screen.findByRole("button", { name: /^stop/i }));
+      await act(async () => go());
+      await act(async () => new Promise((r) => setTimeout(r, 50)));
+      expect(screen.queryByRole("group", { name: "Confirm" })).toBeNull();
+    });
+    it("typed on the page: the words stay in the box until it is clear, then the plan comes", async () => {
+      let answer: (w: typeof CODE) => void = () => {};
+      const understand = vi.fn(() => new Promise<typeof CODE>((r) => (answer = r)));
+      const s = setup({ understand });
+      const box = await screen.findByRole("textbox", { name: /^Ask/ });
+      await userEvent.type(box, "the cart in the shop adds up wrong, sort that out{Enter}");
+      expect(await screen.findByText(/Working out what you want….*Claude over the internet/)).toBeInTheDocument();
+      expect(box).toHaveValue("the cart in the shop adds up wrong, sort that out");
+      await userEvent.type(box, "{Enter}");
+      expect(understand).toHaveBeenCalledTimes(1);
+      await act(async () => answer(CODE));
+      expect(await screen.findByRole("group", { name: "Confirm" })).toHaveTextContent(/Do this in acme\/shop/);
+      expect(box).toHaveValue("");
+      expect(s.ask).not.toHaveBeenCalled();
+    });
+    it("explains how to name the first project", async () => {
+      setup({ understand: async () => ({ ...CODE, repo: null, name: "", branch: null }) });
+      await open();
+      await hear("fix the login bug", /I know none of your projects yet/);
+    });
   });
   it("says so when there is no AI that can build", async () => {
     setup({ health: async () => ({ ok: true, version: "1", offline: false, engines: [{ id: "claude", available: false }] }) as never });

@@ -293,7 +293,8 @@ function finish(key: string) {
 export function startCodeJob(
   api: Api,
   req: LocalJobRequest,
-  opts: { updateTask: boolean; onSettled: (j: CodeJob) => void },
+  /** onBegun: once, with null when Atlas Fixer took the job, else with the reason why not. */
+  opts: { updateTask: boolean; onSettled: (j: CodeJob) => void; onBegun?: (problem: string | null) => void },
 ): string {
   const local = api.local;
   const key = "job-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 7);
@@ -340,6 +341,7 @@ export function startCodeJob(
         return;
       }
       jobRemote.set(key, remote);
+      opts.onBegun?.(null);
       await follow(key, remote, ctrl);
       const j = jobs.get(key);
       // A stream that ended cleanly with the job finished needs nothing; anything else was handled in follow().
@@ -348,8 +350,10 @@ export function startCodeJob(
       if (!isAbort(err) && jobs.has(key) && !isTerminal(jobs.get(key)!.status)) {
         const p = problem(err);
         apply(key, { type: "error", code: p.code, message: p.message });
+        opts.onBegun?.(p.message);
       }
     } finally {
+      opts.onBegun?.("The job was stopped before it began."); // counts only when nothing was told before
       finish(key);
     }
   })();

@@ -605,8 +605,15 @@ export interface LocalSite {
   since: number | null;
   was_down_s: number | null;
 }
+/** What free words mean. `repo` null: the person has not named any project yet. */
+export type Work =
+  | { do: "ask" }
+  | { do: "question"; question: string }
+  | { do: "build"; title: string; what: string; from: string }
+  | { do: "change"; project: string; what: string }
+  | { do: "code"; repo: string | null; name: string; branch: string | null; what: string };
 /** `file`: the id of a found file. Only its name and its column names are given to the AI. */
-export type BuildRequest = { title: string; what: string; data: string; extra: string; file?: string } | { project: string; change: string };
+export type BuildRequest = { title: string; what: string; data: string; extra: string; file?: string; /** Text of a document the app is made from (at most 6000 characters). */ document?: string; document_title?: string } | { project: string; change: string };
 export interface LocalJobInfo {
   /** Only for a build. */
   title?: string;
@@ -833,7 +840,8 @@ export interface LocalAgentApi {
   fileColumns?(id: string, o?: LocalCallOptions): Promise<string[]>;
   /** New apps ("build me a sales dashboard"). Optional: an older Atlas Fixer does not have it. */
   projects?(o?: LocalCallOptions): Promise<{ folder: string; running: string | null; projects: LocalProject[] }>;
-  startBuild?(body: BuildRequest, o?: LocalCallOptions): Promise<{ id: string }>;
+  /** `document`: true when the text of a document was taken over. An older Atlas Fixer ignores it and does not say so. */
+  startBuild?(body: BuildRequest, o?: LocalCallOptions): Promise<{ id: string; document?: boolean }>;
   openProject?(name: string, folder?: boolean, o?: LocalCallOptions): Promise<void>;
   /** The version before the last change. */
   undoProject?(name: string, o?: LocalCallOptions): Promise<void>;
@@ -865,6 +873,8 @@ export interface LocalAgentApi {
   jobBack?(id: string, o?: LocalCallOptions): Promise<string>;
   undoPr?(url: string, o?: LocalCallOptions): Promise<{ say: string; url: string | null }>;
   lookup?(question: string, o?: LocalCallOptions): Promise<{ say: string; pages: string[] }>;
+  /** What does the person want? The AI of Atlas Fixer chooses; it starts nothing. `repo`: the project used last. `here`: only a model on this computer, never Claude. */
+  understand?(said: string, repo: string | null, o?: LocalCallOptions & { here?: boolean }): Promise<Work>;
   log?(o?: LocalCallOptions): Promise<LogRow[]>;
   work?(o?: LocalCallOptions): Promise<WorkSettings>;
   setWork?(web: boolean, sandbox: WorkSettings["sandbox"], o?: LocalCallOptions): Promise<WorkSettings>;
