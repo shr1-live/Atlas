@@ -251,19 +251,67 @@ describe("by voice", () => {
     renderApp({ email: admin, api: (b: Api): Api => ({
       ...b,
       ai: { ...b.ai, security: async () => CALM, listDocuments: async () => list as never, askContext: spy.askContext as never, ask: spy.ask as never, command: async () => ({ command: null, text: null }) },
-      local: { ...b.local!, health: async () => ({ ok: true, version: "1", offline: false, engines: [{ id: "claude", available: true }] }) as never, projects: async () => ({ folder: "", running: null, projects: [] }), projectPicture: async () => null, startBuild, cancel: spy.cancel, getJob: async () => ({ status: "running" }) as never },
+      local: { ...b.local!, health: async () => ({ ok: true, version: "1", offline: false, engines: [{ id: "claude", available: true }] }) as never, projects: async () => ({ folder: "", running: null, projects: [] }), projectPicture: async () => null, startBuild, buildPlace: undefined, cancel: spy.cancel, getJob: async () => ({ status: "running" }) as never },
     }) });
     return spy;
   };
-  it("builds from a document after one Yes, and says that it is not React", async () => {
+  const PLACE = { ready: true, repo: "me/atlas-apps", why: "" };
+  const plan = () => screen.getByRole("group", { name: "Confirm" }); // a long plan is spoken in parts, so the whole of it is read here
+  it("builds a real Angular app after it said where the code goes", async () => {
+    const s = setup({ buildPlace: async () => PLACE });
+    await open();
+    await hear("build me a sales dashboard in Angular", /What should it show or do/);
+    await hear("total sales", /Which data/);
+    await hear("example data", /Anything else/);
+    await hear("that's all", /Shall I build it\?/);
+    expect(plan()).toHaveTextContent(/real Angular app\. Its code goes to the private GitHub repository me\/atlas-apps/);
+    expect(s.startBuild).not.toHaveBeenCalled();
+    await hear("yes", /I have started/);
+    expect(s.startBuild).toHaveBeenCalledWith(expect.objectContaining({ title: "Sales dashboard", stack: "angular", upload: "me/atlas-apps" }));
+  });
+  it("sends nothing to GitHub when the person wants a simple page, or GitHub is not possible, or it is Vue", async () => {
+    let place = PLACE;
+    const s = setup({ buildPlace: async () => place });
+    await open();
+    const planned = async (order: string, how: RegExp) => {
+      await hear(order, /What should it show or do/);
+      await hear("total sales", /Which data/);
+      await hear("example data", /Anything else/);
+      await hear("that's all", /Shall I build it\?/);
+      expect(plan()).toHaveTextContent(how);
+    };
+    await planned("build me a sales dashboard in React", /real React app/);
+    await hear("no GitHub", /^Here is the plan for Sales dashboard: total sales\. Shall I build it\?/);
+    expect(plan()).not.toHaveTextContent(/GitHub/);
+    await hear("make it in Angular", /Shall I build it\?/);
+    expect(plan()).toHaveTextContent(/real Angular app/);
+    await hear("no", /did nothing/);
+    place = { ready: false, repo: "me/atlas-apps", why: "The repository me/atlas-apps on GitHub is not private, so I send nothing there." };
+    await planned("build me a sales dashboard in Angular", /It will not be in Angular: The repository me\/atlas-apps on GitHub is not private.*simple page/);
+    await hear("no", /did nothing/);
+    await planned("build me a sales dashboard in Vue", /It will not be in Vue: I can build Angular, React, or a simple page/);
+    await hear("yes", /I have started/);
+    expect(s.startBuild).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(s.startBuild.mock.calls)).not.toMatch(/stack|upload/);
+  });
+  it("a change to an Angular app names the repository again", async () => {
+    const app = { name: "sales-dashboard", title: "Sales dashboard", at: "2026-12-30T10:00:00Z", checks: { tests: 6, browser: true }, problems: [], summary: "", stack: "angular" };
+    const s = setup({ buildPlace: async () => PLACE }, [app]);
+    await open();
+    await hear("add a filter by region to the sales dashboard", /goes to the private GitHub repository me\/atlas-apps again\. Shall I\?/);
+    await hear("yes", /I have started/);
+    expect(s.startBuild).toHaveBeenCalledWith(expect.objectContaining({ project: "sales-dashboard", upload: "me/atlas-apps" }));
+  });
+  it("builds from a document after one Yes, and says why it is not React with an old Atlas Fixer", async () => {
     const start = vi.fn(async () => ({ id: "b1", document: true }));
     const s = docs([LEAVE], start as never);
     await open();
-    await hear("Atlas Designer dashboard in React which show me my leaves based on my document.", /made from your document E2E Leave Policy\. It will not be in React.*Shall I build it\?/);
+    await hear("Atlas Designer dashboard in React which show me my leaves based on my document.", /Shall I build it\?/);
+    expect(plan()).toHaveTextContent(/It will not be in React: This Atlas Fixer is too old for that.*Made from your document “E2E Leave Policy”/);
     expect(screen.getByRole("group", { name: "Confirm" })).toHaveTextContent(/That text goes to the AI that Atlas Fixer uses/);
     expect(start).not.toHaveBeenCalled();
     await hear("yes", /I have started/);
-    expect(start).toHaveBeenCalledWith(expect.objectContaining({ title: "Leave dashboard", document: "Annual leave: 18 days.\n\nSick leave: 7 days.", document_title: "E2E Leave Policy" }));
+    expect(start).toHaveBeenCalledWith(expect.objectContaining({ title: "Leaves dashboard", document: "Annual leave: 18 days.\n\nSick leave: 7 days.", document_title: "E2E Leave Policy" }));
     expect(s.ask).not.toHaveBeenCalled();
   });
   it("asks which document, and stops an Atlas Fixer that is too old for documents", async () => {

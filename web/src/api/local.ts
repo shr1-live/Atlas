@@ -1,7 +1,7 @@
 import { ApiError, isAbort } from "./errors";
 import { readSse } from "./http";
 import { readLocalConfig, normalizeLocalUrl } from "../lib/localAgent";
-import type { AccountRead, BackupView, BudgetView, DatabaseAnswer, Estimate, LogRow, Work, WorkSettings, FixerReport, MemoryLine, Pilot, DayPlan, ComputerInfo, FoundFile, GithubStatus, LocalAgentApi, LocalCallOptions, LocalGenEvent, LocalHealth, LocalJobEvent, LocalJobInfo, LocalProject, LocalSite, OllamaStartResult, OpenPrs, RealVoiceInfo } from "./types";
+import type { AccountRead, BackupView, BudgetView, BuildPlace, DatabaseAnswer, Estimate, LogRow, Work, WorkSettings, FixerReport, MemoryLine, Pilot, DayPlan, ComputerInfo, FoundFile, GithubStatus, LocalAgentApi, LocalCallOptions, LocalGenEvent, LocalHealth, LocalJobEvent, LocalJobInfo, LocalProject, LocalSite, OllamaStartResult, OpenPrs, RealVoiceInfo } from "./types";
 
 const EVENTS = new Set(["step", "team", "page", "token", "stats", "file", "test", "diff", "awaiting_approval", "approve_failed", "done", "error"]);
 
@@ -79,6 +79,7 @@ export function createLocalAgent(fetchImpl?: typeof fetch): LocalAgentApi {
     fileColumns: async (id, o) => ((await (await call("POST", "/v1/files/columns", o, { file: id })).json()) as { columns: string[] }).columns,
     projects: async (o) => (await (await call("GET", "/v1/projects", o)).json()) as { folder: string; running: string | null; projects: LocalProject[] },
     startBuild: async (body, o) => (await (await call("POST", "/v1/builds", o, body)).json()) as { id: string; document?: boolean },
+    buildPlace: async (o) => (await (await call("GET", "/v1/builds/place", o)).json()) as BuildPlace,
     openProject: async (name, folder = false, o) => void (await call("POST", "/v1/projects/open", o, { name, folder })),
     undoProject: async (name, o) => void (await call("POST", "/v1/projects/undo", o, { name })),
     projectPicture: async (name, o) => ((await (await call("GET", `/v1/projects/${encodeURIComponent(name)}/picture`, o)).json()) as { png: string | null }).png,

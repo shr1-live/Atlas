@@ -22,6 +22,7 @@ export function withRemote(local: LocalAgentApi, ai: AiApi): LocalAgentApi {
     checkSites: here(local.checkSites!, async (name) => (await (order("sites-check", { name: name ?? null }) as Promise<{ sites: LocalSite[] }>)).sites),
     projects: here(local.projects!, () => order("projects") as Promise<{ folder: string; running: string | null; projects: LocalProject[] }>),
     startBuild: here(local.startBuild!, (body) => order("build", { ...body }) as Promise<{ id: string }>),
+    buildPlace: async () => (viaServer() ? { ready: false, repo: "", why: "That works only at the computer." } : local.buildPlace!()),
     getJob: here(local.getJob, (id) => order("job", { id }) as Promise<LocalJobInfo>),
     cancel: here(local.cancel, async (id) => void (await order("cancel", { id }))),
     computer: here(local.computer!, async () => (await info()).computer),

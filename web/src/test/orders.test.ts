@@ -1,5 +1,5 @@
 /** P9-12, P9-15: an order is an order (typed or spoken, also misheard or cut off), and a question stays a question. */
-import { appOrder, documentText, pickDocument, readOrder } from "../lib/buildOrder";
+import { appOrder, correctTech, documentText, pickDocument, readOrder, techInTalk } from "../lib/buildOrder";
 import { isOrder } from "../lib/order";
 import { talkCommand } from "../lib/talk";
 import type { DocumentRecord } from "../api";
@@ -75,11 +75,36 @@ describe("orders", () => {
     expect(isOrder(said, [], "u1")).toBe(false);
   });
   it("reads the owner's own words", () => {
-    expect(talkCommand("Atlas Designer dashboard in React which show me my leaves based on my document.")).toMatchObject({ do: "build", title: "Leave dashboard", from: "my document", react: true });
-    expect(readOrder("E React Dashboard.")).toMatchObject({ react: true, wish: { title: "Dashboard" } });
+    expect(talkCommand("Atlas Designer dashboard in React which show me my leaves based on my document.")).toMatchObject({ do: "build", title: "Leaves dashboard", from: "my document", tech: "React" });
+    expect(readOrder("E React Dashboard.")).toMatchObject({ tech: "React", wish: { title: "Dashboard" } });
     expect(readOrder("create react dashboard form the the leave document i have uplaoded")?.from).toMatch(/leave document/);
     expect(readOrder("create a dashboard from my Excel file")?.from).toBeNull();
     expect(readOrder("create the code for the")?.wish.title).toBe("");
+  });
+  it.each([
+    ["Jarvis, build this dashboard in Angular", "Angular"], ["build me a sales dashboard in Angular", "Angular"], ["create an Angular app for leave planning", "Angular"], ["build a dashboard with angular js", "Angular"],
+    ["build me a leave dashboard in React", "React"], ["make a tracker in Vue", "Vue"], ["create a Next.js dashboard for sales", "Next.js"], ["build me a sales dashboard", ""], ["build me a dashboard that shows the next leave", ""],
+  ])("hears the framework: %s", (said, tech) => {
+    const o = readOrder(said);
+    expect(o?.tech).toBe(tech);
+    expect(`${o?.wish.title} ${o?.wish.what}`).not.toMatch(/angular|react|vue|next\.js/i); // it is said to the plan, not to the wish
+  });
+  it.each([
+    ["a simple page", "", ""], ["no, make a simple page", "", ""], ["not on GitHub", "", ""], ["no GitHub please", "", ""], ["without Angular", "", ""], ["keep it on my computer", "", ""],
+    ["a simple page, with a team filter", "", "with a team filter"], ["in React instead", "React", ""], ["not in Angular, in React", "React", ""],
+    ["add a simple page for managers", "Angular", "add a simple page for managers"], ["there should be no upload button", "Angular", "there should be no upload button"], ["show the angular speed", "Angular", "show the angular speed"],
+  ])("a correction of an Angular plan: %s", (said, tech, rest) => {
+    expect(correctTech(said, "Angular")).toEqual({ tech, rest });
+  });
+  it("hears the framework in a later answer, and not in the question of Atlas", () => {
+    expect(correctTech("sales by month, in Angular", "")).toEqual({ tech: "Angular", rest: "sales by month" });
+    expect(correctTech("a simple page for my team", "")).toEqual({ tech: "", rest: "a simple page for my team" });
+    expect(techInTalk("build me something\nYou asked me: Angular or React?\nMy answer: React")).toBe("React");
+    expect(techInTalk("an Angular app\nYou asked me: What should it show, for example in React?\nMy answer: sales")).toBe("Angular");
+  });
+  it("takes the name of the app from the person's words, for any subject", () => {
+    expect(readOrder("create a dashboard in React which shows my expenses")?.wish.title).toBe("Expenses dashboard");
+    expect(readOrder("build me a dashboard from the travel policy")?.wish.title).toBe("Travel dashboard");
   });
   it("orders about an app that need the computer", () => {
     for (const t of ["open the sales dashboard", "change the leave dashboard", "lock my computer", "open Chrome on my laptop"]) expect(appOrder(t)).toBe(true);

@@ -1,0 +1,37 @@
+{
+  "$schema": "./node_modules/@angular/cli/lib/config/schema.json",
+  "version": 1,
+  "cli": { "analytics": false },
+  "newProjectRoot": "projects",
+  "projects": {
+    "app": {
+      "projectType": "application",
+      "root": "",
+      "sourceRoot": "src",
+      "prefix": "app",
+      "architect": {
+        "build": {
+          "builder": "@angular/build:application",
+          "options": {
+            "browser": "src/main.ts",
+            "index": "src/index.html",
+            "tsConfig": "tsconfig.app.json",
+            "styles": ["src/kit.css", "src/styles.css"],
+            "outputPath": { "base": "out", "browser": "" },
+            "outputHashing": "none",
+            "extractLicenses": false,
+            "optimization": { "scripts": true, "styles": { "minify": true, "inlineCritical": false }, "fonts": false }
+          }
+        },
+        "serve": {
+          "builder": "@angular/build:dev-server",
+          "options": { "buildTarget": "app:build" }
+        },
+        "test": {
+          "builder": "@angular/build:unit-test",
+          "options": { "buildTarget": "app:build", "tsConfig": "tsconfig.spec.json" }
+        }
+      }
+    }
+  }
+}

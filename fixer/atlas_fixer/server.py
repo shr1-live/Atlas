@@ -21,7 +21,7 @@ from .backup import Backups
 from .connections import ConnectionFailed, Connections
 from .journal import Journal
 from .chat import KEY_FILE, ChatError, ChatLink, read_config
-from . import build
+from . import build, frameworks
 from . import columns
 from . import computer
 from .jobs import JobManager
@@ -369,7 +369,9 @@ class Handler(BaseHTTPRequestHandler):
             if method == "GET" and path == "/v1/projects":
                 running = next((j.id for j in list(mgr.jobs.values()) if j.spec.get("kind") == "build" and not j.finished()), None)
                 return self._send(200, {"folder": str(self.server.cfg.projects), "running": running,
-                                        "projects": [{k: p[k] for k in ("name", "title", "at", "checks", "problems", "summary")} for p in build.projects(self.server.cfg.projects)[:100]]})
+                                        "projects": [{k: p[k] for k in ("name", "title", "at", "checks", "problems", "summary", "stack")} for p in build.projects(self.server.cfg.projects)[:100]]})
+            if method == "GET" and path == "/v1/builds/place":
+                return self._send(200, frameworks.place(self.server.cfg))
             if method == "GET" and path.startswith("/v1/projects/") and path.endswith("/picture"):
                 return self._send(200, {"png": build.picture(self.server.cfg.projects, path[len("/v1/projects/"):-len("/picture")])})
             if path == "/v1/computer":

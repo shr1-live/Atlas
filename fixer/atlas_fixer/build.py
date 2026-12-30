@@ -42,6 +42,7 @@ OLD = ".versions"
 KEEP_OLD = 5
 MAX_FILES, MAX_BYTES = 60, 5_000_000
 TYPES = (".html", ".css", ".js", ".json", ".csv", ".svg", ".md", ".txt")
+FRAMEWORKS = ("angular", "react")                       # built on GitHub: frameworks.py
 MAX_STEPS, MAX_SECONDS, TRIES = 60, 25 * 60, 4
 MIN_FREE = 50_000_000
 MAX_DOCUMENT = 6000                                     # characters of a document that an app is made from (web: MOST_TEXT in buildOrder.ts)
@@ -94,16 +95,23 @@ def validate(body: dict, root: Path) -> dict:
         v = body.get(key, "")
         if not isinstance(v, str) or len(v) > most or (need and not v.strip()):
             raise ValidationError("bad_build", f"{key} must be a text of {'1' if need else '0'} to {most} characters")
+        v = without_secrets(v)                         # a password that was said or typed must not get into an app
         return " ".join(v.split()) if key == "title" else v.strip()
     engine = body.get("engine", "auto")
     if engine not in ("auto", "claude", "ollama"):
         raise ValidationError("bad_engine", "engine must be ollama, claude or auto")
     out = {"kind": "build", "engine": engine, "claude_model": None, "project": None, "base_branch": None, "task_ref": None}
-    if body.get("project") is not None:
-        p = project(root, body["project"])
-        return {**out, "project": p["name"], "title": p["title"], "task": text("change", 2000, need=True)}
-    return {**out, "title": text("title", 60, need=True), "task": text("what", 2000, need=True), "data": text("data", 500), "extra": text("extra", 1000),
-            "document": without_secrets(text("document", MAX_DOCUMENT)),
+    old = project(root, body["project"]) if body.get("project") is not None else None
+    stack = old["stack"] if old else body.get("stack") or ""
+    if stack not in ("", *FRAMEWORKS):
+        raise ValidationError("bad_build", "stack must be angular or react, or nothing for a simple page")
+    if stack and not text("upload", 200):              # the repository that the person was told, and said yes to
+        raise ValidationError("say_where", "this app is built on GitHub, so it needs your yes for that. Ask for it in Atlas at the computer")
+    out |= {"stack": stack, "upload": text("upload", 200) if stack else ""}
+    if old:
+        return {**out, "project": old["name"], "title": old["title"], "task": text("change", 2000, need=True)}
+    return {**out,"title": text("title", 60, need=True), "task": text("what", 2000, need=True), "data": text("data", 500), "extra": text("extra", 1000),
+            "document": text("document", MAX_DOCUMENT),
             "document_title": re.sub(r'["“”]', "'", " ".join(text("document_title", 300).split()))[:100]}      # it stands in quotes in the prompt
 
 
@@ -119,15 +127,15 @@ def projects(root: Path) -> list[dict]:
             if not all(plain_name(f) for f in m["files"]):       # the file can come from somebody else: only files inside this folder
                 continue
             out.append({"name": d.name, "title": str(m["title"])[:60], "at": str(m["at"]), "checks": m.get("checks") or {}, "problems": [str(x)[:300] for x in m.get("problems") or []],
-                        "summary": str(m.get("summary") or "")[:2000], "files": [str(f) for f in m["files"]], "brief": m.get("brief") or []})
+                        "stack": m.get("stack") if m.get("stack") in FRAMEWORKS else "", "summary": str(m.get("summary") or "")[:2000], "files": [str(f) for f in m["files"]], "brief": m.get("brief") or []})
         except (OSError, ValueError, KeyError, TypeError):
             continue
     return sorted(out, key=lambda p: p["at"], reverse=True)
 
 
 def plain_name(f) -> bool:
-    """A file inside the app's own folder: no way out, no hidden part, a known kind."""
-    return isinstance(f, str) and len(f) < 200 and f.endswith(TYPES) and "\\" not in f and ":" not in f and all(p and not p.startswith(".") and not p.endswith((" ", ".")) for p in f.split("/"))
+    """A file inside the app's own folder: no way out, no hidden part, a known kind. source/: the code of an Angular or React app."""
+    return isinstance(f, str) and len(f) < 200 and (f.endswith(TYPES) or f.startswith("source/") and f.endswith((".ts", ".tsx"))) and "\\" not in f and ":" not in f and all(p and not p.startswith(".") and not p.endswith((" ", ".")) for p in f.split("/"))
 
 
 def linked(folder: Path, rel: str) -> bool:
@@ -349,22 +357,29 @@ def check(folder: Path, work: Path, cancelled=lambda: False, taken: frozenset[st
                 continue
             problems.append("the tests did not end: is there an endless loop?")
             break
-    exe = find_browser()
-    if exe and "index.html" in files:
-        for size, name in (("1280,900", "on a computer"), ("390,844", "on a phone")):
-            seen = _seen(exe, folder, work, cancelled, size)
-            if seen is None:
-                if browser or browser_works(exe, work, cancelled):       # the browser is fine, so it is the page
-                    browser = True
-                    problems.append(f"in the browser: the page did not finish loading {name}. Is there an endless loop?")
-                break
-            browser = True
-            problems += [x for x in dict.fromkeys(f"in the browser: {e}" for e in seen["errors"]) if x not in problems]
-            if seen["shown"] < 20:
-                problems.append(f"in the browser: the page is nearly empty {name}")
-            if name == "on a phone" and seen["wide"] > 8:
-                problems.append(f"in the browser: the page is {seen['wide']} pixels too wide on a phone")
+    if "index.html" in files:
+        browser, found = look_at(folder, work, cancelled)
+        problems += found
     return {"ok": not problems, "tests": tests, "browser": browser, "problems": [redact(p) for p in problems]}
+
+
+def look_at(folder: Path, work: Path, cancelled) -> tuple[bool | None, list[str]]:
+    """Opens the page in the size of a computer and of a phone. (None, []): there is no browser here, so nothing is claimed."""
+    exe, browser, problems = find_browser(), None, []
+    for size, name in (("1280,900", "on a computer"), ("390,844", "on a phone")) if exe else ():
+        seen = _seen(exe, folder, work, cancelled, size)
+        if seen is None:
+            if browser or browser_works(exe, work, cancelled):       # the browser is fine, so it is the page
+                browser = True
+                problems.append(f"in the browser: the page did not finish loading {name}. Is there an endless loop?")
+            break
+        browser = True
+        problems += [x for x in dict.fromkeys(f"in the browser: {e}" for e in seen["errors"]) if x not in problems]
+        if seen["shown"] < 20:
+            problems.append(f"in the browser: the page is nearly empty {name}")
+        if name == "on a phone" and seen["wide"] > 8:
+            problems.append(f"in the browser: the page is {seen['wide']} pixels too wide on a phone")
+    return browser, problems
 
 
 def take_picture(folder: Path, work: Path, cancelled) -> bytes | None:

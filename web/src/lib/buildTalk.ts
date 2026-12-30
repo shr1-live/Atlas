@@ -72,9 +72,11 @@ export interface Draft {
   file?: { id: string; name: string; columns?: string[] };
   /** The document it is made from. `part`: only its beginning fits. */
   document?: { title: string; text: string; part: boolean };
-  /** React was asked for, and is not possible. */
-  react?: boolean;
+  /** What it should be made with: "Angular", "React", "Vue". */
+  tech?: string;
 }
+/** Said to the plan of an Angular or React app: then nothing goes to GitHub. */
+export const SIMPLE = /^(?:(?:hey|jarvis|atlas|no|yes|just|only|make|build|use|keep|i want|as|it|me|please|a|an|rather)[, ]+)*(?:simple|plain|normal) (?:web ?)?page\b(?! for\b)|\b(?:without|not?|don'?t use|no need (?:of|for)) (?:(?:on|in|to|use|using) )?(?:git ?hub|angular|react)\b|\b(?:keep|stay|only) (?:it )?(?:on|in) (?:this|my) (?:computer|laptop|pc)\b/i;
 export const QUESTIONS: Record<Exclude<Draft["next"], "yes">, string> = {
   title: "What should I build? For example: a sales dashboard.",
   what: "What should it show or do? For example: total sales, sales by month, and best customers.",

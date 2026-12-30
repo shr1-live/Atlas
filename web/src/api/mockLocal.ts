@@ -146,6 +146,7 @@ export function createMockLocalAgent(delayMs = 350): LocalAgentApi {
       build = { id: "mock-build-" + ++seq, title: "title" in body ? body.title : (apps.find((a) => a.name === body.project)?.title ?? ""), t0: Date.now(), off: false, done: false };
       return { id: build.id, document: "document" in body && !!body.document };
     },
+    buildPlace: async () => ({ ready: true, repo: "you/atlas-apps", why: "" }),
     openProject: async () => {},
     undoProject: async () => {},
     projectPicture: async () => null,

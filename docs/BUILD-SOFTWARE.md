@@ -1,6 +1,6 @@
 Owner: shr1-live (repo owner)
 Last updated: 2026-12-30
-Update when: `fixer/atlas_fixer/build.py`, `fixer/atlas_fixer/kit/` or `web/src/lib/buildTalk.ts` changes.
+Update when: `fixer/atlas_fixer/build.py`, `fixer/atlas_fixer/kit/`, `fixer/atlas_fixer/frameworks.py`, `fixer/atlas_fixer/starters/` or `web/src/lib/buildTalk.ts` changes.
 
 # "Build me a sales dashboard"
 
@@ -43,7 +43,32 @@ You do not need these sentences. Say what you want, for example "the cart in the
 
 Small apps that open in a browser and work without internet: dashboards, trackers, calculators, lists, planners, simple games. They can read your Excel (.xlsx) and CSV files, draw charts, keep what you type in the browser, and save a CSV.
 
-**What it cannot build:** a website with logins, an app that many people share, a phone app, an app in React, or anything that needs a server or the internet. For those, start a normal project and give Atlas coding tasks in it.
+**Real Angular and React apps** work too: see the next part.
+
+**What it cannot build:** a website with logins, an app that many people share, a phone app, an app in Vue or another framework, or anything that needs a server or the internet. For those, start a normal project and give Atlas coding tasks in it. When you ask for Vue, the plan says that you get a simple page.
+
+## Angular and React
+
+Say "build me a leave dashboard in Angular" (or React). You need the GitHub program `gh`, signed in on your computer.
+
+1. Atlas says the plan and the name of the repository where the code will go. Say "yes", or "a simple page" to keep everything on your computer.
+2. The AI writes the app here. GitHub's machine installs the packages, runs the tests and builds it. Nothing is installed on your computer.
+3. When something fails, the AI gets the end of the log and repairs it, at most three times. If it still does not build, nothing is saved, and you hear why. An app that builds but still has a fault in the browser is saved, and you hear the fault. Such an app opens CSV files, not Excel files.
+4. The finished app is saved in your projects folder and opens like every other app. Its code is in the folder `source`, with a README for a programmer.
+
+**What it costs:** nothing extra in the free allowance. GitHub Free includes $12 of machine time a month for private repositories, about 2,000 minutes. One build took about one minute. Without a payment method GitHub stops when it is used up; with one, it charges. The writing counts in your Claude plan.
+
+**Where the code goes:** to one private repository, `atlas-apps`, in the GitHub account that is signed in. Atlas makes it when you say yes for the first time. Each build is a branch. Atlas sends nothing when the repository is not private, or when it is not the one you said yes to. Old branches stay until you delete them. Another repository, for example of your company: set `FIXER_APPS_REPO=company/atlas-apps` before you start Atlas Fixer. It must exist already.
+
+### Can I build confidential company software with it?
+
+Only when your company allows it. Two companies see the code: Anthropic, whose Claude writes it, and GitHub, which builds it. What is needed:
+
+- a yes from your company (IT or security) for both;
+- a Claude plan with business terms (Team, Enterprise or API). There Anthropic does not train on your code, and keeps it 30 days as a standard. On a personal plan it depends on a setting ([data usage](https://code.claude.com/docs/en/data-usage));
+- a repository in the GitHub organisation of the company, not in a personal account.
+
+Never put real customer data, personal data, keys or passwords into an order. Atlas stops when it sees a known kind of key in the code, but it does not recognise everything. When code may not leave the computer at all, use a simple page with a local model.
 
 ## Where it is
 
@@ -71,4 +96,6 @@ A second version that is worse is thrown away, and a change that breaks an app i
 - Each finished page has a rule in it that blocks loading and sending in the background, and code that opens another address is refused. This stops mistakes. It is no full protection against code written to cheat.
 - The code was written by an AI. Check important numbers yourself before you use them.
 
-Not tested yet: a build with the real Claude or a real local model, and Windows.
+Tested for real on Windows on 2026-12-30, with Claude and GitHub: a leave dashboard in Angular (3 min 6 s, 10 tests), the same in React (3 min 20 s, 11 tests), and a change to the Angular app (2 min 48 s, 13 tests). All three passed the first time.
+
+Not tested yet: a real local model, a repository of a company, stopping a build while GitHub works, and what happens when the free minutes are used up.

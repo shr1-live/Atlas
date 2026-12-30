@@ -64,7 +64,7 @@ export function spokenStats(s: AiStats): string {
 export type TalkCommand =
   | { do: "stop" | "pause" | "briefing" | "repeat" | "full" | "sources" | "stats" | "documents" | "help" | "new-chat" | "slower" | "faster" | "british" | "time" | "date" | "search-all" | "wake-on" | "wake-off" | "security" | "show" | "block" | "notes" | "forget" | "no" | "remember-or-ask" | "full-screen" | "small" | "go-on" | "projects" | "build-status" | "build-stop" | "about" | "routines" | "today" | "repairs" }
   | { do: "hub"; tab: HubTab }
-  | ({ do: "build"; from?: string; react?: boolean } & BuildWish)
+  | ({ do: "build"; from?: string; tech?: string } & BuildWish)
   | { do: "call-me"; as: "sir" | "ma'am" | "name" | "none" }
   | { do: "go"; to: string; label: string }
   | { do: "theme"; theme: "light" | "dark" }
@@ -217,7 +217,7 @@ export function talkCommand(heard: string, pages: { to: string; label: string }[
   const only = /^(?:search|look) only in (?:the )?(.{3,80})$/.exec(t);
   if (only) return { do: "search-in", name: only[1] };
   const order = readOrder(heard);
-  const wish = order?.sure ? { ...order.wish, ...(order.from ? { from: order.from } : {}), ...(order.react ? { react: true } : {}) } : null;
+  const wish = order?.sure ? { ...order.wish, ...(order.from ? { from: order.from } : {}), ...(order.tech ? { tech: order.tech } : {}) } : null;
   // "create a reminder app" is an app, "create a reminder to call Raj" is a reminder
   if (wish && /\b(?:reminders?|notes?|note[- ]taking) \w+$/i.test(wish.title)) return { do: "build", ...wish };
   const raw = withoutLead(heard).trim().replace(/[.!]+$/, "");

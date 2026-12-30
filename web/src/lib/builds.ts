@@ -23,7 +23,7 @@ interface State {
   /** The last one that did not work. */
   failed: string;
 }
-export const STEPS: Record<string, string> = { plan: "Getting ready", edit: "Writing the app", test: "Testing it", review: "Saving it" };
+export const STEPS: Record<string, string> = { plan: "Getting ready", edit: "Writing the app", build: "Testing and building it on GitHub", test: "Testing it", review: "Saving it" };
 const POLL_MS = 3000;
 const KEY = "atlas-build"; // the build that is running, so that its end is told also after a reload
 function keep(b: Building | null) {
