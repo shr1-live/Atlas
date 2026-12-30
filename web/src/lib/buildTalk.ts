@@ -1,10 +1,12 @@
 import type { LocalProject } from "../api";
 
-/** Understands "build me a sales dashboard" and "add a filter to the sales dashboard". It runs in the browser: these words are not sent to the server or its AI. */
+/** Understands "build me a sales dashboard" and "add a filter to the sales dashboard". These rules run in the browser. An AI is asked first when it can be (understand.ts). */
 export interface BuildWish {
   title: string;
   /** What was already said about it, or "". */
   what: string;
+  /** A .NET server was asked for. Atlas builds none, and the plan says so. */
+  server?: boolean;
 }
 const CLEAR = "software|softwares|app|apps|application|website|web ?site|web ?page|dash ?board|calculator|tracker|analy[sz]er|planner|converter|stopwatch|quiz|game|to ?do list|crm|erp|billing system|portal";
 const LOOSE = `${CLEAR}|program|programme|tool|timer|counter|generator|viewer|board|report page|system|form|manager|organi[sz]er|calendar|register|log ?book`;
@@ -74,6 +76,8 @@ export interface Draft {
   document?: { title: string; text: string; part: boolean };
   /** What it should be made with: "Angular", "React", "Vue". */
   tech?: string;
+  /** A .NET server was asked for: see BuildWish. */
+  server?: boolean;
 }
 /** Said to the plan of an Angular or React app: then nothing goes to GitHub. */
 export const SIMPLE = /^(?:(?:hey|jarvis|atlas|no|yes|just|only|make|build|use|keep|i want|as|it|me|please|a|an|rather)[, ]+)*(?:simple|plain|normal) (?:web ?)?page\b(?! for\b)|\b(?:without|not?|don'?t use|no need (?:of|for)) (?:(?:on|in|to|use|using) )?(?:git ?hub|angular|react)\b|\b(?:keep|stay|only) (?:it )?(?:on|in) (?:this|my) (?:computer|laptop|pc)\b/i;

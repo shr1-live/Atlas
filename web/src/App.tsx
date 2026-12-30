@@ -5,7 +5,8 @@ import { NetBadge } from "./components/NetBadge";
 import { Mark } from "./components/Mark";
 import { Palette } from "./components/Palette";
 import { TalkMode } from "./components/TalkMode";
-import { closeTalk, openTalk, talkSupported, useTalkOpen } from "./lib/talkState";
+import { closeTalk, openTalk, setTalkUser, talkSupported, useTalkOpen } from "./lib/talkState";
+import { forgetUnderstood } from "./lib/understand";
 import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import type { Api, Me } from "./api";
 import type { AuthClient, Session } from "./auth/client";
@@ -580,7 +581,14 @@ function Frame({ auth, me }: { auth: AuthClient; me: Me }) {
   useWatch(me.role === "admin"); // security alerts and reminders, on every page
   const talks = me.role === "admin"; // typed words need no microphone
   const canTalk = me.role === "admin" && talkSupported(); // the owner wants talk and the briefing for admins only
-  useEffect(() => closeTalk, []); // signing out ends it
+  useEffect(() => {
+    setTalkUser(me.id);
+    return () => {
+      // Signing out ends it, and forgets what was typed: the next person in this tab must not see it
+      setTalkUser("");
+      forgetUnderstood();
+    };
+  }, [me.id]);
   const setThemeTo = (t: ThemeChoice) => {
     setTheme(t);
     applyTheme(t);

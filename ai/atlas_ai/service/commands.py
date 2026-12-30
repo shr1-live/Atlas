@@ -57,9 +57,14 @@ def parse(raw: str, pages: list[str]) -> dict:
         obj = json.loads(m.group(0)) if m else None
     except ValueError:
         return none
-    if not isinstance(obj, dict) or not isinstance(obj.get("command"), str) or obj["command"] not in COMMANDS:
+    return checked(obj.get("command"), obj.get("text"), pages) if isinstance(obj, dict) else none
+
+
+def checked(name: object, text: object, pages: list[str]) -> dict:
+    """A name from the list with the text it may have, or none."""
+    none = {"command": None, "text": None}
+    if not isinstance(name, str) or name not in COMMANDS:
         return none
-    name, text = obj["command"], obj.get("text")
     if name not in WITH_TEXT:
         return {"command": name, "text": None}
     text = " ".join(text.split())[:200] if isinstance(text, str) else ""

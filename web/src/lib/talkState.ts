@@ -39,6 +39,19 @@ export function tellAtlas(text: string) {
   if (open) listeners.forEach((l) => l());
   else set(true);
 }
+/** A question that was typed, and the Ask page was left before it was clear where it goes. It waits for the box. */
+let unsent = "";
+export const keepUnsent = (text: string) => void (unsent = text);
+export const unsentNow = () => unsent;
+/** Who is signed in. Words that somebody typed are never shown to, or done for, the next person in this tab. */
+let user = "";
+export const talkUser = () => user;
+export function setTalkUser(id: string) {
+  user = id;
+  typed = null;
+  unsent = "";
+  set(false);
+}
 export const typedNow = () => typed;
 export function useTyped() {
   return useSyncExternalStore(
