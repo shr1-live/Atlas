@@ -725,14 +725,13 @@ mark { background: var(--mark-bg); color: var(--mark-text); box-shadow: inset 0 
 .msg-refusal { padding: var(--s-5) var(--s-6); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); }
 
 @media (min-width: 1200px) {
-  .chat-page:not(.is-empty) .chat-col { max-width: 1160px; }
-  .chat-page:not(.is-empty) .composer-wrap, .msg-system, .msg-refusal, .msg-live, .chat-page:not(.is-empty) .msg > .notice { width: calc(100% - 408px); }
-  .msg-atlas.has-evidence { display: grid; grid-template-columns: minmax(0, 1fr) 368px; column-gap: 40px; grid-auto-rows: min-content; }
+  .chat-page:not(.is-empty) .chat-col { max-width: 1280px; }
+  .chat-page:not(.is-empty) .composer-wrap, .msg-system, .msg-refusal, .msg-live, .chat-page:not(.is-empty) .msg > .notice { width: calc(100% - 360px); }
+  .msg-atlas.has-evidence { display: grid; grid-template-columns: minmax(0, 1fr) 320px; column-gap: 40px; grid-auto-rows: min-content; }
   .msg-atlas.has-evidence > * { grid-column: 1; }
   .msg-atlas.has-evidence > .evidence { grid-column: 2; grid-row: 1 / span 20; margin-top: 2px; }
 }
 @media (max-width: 760px) {
-  .bubble { font-size: 21px; line-height: 28px; }
   .shelf li { flex-wrap: wrap; padding: var(--s-3) 0; }
   .shelf-title { flex-basis: calc(100% - 40px); }
   .msg-refusal { padding: var(--s-4); }
@@ -790,8 +789,8 @@ mark { background: var(--mark-bg); color: var(--mark-text); box-shadow: inset 0 
   .chat-page:not(.is-empty) .scope-pill:not(.model-pill) { min-width: 136px; }
 }
 @media (min-width: 1200px) and (max-width: 1365px) {
-  .chat-page:not(.is-empty) .composer-wrap, .msg-system, .msg-refusal, .msg-live, .chat-page:not(.is-empty) .msg > .notice { width: calc(100% - 344px); }
-  .msg-atlas.has-evidence { grid-template-columns: minmax(0, 1fr) 312px; column-gap: 32px; }
+  .chat-page:not(.is-empty) .composer-wrap, .msg-system, .msg-refusal, .msg-live, .chat-page:not(.is-empty) .msg > .notice { width: calc(100% - 312px); }
+  .msg-atlas.has-evidence { grid-template-columns: minmax(0, 1fr) 280px; column-gap: 32px; }
 }
 
 /* Checked documents, asking for a missing topic, searching again */
@@ -884,9 +883,11 @@ main > h1, .docs-page > h1 { font-size: clamp(30px, 3.4vw, 42px); line-height: 1
 .docs-page .document-head .document-title { flex: 1 1 auto; }
 .docs-page .document-head .chip { flex: none; }
 
-/* A conversation: the question is a bold bar, the answer a sheet under it */
-.msg-user:not(:first-child) { border-top: 0; padding-top: 0; margin-top: var(--s-8); }
-.bubble { flex: 1 1 auto; padding: var(--s-4) var(--s-5); border-radius: var(--r-md); color: #FFFFFF; background: url("/contours.svg") 100% 40% / 560px auto no-repeat var(--chart); }
+/* A conversation: the question is one small bold line, the answer gets the space */
+.thread { gap: var(--s-3); }
+.msg-user:not(:first-child) { padding-top: var(--s-5); margin-top: var(--s-5); }
+.bubble { flex: 1 1 auto; padding: var(--s-1) var(--s-2); color: var(--text); font-size: var(--fs-body-lg); line-height: 1.45; }
+.chat-page:not(.is-empty) .answer-text { max-width: 80ch; }
 .msg-atlas:not(.msg-refusal):not(.has-evidence):not(.msg-live) { padding: 0 var(--s-2); }
 .answer-text { font-size: 19px; line-height: 1.6; }
 .slip.is-open { box-shadow: var(--sheet), inset 0 4px 0 var(--evidence); }
@@ -1076,6 +1077,25 @@ main > h1, .docs-page > h1 { font-size: clamp(30px, 3.4vw, 42px); line-height: 1
 @media (min-width: 761px) { .talk-quiet:not(.talk-full) > .talk-globe { width: 84px; height: 84px; margin: -8px; } }
 .talk-globe canvas { display: block; width: 100%; height: 100%; }
 .talk-says { white-space: pre-line; max-height: 38vh; overflow: auto; }
+
+/* The voice panel in a conversation has its own place: it never lies over the answer or its sources. Full screen is left alone. */
+@media (min-width: 960px) {
+  .app:has(.talk:not(.talk-full)) .chat-page:not(.is-empty) { padding-right: calc(300px + var(--s-4)); }
+  .app:has(.chat-page:not(.is-empty)) .talk:not(.talk-full) { width: 300px; }
+  /* the panel takes the place of the sources, so they go under the answer */
+  .app:has(.talk:not(.talk-full)) .chat-page:not(.is-empty) .msg-atlas.has-evidence { display: block; }
+  .app:has(.talk:not(.talk-full)) .chat-page:not(.is-empty) .evidence { margin-top: var(--s-4); }
+  .app:has(.talk:not(.talk-full)) .chat-page:not(.is-empty) :is(.composer-wrap, .msg-system, .msg-refusal, .msg-live, .msg > .notice) { width: 100%; }
+}
+/* No room for a column: a low strip at the top, and the conversation starts under it */
+@media (max-width: 959px) {
+  .app:has(.chat-page:not(.is-empty)) .talk:not(.talk-full):not(:has(.talk-ask, details[open])) { max-height: 176px; }
+  .app:has(.chat-page:not(.is-empty)) .talk:not(.talk-full) > .talk-globe { width: 56px; height: 56px; margin: 0; }
+}
+@media (min-width: 761px) and (max-width: 959px) {
+  .app:has(.chat-page:not(.is-empty)) .talk:not(.talk-full) { top: var(--s-4); bottom: auto; }
+  .app:has(.talk:not(.talk-full)) .chat-page:not(.is-empty) { padding-top: 200px; }
+}
 
 /* ===== Everything Atlas can do (Hub) ===== */
 .modal.hub { width: min(980px, 100%); max-height: min(820px, calc(100dvh - 2 * var(--s-4))); }
