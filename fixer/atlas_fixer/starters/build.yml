@@ -1,0 +1,44 @@
+# Written by Atlas. It installs, tests and builds the app of this branch. It may only read, and it holds no secrets.
+name: Atlas build
+on:
+  push:
+    branches: ["atlas-fixer/**"]
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      NO_COLOR: "1"
+      NG_CLI_ANALYTICS: "false"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install
+        run: npm install --ignore-scripts --no-audit --no-fund --no-package-lock
+      - name: Test
+        timeout-minutes: 4
+        run: npm test 2>&1 | tee tests.txt
+      - name: Build
+        timeout-minutes: 4
+        run: npm run build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: app
+          path: |
+            out/
+            tests.txt
+          retention-days: 1
+          if-no-files-found: error

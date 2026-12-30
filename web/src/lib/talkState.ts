@@ -10,6 +10,11 @@ export interface AskHandler {
   cancel: () => void;
   /** Search in one document (its title, or null when none or several match); null: search everywhere. */
   searchIn: (name: string | null) => string | null;
+  /** The document that is chosen on the page, or null. */
+  chosen?: () => string | null;
+  /** Starts a code job in the chat, after the person's Yes. The change is shown there and waits for approval. */
+  /** Gives null when Atlas Fixer took the job, else the reason why not. */
+  code?: (job: { task: string; repo: string; branch: string | null }) => Promise<string | null>;
 }
 
 let open = false;

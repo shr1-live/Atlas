@@ -84,6 +84,11 @@ export function normalizeRepo(input: string): string | null {
   return m ? `https://github.com/${m[1]}/${m[2]}` : null;
 }
 
+/** The repository of the last code task, so that it need not be typed again. The trust box is never remembered. */
+const REPO_KEY = "atlas.code.repo";
+export const lastRepo = (): string => normalizeRepo(get(() => localStorage, REPO_KEY) ?? "") ?? "";
+export const saveRepo = (repo: string) => put(() => localStorage, REPO_KEY, repo);
+
 /** Only https links from outside are shown as links. */
 export const isHttps = (u: string | null | undefined): u is string => {
   if (!u) return false;

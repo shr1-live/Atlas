@@ -144,8 +144,9 @@ export function createMockLocalAgent(delayMs = 350): LocalAgentApi {
     projects: async () => ({ folder: "C:\\Users\\you\\Atlas Projects", running: build && !build.done && !build.off ? build.id : null, projects: [...apps] }),
     startBuild: async (body) => {
       build = { id: "mock-build-" + ++seq, title: "title" in body ? body.title : (apps.find((a) => a.name === body.project)?.title ?? ""), t0: Date.now(), off: false, done: false };
-      return { id: build.id };
+      return { id: build.id, document: "document" in body && !!body.document };
     },
+    buildPlace: async () => ({ ready: true, repo: "you/atlas-apps", why: "" }),
     openProject: async () => {},
     undoProject: async () => {},
     projectPicture: async () => null,
@@ -256,6 +257,9 @@ export function createMockLocalAgent(delayMs = 350): LocalAgentApi {
     estimate: async (task) => ({ kind: /typo|text/.test(task) ? "small" : "code", small_first: /typo|text/.test(task), known: demo, jobs: demo ? 9 : 0, left: null, ...(demo ? { low: 0.06, usual: 0.15, high: 0.42, tokens: 24000, s: 190 } : {}) }),
     undoPr: async (url) => (row("Took a pull request back", url), { say: "I closed the pull request. Nothing was merged.", url }),
     lookup: async (q) => ({ say: `Demo only: here would be what the internet says about ${q}.`, pages: [] }),
+    understand: async () => {
+      throw new ApiError({ status: 503, code: "no_ai", message: "This demo has no AI for free words. Say, for example: build me a sales dashboard." });
+    },
     log: async () => [...log],
     work: async () => ({ ...work }),
     setWork: async (web, sandbox) => (Object.assign(work, { web, sandbox }), { ...work }),

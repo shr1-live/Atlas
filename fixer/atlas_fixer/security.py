@@ -31,6 +31,22 @@ _REDACT = [
 ]
 
 
+# For words and documents that go to an AI: also the ways a person writes a password down. A password without a digit is not seen.
+_WRITTEN = [
+    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)", re.S),
+    re.compile(r"\beyJ[A-Za-z0-9_-]{16,}[A-Za-z0-9._-]*|\bAKIA[A-Z0-9]{12,}"),
+    re.compile(r"(?<=://)[^\s/:@]+:[^\s@]+(?=@)"),
+    re.compile(r"(?i)\b(?:password|passwd|passcode|pwd|secret|token|api[ _-]?key)\b[^.\n]{0,15}?(?:\bis\b|\bto\b|=|:)\s*[\"'“]?(?=\S*\d)\S{6,}"),
+]
+
+
+def without_secrets(text: str) -> str:
+    text = redact(text)
+    for rx in _WRITTEN:
+        text = rx.sub("[removed]", text)
+    return text
+
+
 class ValidationError(ValueError):
     def __init__(self, code: str, message: str):
         super().__init__(message)

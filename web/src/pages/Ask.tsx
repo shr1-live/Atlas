@@ -3,7 +3,7 @@ import { greeting } from "../lib/briefing";
 import { isOrder } from "../lib/order";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { ApiError, isAbort, type AskResponse, type DocumentRecord, type DocumentUploadInput, type Estimate, type LlmProviderId, type LlmStatus } from "../api";
+import { ApiError, isAbort, type AskResponse, type DocumentRecord, type DocumentUploadInput, type Estimate, type LocalJobRequest, type LlmProviderId, type LlmStatus } from "../api";
 import { newId, useChats, type ChatDocument, type ThreadItem } from "../chat";
 import { AnswerText, markFresh, useReveal } from "../components/AnswerText";
 import { CodeJobView } from "../components/CodeJobView";
@@ -29,7 +29,8 @@ import { useApp } from "../context";
 import { canAsk } from "../lib/askable";
 import { jobSummary, startCodeJob } from "../lib/codeJobs";
 import { linked } from "../lib/linked";
-import { normalizeRepo, openLocalSettings, readMode, readProvider, saveMode, saveProvider, type Mode } from "../lib/localAgent";
+import { lastRepo, normalizeRepo, openLocalSettings, readMode, readProvider, saveMode, saveProvider, saveRepo, type Mode } from "../lib/localAgent";
+import { canUnderstand, isWork, mayBeWork, soundsLikeCode, staysHere } from "../lib/understand";
 import { askWithLaptop, laptopState } from "../lib/laptop";
 import { useLocalAgent, useOnline } from "../lib/useLocalAgent";
 import { markEvidence } from "../lib/evidence";
@@ -63,16 +64,6 @@ function validDoc(d: unknown): ChatDocument | null {
   return typeof id === "string" && typeof title === "string" ? { id, title } : null;
 }
 
-
-/** The repository of the last code task, so that it need not be typed again. The trust box is never remembered. */
-const REPO_KEY = "atlas.code.repo";
-const lastRepo = () => {
-  try {
-    return normalizeRepo(localStorage.getItem(REPO_KEY) ?? "") ?? "";
-  } catch {
-    return "";
-  }
-};
 
 type Phase = "searching" | "writing" | "slow";
 interface Pending {
@@ -815,18 +806,9 @@ export function Ask() {
     setQ("");
     setTrust(false);
     setTrustedRepo(clean);
-    try {
-      localStorage.setItem(REPO_KEY, clean);
-    } catch {
-      /* storage can be blocked */
-    }
     setSetupOpen(false);
-    const store = live.current.chats;
-    const chatId = store.currentId ?? store.startChat("Code job", false);
-    const itemId = newId();
     const updateTask = taskKind !== "none";
-    const jobId = startCodeJob(
-      api,
+    void beginCode(
       {
         task,
         repo: clean,
@@ -836,13 +818,30 @@ export function Ask() {
         trust_repo: true,
         task_ref: updateTask ? { kind: taskKind, ref: taskKind === "tasks_md" ? "TASKS.md" : issueNo.trim() } : { kind: "none", ref: "" },
       },
+      updateTask,
+    );
+  }
+
+  /** The job as an item in the chat. Only after the person said that the repository is trusted: the box here, or the Yes in Talk. */
+  function beginCode(req: LocalJobRequest, updateTask: boolean): Promise<string | null> {
+    saveRepo(req.repo);
+    let told: (problem: string | null) => void;
+    const begun = new Promise<string | null>((resolve) => (told = resolve));
+    const store = live.current.chats;
+    const chatId = store.currentId ?? store.startChat("Code job", false);
+    const itemId = newId();
+    const jobId = startCodeJob(
+      api,
+      req,
       {
         updateTask,
+        onBegun: (problem) => told(problem),
         onSettled: (j) =>
           live.current.chats.replace(chatId, itemId, [{ kind: "code-job", id: itemId, jobId: j.id, summary: jobSummary(j) }]),
       },
     );
-    store.add(chatId, { kind: "code-job", id: itemId, jobId, summary: jobSummary({ task, status: "running", result: null }) });
+    store.add(chatId, { kind: "code-job", id: itemId, jobId, summary: jobSummary({ task: req.task, status: "running", result: null }) });
+    return begun;
   }
 
   function onQChange(value: string) {
@@ -864,9 +863,36 @@ export function Ask() {
     if (question.length < MIN_Q) return setQError(`Type at least ${MIN_Q} characters.`);
     if (question.length > MAX_Q) return setQError(`Keep it under ${MAX_Q} characters (you have ${question.length}).`);
     setQError(null);
-    setQ("");
-    if (me.role === "admin" && isOrder(question, navFor(me), me.id)) return tellAtlas(question); // "build me ...", "is my shop up"
-    void run(question);
+    route(question);
+  }
+
+  /** An order goes to Atlas itself, a question to the documents. When no fixed sentence fits, the AI of Atlas Fixer decides. */
+  const [checking, setChecking] = useState(false);
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => void (here.current = false);
+  }, []);
+  const latestRun = useRef(run);
+  latestRun.current = run;
+  function route(text: string) {
+    // The words stay in the box until it is known where they go. So nothing is lost when that takes a while.
+    if (checking) return void (q.trim() || setQ(text));
+    const done = () => setQ((now) => (now.trim() === text ? "" : now));
+    if (me.role !== "admin") return done(), void run(text);
+    if (isOrder(text, navFor(me), me.id)) return done(), tellAtlas(text); // "build me ...", "is my shop up"
+    if (!mayBeWork(text) || !(canUnderstand(api) || soundsLikeCode(text))) return done(), void run(text);
+    const chat = live.current.chats.currentId;
+    setQ(text);
+    setChecking(true);
+    void isWork(api, text).then((work) => {
+      if (!here.current) return work ? tellAtlas(text) : undefined;
+      setChecking(false);
+      if (!work && live.current.chats.currentId !== chat) return; // another chat was opened: the question waits in the box
+      done();
+      if (work) tellAtlas(text);
+      else void latestRun.current(text);
+    });
   }
 
   // The command palette (Ctrl+K) can send a question straight here.
@@ -875,7 +901,7 @@ export function Ask() {
       const text = (e as CustomEvent<string>).detail;
       if (typeof text === "string" && text.trim().length >= MIN_Q) {
         setQError(null);
-        void run(text.trim());
+        route(text.trim()); // an order is an order here too
       }
     };
     window.addEventListener("atlas:ask", onAsk);
@@ -902,6 +928,8 @@ export function Ask() {
         chooseDoc(hit[0].id);
         return hit[0].title;
       },
+      chosen: () => activeDoc?.id ?? null,
+      code: ({ task, repo: address, branch }) => beginCode({ task, repo: address, engine: "auto", claude_model: null, base_branch: branch, trust_repo: true, task_ref: { kind: "none", ref: "" } }, false),
     });
   });
   useEffect(() => () => setAskHandler(null), []);
@@ -1402,6 +1430,11 @@ export function Ask() {
           {startState.note && (
             <p className="set-hint small" role="status">
               {startState.note}
+            </p>
+          )}
+          {checking && (
+            <p className="set-hint small" role="status">
+              Working out what you want… {staysHere() ? "The model on this computer reads your sentence." : "Atlas Fixer gives your sentence to Claude over the internet, or to the model on this computer."}
             </p>
           )}
           <p id="ask-err" className="field-error" role={qError ? "alert" : undefined}>
