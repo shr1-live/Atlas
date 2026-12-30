@@ -31,6 +31,27 @@ _MODEL_ID = re.compile(r"^[A-Za-z0-9._-]+$")
 _RETRYABLE_TRANSPORT = (http.client.HTTPException, OSError, ValueError)
 
 
+_CODE = re.compile(r"^[A-Z][A-Z0-9_]{2,60}$")
+
+
+def why_refused(raw: bytes) -> str:
+    """Google's reason codes from an error body, like "PERMISSION_DENIED/SERVICE_DISABLED". Only code words: the message can hold a
+    project number or a part of the key."""
+    try:
+        err = json.loads(raw.decode("utf-8"))
+        err = (err[0] if isinstance(err, list) else err)["error"]
+        said = [err.get("status"), *[d.get("reason") for d in err.get("details") or [] if isinstance(d, dict)]]
+        words = str(err.get("message") or "").lower()
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError):
+        return ""
+    codes = [x for x in dict.fromkeys(said) if isinstance(x, str) and _CODE.match(x)]
+    if "leaked" in words:                    # Google has no code word for it
+        codes.append("KEY_REPORTED_LEAKED")
+    elif "denied access" in words:
+        codes.append("PROJECT_DENIED")
+    return "/".join(codes)[:160]
+
+
 def urllib_transport(url: str, headers: dict, body: bytes, timeout: float) -> tuple[int, dict]:
     req = urllib.request.Request(url, data=body, headers=headers, method="POST")
     try:
@@ -38,6 +59,8 @@ def urllib_transport(url: str, headers: dict, body: bytes, timeout: float) -> tu
             return r.status, json.loads(r.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
         try:
+            return e.code, {"_why": why_refused(e.read(20_000))}
+        except OSError:
             return e.code, {}
         finally:
             e.close()  # release the connection
@@ -49,8 +72,13 @@ def urllib_stream_transport(url: str, headers: dict, body: bytes, timeout: float
     try:
         r = urllib.request.urlopen(req, timeout=timeout)  # noqa: S310 fixed https URL
     except urllib.error.HTTPError as e:
-        e.close()  # release the connection
-        return e.code, iter(())
+        try:
+            why = why_refused(e.read(20_000))
+        except OSError:
+            why = ""
+        finally:
+            e.close()  # release the connection
+        return e.code, iter([{"_why": why}])
 
     def events() -> Iterator[dict]:
         try:
@@ -130,6 +158,7 @@ class GeminiModel:
         # True after Google answered 401 or 403 (the key is wrong, restricted, or the API is not enabled for it);
         # cleared by the next good call. The status route shows it, so "quoted, no AI" is explained instead of silent.
         self.key_rejected = False
+        self.refused_why = ""          # Google's reason code of the last refusal, for the log and for admins
         self._transport, self._timeout, self._retries = transport, timeout_s, retries
         self._stream_transport = stream_transport
         self._backoff, self._sleep, self._clock = backoff_s, sleep, clock
@@ -158,6 +187,11 @@ class GeminiModel:
         self.key_rejected = False
         self._breaker_record(True)
         return res
+
+    def _refused(self, fail, status: int, why: str) -> ModelError:
+        if status in (400, 401, 403):
+            self.refused_why = why
+        return fail(f"http_{status}" + (f":{why}" if why else ""), f"gemini http {status}", 401 if "API_KEY_INVALID" in why else status)
 
     def _health_failure(self, e: ModelError) -> None:
         # Our own deadline running out and a 4xx (our request) are not provider health.
@@ -228,9 +262,10 @@ class GeminiModel:
             if not retry_reason:
                 if status == 200:
                     break
+                why = next((str(x.get("_why") or "") for x in events if isinstance(x, dict)), "")
                 getattr(events, "close", lambda: None)()
                 if not (status == 429 or 500 <= status < 600):
-                    raise fail(f"http_{status}", f"gemini http {status}", status)
+                    raise self._refused(fail, status, why)
                 retry_reason = f"http_{status}"
             if attempt >= self._retries:
                 raise fail(retry_reason, f"gemini failed: {retry_reason}", status or None)
@@ -322,7 +357,7 @@ class GeminiModel:
                 if status == 200:
                     break
                 if not (status == 429 or 500 <= status < 600):
-                    raise fail(f"http_{status}", f"gemini http {status}", status)
+                    raise self._refused(fail, status, str(data.get("_why") or "") if isinstance(data, dict) else "")
                 retry_reason = f"http_{status}"
             if attempt >= self._retries:
                 raise fail(retry_reason, f"gemini failed: {retry_reason}", status or None)

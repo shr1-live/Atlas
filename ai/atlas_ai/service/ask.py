@@ -34,7 +34,7 @@ from ..agent import sanitize
 from ..llm import (CallTimeout, ExtractiveModel, Model, ModelError, ModelResult, Passage,
                    call_with_timeout, stream_of)
 from ..llm.ollama import SYSTEM_MESSAGE as OLLAMA_SYSTEM_MESSAGE
-from . import calc
+from . import calc, general
 from .auth import Caller
 from .config import Settings
 from .limits import DailyCounter
@@ -417,6 +417,21 @@ class _Plan:
     extra_tokens: tuple = (0, 0)
 
 
+@dataclass
+class _General:
+    """One try at an answer without documents (general.py). `text` None and no `trouble`: it is a question about the company."""
+    question: str
+    before: str | None = None
+    asked: bool = False
+    called: int = 0
+    text: str | None = None
+    trouble: str | None = None
+    model_name: str | None = None
+    tokens_in: int = 0
+    tokens_out: int = 0
+    seconds: float = 0.0
+
+
 @dataclass(frozen=True)
 class AskEvent:
     """One step of an answer. kind: status (data {"phase": ...}), delta (data: text to append),
@@ -467,23 +482,42 @@ class AskPipeline:
         self._provider = provider or (_provider_of(model) if model is not None else None)
 
     def run(self, question: str, caller: Caller, document: DocRecord | None = None, *,
-            model=_UNSET, provider: str | None = None, previous: str | None = None, fresh: bool = False) -> AskOutcome:
+            model=_UNSET, provider: str | None = None, previous: str | None = None, fresh: bool = False,
+            beyond: bool = False, before: str | None = None) -> AskOutcome:
         """The whole answer at once (POST /v1/ask). Same code path as the stream, without deltas."""
-        for ev in self.events(question, caller, document, stream=False, model=model, provider=provider, previous=previous, fresh=fresh):
+        for ev in self.events(question, caller, document, stream=False, model=model, provider=provider, previous=previous, fresh=fresh, beyond=beyond, before=before):
             if ev.kind == "done":
                 return ev.data  # type: ignore[return-value]
         raise RuntimeError("ask pipeline ended without an answer")
 
     def events(self, question: str, caller: Caller, document: DocRecord | None = None, *,
                stream: bool = False, cancel: threading.Event | None = None,
-               model=_UNSET, provider: str | None = None, previous: str | None = None, fresh: bool = False) -> Iterator[AskEvent]:
-        """`model`/`provider`: the model for this one request (None = extractive only); left out means
+               model=_UNSET, provider: str | None = None, previous: str | None = None, fresh: bool = False,
+               beyond: bool = False, before: str | None = None) -> Iterator[AskEvent]:
+        """`beyond`: when the documents hold no answer, the model may answer from general knowledge (general.py).
+        `before`: the last general answer of this chat, so "make it shorter" is understood.
+        `model`/`provider`: the model for this one request (None = extractive only); left out means
         the pipeline's default. The route resolves it from its own registry, never from a URL."""
         if model is _UNSET:
             model, provider = self._model, self._provider
         joined = follow_up(question, previous)
+        say = _General(question, before) if beyond and document is None and model is not None else None
         for ev in self._events(joined or question, caller, document, stream, cancel, model, provider,
-                               alone=question if joined else None, fresh=fresh):
+                               alone=question if joined else None, fresh=fresh, say=say):
+            if ev.kind == "done" and say is not None and ev.data.refused and ev.data.reason == "no_evidence":  # type: ignore[union-attr]
+                if not say.asked:
+                    yield from self._say(say, caller, stream, cancel, model, provider)
+                if cancel is not None and cancel.is_set():
+                    return
+                out: AskOutcome = ev.data  # type: ignore[assignment]
+                out.tokens_in, out.tokens_out = out.tokens_in + say.tokens_in, out.tokens_out + say.tokens_out
+                if say.text is not None:
+                    out.answer, out.refused, out.reason, out.generator, out.sources = say.text, False, None, "general", []
+                    out.fallback_reason, out.searches = None, []
+                    out.generation = {"provider": provider, "model": say.model_name, "tokens_out": say.tokens_out, "tokens_per_s": None, "seconds": say.seconds}
+                else:
+                    out.extra_model_calls += say.called
+                    out.fallback_reason = out.fallback_reason or say.trouble     # "not found" because the AI could not be used is said as such
             if ev.kind == "done":
                 ev.data.standalone_question = joined  # type: ignore[union-attr]
             yield ev
@@ -649,7 +683,8 @@ class AskPipeline:
                 "hits": plan.hits, "best": plan.best}
 
     def _events(self, question: str, caller: Caller, document: DocRecord | None, stream: bool,
-                cancel: threading.Event | None, model, provider: str | None, alone: str | None = None, fresh: bool = False) -> Iterator[AskEvent]:
+                cancel: threading.Event | None, model, provider: str | None, alone: str | None = None, fresh: bool = False,
+                say: "_General | None" = None) -> Iterator[AskEvent]:
         """The ask pipeline as events. `stream=True` forwards model text as `delta` events while the
         model writes (a `reset` follows when that text then fails verification); otherwise the model
         is called once and no delta is produced. Always ends with one `done` event, unless `cancel`
@@ -660,6 +695,11 @@ class AskPipeline:
         t0 = time.perf_counter()
         yield AskEvent("status", {"phase": "searching"})
         plan = self.prepare(question, caller, document, t0, multi=alone is None, alone=alone)
+        if say is not None and plan.early is not None and plan.early.reason == "no_evidence":
+            yield from self._say(say, caller, stream, cancel, model, provider)      # first: "hello" needs no second search
+            if say.text is not None or say.trouble or cancel is not None and cancel.is_set():
+                yield AskEvent("done", plan.early)
+                return
         if plan.early is not None and plan.early.reason == "no_evidence" and not plan.searches and model is not None and self._s.deeper_search:
             yield AskEvent("status", {"phase": "searching"})
             plan = self._deeper(question, caller, document, t0, model, plan)
@@ -767,6 +807,53 @@ class AskPipeline:
                 self._kept[key] = (time.monotonic(), replace(out, tokens_in=0, tokens_out=0))
                 while len(self._kept) > KEEP_ANSWERS:
                     self._kept.popitem(last=False)
+
+    def _say(self, out: "_General", caller: Caller, stream: bool, cancel: threading.Event | None, model, provider: str | None) -> Iterator[AskEvent]:
+        """One general answer into `out`; never raises for model problems. The text goes out only once it is clear that it is not the refusal word."""
+        out.asked = True
+        if spends_daily_cap(model) and not self._daily.try_take(caller.user_id, self._s.daily_model_answers):
+            out.trouble = "quota"
+            return
+        out.called = 1
+        yield AskEvent("status", {"phase": "writing"})
+        t0, window = time.monotonic(), answer_window_s(model, self._s)
+        ask, res, sent, held = general.prompt(out.question, out.before), None, False, ""
+        try:
+            if not stream:
+                res = call_with_timeout(lambda: getattr(model, "generate_text", model.generate)(ask, prompt_version=general.VERSION, passages=(), deadline=t0 + window), window)
+            else:
+                gen = stream_of(model, ask, prompt_version=general.VERSION, passages=(), deadline=t0 + window)
+                try:
+                    for item in gen:
+                        if cancel is not None and cancel.is_set():
+                            return
+                        if isinstance(item, ModelResult):
+                            res = item
+                            break
+                        if time.monotonic() >= t0 + window:
+                            break
+                        if not sent:
+                            held = (held + item).lstrip()
+                            start = held.lstrip("\"'`*").upper()
+                            if start.startswith(_REFUSE) or _REFUSE.startswith(start):
+                                continue
+                            sent, item = True, held
+                        yield AskEvent("delta", item)
+                finally:
+                    getattr(gen, "close", lambda: None)()
+                if res is None:
+                    out.trouble = "timeout"
+        except CallTimeout:
+            out.trouble = "timeout"
+        except Exception as e:  # noqa: BLE001  a broken connection may not arrive as ModelError
+            out.trouble = "key_rejected" if getattr(e, "status", None) in (401, 403) else "model_error"
+        if res is not None:
+            out.tokens_in, out.tokens_out, out.model_name = res.tokens_in, res.tokens_out, res.model
+            out.seconds = round(time.monotonic() - t0, 2)
+            if not general.refused(res.text):
+                out.text = general.clean(res.text) or None
+        if sent and out.text is None:
+            yield AskEvent("reset", {})
 
     def _look_up(self, key: str) -> "_ModelTry | None":
         with self._kept_lock:
