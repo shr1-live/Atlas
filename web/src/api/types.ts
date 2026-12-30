@@ -503,6 +503,8 @@ export interface AiApi {
   alertSeen(id: string, lastAt: string, o?: CallOptions): Promise<void>;
   /** Free speech: the AI names one entry of a fixed list, or none. It runs nothing. */
   command(text: string, pages: string[], o?: CallOptions): Promise<{ command: string | null; text: string | null }>;
+  /** What the person wants, decided by the server's AI. `do` null: it could not decide, `reason` says why. It runs nothing. Optional: an older server does not have it. */
+  understand?(text: string, pages: string[], apps: string[], o?: CallOptions): Promise<Meaning>;
   /** Admin only. */
   briefing(o?: CallOptions): Promise<Briefing>;
   /** Admin only. */
@@ -617,9 +619,14 @@ export interface LocalSite {
 export type Work =
   | { do: "ask" }
   | { do: "question"; question: string }
-  | { do: "build"; title: string; what: string; from: string }
+  /** One name of the fixed list of commands. */
+  | { do: "command"; command: string | null; text: string | null }
+  /** `tech` and `server` (a backend was asked for): only from the server's AI. */
+  | { do: "build"; title: string; what: string; from: string; tech?: string; server?: boolean }
   | { do: "change"; project: string; what: string }
   | { do: "code"; repo: string | null; name: string; branch: string | null; what: string };
+/** The answer of the server's AI. It knows no repository: Atlas Fixer finds that. */
+export type Meaning = Exclude<Work, { do: "code" }> | { do: "code"; what: string } | { do: null; reason: string };
 /** `file`: the id of a found file. Only its name and its column names are given to the AI. */
 export type BuildRequest = { title: string; what: string; data: string; extra: string; file?: string; /** Text of a document the app is made from (at most 6000 characters). */ document?: string; document_title?: string; /** A real Angular or React app, built on GitHub. */ stack?: "angular" | "react"; /** The private repository the person said yes to. */ upload?: string } | { project: string; change: string; upload?: string };
 export interface LocalJobInfo {

@@ -16,7 +16,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
-from typing import AsyncIterator, Callable
+from typing import Annotated, AsyncIterator, Callable
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.concurrency import run_in_threadpool
@@ -28,7 +28,7 @@ from starlette.middleware.cors import CORSMiddleware
 
 from ..llm import Model
 from .ask import AskOutcome, AskPipeline, _provider_of, answer_window_s, spends_daily_cap
-from . import assist, chat_apps, commands, fix_jobs, mcp_http
+from . import assist, chat_apps, commands, fix_jobs, intent, mcp_http
 from .auth import Authenticator, Caller
 from .chunking import chunk_pages
 from .config import Settings
@@ -323,7 +323,17 @@ class CommandBody(BaseModel):
     pages: list[str] = Field(default_factory=list, max_length=20)
 
 
+class UnderstandBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: str = Field(min_length=2, max_length=intent.MAX_SAID)
+    pages: list[str] = Field(default_factory=list, max_length=20)
+    # Titles of the apps this person has built. They live on the person's computer, so the web app sends them.
+    apps: list[Annotated[str, Field(max_length=60)]] = Field(default_factory=list, max_length=intent.MAX_APPS)
+
+
 COMMANDS_PER_DAY = 60          # sentences per admin and day that the model may turn into a command
+UNDERSTAND_PER_DAY = 300       # sentences per admin and day whose meaning the model decides
+_PAGE = re.compile(r"[A-Za-z][A-Za-z ]{0,39}")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")      # Postgres refuses a NUL in text
 _GAP_KEY = re.compile(r"[0-9a-f]{24}")
 PROVIDER_IDS = frozenset({"extractive", "gemini", "claude", "ollama", "llamacpp"})
@@ -966,6 +976,24 @@ def create_app(svc: Services) -> FastAPI:
                                      and not svc.daily.try_take(f"command:{c.user_id}", COMMANDS_PER_DAY)):
             return {"command": None, "text": None}
         return commands.understand(default_model, _CONTROL.sub(" ", body.text), pages, min(10.0, answer_window_s(default_model, s)))
+
+    @app.post("/v1/assistant/understand")
+    def assistant_understand(body: UnderstandBody, request: Request, c: Caller = Depends(admin_of)):
+        """What the person wants: a question, a command, a new app, a change, code work, or one question back. Nothing is run here.
+        `do: null` with a `reason` when no model could decide."""
+        limited(c, "understand", 30)
+        said = _CONTROL.sub(" ", body.text)
+        if intent.keylike(said):
+            out = intent.nothing("secret")
+        elif default_model is None:
+            out = intent.nothing("no_model")
+        elif spends_daily_cap(default_model) and not svc.daily.try_take(f"understand:{c.user_id}", UNDERSTAND_PER_DAY):
+            out = intent.nothing("quota")
+        else:
+            pages = [p for p in body.pages if _PAGE.fullmatch(p)]
+            out = intent.understand(default_model, said, pages, [_CONTROL.sub(" ", a) for a in body.apps], min(12.0, answer_window_s(default_model, s)))
+        request.state.log.update(outcome=f"understood_{out['do'] or 'nothing'}", fallback_reason=out.get("reason"), question_chars=len(said))   # never the words
+        return out
 
     # ---------- briefing: plain facts, counted by code (no AI writes them) ----------
     @app.get("/v1/briefing")

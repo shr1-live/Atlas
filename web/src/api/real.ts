@@ -163,6 +163,7 @@ export function createRealApi(
     unblockAddress: (ip, o) => ai("DELETE", `/v1/admin/security/block/${encodeURIComponent(ip)}`, o),
     alertSeen: (id, lastAt, o) => ai("POST", "/v1/admin/security/seen", { body: { id, last_at: lastAt }, ...o }),
     command: (text, pages, o) => ai("POST", "/v1/assistant/command", { body: { text, pages }, ...o }),
+    understand: (text, pages, apps, o) => ai("POST", "/v1/assistant/understand", { body: { text, pages, apps }, ...o }),
     briefing: (o) => ai("GET", "/v1/briefing", o),
     reviewDocument: (id, body, o) => ai("PUT", `/v1/documents/${encodeURIComponent(id)}/review`, { body, ...o }),
     addGap: (question, o) => ai("POST", "/v1/gaps", { body: { question }, ...o }),

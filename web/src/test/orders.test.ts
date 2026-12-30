@@ -1,5 +1,5 @@
 /** P9-12, P9-15: an order is an order (typed or spoken, also misheard or cut off), and a question stays a question. */
-import { appOrder, correctTech, documentText, pickDocument, readOrder, techInTalk } from "../lib/buildOrder";
+import { appOrder, correctTech, documentText, pickDocument, readOrder, serverInTalk, techInTalk } from "../lib/buildOrder";
 import { isOrder } from "../lib/order";
 import { talkCommand } from "../lib/talk";
 import type { DocumentRecord } from "../api";
@@ -105,6 +105,90 @@ describe("orders", () => {
   it("takes the name of the app from the person's words, for any subject", () => {
     expect(readOrder("create a dashboard in React which shows my expenses")?.wish.title).toBe("Expenses dashboard");
     expect(readOrder("build me a dashboard from the travel policy")?.wish.title).toBe("Travel dashboard");
+  });
+  describe("P9-18: an order beside another sentence", () => {
+    const OWNER = "Attach the casual leave document. Can you prepare the leave dashboard for this in Angler and Net?";
+    it("reads the owner's own words", () => {
+      expect(readOrder(OWNER)).toEqual({ sure: false, from: "the casual leave document", tech: "Angular", wish: { title: "Casual leave dashboard", what: "", server: true } });
+      expect(isOrder(OWNER, [], "u1")).toBe(true);
+    });
+    it.each([
+      ["I have uploaded the casual leave document. Please build a leave dashboard from it in React.", "the casual leave document", "React"],
+      ["Build me a dashboard. Use the travel policy.", "the travel policy", ""],
+      ["Attach the casual leave document and can you prepare a dashboard for this in Angular", "the casual leave document", "Angular"],
+      ["Attach casual leave document. Make a tracker", "casual leave document", ""],
+      ["We are a small team. Build me a leave tracker in Angular.", null, "Angular"],
+    ])("%s", (said, from, tech) => {
+      const o = readOrder(said);
+      expect(o).toMatchObject({ from, tech });
+      expect(o!.wish.what).not.toMatch(/\b(?:for|from) (?:this|it)\b/i);
+      expect(isOrder(said, [], "u1")).toBe(true);
+    });
+    it("asks first, and loses nothing of what else was said", () => {
+      expect(readOrder("We are a small team. Build me a leave tracker in Angular.")).toMatchObject({ sure: false, wish: { title: "Leave tracker", what: "We are a small team" } });
+    });
+    it.each([
+      "Attach the casual leave document. How many days do I get?", "Open the leave document. Can I create a dashboard?", "I read the travel policy. What does it say about building apps?",
+      "Attach the casual leave document. Summarise it.", "I lost my card. The app shows an error.", "What is the notice period? Build on that answer.",
+    ])("stays a question: %s", (said) => {
+      expect(readOrder(said)).toBeNull();
+      expect(isOrder(said, [], "u1")).toBe(false);
+    });
+    it.each([
+      ["build me a sales dashboard in Angular and .NET", true], ["build me a sales dashboard in Angular with a dot net backend", true], ["create an app for sales using ASP.NET Core", true], ["build me a sales dashboard in Angular and Net", true],
+      ["build me a dashboard with net salary", false], ["build me a sales dashboard in Angular and net profit", false], ["build me a dashboard for shop.net", false],
+    ])("hears .NET, and not every net: %s", (said, server) => {
+      const o = readOrder(said);
+      expect(!!o?.wish.server).toBe(server);
+      if (server) expect(`${o?.wish.title} ${o?.wish.what}`).not.toMatch(/\bnet\b/i);
+    });
+    it.each([
+      "can u build me a leave dashboard", "Can u pls make me a leave dashboard?", "could u please create a leave dashboard in Angular", "will u build a leave tracker for me", "i want u to make a leave dashboard",
+      "I need you to build me a leave dashboard", "is it possible for you to build me a leave dashboard?", "would it be possible to make me a leave dashboard", "do you think you could build a leave dashboard", "I was wondering if you could make a leave dashboard", "we want you to build a leave dashboard",
+      "Attach the casual leave document. can u make a leave dashboard for this",
+    ])("a polite request is an order, not a question: %s", (said) => {
+      expect(readOrder(said)).not.toBeNull();
+      expect(isOrder(said, [], "u1")).toBe(true);
+    });
+    it.each(["can u tell me the leave policy", "can u explain how many leaves I have?", "is it possible to carry over leave", "would it be possible to take leave in March", "can we build apps at home"])("a polite question stays a question: %s", (said) => {
+      expect(readOrder(said)).toBeNull();
+      expect(isOrder(said, [], "u1")).toBe(false);
+    });
+    // Found by the review
+    it.each([
+      ["Can you prepare a leave dashboard for this in Angular? Attach the casual leave document.", "the casual leave document", "Angular"],
+      ["Build a dashboard for my team. Use the travel policy.", "the travel policy", ""],
+      ["Attach the casual leave document. Build a leave dashboard from this document.", "the casual leave document", ""],
+      ["Attach the leave document. Show me a dashboard for this.", "the leave document", ""],
+      ["Build me a sales dashboard. Use React.", null, "React"],
+      ["Build me a sales dashboard. It should be in Angular.", null, "Angular"],
+    ])("in any order of the sentences: %s", (said, from, tech) => {
+      const o = readOrder(said);
+      expect(o).toMatchObject({ sure: false, from, tech });
+      expect(o!.wish.what).not.toMatch(/attach|react|angular|should be/i);
+    });
+    it("a greeting beside an order changes nothing", () => expect(readOrder("Hey Atlas. Build me a sales dashboard.")).toMatchObject({ sure: true, wish: { title: "Sales dashboard" } }));
+    it.each(["I need a travel app. Any rules for that?", "Create a dashboard. According to the policy, is this allowed?", "Expense app. My login fails.", "Build me a sales dashboard for this. What does the leave policy say?"])("a question beside it: %s", (said) => {
+      expect(readOrder(said)).toBeNull();
+      expect(isOrder(said, [], "u1")).toBe(false);
+    });
+    it.each(["build me a quiz about .NET", "make a training tracker for .NET developers", "build me a tracker for people with .NET skills"])(".NET as the subject stays: %s", (said) => {
+      const o = readOrder(said)!;
+      expect(o.wish.server).toBeUndefined();
+      expect(`${o.wish.title} ${o.wish.what}`).toMatch(/\.NET/);
+    });
+    it("hears .NET in an answer and a correction, and not in the question of Atlas", () => {
+      for (const t of ["in Angular and .NET", "in Angular and Net", "in Angular with a .NET backend"]) expect(correctTech(t, "")).toEqual({ tech: "Angular", rest: "", server: true });
+      expect(correctTech("my excel file, with a .NET API", "")).toEqual({ tech: "", rest: "my excel file", server: true });
+      expect(readOrder("build me a .NET dashboard for sales")).toMatchObject({ wish: { title: "Dashboard", server: true } });
+      expect(serverInTalk("an app\nYou asked me: Should it be in .NET?\nMy answer: a web page")).toBe(false);
+      expect(serverInTalk("an app\nYou asked me: Which language?\nMy answer: in .NET")).toBe(true);
+    });
+    it("hears Angler as Angular only where a framework is named", () => {
+      expect(correctTech("in angler please", "")).toMatchObject({ tech: "Angular" });
+      expect(techInTalk("a stock page in Angler")).toBe("Angular");
+      expect(readOrder("build me a tracker for the angler club")?.tech).toBe("");
+    });
   });
   it("orders about an app that need the computer", () => {
     for (const t of ["open the sales dashboard", "change the leave dashboard", "lock my computer", "open Chrome on my laptop"]) expect(appOrder(t)).toBe(true);

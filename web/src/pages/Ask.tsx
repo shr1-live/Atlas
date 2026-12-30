@@ -30,7 +30,7 @@ import { canAsk } from "../lib/askable";
 import { jobSummary, startCodeJob } from "../lib/codeJobs";
 import { linked } from "../lib/linked";
 import { lastRepo, normalizeRepo, openLocalSettings, readMode, readProvider, saveMode, saveProvider, saveRepo, type Mode } from "../lib/localAgent";
-import { canUnderstand, isWork, mayBeWork, soundsLikeCode, staysHere } from "../lib/understand";
+import { isWork, serverCan, staysHere, worthAsking } from "../lib/understand";
 import { askWithLaptop, laptopState } from "../lib/laptop";
 import { useLocalAgent, useOnline } from "../lib/useLocalAgent";
 import { markEvidence } from "../lib/evidence";
@@ -440,6 +440,8 @@ function previousQuestion(items: ThreadItem[], doc: string | undefined, answerId
   return undefined;
 }
 
+/** A question that was typed, and the page was left before it was clear where it goes. It waits in the box. */
+let unsent = "";
 const SHELF_MAX = 6;
 /** The documents this person can ask about, on the empty home screen: pick one, or get its summary at once. */
 function Shelf({ docs, onAsk, onSummarise }: { docs: DocumentRecord[]; onAsk: (d: DocumentRecord) => void; onSummarise: (d: DocumentRecord) => void }) {
@@ -476,7 +478,8 @@ function Shelf({ docs, onAsk, onSummarise }: { docs: DocumentRecord[]; onAsk: (d
 export function Ask() {
   const { api, me } = useApp();
   const chats = useChats();
-  const [q, setQ] = useState("");
+  const [q, setQ] = useState(() => unsent);
+  useEffect(() => void (unsent = ""), []);
   const [qError, setQError] = useState<string | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const [mode, setModeState] = useState<Mode>(readMode);
@@ -866,7 +869,7 @@ export function Ask() {
     route(question);
   }
 
-  /** An order goes to Atlas itself, a question to the documents. When no fixed sentence fits, the AI of Atlas Fixer decides. */
+  /** An order goes to Atlas itself, a question to the documents. When it is no fixed command, an AI decides (lib/understand.ts). */
   const [checking, setChecking] = useState(false);
   const here = useRef(true);
   useEffect(() => {
@@ -881,12 +884,12 @@ export function Ask() {
     const done = () => setQ((now) => (now.trim() === text ? "" : now));
     if (me.role !== "admin") return done(), void run(text);
     if (isOrder(text, navFor(me), me.id)) return done(), tellAtlas(text); // "build me ...", "is my shop up"
-    if (!mayBeWork(text) || !(canUnderstand(api) || soundsLikeCode(text))) return done(), void run(text);
+    if (!worthAsking(api, text)) return done(), void run(text);
     const chat = live.current.chats.currentId;
     setQ(text);
     setChecking(true);
     void isWork(api, text).then((work) => {
-      if (!here.current) return work ? tellAtlas(text) : undefined;
+      if (!here.current) return work ? tellAtlas(text) : void (unsent = text);
       setChecking(false);
       if (!work && live.current.chats.currentId !== chat) return; // another chat was opened: the question waits in the box
       done();
@@ -1434,7 +1437,7 @@ export function Ask() {
           )}
           {checking && (
             <p className="set-hint small" role="status">
-              Working out what you want… {staysHere() ? "The model on this computer reads your sentence." : "Atlas Fixer gives your sentence to Claude over the internet, or to the model on this computer."}
+              Working out what you want… {staysHere() ? "The model on this computer reads your sentence." : serverCan(api) ? "The AI of Atlas reads your sentence, and the names of your apps." : "Atlas Fixer gives your sentence to Claude over the internet, or to the model on this computer."}
             </p>
           )}
           <p id="ask-err" className="field-error" role={qError ? "alert" : undefined}>

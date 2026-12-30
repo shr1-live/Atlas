@@ -1,10 +1,10 @@
 /** P9-16: which sentences are given to the AI of Atlas Fixer, and what is said when it cannot answer. How well a real AI chooses is not tested here. */
 import { vi } from "vitest";
-import { ApiError, type Api, type Work } from "../api";
+import { ApiError, type Api, type Meaning, type Work } from "../api";
 import { saveRepo } from "../lib/localAgent";
 import { isOrder } from "../lib/order";
 import { talkCommand } from "../lib/talk";
-import { askFirst, forgetUnderstood, isWork, mayBeWork, namesProject, soundsLikeCode, understand } from "../lib/understand";
+import { askFirst, forgetUnderstood, isWork, mayBeWork, namesProject, serverCan, soundsLikeCode, understand, worthAsking } from "../lib/understand";
 
 /** Coding orders in free words. No fixed sentence knows them. */
 export const FREE = [
@@ -63,6 +63,81 @@ describe("who decides", () => {
     saveRepo("https://github.com/acme/talentpool");
     expect(namesProject("build a dashboard in talent pool")).toBe(true);
     expect(namesProject("build a dashboard for my team")).toBe(false);
+  });
+});
+
+/** P9-19: the server's AI reads every sentence, whatever words are in it. */
+describe("asking the AI of the server", () => {
+  const both = (server: (t: string) => Promise<Meaning>, fixer?: () => Promise<Work>) => {
+    const u = vi.fn(server);
+    return { u, api: { ai: { understand: u }, local: fixer ? { understand: fixer } : {} } as unknown as Api };
+  };
+  const ODD = ["ek leave ka dashboard bana do", "yaar mujhe sales wala page chahiye", "what about a small thing where my team sees who is away?", "is there any chance of a leave board from that pdf", "need smth 2 track expnses"];
+  it.each([...ODD, ...QUESTIONS])("no word list stands before it: %s", async (said) => {
+    const { u, api: a } = both(async () => ({ do: "ask" }));
+    expect(worthAsking(a, said)).toBe(said.split(" ").length > 1);
+    await understand(a, said);
+    expect(u).toHaveBeenCalledTimes(1);
+  });
+  it("takes its answer, without Atlas Fixer, and asks once for the box and for Talk", async () => {
+    const { u, api: a } = both(async () => ({ do: "build", title: "Leave dashboard", what: "", from: "", tech: "Angular", server: false }));
+    expect(await isWork(a, ODD[0])).toBe(true);
+    expect(await understand(a, ODD[0])).toMatchObject({ do: "build", tech: "Angular" });
+    expect(u).toHaveBeenCalledTimes(1);
+  });
+  it.each(["no_model", "key_rejected", "quota", "model_error"])("goes to Atlas Fixer when it cannot decide, and does not ask again at once: %s", async (reason) => {
+    link();
+    const { u, api: a } = both(async () => ({ do: null, reason }), async () => ({ do: "question", question: "Which one?" }));
+    expect(await understand(a, "sort the thing out")).toMatchObject({ do: "question" });
+    expect(serverCan(a)).toBe(false);
+    await understand(a, "sort the other thing out");
+    expect(u).toHaveBeenCalledTimes(1);
+  });
+  it("an unclear answer does not switch it off", async () => {
+    const { api: a } = both(async () => ({ do: null, reason: "unclear" }));
+    expect(await understand(a, "hm that thing")).toMatchObject({ code: "off" });
+    expect(serverCan(a)).toBe(true);
+  });
+  it("code work needs Atlas Fixer, and says so instead of searching documents", async () => {
+    const { api: a } = both(async () => ({ do: "code", what: "Fix the cart." }));
+    expect(await isWork(a, "cart thik karo")).toBe(true);
+    expect(await understand(a, "cart thik karo")).toMatchObject({ no: expect.stringMatching(/not connected/), sure: true });
+  });
+  it("says so too when Atlas Fixer is connected but does not run", async () => {
+    link();
+    const { api: a } = both(async () => ({ do: "code", what: "Fix the cart." }), async () => Promise.reject(new ApiError({ status: 0, code: "local_unreachable", message: "x" })));
+    expect(await isWork(a, "cart thik karo")).toBe(true);
+    expect(await understand(a, "cart thik karo")).toMatchObject({ no: expect.stringMatching(/does not answer/), sure: true });
+  });
+  it.each(["how many leaves do I have", "close all my windows"])("does not wait for Atlas Fixer when the server fails: %s", async (said) => {
+    link();
+    const fixer = vi.fn(async (): Promise<Work> => ({ do: "ask" }));
+    const { api: a } = both(async () => ({ do: null, reason: "key_rejected" }), fixer);
+    expect(await isWork(a, said)).toBe(false);
+    expect(fixer).not.toHaveBeenCalled();
+  });
+  it("a clear order asks only the server, and names the AI that failed", async () => {
+    link();
+    const fixer = vi.fn(async (): Promise<Work> => ({ do: "ask" }));
+    const { api: a } = both(async () => ({ do: null, reason: "unclear" }), fixer);
+    expect(await understand(a, "build me a sales dashboard", true)).toMatchObject({ code: "undecided", no: expect.stringMatching(/AI of Atlas did not answer/) });
+    expect(fixer).not.toHaveBeenCalled();
+  });
+  it("sends the start of a long talk too, and a sentence without spaces", async () => {
+    const { u, api: a } = both(async () => ({ do: "ask" }));
+    const talk = `start ${"x ".repeat(900)}`;
+    await understand(a, talk);
+    expect((u.mock.calls[0] as unknown[])[0]).toBe(talk);
+    expect(worthAsking(a, "休暇のダッシュボードを作って")).toBe(true);
+  });
+  it("keeps the words here when a model on this computer was chosen, and a password too", async () => {
+    sessionStorage.setItem("atlas.provider", "laptop");
+    const { u, api: a } = both(async () => ({ do: "ask" }));
+    await understand(a, "salary review notes");
+    expect(u).not.toHaveBeenCalled();
+    sessionStorage.clear();
+    const s = both(async () => ({ do: null, reason: "secret" }));
+    expect(await isWork(s.api, "use this for payments")).toBe(true); // Talk says why; it is not searched
   });
 });
 
