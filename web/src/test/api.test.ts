@@ -87,6 +87,17 @@ describe("typed client", () => {
     expect(fetchMock.mock.calls[3][1].method).toBe("POST");
   });
 
+  it("turns the null answer of a refusal into text, for the plain and the streamed ask", async () => {
+    const refusal = { request_id: "r1", answer: null, refused: true, reason: "no_evidence", cited: 0, generator: null, fallback_reason: null, sources: [] };
+    const fetchMock = vi.fn().mockImplementation(async () => json(200, refusal));
+    const api = createRealApi("https://c.example.com", "https://a.example.com", async () => "tok", fetchMock as unknown as typeof fetch);
+    expect((await api.ai.ask("who knows")).answer).toBe("");
+    const sse = `event: done\ndata: ${JSON.stringify(refusal)}\n\n`;
+    const streamMock = vi.fn().mockImplementation(async () => new Response(sse, { status: 200, headers: { "Content-Type": "text/event-stream" } }));
+    const streamed = createRealApi("https://c.example.com", "https://a.example.com", async () => "tok", streamMock as unknown as typeof fetch);
+    expect((await streamed.ai.askStream("who knows", { onEvent: () => {} })).answer).toBe("");
+  });
+
   it("asks Core for the audit log with the filter, cursor and limit", async () => {
     const fetchMock = vi.fn().mockImplementation(async () => json(200, { items: [], next_cursor: null }));
     const api = createRealApi("https://c.example.com", "https://a.example.com", async () => "tok", fetchMock as unknown as typeof fetch);
