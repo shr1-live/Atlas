@@ -262,6 +262,11 @@ class AskBody(BaseModel):
     previous: str | None = Field(default=None, max_length=1100)
     # "Regenerate": do not use an answer that was kept from before.
     fresh: bool = False
+    # The web app sends true: when the documents hold no answer, the model may answer from general knowledge, marked as such
+    # (generator "general"). Left out, Atlas answers from documents only.
+    general: bool = False
+    # The last general answer of this chat, so "make it shorter" is understood. Used only for a general answer.
+    previous_answer: str | None = Field(default=None, max_length=6000)
 
 
 class ContextBody(BaseModel):
@@ -514,10 +519,10 @@ def create_app(svc: Services) -> FastAPI:
         return question, document, choice
 
     def log_answer(request: Request, question: str, out: AskOutcome) -> None:
-        tried_model = not out.reused and (out.generator == "llm" or out.tokens_in > 0
+        tried_model = not out.reused and (out.generator in ("llm", "general") or out.tokens_in > 0
                        or out.fallback_reason in ("timeout", "model_error", "key_rejected", "unverified"))
         request.state.log.update(
-            reason=out.reason, used_model=out.generator == "llm", model_calls=(1 if tried_model else 0) + out.extra_model_calls,
+            reason=out.reason, used_model=out.generator in ("llm", "general"), model_calls=(1 if tried_model else 0) + out.extra_model_calls,
             outcome="refused" if out.refused else "answered", generator=out.generator,
             fallback_reason=out.fallback_reason, hits=out.hits,
             best_similarity=out.best_similarity, question_chars=len(question),
@@ -529,7 +534,8 @@ def create_app(svc: Services) -> FastAPI:
         # Plain def: FastAPI runs it in a worker thread, so a slow model or store cannot stall
         # the event loop (and /health/live).
         question, document, (model, pid) = ask_prelude(body, c)
-        out = pipeline.run(question, c, document, model=model, provider=pid, previous=body.previous, fresh=body.fresh)
+        out = pipeline.run(question, c, document, model=model, provider=pid, previous=body.previous, fresh=body.fresh,
+                           beyond=body.general, before=body.previous_answer)
         log_answer(request, question, out)
         return out.body(request.state.request_id)
 
@@ -561,12 +567,13 @@ def create_app(svc: Services) -> FastAPI:
         Auth, validation, the rate limit and the document check run first (JSON errors)."""
         question, document, choice = await run_in_threadpool(ask_prelude, body, c)   # the store may block
         rid = request.state.request_id
-        return StreamingResponse(_ask_events(request, question, document, c, rid, choice, body.previous, body.fresh),
+        return StreamingResponse(_ask_events(request, question, document, c, rid, choice, body.previous, body.fresh, body.general, body.previous_answer),
                                  media_type="text/event-stream",
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
     async def _ask_events(request: Request, question: str, document: DocRecord | None, c: Caller,
-                          rid: str, choice: tuple, previous: str | None = None, fresh: bool = False) -> AsyncIterator[str]:
+                          rid: str, choice: tuple, previous: str | None = None, fresh: bool = False,
+                          beyond: bool = False, before: str | None = None) -> AsyncIterator[str]:
         loop = asyncio.get_running_loop()
         queue: asyncio.Queue = asyncio.Queue()
         cancel = threading.Event()
@@ -576,7 +583,7 @@ def create_app(svc: Services) -> FastAPI:
             # event to the event loop. It checks `cancel` between steps and model pieces.
             try:
                 for ev in pipeline.events(question, c, document, stream=True, cancel=cancel,
-                                         model=choice[0], provider=choice[1], previous=previous, fresh=fresh):
+                                         model=choice[0], provider=choice[1], previous=previous, fresh=fresh, beyond=beyond, before=before):
                     loop.call_soon_threadsafe(queue.put_nowait, ev)
                     if cancel.is_set():
                         break
@@ -674,6 +681,8 @@ def create_app(svc: Services) -> FastAPI:
                     entry.update(available=False, reason="not_running", models=[])
             elif getattr(m, "key_rejected", False):
                 entry.update(available=False, reason="key_rejected")   # Google refused the key (401 or 403)
+                if c.is_admin and getattr(m, "refused_why", ""):
+                    entry["why"] = m.refused_why                         # Google's reason code, so an admin knows what to change
             elif getattr(m, "circuit_open", False):
                 entry.update(available=False, reason="temporarily_failing")
             out.append(entry)

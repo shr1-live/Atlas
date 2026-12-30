@@ -2,7 +2,7 @@ import type { HubTab } from "./pilot";
 import { meetingWords } from "./meeting";
 import type { AiStats, AskResponse } from "../api";
 import { buildWish, type BuildWish } from "./buildTalk";
-import { REFUSALS } from "./refusals";
+import { KEY_REFUSED, REFUSALS } from "./refusals";
 import { cleanForSpeech } from "./speech";
 
 const MAX_SPOKEN = 420;
@@ -34,7 +34,8 @@ export function spokenAnswer(resp: AskResponse): string {
   const joined = resp.standalone_question ? "Taken together with your last question. " : "";
   if (resp.refused || !resp.answer) {
     const why = REFUSALS[resp.reason ?? ""] ?? REFUSALS.no_evidence;
-    return `${joined}${why.lead ?? "I will not guess."} ${why.line}`;
+    const key = resp.fallback_reason === "key_rejected" ? ` ${KEY_REFUSED}` : "";
+    return `${joined}${why.lead ?? "I will not guess."} ${why.line}${key}`;
   }
   const full = cleanForSpeech(resp.answer);
   const said = opening(full);
@@ -43,6 +44,7 @@ export function spokenAnswer(resp: AskResponse): string {
     joined + said,
     said.length < full.length ? "The rest is on the screen." : "",
     from.length ? `That is from ${from.join(" and ")}.` : "",
+    resp.generator === "general" ? "That is general knowledge, not from your documents." : "",
     resp.second?.verdict === "doubts" ? "I am not sure: a second model does not agree. Please read the source." : "",
     resp.sources.some((s) => s.review === "overdue") ? "Careful, a document behind this is past its review day." : "",
   ]

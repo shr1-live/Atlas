@@ -54,11 +54,13 @@ export function createRealApi(
     },
   };
 
-  const askBody = (question: string, o?: { documentId?: string; provider?: string; previous?: string; fresh?: boolean }) => ({
+  const askBody = (question: string, o?: { documentId?: string; provider?: string; previous?: string; fresh?: boolean; general?: boolean; previousAnswer?: string }) => ({
     question,
     ...(o?.documentId ? { document_id: o.documentId } : {}),
     ...(o?.previous ? { previous: o.previous } : {}),
     ...(o?.fresh ? { fresh: true } : {}),
+    ...(o?.general ? { general: true } : {}),
+    ...(o?.general && o.previousAnswer ? { previous_answer: o.previousAnswer.slice(0, 6000) } : {}), // the service takes at most 6000
     ...(o?.provider ? { provider: o.provider } : {}), // only when the person picked one
   });
   /** A refusal ("the documents do not say") comes with `"answer": null`; the pages read the answer as text. */

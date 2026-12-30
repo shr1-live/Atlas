@@ -142,7 +142,8 @@ export interface AskResponse {
   refused: boolean;
   reason: string | null;
   cited: number;
-  generator: "llm" | "extractive";
+  /** "general": from the AI's general knowledge, not from a document. It has no sources. */
+  generator: "llm" | "extractive" | "general";
   fallback_reason: string | null;
   /** Set when the question was read together with the one before it. */
   standalone_question?: string;
@@ -332,6 +333,10 @@ export interface AskOptions extends CallOptions {
   previous?: string;
   /** Regenerate: do not take an answer that was kept from before. */
   fresh?: boolean;
+  /** When the documents hold no answer, the AI may answer from general knowledge (generator "general"). */
+  general?: boolean;
+  /** The last general answer of this chat, so "make it shorter" is understood. */
+  previousAnswer?: string;
 }
 
 export interface CoreApi {

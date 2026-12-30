@@ -35,7 +35,7 @@ import { useLocalAgent, useOnline } from "../lib/useLocalAgent";
 import { markEvidence } from "../lib/evidence";
 import { cleanForSpeech } from "../lib/speech";
 import { HomeBoard, TalkButton } from "../components/HomeBoard";
-import { REFUSALS } from "../lib/refusals";
+import { KEY_REFUSED, REFUSALS } from "../lib/refusals";
 import { coverOf } from "../lib/cover";
 import { openTalk, setAskHandler, tellAtlas, talkOpen, talkSupported, useTalkOpen, type AskResult } from "../lib/talkState";
 import { ACCEPT, uploadErrorMessage, validateUpload } from "../lib/upload";
@@ -328,6 +328,7 @@ function AnswerMessage({ resp, question, onRegenerate, onAskAlone }: { resp: Ask
           </p>
           <p>{refusal.lead ?? "I could not find this in the documents you can read, so I will not guess."}</p>
           <p className="muted">{refusal.line}</p>
+          {resp.fallback_reason === "key_rejected" && <p className="notice notice-warning">{KEY_REFUSED}</p>}
           <p className="muted small">
             {refusal.hint ??
               "Try words that appear in the document, choose one document in the Search in box, or attach a document that covers it."}{" "}
@@ -355,6 +356,12 @@ function AnswerMessage({ resp, question, onRegenerate, onAskAlone }: { resp: Ask
           )}
           {done && resp.second?.verdict === "doubts" && (
             <p className="notice notice-warning review-note">Not sure: a second AI model does not agree with this answer. Read the source before you rely on it.</p>
+          )}
+          {done && resp.generator === "general" && (
+            <p className="msg-quiet">
+              <IconInfo size={14} />
+              <span>General answer, not from your documents. Check important facts.</span>
+            </p>
           )}
           {done && caption && (
             <p className="gen-caption">
@@ -445,6 +452,16 @@ function previousQuestion(items: ThreadItem[], doc: string | undefined, answerId
     if (joined && joined.length <= 400) return joined; // "leave days? and sick leave?" keeps the topic for the next one
     const asked = items.slice(0, i).reverse().find((x) => x.kind === "user");
     return asked && asked.kind === "user" ? asked.text : undefined;
+  }
+  return undefined;
+}
+
+/** The last answer of this chat (before `answerId` when that one is redone), only when it was a general one: "make it shorter" is about it. */
+function lastGeneralAnswer(items: ThreadItem[], answerId?: string): string | undefined {
+  const end = answerId ? items.findIndex((x) => x.id === answerId) : items.length;
+  for (let i = end - 1; i >= 0; i--) {
+    const it = items[i];
+    if (it.kind === "answer") return it.resp.generator === "general" && !it.resp.refused ? it.resp.answer || undefined : undefined;
   }
   return undefined;
 }
@@ -707,6 +724,7 @@ export function Ask() {
     const store = live.current.chats;
     let chatId = store.currentId;
     const previous = alone ? undefined : previousQuestion(store.current?.items ?? [], (store.current ? store.current.doc : draftDoc)?.id, again?.answerId);
+    const previousAnswer = alone ? undefined : lastGeneralAnswer(store.current?.items ?? [], again?.answerId);
     const doc = store.current ? validDoc(store.current.doc) : draftDoc;
     setDocNotice(null);
     if (!chatId) {
@@ -760,6 +778,8 @@ export function Ask() {
           documentId: doc?.id,
           previous,
           fresh: !!again,
+          general: !doc, // one chosen document: only that document answers
+          previousAnswer,
           provider: provider || undefined, // only when the person picked one
           onEvent: (e) => {
             if (e.type === "status") mine((s) => ({ ...s, phase: e.phase }));
@@ -1087,7 +1107,7 @@ export function Ask() {
                 ? "Code mode: Atlas Fixer changes code in a GitHub repository on this laptop, shows you the result, and opens a pull request only after you approve."
                 : home
                   ? "Ask about your documents, or tell Atlas what to do."
-                  : "Atlas answers only from documents you can read, and shows where each answer comes from."}
+                  : "Atlas looks in the documents you can read first and shows where the answer comes from. It can also help with general questions."}
             </p>
             {docNotice && (
               <p className="muted small" role="status">
@@ -1409,7 +1429,7 @@ export function Ask() {
           </p>
           {!empty && (
             <p className="composer-foot">
-              {code ? "Atlas Fixer works on this laptop. Check the changes before you approve." : "Atlas answers only from your documents. Check the sources."}
+              {code ? "Atlas Fixer works on this laptop. Check the changes before you approve." : "Atlas looks in your documents first. An answer without sources is general knowledge. Check important facts."}
             </p>
           )}
         </div>

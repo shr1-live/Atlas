@@ -137,6 +137,29 @@ describe("an answer", () => {
     expect(await screen.findByText(/Not sure: a second AI model does not agree/)).toBeInTheDocument();
     expect(screen.queryByText(/second model checked/)).toBeNull();
   });
+  it("a general answer says so, and only the next question carries it along", async () => {
+    const f = await ask({ generator: "general", sources: [], cited: 0, answer: "It is 540 euro" });
+    expect(await screen.findByText(/General answer, not from your documents/)).toBeInTheDocument();
+    expect(screen.queryByText("Sources")).toBeNull();
+    const sent = (n: number) => (f.mock.calls[n] as unknown as [string, { general?: boolean; previousAnswer?: string }])[1];
+    expect(sent(0).general).toBe(true);
+    expect(sent(0).previousAnswer).toBeUndefined();
+    await userEvent.type(screen.getByLabelText("Ask about your documents"), "Make it shorter{Enter}");
+    await waitFor(() => expect(f).toHaveBeenCalledTimes(2));
+    expect(sent(1).previousAnswer).toBe("It is 540 euro");
+  });
+  it("an answer from a document is not carried along, and has no general label", async () => {
+    const f = await ask({});
+    expect(screen.queryByText(/General answer/)).toBeNull();
+    await userEvent.type(screen.getByLabelText("Ask about your documents"), "Make it shorter{Enter}");
+    await waitFor(() => expect(f).toHaveBeenCalledTimes(2));
+    expect((f.mock.calls[1] as unknown as [string, { previousAnswer?: string }])[1].previousAnswer).toBeUndefined();
+  });
+  it("the voice says that it is general, and that the key was refused", () => {
+    expect(spokenAnswer({ ...RESP, generator: "general", sources: [], answer: "Docker runs programs in containers." })).toContain("not from your documents");
+    expect(spokenAnswer({ ...RESP, refused: true, answer: "", reason: "no_evidence", sources: [], fallback_reason: "key_rejected" })).toContain("key was refused");
+    expect(spokenAnswer({ ...RESP, refused: true, answer: "", reason: "no_evidence", sources: [] })).not.toContain("key was refused");
+  });
 });
 
 describe("a code job", () => {
