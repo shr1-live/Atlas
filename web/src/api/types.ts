@@ -437,7 +437,7 @@ export interface AskContextReady {
   passages: { n: number; text: string }[];
   max_chars: number;
 }
-export type AskContext = (AskContextReady & { standalone_question?: string }) | (Omit<AskResponse, "answer" | "generator"> & { refused: true; answer: string | null; generator: "llm" | "extractive" | null });
+export type AskContext = (AskContextReady & { standalone_question?: string }) | (Omit<AskResponse, "answer" | "generator"> & { refused: true; answer: string | null; generator: AskResponse["generator"] | null });
 
 // ---- Registered apps (other dashboards that use the Atlas assistant) ----
 

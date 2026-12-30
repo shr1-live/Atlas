@@ -1,7 +1,7 @@
 /** P9-16: which sentences are given to the AI of Atlas Fixer, and what is said when it cannot answer. How well a real AI chooses is not tested here. */
 import { vi } from "vitest";
 import { ApiError, type Api, type Meaning, type Work } from "../api";
-import { saveRepo } from "../lib/localAgent";
+import { saveProvider, saveRepo } from "../lib/localAgent";
 import { isOrder } from "../lib/order";
 import { talkCommand } from "../lib/talk";
 import { askFirst, forgetUnderstood, isWork, mayBeWork, namesProject, serverCan, soundsLikeCode, understand, worthAsking } from "../lib/understand";
@@ -115,6 +115,20 @@ describe("asking the AI of the server", () => {
     const { api: a } = both(async () => ({ do: null, reason: "key_rejected" }), fixer);
     expect(await isWork(a, said)).toBe(false);
     expect(fixer).not.toHaveBeenCalled();
+  });
+  it.each(["laptop", "ollama", "llamacpp", "extractive"])("nothing goes to the server's AI with the choice %s, also when storage is blocked", async (choice) => {
+    const { u, api: a } = both(async () => ({ do: "ask" }));
+    const blocked = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    saveProvider(choice);
+    await understand(a, "salary review notes");
+    blocked.mockRestore();
+    saveProvider(choice);
+    await understand(a, "the salary review notes");
+    expect(u).not.toHaveBeenCalled();
+    saveProvider("");
+    expect(serverCan(a)).toBe(true);
   });
   it("a clear order asks only the server, and names the AI that failed", async () => {
     link();

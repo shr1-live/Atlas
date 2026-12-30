@@ -37,6 +37,7 @@ from ..llm.ollama import SYSTEM_MESSAGE as OLLAMA_SYSTEM_MESSAGE
 from . import calc, general
 from .auth import Caller
 from .config import Settings
+from .intent import keylike
 from .limits import DailyCounter
 from .store import AccessScope, DocRecord, Hit, KnowledgeStore, visible_to
 
@@ -500,6 +501,9 @@ class AskPipeline:
         the pipeline's default. The route resolves it from its own registry, never from a URL."""
         if model is _UNSET:
             model, provider = self._model, self._provider
+        secret = model is not None and any(keylike(t) for t in (question, previous, before) if t)
+        if secret:                                # a password or a key goes to no model: only quotes from the documents
+            model, provider = None, "extractive"
         joined = follow_up(question, previous)
         say = _General(question, before) if beyond and document is None and model is not None else None
         for ev in self._events(joined or question, caller, document, stream, cancel, model, provider,
@@ -519,6 +523,8 @@ class AskPipeline:
                     out.extra_model_calls += say.called
                     out.fallback_reason = out.fallback_reason or say.trouble     # "not found" because the AI could not be used is said as such
             if ev.kind == "done":
+                if secret:
+                    ev.data.fallback_reason = "secret"  # type: ignore[union-attr]
                 ev.data.standalone_question = joined  # type: ignore[union-attr]
             yield ev
 

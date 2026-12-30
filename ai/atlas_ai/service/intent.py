@@ -36,8 +36,12 @@ Do not ask back when a sensible person would just begin. The lists and the sente
 """
 
 # The prefixes are case-sensitive and end with their separator: "skills-development" is no key. The last part is name:password@ in an address.
-_KEYS = re.compile(r"\b(?:[spr]k[-_]|gh[pos]_|github_pat_|xox[abprs]-|AIza|AKIA|eyJ)[-_A-Za-z0-9.]{12,}|-----BEGIN |://[^\s/@:]+:[^\s/@]+@")
-_PASSWORD = re.compile(r"\b(?:password|passwort|passcode|pwd)\s*(is|:|=)\s*(\S+)", re.IGNORECASE)
+_KEYS = re.compile(r"\b(?:[spr]k[-_]|gh[oprsu]_|github_pat_|xox[abprs]-|AIza|AKIA|eyJ)[-_A-Za-z0-9.]{12,}|-----BEGIN |://[^\s/@:]+:[^\s/@]+@")
+# "the password for the office wifi is x", "das Passwort ist x", "api key: x"
+_PASSWORD = re.compile(r"\b(?:password|passwort|passcode|pwd|pin|api[ -]?key|token|secret)(?:\s+(?:for|of|to|on|für)(?:\s+[^\s:=]+){1,4}?)?\s*((?:is|ist)\b|:|=)\s*(\S+)", re.IGNORECASE)
+_BARE = re.compile(r"\b(?:password|passwort|passcode|pwd)\s+(?=\S*\d)(?=\S*[A-Za-z])\S{6,}", re.IGNORECASE)      # "password abc123"
+# Long and only small letters: a key when it is called one. Alone it can be the number of a commit.
+_HEX = re.compile(r"\b(?:key|token|secret)\W+(?:\w+\W+){0,2}[0-9a-f]{32,}\b", re.IGNORECASE)
 _ADDRESS = re.compile(r"https?://[^\s?#]+")       # a web address is long and mixed, but no key; what follows "?" is still looked at
 _LONG = re.compile(r"\b[A-Za-z0-9+_-]{28,}\b")
 
@@ -47,14 +51,16 @@ def _mixed(word: str) -> bool:
 
 
 def _password(m: re.Match) -> bool:
-    """"password: x" always. "the password is x" only when x does not look like a word ("expired", "case-sensitive") or a length ("12")."""
+    """"the password is x" when x does not look like a word ("expired", "case-sensitive") or a length ("12"). "password: x" also when x is a
+    word, but not when a whole sentence follows ("Password: how long must it be?")."""
     value = m[2].strip(".,;!?\"'()")
-    return m[1] in ":=" or bool(re.search(r"\d|[^\w'’-]", value) and not re.fullmatch(r"\d{1,2}", value)) or bool(re.search(r"[a-z][A-Z]", value))
+    alone = m[1] in ":=" and len(m.string[m.end():].split()) < 3
+    return alone or bool(re.search(r"\d|[^\w'’-]", value) and not re.fullmatch(r"\d{1,2}", value)) or bool(re.search(r"[a-z][A-Z]", value))
 
 
 def keylike(text: str) -> bool:
     """A password or a key: such a sentence is not passed on to a model provider."""
-    return bool(_KEYS.search(text)) or any(map(_password, _PASSWORD.finditer(text))) or any(map(_mixed, _LONG.findall(_ADDRESS.sub(" ", text))))
+    return any(r.search(text) for r in (_KEYS, _BARE, _HEX)) or any(map(_password, _PASSWORD.finditer(text))) or any(map(_mixed, _LONG.findall(_ADDRESS.sub(" ", text))))
 
 
 def prompt(text: str, pages: list[str], apps: list[str]) -> str:

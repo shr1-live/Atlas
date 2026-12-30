@@ -981,7 +981,7 @@ def create_app(svc: Services) -> FastAPI:
         """The model picks one name from a fixed list, or none. Nothing is run here."""
         limited(c, "command", 20)
         pages = [p[:40] for p in body.pages if re.fullmatch(r"[A-Za-z][A-Za-z ]{0,39}", p)]
-        if default_model is None or (spends_daily_cap(default_model)
+        if default_model is None or intent.keylike(body.text) or (spends_daily_cap(default_model)
                                      and not svc.daily.try_take(f"command:{c.user_id}", COMMANDS_PER_DAY)):
             return {"command": None, "text": None}
         return commands.understand(default_model, _CONTROL.sub(" ", body.text), pages, min(10.0, answer_window_s(default_model, s)))

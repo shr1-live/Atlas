@@ -52,18 +52,24 @@ def why_refused(raw: bytes) -> str:
     return "/".join(codes)[:160]
 
 
+def _why(e: urllib.error.HTTPError) -> str:
+    """The reason codes of a refused call. Always releases the connection."""
+    try:
+        return why_refused(e.read(20_000))
+    except (http.client.HTTPException, OSError, ValueError, AttributeError, KeyError):   # no body, or it broke off
+        return ""
+    finally:
+        e.close()
+
+
 def urllib_transport(url: str, headers: dict, body: bytes, timeout: float) -> tuple[int, dict]:
     req = urllib.request.Request(url, data=body, headers=headers, method="POST")
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:  # noqa: S310 fixed https URL
             return r.status, json.loads(r.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
-        try:
-            return e.code, {"_why": why_refused(e.read(20_000))}
-        except OSError:
-            return e.code, {}
-        finally:
-            e.close()  # release the connection
+        why = _why(e)
+        return e.code, {"_why": why} if why else {}
 
 
 def urllib_stream_transport(url: str, headers: dict, body: bytes, timeout: float) -> tuple[int, Iterator[dict]]:
@@ -72,13 +78,8 @@ def urllib_stream_transport(url: str, headers: dict, body: bytes, timeout: float
     try:
         r = urllib.request.urlopen(req, timeout=timeout)  # noqa: S310 fixed https URL
     except urllib.error.HTTPError as e:
-        try:
-            why = why_refused(e.read(20_000))
-        except OSError:
-            why = ""
-        finally:
-            e.close()  # release the connection
-        return e.code, iter([{"_why": why}])
+        why = _why(e)
+        return e.code, iter([{"_why": why}] if why else [])
 
     def events() -> Iterator[dict]:
         try:

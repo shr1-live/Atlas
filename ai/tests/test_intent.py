@@ -79,10 +79,36 @@ def test_a_password_never_reaches_the_model(said):
 @pytest.mark.parametrize("said", [
     "what is the password policy", "build a dashboard for the internationalisation department", "how long must a password be",
     "What do I do when my password is expired?", "the login page says the password is wrong, fix it", "our password is 12 characters long, is that ok",
+    "Password: how long must it be?", "what is a refresh token for the shop", "revert commit " + "0a1b" * 10, "who has the pin for the door",
     "the password is case-sensitive", "what does the skills-development policy say", "open the skill-assessment-guideline",
     "fix https://github.com/Acme/web2/blob/main/src/components/App.tsx", "repair src/components/Talk2/TalkModeBig.tsx"])
 def test_ordinary_words_are_no_password(said):
     assert not intent.keylike(said)
+
+
+MADE_UP = "Zeb" + "ra" + "42"
+
+
+@pytest.mark.parametrize("said", [f"the wifi password for the office is {MADE_UP}", f"password {MADE_UP}!", f"das Passwort ist {MADE_UP}", f"password: {MADE_UP}",
+                                  "use api key " + "3f9a" * 9])
+def test_a_password_is_seen_in_other_words_too(said):
+    assert intent.keylike(said)
+
+
+@pytest.mark.parametrize("path,more", [("/v1/ask", {"general": True}), ("/v1/ask", {"general": True, "previous_answer": f"my password is {MADE_UP}"})])
+def test_ask_gives_no_password_to_a_model(path, more):
+    m = FakeModel(["Never."])
+    e = make_env(model=m)
+    q = "is it strong enough" if "previous_answer" in more else f"my password is {MADE_UP}, is it strong enough"
+    body = e.client.post(path, json={"question": q, **more}, headers=e.h()).json()
+    assert m.calls == 0 and body["fallback_reason"] == "secret" and body["generator"] != "general"
+
+
+def test_a_command_gives_no_password_to_a_model():
+    m = FakeModel(['{"command": "go"}'])
+    e = make_env(model=m)
+    r = e.client.post("/v1/assistant/command", json={"text": f"show me if password {MADE_UP} is ok", "pages": PAGES}, headers=e.h("u-admin"))
+    assert r.json() == {"command": None, "text": None} and m.calls == 0
 
 
 @pytest.mark.parametrize("said", ["React.js", "reactjs", "React 19", "REACT"])

@@ -42,7 +42,7 @@ export function mayBeWork(said: string): boolean {
 }
 
 /** The person chose a model on this computer, or no model: then the words do not go to Claude either. */
-export const staysHere = () => ["ollama", "laptop", "extractive"].includes(readProvider());
+export const staysHere = () => ["ollama", "llamacpp", "laptop", "extractive"].includes(readProvider());
 
 /** A clear order for a new app that is perhaps none: it is for a project that exists, or for something that is no page in a browser. */
 export const askFirst = (said: string) => namesProject(said) || /\b(?:python|java|php|android|iphone|ios|command line|node ?js|server|script)\b/i.test(said);

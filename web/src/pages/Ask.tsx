@@ -36,9 +36,9 @@ import { useLocalAgent, useOnline } from "../lib/useLocalAgent";
 import { markEvidence } from "../lib/evidence";
 import { cleanForSpeech } from "../lib/speech";
 import { HomeBoard, TalkButton } from "../components/HomeBoard";
-import { KEY_REFUSED, REFUSALS } from "../lib/refusals";
+import { KEY_REFUSED, REFUSALS, SECRET } from "../lib/refusals";
 import { coverOf } from "../lib/cover";
-import { openTalk, setAskHandler, tellAtlas, talkOpen, talkSupported, useTalkOpen, type AskResult } from "../lib/talkState";
+import { keepUnsent, openTalk, setAskHandler, tellAtlas, talkOpen, talkSupported, talkUser, unsentNow, useTalkOpen, type AskResult } from "../lib/talkState";
 import { ACCEPT, uploadErrorMessage, validateUpload } from "../lib/upload";
 
 const MIN_Q = 2;
@@ -320,6 +320,7 @@ function AnswerMessage({ resp, question, onRegenerate, onAskAlone }: { resp: Ask
           <p>{refusal.lead ?? "I could not find this in the documents you can read, so I will not guess."}</p>
           <p className="muted">{refusal.line}</p>
           {resp.fallback_reason === "key_rejected" && <p className="notice notice-warning">{KEY_REFUSED}</p>}
+          {resp.fallback_reason === "secret" && <p className="notice notice-warning">{SECRET}</p>}
           <p className="muted small">
             {refusal.hint ??
               "Try words that appear in the document, choose one document in the Search in box, or attach a document that covers it."}{" "}
@@ -447,8 +448,6 @@ function previousQuestion(items: ThreadItem[], doc: string | undefined, answerId
   return undefined;
 }
 
-/** A question that was typed, and the page was left before it was clear where it goes. It waits in the box. */
-let unsent = "";
 /** The last answer of this chat (before `answerId` when that one is redone), only when it was a general one: "make it shorter" is about it. */
 function lastGeneralAnswer(items: ThreadItem[], answerId?: string): string | undefined {
   const end = answerId ? items.findIndex((x) => x.id === answerId) : items.length;
@@ -457,6 +456,12 @@ function lastGeneralAnswer(items: ThreadItem[], answerId?: string): string | und
     if (it.kind === "answer") return it.resp.generator === "general" && !it.resp.refused ? it.resp.answer || undefined : undefined;
   }
   return undefined;
+}
+
+/** A few words about "it", right under an answer: "make it shorter", "translate that". They are about this answer, so nobody has to work out what is wanted. */
+function aboutAnswer(items: ThreadItem[], said: string): boolean {
+  const last = items[items.length - 1];
+  return last?.kind === "answer" && !last.resp.refused && said.split(/\s+/).length <= 6 && /\b(?:it|this|that)\b/i.test(said);
 }
 
 const SHELF_MAX = 6;
@@ -495,8 +500,8 @@ function Shelf({ docs, onAsk, onSummarise }: { docs: DocumentRecord[]; onAsk: (d
 export function Ask() {
   const { api, me } = useApp();
   const chats = useChats();
-  const [q, setQ] = useState(() => unsent);
-  useEffect(() => void (unsent = ""), []);
+  const [q, setQ] = useState(unsentNow);
+  useEffect(() => keepUnsent(""), []);
   const [qError, setQError] = useState<string | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const [mode, setModeState] = useState<Mode>(readMode);
@@ -904,12 +909,13 @@ export function Ask() {
     const done = () => setQ((now) => (now.trim() === text ? "" : now));
     if (me.role !== "admin") return done(), void run(text);
     if (isOrder(text, navFor(me), me.id)) return done(), tellAtlas(text); // "build me ...", "is my shop up"
-    if (!worthAsking(api, text)) return done(), void run(text);
+    if (!worthAsking(api, text) || aboutAnswer(live.current.chats.current?.items ?? [], text)) return done(), void run(text);
     const chat = live.current.chats.currentId;
     setQ(text);
     setChecking(true);
     void isWork(api, text).then((work) => {
-      if (!here.current) return work ? tellAtlas(text) : void (unsent = text);
+      if (talkUser() !== me.id) return; // signed out meanwhile: nothing of it stays for the next person
+      if (!here.current) return work ? tellAtlas(text) : keepUnsent(text);
       setChecking(false);
       if (!work && live.current.chats.currentId !== chat) return; // another chat was opened: the question waits in the box
       done();
