@@ -16,7 +16,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
-from typing import AsyncIterator, Callable
+from typing import Annotated, AsyncIterator, Callable
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.concurrency import run_in_threadpool
@@ -28,7 +28,7 @@ from starlette.middleware.cors import CORSMiddleware
 
 from ..llm import Model
 from .ask import AskOutcome, AskPipeline, _provider_of, answer_window_s, spends_daily_cap
-from . import assist, chat_apps, commands, fix_jobs, mcp_http
+from . import assist, chat_apps, commands, fix_jobs, intent, mcp_http
 from .auth import Authenticator, Caller
 from .chunking import chunk_pages
 from .config import Settings
@@ -262,6 +262,11 @@ class AskBody(BaseModel):
     previous: str | None = Field(default=None, max_length=1100)
     # "Regenerate": do not use an answer that was kept from before.
     fresh: bool = False
+    # The web app sends true: when the documents hold no answer, the model may answer from general knowledge, marked as such
+    # (generator "general"). Left out, Atlas answers from documents only.
+    general: bool = False
+    # The last general answer of this chat, so "make it shorter" is understood. Used only for a general answer.
+    previous_answer: str | None = Field(default=None, max_length=6000)
 
 
 class ContextBody(BaseModel):
@@ -323,7 +328,17 @@ class CommandBody(BaseModel):
     pages: list[str] = Field(default_factory=list, max_length=20)
 
 
+class UnderstandBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: str = Field(min_length=2, max_length=intent.MAX_SAID)
+    pages: list[str] = Field(default_factory=list, max_length=20)
+    # Titles of the apps this person has built. They live on the person's computer, so the web app sends them.
+    apps: list[Annotated[str, Field(max_length=60)]] = Field(default_factory=list, max_length=intent.MAX_APPS)
+
+
 COMMANDS_PER_DAY = 60          # sentences per admin and day that the model may turn into a command
+UNDERSTAND_PER_DAY = 300       # sentences per admin and day whose meaning the model decides
+_PAGE = re.compile(r"[A-Za-z][A-Za-z ]{0,39}")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")      # Postgres refuses a NUL in text
 _GAP_KEY = re.compile(r"[0-9a-f]{24}")
 PROVIDER_IDS = frozenset({"extractive", "gemini", "claude", "ollama", "llamacpp"})
@@ -514,10 +529,10 @@ def create_app(svc: Services) -> FastAPI:
         return question, document, choice
 
     def log_answer(request: Request, question: str, out: AskOutcome) -> None:
-        tried_model = not out.reused and (out.generator == "llm" or out.tokens_in > 0
+        tried_model = not out.reused and (out.generator in ("llm", "general") or out.tokens_in > 0
                        or out.fallback_reason in ("timeout", "model_error", "key_rejected", "unverified"))
         request.state.log.update(
-            reason=out.reason, used_model=out.generator == "llm", model_calls=(1 if tried_model else 0) + out.extra_model_calls,
+            reason=out.reason, used_model=out.generator in ("llm", "general"), model_calls=(1 if tried_model else 0) + out.extra_model_calls,
             outcome="refused" if out.refused else "answered", generator=out.generator,
             fallback_reason=out.fallback_reason, hits=out.hits,
             best_similarity=out.best_similarity, question_chars=len(question),
@@ -529,7 +544,8 @@ def create_app(svc: Services) -> FastAPI:
         # Plain def: FastAPI runs it in a worker thread, so a slow model or store cannot stall
         # the event loop (and /health/live).
         question, document, (model, pid) = ask_prelude(body, c)
-        out = pipeline.run(question, c, document, model=model, provider=pid, previous=body.previous, fresh=body.fresh)
+        out = pipeline.run(question, c, document, model=model, provider=pid, previous=body.previous, fresh=body.fresh,
+                           beyond=body.general, before=body.previous_answer)
         log_answer(request, question, out)
         return out.body(request.state.request_id)
 
@@ -561,12 +577,13 @@ def create_app(svc: Services) -> FastAPI:
         Auth, validation, the rate limit and the document check run first (JSON errors)."""
         question, document, choice = await run_in_threadpool(ask_prelude, body, c)   # the store may block
         rid = request.state.request_id
-        return StreamingResponse(_ask_events(request, question, document, c, rid, choice, body.previous, body.fresh),
+        return StreamingResponse(_ask_events(request, question, document, c, rid, choice, body.previous, body.fresh, body.general, body.previous_answer),
                                  media_type="text/event-stream",
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
     async def _ask_events(request: Request, question: str, document: DocRecord | None, c: Caller,
-                          rid: str, choice: tuple, previous: str | None = None, fresh: bool = False) -> AsyncIterator[str]:
+                          rid: str, choice: tuple, previous: str | None = None, fresh: bool = False,
+                          beyond: bool = False, before: str | None = None) -> AsyncIterator[str]:
         loop = asyncio.get_running_loop()
         queue: asyncio.Queue = asyncio.Queue()
         cancel = threading.Event()
@@ -576,7 +593,7 @@ def create_app(svc: Services) -> FastAPI:
             # event to the event loop. It checks `cancel` between steps and model pieces.
             try:
                 for ev in pipeline.events(question, c, document, stream=True, cancel=cancel,
-                                         model=choice[0], provider=choice[1], previous=previous, fresh=fresh):
+                                         model=choice[0], provider=choice[1], previous=previous, fresh=fresh, beyond=beyond, before=before):
                     loop.call_soon_threadsafe(queue.put_nowait, ev)
                     if cancel.is_set():
                         break
@@ -674,6 +691,8 @@ def create_app(svc: Services) -> FastAPI:
                     entry.update(available=False, reason="not_running", models=[])
             elif getattr(m, "key_rejected", False):
                 entry.update(available=False, reason="key_rejected")   # Google refused the key (401 or 403)
+                if c.is_admin and getattr(m, "refused_why", ""):
+                    entry["why"] = m.refused_why                         # Google's reason code, so an admin knows what to change
             elif getattr(m, "circuit_open", False):
                 entry.update(available=False, reason="temporarily_failing")
             out.append(entry)
@@ -962,10 +981,28 @@ def create_app(svc: Services) -> FastAPI:
         """The model picks one name from a fixed list, or none. Nothing is run here."""
         limited(c, "command", 20)
         pages = [p[:40] for p in body.pages if re.fullmatch(r"[A-Za-z][A-Za-z ]{0,39}", p)]
-        if default_model is None or (spends_daily_cap(default_model)
+        if default_model is None or intent.keylike(body.text) or (spends_daily_cap(default_model)
                                      and not svc.daily.try_take(f"command:{c.user_id}", COMMANDS_PER_DAY)):
             return {"command": None, "text": None}
         return commands.understand(default_model, _CONTROL.sub(" ", body.text), pages, min(10.0, answer_window_s(default_model, s)))
+
+    @app.post("/v1/assistant/understand")
+    def assistant_understand(body: UnderstandBody, request: Request, c: Caller = Depends(admin_of)):
+        """What the person wants: a question, a command, a new app, a change, code work, or one question back. Nothing is run here.
+        `do: null` with a `reason` when no model could decide."""
+        limited(c, "understand", 30)
+        said = _CONTROL.sub(" ", body.text)
+        if intent.keylike(said):
+            out = intent.nothing("secret")
+        elif default_model is None:
+            out = intent.nothing("no_model")
+        elif spends_daily_cap(default_model) and not svc.daily.try_take(f"understand:{c.user_id}", UNDERSTAND_PER_DAY):
+            out = intent.nothing("quota")
+        else:
+            pages = [p for p in body.pages if _PAGE.fullmatch(p)]
+            out = intent.understand(default_model, said, pages, [_CONTROL.sub(" ", a) for a in body.apps], min(12.0, answer_window_s(default_model, s)))
+        request.state.log.update(outcome=f"understood_{out['do'] or 'nothing'}", fallback_reason=out.get("reason"), question_chars=len(said))   # never the words
+        return out
 
     # ---------- briefing: plain facts, counted by code (no AI writes them) ----------
     @app.get("/v1/briefing")

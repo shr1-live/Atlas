@@ -2,7 +2,7 @@ import { verdict } from "../lib/buildTalk";
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
-import { ApiError, type Api, type LocalAgentApi, type LocalJobInfo, type LocalProject, type SecurityReport } from "../api";
+import { ApiError, type Api, type LocalAgentApi, type LocalJobInfo, type LocalProject, type Meaning, type SecurityReport } from "../api";
 import { addNews } from "../lib/news";
 import { computerWish, pick } from "../lib/computer";
 import { answer, buildWish, newDraft, projectWish, QUESTIONS } from "../lib/buildTalk";
@@ -313,6 +313,101 @@ describe("by voice", () => {
     await hear("yes", /I have started/);
     expect(start).toHaveBeenCalledWith(expect.objectContaining({ title: "Leaves dashboard", document: "Annual leave: 18 days.\n\nSick leave: 7 days.", document_title: "E2E Leave Policy" }));
     expect(s.ask).not.toHaveBeenCalled();
+  });
+  it("P9-18: an order after another sentence is built from that document, and says that there is no .NET server", async () => {
+    const start = vi.fn(async () => ({ id: "b1", document: true }));
+    const s = docs([{ ...LEAVE, title: "casual leave" }, { ...LEAVE, id: "d2", title: "Travel Policy" }], start as never);
+    await open();
+    await hear("Attach the casual leave document. Can you prepare the leave dashboard for this in Angler and Net?", /Do you want me to build “Casual leave dashboard” from the casual leave document\?/);
+    await hear("yes", /Shall I build it\?/);
+    expect(plan()).toHaveTextContent(/I cannot build the server part.*Made from your document “casual leave”/);
+    expect(start).not.toHaveBeenCalled();
+    await hear("yes", /I have started/);
+    expect(start).toHaveBeenCalledWith(expect.objectContaining({ title: "Casual leave dashboard", document_title: "casual leave" }));
+    expect(s.ask).not.toHaveBeenCalled(); // never a question for the documents
+  });
+  describe("P9-19: the AI of the server decides", () => {
+    const smart = (...meanings: Meaning[]) => {
+      forgetUnderstood();
+      const spy = { command: vi.fn(async () => ({ command: null, text: null })), understand: vi.fn(async (_said: string) => (meanings.length > 1 ? meanings.shift()! : meanings[0])), startBuild: vi.fn(async () => ({ id: "b1", document: true })), ask: vi.fn(async () => ({ request_id: "r", answer: "Two days.", refused: false, reason: null, cited: [], generator: "llm", sources: [] })) };
+      renderApp({ email: admin, api: (b: Api): Api => ({
+        ...b,
+        ai: { ...b.ai, security: async () => CALM, listDocuments: async () => [{ ...LEAVE, title: "casual leave" }] as never, askContext: (async () => ({ refused: false, passages: [{ n: 1, text: "Casual leave: 5.74 days." }] })) as never, ask: spy.ask as never, understand: spy.understand, command: spy.command },
+        local: { ...b.local!, health: async () => ({ ok: true, version: "1", offline: false, engines: [{ id: "claude", available: true }] }) as never, projects: async () => ({ folder: "", running: null, projects: [] }), projectPicture: async () => null, startBuild: spy.startBuild as never, buildPlace: async () => PLACE, getJob: async () => ({ status: "running" }) as never },
+      }) });
+      return spy;
+    };
+    it("a sentence that no rule knows becomes a plan, and is built after Yes", async () => {
+      const s = smart({ do: "build", title: "Casual leave dashboard", what: "", from: "casual leave document", tech: "Angular", server: true });
+      await open();
+      await hear("yaar casual leave wale pdf se ek dashboard chahiye angler aur net me", /Shall I build it\?/);
+      expect(plan()).toHaveTextContent(/I cannot build the server part.*real Angular app.*Made from the first part of your document “casual leave”/);
+      expect(s.startBuild).not.toHaveBeenCalled();
+      await hear("yes", /I have started/);
+      expect(s.startBuild).toHaveBeenCalledWith(expect.objectContaining({ title: "Casual leave dashboard", stack: "angular", document_title: "casual leave" }));
+      expect(s.ask).not.toHaveBeenCalled();
+    });
+    it("a sentence that only looks like an order is answered from the documents", async () => {
+      const s = smart({ do: "ask" });
+      await open();
+      await hear("make the dashboard clear to me, who may see it", /Two days/);
+      expect(s.understand).toHaveBeenCalledTimes(1);
+      expect(s.startBuild).not.toHaveBeenCalled();
+    });
+    it("also when the word rules are sure that it is an order", async () => {
+      const s = smart({ do: "ask" });
+      await open();
+      await hear("write a program for the annual day", /Two days/);
+      expect(s.startBuild).not.toHaveBeenCalled();
+    });
+    it("a clear order goes on when the AI does not answer", async () => {
+      smart({ do: null, reason: "model_error" });
+      await open();
+      await hear("build me a sales dashboard", /What should it show or do/);
+    });
+    it("after a question back that leads nowhere, the next sentence is a new one", async () => {
+      sessionStorage.removeItem("atlas.local.token"); // Atlas Fixer is not connected
+      sessionStorage.removeItem("atlas.local.url");
+      localStorage.removeItem("atlas.local.url");
+      const s = smart({ do: "question", question: "In which project?" }, { do: "code", what: "Add dark mode." }, { do: "ask" });
+      await open();
+      await hear("add dark mode", /In which project\?/);
+      await hear("the shop", /not connected/);
+      await hear("leave policy for managers", /Two days/);
+      expect(s.understand.mock.calls[2][0]).toBe("leave policy for managers");
+    });
+    it("my Excel file is no document, and the framework that was said is kept", async () => {
+      const s = smart({ do: "build", title: "Stock board", what: "", from: "my Excel file", tech: "", server: false });
+      await open();
+      await hear("stock board chahiye from my Excel file in React", /What should it show or do/);
+      expect(s.ask).not.toHaveBeenCalled();
+    });
+    it("with a model on this computer, no sentence goes to the AI of the server", async () => {
+      sessionStorage.setItem("atlas.provider", "laptop");
+      const s = smart({ do: "ask" });
+      await open();
+      await hear("show me the salary review notes", /did not work/); // the stand-in has no laptop model to answer with
+      expect(s.understand).not.toHaveBeenCalled();
+      expect(s.command).not.toHaveBeenCalled();
+    });
+    it("an order for this computer is not given to an AI", async () => {
+      const s = smart({ do: "ask" });
+      await open();
+      await hear("mute my laptop", /cannot|control of this computer|Atlas Fixer/i);
+      expect(s.understand).not.toHaveBeenCalled();
+      expect(s.ask).not.toHaveBeenCalled();
+    });
+  });
+  it("P9-18: .NET that is said to a question or to the plan is answered too", async () => {
+    setup({ buildPlace: async () => PLACE });
+    await open();
+    await hear("build me a sales dashboard", /What should it show or do/);
+    await hear("total sales", /Which data/);
+    await hear("example data", /Anything else/);
+    await hear("that's all", /Shall I build it\?/);
+    expect(plan()).not.toHaveTextContent(/\.NET/);
+    await hear("make it in Angular and .NET", /Shall I build it\?/);
+    expect(plan()).toHaveTextContent(/I cannot build the server part.*real Angular app/);
   });
   it("asks which document, and stops an Atlas Fixer that is too old for documents", async () => {
     const start = vi.fn(async () => ({ id: "b1" }));

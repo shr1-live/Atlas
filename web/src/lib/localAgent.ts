@@ -101,12 +101,16 @@ export const isHttps = (u: string | null | undefined): u is string => {
 
 /** The answer writer chosen in the Model menu, kept for this tab only ("" is Auto). */
 const PROVIDER_KEY = "atlas.provider";
-const PROVIDERS = ["extractive", "gemini", "claude", "ollama", "laptop"];
+const PROVIDERS = ["extractive", "gemini", "claude", "ollama", "llamacpp", "laptop"];
+let notStored = ""; // storage can be blocked: "only my laptop" must still hold
 export const readProvider = (): string => {
-  const v = get(() => sessionStorage, PROVIDER_KEY) ?? "";
+  const v = get(() => sessionStorage, PROVIDER_KEY) ?? notStored;
   return PROVIDERS.includes(v) ? v : "";
 };
-export const saveProvider = (p: string) => put(() => sessionStorage, PROVIDER_KEY, p);
+export const saveProvider = (p: string) => {
+  put(() => sessionStorage, PROVIDER_KEY, p);
+  notStored = (get(() => sessionStorage, PROVIDER_KEY) ?? "") === p ? "" : p;
+};
 
 /** The link that makes Atlas Fixer send this browser back here with its token (one click, no copy and paste). */
 export const pairUrl = (base = LOCAL_DEFAULT_URL, here = window.location.origin) =>

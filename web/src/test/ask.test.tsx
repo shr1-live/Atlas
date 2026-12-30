@@ -1,7 +1,9 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
-import { ApiError, type AskResponse } from "../api";
+import { ApiError, type AskResponse, type Meaning } from "../api";
+import { talkOpen, talkUser, typedNow, unsentNow } from "../lib/talkState";
+import { forgetUnderstood } from "../lib/understand";
 import { renderApp } from "./utils";
 
 const ANSWER: AskResponse = {
@@ -150,6 +152,31 @@ describe("Ask", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Sign out" }));
     expect(sessionStorage.getItem("atlas-chats:u-sam")).toBeNull();
     expect(sessionStorage.getItem("atlas-ask-history")).toBeNull();
+  });
+
+  describe("words that were typed, while Atlas still works out what they are", () => {
+    const wait = async (meaning: Meaning) => {
+      let go = () => {};
+      const ready = new Promise<void>((r) => (go = r));
+      forgetUnderstood();
+      renderApp({ email: "admin@example.com", api: (b) => ({ ...b, ai: { ...b.ai, understand: async () => (await ready, meaning) } }) });
+      await userEvent.type(await screen.findByLabelText("Ask about your documents"), "zebra notice period when somebody resigns{Enter}");
+      await screen.findByText(/Working out what you want/);
+      return () => act(async () => (go(), await new Promise((r) => setTimeout(r, 20))));
+    };
+    it.each<Meaning>([{ do: "ask" }, { do: "build", title: "X", what: "", from: "", tech: "", server: false }])("are not kept for the next person after signing out: %o", async (meaning) => {
+      const answer = await wait(meaning);
+      await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+      await answer();
+      expect([unsentNow(), typedNow(), talkOpen(), talkUser()]).toEqual(["", null, false, ""]);
+    });
+    it("wait in the box when the page was left", async () => {
+      const answer = await wait({ do: "ask" });
+      await userEvent.click(screen.getByRole("link", { name: "Documents" }));
+      await answer();
+      await userEvent.click(screen.getByRole("button", { name: "New chat" }));
+      expect(await screen.findByLabelText("Ask about your documents")).toHaveValue("zebra notice period when somebody resigns");
+    });
   });
 
   it("attaches a document to the employee's own department and says when it is ready", async () => {

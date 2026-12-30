@@ -54,11 +54,13 @@ export function createRealApi(
     },
   };
 
-  const askBody = (question: string, o?: { documentId?: string; provider?: string; previous?: string; fresh?: boolean }) => ({
+  const askBody = (question: string, o?: { documentId?: string; provider?: string; previous?: string; fresh?: boolean; general?: boolean; previousAnswer?: string }) => ({
     question,
     ...(o?.documentId ? { document_id: o.documentId } : {}),
     ...(o?.previous ? { previous: o.previous } : {}),
     ...(o?.fresh ? { fresh: true } : {}),
+    ...(o?.general ? { general: true } : {}),
+    ...(o?.general && o.previousAnswer ? { previous_answer: o.previousAnswer.slice(0, 6000) } : {}), // the service takes at most 6000
     ...(o?.provider ? { provider: o.provider } : {}), // only when the person picked one
   });
   /** A refusal ("the documents do not say") comes with `"answer": null`; the pages read the answer as text. */
@@ -163,6 +165,7 @@ export function createRealApi(
     unblockAddress: (ip, o) => ai("DELETE", `/v1/admin/security/block/${encodeURIComponent(ip)}`, o),
     alertSeen: (id, lastAt, o) => ai("POST", "/v1/admin/security/seen", { body: { id, last_at: lastAt }, ...o }),
     command: (text, pages, o) => ai("POST", "/v1/assistant/command", { body: { text, pages }, ...o }),
+    understand: (text, pages, apps, o) => ai("POST", "/v1/assistant/understand", { body: { text, pages, apps }, ...o }),
     briefing: (o) => ai("GET", "/v1/briefing", o),
     reviewDocument: (id, body, o) => ai("PUT", `/v1/documents/${encodeURIComponent(id)}/review`, { body, ...o }),
     addGap: (question, o) => ai("POST", "/v1/gaps", { body: { question }, ...o }),

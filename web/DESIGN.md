@@ -95,5 +95,5 @@ The "Laptop model (Ollama)" entry comes from the local agent's health, not the h
 - Sheets are lifted by a soft shadow (`--sheet`), not drawn with a line. Only controls you can type in or choose keep a visible outline (3:1 contrast).
 - Home: a navy chart with contour lines fills the top; the question box lies across its edge.
 - Documents have covers. Each department keeps one of five colours (`lib/cover.ts`): blue, violet, raspberry, rust, slate. No green. White text on them is at least 4.5:1.
-- The question is a navy bar, the answer follows, the open source has a pale blue top edge. The same blue is the pin in the logo and the voice panel.
+- The question is one small bold line without a bar, so the answer gets the space. The voice panel has its own column (from 960 px) or a low strip at the top, never over an answer. The answer follows, the open source has a pale blue top edge. The same blue is the pin in the logo and the voice panel.
 - Talk: always a night chart. Contour rings around the pale pin move while Atlas listens, thinks or speaks, and stand still when paused or when the person prefers less motion.

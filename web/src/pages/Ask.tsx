@@ -30,15 +30,15 @@ import { canAsk } from "../lib/askable";
 import { jobSummary, startCodeJob } from "../lib/codeJobs";
 import { linked } from "../lib/linked";
 import { lastRepo, normalizeRepo, openLocalSettings, readMode, readProvider, saveMode, saveProvider, saveRepo, type Mode } from "../lib/localAgent";
-import { canUnderstand, isWork, mayBeWork, soundsLikeCode, staysHere } from "../lib/understand";
+import { isWork, serverCan, staysHere, worthAsking } from "../lib/understand";
 import { askWithLaptop, laptopState } from "../lib/laptop";
 import { useLocalAgent, useOnline } from "../lib/useLocalAgent";
 import { markEvidence } from "../lib/evidence";
 import { cleanForSpeech } from "../lib/speech";
 import { HomeBoard, TalkButton } from "../components/HomeBoard";
-import { REFUSALS } from "../lib/refusals";
+import { KEY_REFUSED, REFUSALS, SECRET } from "../lib/refusals";
 import { coverOf } from "../lib/cover";
-import { openTalk, setAskHandler, tellAtlas, talkOpen, talkSupported, useTalkOpen, type AskResult } from "../lib/talkState";
+import { keepUnsent, openTalk, setAskHandler, tellAtlas, talkOpen, talkSupported, talkUser, unsentNow, useTalkOpen, type AskResult } from "../lib/talkState";
 import { ACCEPT, uploadErrorMessage, validateUpload } from "../lib/upload";
 
 const MIN_Q = 2;
@@ -319,6 +319,8 @@ function AnswerMessage({ resp, question, onRegenerate, onAskAlone }: { resp: Ask
           </p>
           <p>{refusal.lead ?? "I could not find this in the documents you can read, so I will not guess."}</p>
           <p className="muted">{refusal.line}</p>
+          {resp.fallback_reason === "key_rejected" && <p className="notice notice-warning">{KEY_REFUSED}</p>}
+          {resp.fallback_reason === "secret" && <p className="notice notice-warning">{SECRET}</p>}
           <p className="muted small">
             {refusal.hint ??
               "Try words that appear in the document, choose one document in the Search in box, or attach a document that covers it."}{" "}
@@ -346,6 +348,12 @@ function AnswerMessage({ resp, question, onRegenerate, onAskAlone }: { resp: Ask
           )}
           {done && resp.second?.verdict === "doubts" && (
             <p className="notice notice-warning review-note">Not sure: a second AI model does not agree with this answer. Read the source before you rely on it.</p>
+          )}
+          {done && resp.generator === "general" && (
+            <p className="msg-quiet">
+              <IconInfo size={14} />
+              <span>General answer, not from your documents. Check important facts.</span>
+            </p>
           )}
           {done && caption && (
             <p className="gen-caption">
@@ -440,6 +448,22 @@ function previousQuestion(items: ThreadItem[], doc: string | undefined, answerId
   return undefined;
 }
 
+/** The last answer of this chat (before `answerId` when that one is redone), only when it was a general one: "make it shorter" is about it. */
+function lastGeneralAnswer(items: ThreadItem[], answerId?: string): string | undefined {
+  const end = answerId ? items.findIndex((x) => x.id === answerId) : items.length;
+  for (let i = end - 1; i >= 0; i--) {
+    const it = items[i];
+    if (it.kind === "answer") return it.resp.generator === "general" && !it.resp.refused ? it.resp.answer || undefined : undefined;
+  }
+  return undefined;
+}
+
+/** A few words about "it", right under an answer: "make it shorter", "translate that". They are about this answer, so nobody has to work out what is wanted. */
+function aboutAnswer(items: ThreadItem[], said: string): boolean {
+  const last = items[items.length - 1];
+  return last?.kind === "answer" && !last.resp.refused && said.split(/\s+/).length <= 6 && /\b(?:it|this|that)\b/i.test(said);
+}
+
 const SHELF_MAX = 6;
 /** The documents this person can ask about, on the empty home screen: pick one, or get its summary at once. */
 function Shelf({ docs, onAsk, onSummarise }: { docs: DocumentRecord[]; onAsk: (d: DocumentRecord) => void; onSummarise: (d: DocumentRecord) => void }) {
@@ -476,7 +500,8 @@ function Shelf({ docs, onAsk, onSummarise }: { docs: DocumentRecord[]; onAsk: (d
 export function Ask() {
   const { api, me } = useApp();
   const chats = useChats();
-  const [q, setQ] = useState("");
+  const [q, setQ] = useState(unsentNow);
+  useEffect(() => keepUnsent(""), []);
   const [qError, setQError] = useState<string | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const [mode, setModeState] = useState<Mode>(readMode);
@@ -698,6 +723,7 @@ export function Ask() {
     const store = live.current.chats;
     let chatId = store.currentId;
     const previous = alone ? undefined : previousQuestion(store.current?.items ?? [], (store.current ? store.current.doc : draftDoc)?.id, again?.answerId);
+    const previousAnswer = alone ? undefined : lastGeneralAnswer(store.current?.items ?? [], again?.answerId);
     const doc = store.current ? validDoc(store.current.doc) : draftDoc;
     setDocNotice(null);
     if (!chatId) {
@@ -751,6 +777,8 @@ export function Ask() {
           documentId: doc?.id,
           previous,
           fresh: !!again,
+          general: !doc, // one chosen document: only that document answers
+          previousAnswer,
           provider: provider || undefined, // only when the person picked one
           onEvent: (e) => {
             if (e.type === "status") mine((s) => ({ ...s, phase: e.phase }));
@@ -866,7 +894,7 @@ export function Ask() {
     route(question);
   }
 
-  /** An order goes to Atlas itself, a question to the documents. When no fixed sentence fits, the AI of Atlas Fixer decides. */
+  /** An order goes to Atlas itself, a question to the documents. When it is no fixed command, an AI decides (lib/understand.ts). */
   const [checking, setChecking] = useState(false);
   const here = useRef(true);
   useEffect(() => {
@@ -881,12 +909,13 @@ export function Ask() {
     const done = () => setQ((now) => (now.trim() === text ? "" : now));
     if (me.role !== "admin") return done(), void run(text);
     if (isOrder(text, navFor(me), me.id)) return done(), tellAtlas(text); // "build me ...", "is my shop up"
-    if (!mayBeWork(text) || !(canUnderstand(api) || soundsLikeCode(text))) return done(), void run(text);
+    if (!worthAsking(api, text) || aboutAnswer(live.current.chats.current?.items ?? [], text)) return done(), void run(text);
     const chat = live.current.chats.currentId;
     setQ(text);
     setChecking(true);
     void isWork(api, text).then((work) => {
-      if (!here.current) return work ? tellAtlas(text) : undefined;
+      if (talkUser() !== me.id) return; // signed out meanwhile: nothing of it stays for the next person
+      if (!here.current) return work ? tellAtlas(text) : keepUnsent(text);
       setChecking(false);
       if (!work && live.current.chats.currentId !== chat) return; // another chat was opened: the question waits in the box
       done();
@@ -1115,7 +1144,7 @@ export function Ask() {
                 ? "Code mode: Atlas Fixer changes code in a GitHub repository on this laptop, shows you the result, and opens a pull request only after you approve."
                 : home
                   ? "Ask about your documents, or tell Atlas what to do."
-                  : "Atlas answers only from documents you can read, and shows where each answer comes from."}
+                  : "Atlas looks in the documents you can read first and shows where the answer comes from. It can also help with general questions."}
             </p>
             {docNotice && (
               <p className="muted small" role="status">
@@ -1434,7 +1463,7 @@ export function Ask() {
           )}
           {checking && (
             <p className="set-hint small" role="status">
-              Working out what you want… {staysHere() ? "The model on this computer reads your sentence." : "Atlas Fixer gives your sentence to Claude over the internet, or to the model on this computer."}
+              Working out what you want… {staysHere() ? "The model on this computer reads your sentence." : serverCan(api) ? "The AI of Atlas reads your sentence, and the names of your apps." : "Atlas Fixer gives your sentence to Claude over the internet, or to the model on this computer."}
             </p>
           )}
           <p id="ask-err" className="field-error" role={qError ? "alert" : undefined}>
@@ -1442,7 +1471,7 @@ export function Ask() {
           </p>
           {!empty && (
             <p className="composer-foot">
-              {code ? "Atlas Fixer works on this laptop. Check the changes before you approve." : "Atlas answers only from your documents. Check the sources."}
+              {code ? "Atlas Fixer works on this laptop. Check the changes before you approve." : "Atlas looks in your documents first. An answer without sources is general knowledge. Check important facts."}
             </p>
           )}
         </div>
