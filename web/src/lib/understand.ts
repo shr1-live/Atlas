@@ -37,8 +37,8 @@ export function mayBeWork(said: string): boolean {
   if (FIX_IT.test(t)) return true;
   if (FOR_PC.test(t) && !CODE.test(t)) return false;
   if (/^(?:find|have|do)\b(?! (?:i|we|you)\b)/i.test(t) && CODE.test(t)) return true; // "find and fix the bug", "do a code review"
-  if (PLAIN_QUESTION.test(t) || (/\?\s*$/.test(t) && !POLITE.test(said))) return false;
-  return !RULES.test(t) || soundsLikeCode(t);
+  // Everything else is for the AI to decide, also when it speaks of a document: "work on a dashboard, the document I attached"
+  return !(PLAIN_QUESTION.test(t) || (/\?\s*$/.test(t) && !POLITE.test(said)));
 }
 
 /** The person chose a model on this computer, or no model: then the words do not go to Claude either. */
