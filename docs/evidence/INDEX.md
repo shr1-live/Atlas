@@ -1,5 +1,7 @@
 # Evidence index
 
+**Current report: [SHEET-REPORT-2026-12-31.md](SHEET-REPORT-2026-12-31.md).** The table below and `LEARNING-MAP.md` are older records: the leave workflow they describe was removed on 2026-12-18.
+
 Updated 2026-12-03. Status words as in `LEARNING-MAP.md`: Built, Reused, Studied, Gap. "Partial" means some of the page is built and the rest is a named Gap. No row below is deployed: nothing is hosted, and no real Gemini call has been made (A-007).
 
 | Day | Topic | Page | Status |
