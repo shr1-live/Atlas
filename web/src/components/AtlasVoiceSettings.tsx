@@ -1,20 +1,20 @@
 import { CALL_ME, type CallMe } from "../lib/butler";
-import { audio, cancelJarvis, JARVIS_VOICES, jarvisSupported, loadJarvis, MODEL_MB, useJarvis } from "../voice/jarvis";
+import { ATLAS_VOICES, atlasVoiceSupported, audio, cancelAtlasVoice, loadAtlasVoice, MODEL_MB, useAtlasVoice } from "../voice/atlasVoice";
 import type { UseVoice } from "../voice/useVoice";
 
 /** The Atlas voice, how Atlas calls the person, and talking over it. */
-export function JarvisSettings({ voice }: { voice: UseVoice }) {
-  const { state, progress, why } = useJarvis();
+export function AtlasVoiceSettings({ voice }: { voice: UseVoice }) {
+  const { state, progress, why } = useAtlasVoice();
   const { prefs, setPrefs } = voice;
-  const on = prefs.engine === "jarvis";
+  const on = prefs.engine === "atlas";
   const get = async () => {
     audio(); // from this click, so that the browser allows sound
-    if (await loadJarvis(true)) setPrefs({ engine: "jarvis" });
+    if (await loadAtlasVoice(true)) setPrefs({ engine: "atlas" });
   };
   return (
     <>
-      {jarvisSupported() && (
-        <div className="field jarvis">
+      {atlasVoiceSupported() && (
+        <div className="field atlas-voice">
           <span className="field-label">Atlas voice</span>
           {on && state === "ready" ? (
             <button type="button" className="btn btn-small" onClick={() => setPrefs({ engine: "browser" })}>
@@ -24,7 +24,7 @@ export function JarvisSettings({ voice }: { voice: UseVoice }) {
             <>
               <progress max={1} value={state === "loading" ? progress : undefined} aria-label="Loading the Atlas voice" />
               <p className="small muted">{progress > 0 && progress < 1 ? `${Math.round(progress * 100)} percent of ${MODEL_MB} MB` : "Getting it ready"}</p>
-              <button type="button" className="btn btn-small" onClick={cancelJarvis}>
+              <button type="button" className="btn btn-small" onClick={cancelAtlasVoice}>
                 Cancel
               </button>
             </>
@@ -46,9 +46,9 @@ export function JarvisSettings({ voice }: { voice: UseVoice }) {
       {on && (
         <>
           <div className="field">
-            <label htmlFor="jarvis-voice">Atlas speaks as</label>
-            <select id="jarvis-voice" value={prefs.jarvisVoice} onChange={(e) => setPrefs({ jarvisVoice: e.target.value })}>
-              {JARVIS_VOICES.map((v) => (
+            <label htmlFor="atlas-speaker">Atlas speaks as</label>
+            <select id="atlas-speaker" value={prefs.atlasVoice} onChange={(e) => setPrefs({ atlasVoice: e.target.value })}>
+              {ATLAS_VOICES.map((v) => (
                 <option key={v.id} value={v.id}>
                   {v.label}
                 </option>

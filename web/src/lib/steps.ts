@@ -44,7 +44,7 @@ export function splitSteps(said: string, isStep: (t: string) => boolean): string
 }
 
 const words = (t: string) => t.toLowerCase().replace(/[’‘]/g, "'").replace(/[^\p{L}\p{N}' ]/gu, " ").replace(/\s+/g, " ").trim();
-export const phraseOf = (t: string) => words(t).replace(/^(?:hey |hi )?(?:atlas|jarvis) /, "").replace(/ (?:atlas|jarvis|please)$/, "");
+export const phraseOf = (t: string) => words(t).replace(/^(?:hey |hi )?atlas /, "").replace(/ (?:atlas|please)$/, "");
 
 /**
  * "When I say good night, lock my computer and pause the music." Speech has no commas, so the shortest phrase whose rest is all orders

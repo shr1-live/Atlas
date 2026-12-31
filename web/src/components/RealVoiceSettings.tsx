@@ -4,7 +4,7 @@ import type { RealVoiceInfo } from "../api/types";
 import { useApp } from "../context";
 import { LOCAL_DEFAULT_URL, savedLocalUrl } from "../lib/localAgent";
 import { useLinked, viaServer } from "../lib/linked";
-import { audio } from "../voice/jarvis";
+import { audio } from "../voice/atlasVoice";
 import type { UseVoice } from "../voice/useVoice";
 
 /** The human-sounding voice: the person's own ElevenLabs account. The key is in Atlas Fixer, never here. */

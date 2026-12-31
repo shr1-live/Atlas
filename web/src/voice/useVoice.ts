@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError } from "../api/errors";
 import { speakReal, type RealVoice } from "./eleven";
-import { jarvisStatus, speakJarvis, stopJarvis } from "./jarvis";
+import { atlasVoiceStatus, speakAtlasVoice, stopAtlasVoice } from "./atlasVoice";
 import { bestVoice, chunkForSpeech, rankVoices } from "./voices";
 import { readPrefs, writePrefs, type VoicePrefs } from "./prefs";
 import { dictationErrorMessage, getRecognition } from "../lib/speech";
@@ -178,7 +178,7 @@ export function useVoice(opts: {
   const restUntil = useRef({ at: 0, voice: "" }); // after a failure the real voice is left alone for a while: no waiting before every sentence
   const stopSpeaking = useCallback(() => {
     turn.current += 1;
-    const rest = stopJarvis() || (now.current?.parts.slice(now.current.said).join(" ") ?? "");
+    const rest = stopAtlasVoice() || (now.current?.parts.slice(now.current.said).join(" ") ?? "");
     now.current = null;
     synth?.cancel();
     if (audioRef.current) {
@@ -228,9 +228,9 @@ export function useVoice(opts: {
         }
         clean = unsaid;
       }
-      if (p.engine === "jarvis" || (p.engine === "real" && jarvisStatus().state === "ready")) {
+      if (p.engine === "atlas" || (p.engine === "real" && atlasVoiceStatus().state === "ready")) {
         setSpeaking(true);
-        const unsaid = await speakJarvis(clean, { voice: p.jarvisVoice, speed: p.rate, robot: p.robot });
+        const unsaid = await speakAtlasVoice(clean, { voice: p.atlasVoice, speed: p.rate, robot: p.robot });
         setSpeaking(false);
         if (!unsaid) return true;
         clean = unsaid;
@@ -295,7 +295,7 @@ export function useVoice(opts: {
     const rec = recRef.current;
     recRef.current = null;
     rec?.abort();
-    stopJarvis();
+    stopAtlasVoice();
     synth?.cancel();
   }, [synth]);
 

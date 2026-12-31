@@ -3,18 +3,18 @@ import type { FromWorker, ToWorker } from "./kokoro/worker";
 import { chunkForSpeech } from "./voices";
 
 /**
- * Speaks with the Jarvis voice (Kokoro, British, runs in this browser) with a light computer effect, and tells how loud it is right
+ * Speaks with the Atlas voice (Kokoro, British, runs in this browser) with a light computer effect, and tells how loud it is right
  * now, so that the rings can follow it. Sentences are made ahead while the first one already plays.
  */
-export type JarvisState = "off" | "checking" | "missing" | "loading" | "ready" | "failed";
+export type AtlasVoiceState = "off" | "checking" | "missing" | "loading" | "ready" | "failed";
 interface Status {
-  state: JarvisState;
+  state: AtlasVoiceState;
   /** 0 to 1 while the model is downloaded. */
   progress: number;
   why: string;
 }
 export const MODEL_MB = 92;
-export const JARVIS_VOICES = [
+export const ATLAS_VOICES = [
   { id: "george", label: "George, calm" },
   { id: "daniel", label: "Daniel" },
   { id: "fable", label: "Fable, storyteller" },
@@ -28,16 +28,16 @@ const set = (s: Partial<Status>) => {
   status = { ...status, ...s };
   listeners.forEach((l) => l());
 };
-export const jarvisSounds = () => voiceLevel() > 0.01;
-export const jarvisStatus = () => status;
-export function useJarvis(): Status {
+export const atlasVoiceSounds = () => voiceLevel() > 0.01;
+export const atlasVoiceStatus = () => status;
+export function useAtlasVoice(): Status {
   return useSyncExternalStore(
     (l) => (listeners.add(l), () => void listeners.delete(l)),
     () => status,
     () => status,
   );
 }
-export const jarvisSupported = () => typeof Worker === "function" && typeof WebAssembly === "object" && typeof AudioContext === "function" && typeof caches === "object" && !!crypto.subtle;
+export const atlasVoiceSupported = () => typeof Worker === "function" && typeof WebAssembly === "object" && typeof AudioContext === "function" && typeof caches === "object" && !!crypto.subtle;
 
 type Port = Pick<Worker, "postMessage" | "terminate"> & { onmessage: ((e: MessageEvent<FromWorker>) => void) | null; onerror: ((e: ErrorEvent) => void) | null };
 let makeWorker = (): Port => new Worker(new URL("./kokoro/worker.ts", import.meta.url), { type: "module" }) as Port;
@@ -97,11 +97,11 @@ function end(s: Partial<Status>) {
   done(false);
 }
 /** Stop a download. */
-export const cancelJarvis = () => end({ state: "missing", progress: 0, why: "" });
+export const cancelAtlasVoice = () => end({ state: "missing", progress: 0, why: "" });
 
 /** Gets the voice ready. Without `download` it uses only a model that is already on this computer. */
-export function loadJarvis(download: boolean): Promise<boolean> {
-  if (!jarvisSupported()) return Promise.resolve(false);
+export function loadAtlasVoice(download: boolean): Promise<boolean> {
+  if (!atlasVoiceSupported()) return Promise.resolve(false);
   if (status.state === "ready") return Promise.resolve(true);
   return new Promise((resolve) => {
     settle.push(resolve);
@@ -243,11 +243,11 @@ const english = (t: string) => {
 const seconds = (text: string, speed: number) => text.length / 15 / speed; // about 15 letters a second
 
 /** Speaks until the last word was said or it was stopped. Returns what it could NOT say ("" when all is said), for another voice. */
-export async function speakJarvis(said: string, o: SpeakOptions): Promise<string> {
+export async function speakAtlasVoice(said: string, o: SpeakOptions): Promise<string> {
   const text = sayable(said);
   const c = status.state === "ready" && english(text) ? audio() : null;
   if (!c) return text;
-  stopJarvis(); // before anything new is made: stopping also drops what waits
+  stopAtlasVoice(); // before anything new is made: stopping also drops what waits
   const parts = speechParts(text);
   const jobs = parts.map((p) => make(p, o.voice, o.speed));
   return play(c, text, parts, async (i) => {
@@ -261,7 +261,7 @@ export async function speakJarvis(said: string, o: SpeakOptions): Promise<string
 /** Any voice that can make a sentence into sound: in order, without gaps, and it can be stopped. Returns what was not said. */
 export async function play(c: AudioContext, text: string, parts: string[], sound: (i: number) => Promise<AudioBuffer | null>, o: { robot?: boolean; late?: () => void; slow?: (i: number, b: AudioBuffer) => number; stopped?: () => void; limit?: number; ahead?: boolean }): Promise<string> {
   if (!input) return text;
-  stopJarvis();
+  stopAtlasVoice();
   if (!parts.length) return "";
   let stopped = false;
   let saying = 0;
@@ -336,7 +336,7 @@ export async function play(c: AudioContext, text: string, parts: string[], sound
   return stopped ? "" : unsaid;
 }
 /** Stops and returns what was not said yet, from the start of the sentence that was cut. */
-export function stopJarvis(): string {
+export function stopAtlasVoice(): string {
   const p = playing;
   playing = null;
   const rest = p?.rest() ?? "";
@@ -345,8 +345,8 @@ export function stopJarvis(): string {
 }
 
 /** Only for tests. */
-export function resetJarvis(port?: () => Port) {
-  stopJarvis();
+export function resetAtlasVoice(port?: () => Port) {
+  stopAtlasVoice();
   worker = null;
   waiting.clear();
   made.clear();

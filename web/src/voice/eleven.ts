@@ -1,4 +1,4 @@
-import { audio, play, sayable, speechParts } from "./jarvis";
+import { audio, play, sayable, speechParts } from "./atlasVoice";
 
 /** Asks Atlas Fixer on this computer for the sound (MP3). The ElevenLabs key stays there; this page never sees it. */
 export type RealVoice = (text: string, voice: string, speed: number, signal: AbortSignal) => Promise<ArrayBuffer>;

@@ -1,6 +1,6 @@
 import { vi } from "vitest";
 import { SpeechGate } from "../voice/ear";
-import { cancelJarvis, jarvisStatus, limits, loadJarvis, resetJarvis, sayable, speakJarvis, speechParts, stopJarvis } from "../voice/jarvis";
+import { atlasVoiceStatus, cancelAtlasVoice, limits, loadAtlasVoice, resetAtlasVoice, sayable, speakAtlasVoice, speechParts, stopAtlasVoice } from "../voice/atlasVoice";
 import type { FromWorker, ToWorker } from "../voice/kokoro/worker";
 
 /** Stand-ins for the sound card and the voice thread: the real ones run in the browser check (docs/evidence). */
@@ -34,11 +34,11 @@ beforeEach(() => {
       return s;
     };
   });
-  resetJarvis(() => (port = { onmessage: null, onerror: null, postMessage: (m: ToWorker) => sent.push(m), terminate: () => {} } as never) as never);
+  resetAtlasVoice(() => (port = { onmessage: null, onerror: null, postMessage: (m: ToWorker) => sent.push(m), terminate: () => {} } as never) as never);
 });
 afterEach(() => vi.unstubAllGlobals());
 const ready = async () => {
-  const p = loadJarvis(false);
+  const p = loadAtlasVoice(false);
   reply({ is: "ready" });
   expect(await p).toBe(true);
 };
@@ -50,23 +50,23 @@ it("cuts a long first sentence at a comma, and keeps numbers whole", () => {
   expect(speechParts("")).toEqual([]);
 });
 it("downloads only when asked", async () => {
-  const p = loadJarvis(false);
+  const p = loadAtlasVoice(false);
   expect(sent).toEqual([{ do: "load", download: false }]);
   reply({ is: "missing" });
   expect(await p).toBe(false);
-  expect(jarvisStatus().state).toBe("missing");
-  const q = loadJarvis(true);
+  expect(atlasVoiceStatus().state).toBe("missing");
+  const q = loadAtlasVoice(true);
   expect(sent[1]).toEqual({ do: "load", download: true });
   reply({ is: "progress", part: 0.5 });
-  expect(jarvisStatus()).toMatchObject({ state: "loading", progress: 0.5 });
+  expect(atlasVoiceStatus()).toMatchObject({ state: "loading", progress: 0.5 });
   reply({ is: "failed", why: "the file is not the expected one" });
   expect(await q).toBe(false);
-  expect(jarvisStatus().why).toMatch(/not the expected/);
+  expect(atlasVoiceStatus().why).toMatch(/not the expected/);
 });
 it("speaks the parts in order and ends after the last one", async () => {
   await ready();
   let ended = false;
-  const p = speakJarvis("One. Two.", O).then((left) => ((ended = true), left));
+  const p = speakAtlasVoice("One. Two.", O).then((left) => ((ended = true), left));
   sound(1); // the second is ready first: it still waits for its turn
   await tick();
   expect(sources).toHaveLength(0);
@@ -81,30 +81,30 @@ it("speaks the parts in order and ends after the last one", async () => {
 });
 it("stops at once and gives back what was not said", async () => {
   await ready();
-  const p = speakJarvis("One. Two. Three.", O);
+  const p = speakAtlasVoice("One. Two. Three.", O);
   [0, 1].forEach((i) => sound(i));
   await tick();
   sources[0].onended?.();
-  expect(stopJarvis()).toBe("Two. Three.");
+  expect(stopAtlasVoice()).toBe("Two. Three.");
   expect(await p).toBe("");
   expect(sources[1].stop).toHaveBeenCalled();
   expect(sent.at(-1)?.do).toBe("drop");
-  expect(stopJarvis()).toBe("");
+  expect(stopAtlasVoice()).toBe("");
 });
 it("lets another voice speak when it cannot", async () => {
-  expect(await speakJarvis("One.", O)).toBe("One."); // not loaded
+  expect(await speakAtlasVoice("One.", O)).toBe("One."); // not loaded
   await ready();
-  const p = speakJarvis("One.", O);
+  const p = speakAtlasVoice("One.", O);
   sound(0, null);
   expect(await p).toBe("One.");
-  const q = speakJarvis("Two.", O);
+  const q = speakAtlasVoice("Two.", O);
   port.onerror?.({} as ErrorEvent); // the thread died in the middle
   expect(await q).toBe("Two.");
-  expect(jarvisStatus().state).toBe("failed");
+  expect(atlasVoiceStatus().state).toBe("failed");
 });
 it("never leaves a sentence out: the rest goes to the other voice", async () => {
   await ready();
-  const p = speakJarvis("You can claim it. Not for taxis. Ask first.", O);
+  const p = speakAtlasVoice("You can claim it. Not for taxis. Ask first.", O);
   sound(0);
   sound(1, null);
   await tick();
@@ -113,10 +113,10 @@ it("never leaves a sentence out: the rest goes to the other voice", async () => 
 });
 it("says the rest again right after it was stopped, before the worker is free", async () => {
   await ready();
-  const p = speakJarvis("One. Two. Three.", O);
-  const rest = stopJarvis();
+  const p = speakAtlasVoice("One. Two. Three.", O);
+  const rest = stopAtlasVoice();
   await p;
-  const q = speakJarvis(rest, O);
+  const q = speakAtlasVoice(rest, O);
   await tick();
   expect(says().map((m) => (m as { text: string }).text)).toEqual(["One.", "Two.", "Three.", "Two.", "Three."]); // "One." is still being made: not twice
   expect(sent.find((m) => m.do === "drop")).toMatchObject({ keep: (says()[0] as { id: number }).id });
@@ -129,24 +129,24 @@ it("says the rest again right after it was stopped, before the worker is free", 
 it("gives up on a voice that does not answer, and on a download the person cancels", async () => {
   await ready();
   limits.sentence = 20;
-  expect(await speakJarvis("One.", O)).toBe("One.");
+  expect(await speakAtlasVoice("One.", O)).toBe("One.");
   limits.sentence = 25_000;
-  expect(jarvisStatus().state).toBe("failed");
-  const p = loadJarvis(true);
-  cancelJarvis();
+  expect(atlasVoiceStatus().state).toBe("failed");
+  const p = loadAtlasVoice(true);
+  cancelAtlasVoice();
   expect(await p).toBe(false);
-  expect(jarvisStatus().state).toBe("missing");
+  expect(atlasVoiceStatus().state).toBe("missing");
 });
 it("says rupees, and leaves Hindi to the browser voice", async () => {
   expect(sayable("Up to ₹2,500 per day, Rs. 1 a page, INR 3 lakh.")).toBe("Up to 2,500 rupees per day, 1 rupee a page, 3 lakh rupees.");
   await ready();
-  expect(await speakJarvis("आपके पास पच्चीस दिन हैं।", O)).toBe("आपके पास पच्चीस दिन हैं।");
+  expect(await speakAtlasVoice("आपके पास पच्चीस दिन हैं।", O)).toBe("आपके पास पच्चीस दिन हैं।");
   expect(says()).toHaveLength(0);
 });
 it("does not make the same sentence twice", async () => {
   await ready();
   for (let i = 0; i < 2; i++) {
-    const p = speakJarvis("One moment.", O);
+    const p = speakAtlasVoice("One moment.", O);
     if (i === 0) sound(0);
     await tick();
     sources.at(-1)?.onended?.();

@@ -82,7 +82,7 @@ describe("orders", () => {
     expect(readOrder("create the code for the")?.wish.title).toBe("");
   });
   it.each([
-    ["Jarvis, build this dashboard in Angular", "Angular"], ["build me a sales dashboard in Angular", "Angular"], ["create an Angular app for leave planning", "Angular"], ["build a dashboard with angular js", "Angular"],
+    ["Atlas, build this dashboard in Angular", "Angular"], ["build me a sales dashboard in Angular", "Angular"], ["create an Angular app for leave planning", "Angular"], ["build a dashboard with angular js", "Angular"],
     ["build me a leave dashboard in React", "React"], ["make a tracker in Vue", "Vue"], ["create a Next.js dashboard for sales", "Next.js"], ["build me a sales dashboard", ""], ["build me a dashboard that shows the next leave", ""],
   ])("hears the framework: %s", (said, tech) => {
     const o = readOrder(said);
