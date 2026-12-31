@@ -85,6 +85,7 @@ function onMessage(m: FromWorker) {
     set({ state: "failed", why: m.why });
     done(false);
   } else {
+    if (m.samples?.length) misses = 0;
     if (m.samples?.length && m.ms) cost = cost * 0.6 + (m.ms / 1000 / (m.samples.length / RATE)) * 0.4;
     waiting.get(m.id)?.(m.samples);
     waiting.delete(m.id);
@@ -108,14 +109,16 @@ export const cancelAtlasVoice = () => end({ state: "missing", progress: 0, why: 
 /** The voice comes by itself the first time, but not over mobile data or with "save data" on: then the person asks for it in the settings. */
 export function mayDownload(): boolean {
   const net = (navigator as Navigator & { connection?: { saveData?: boolean; type?: string } }).connection;
-  // iPhones do not tell what network they are on
-  if (!net) return !/iPhone|iPad|Android/i.test(navigator.userAgent) && !(/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
-  return !net.saveData && net.type !== "cellular";
+  // Phones and tablets always ask first: not all of them tell what network they are on
+  if (/iPhone|iPad|Android/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)) return false;
+  return !net?.saveData && net?.type !== "cellular";
 }
 /** This computer was too slow for the voice: not tried again by itself until the page is loaded again. */
 let tooSlow = false;
-/** For Talk, when it opens: the voice comes by itself where that is fine. */
-export const autoLoad = () => (tooSlow ? Promise.resolve(false) : loadAtlasVoice(mayDownload()));
+/** Late first words in a row. One can be a busy moment, two are not. */
+let misses = 0;
+/** For Talk, when it opens: the voice comes by itself where that is fine. After a failure only the button tries again (92 MB). */
+export const autoLoad = () => (tooSlow || status.state === "failed" ? Promise.resolve(false) : loadAtlasVoice(mayDownload()));
 
 /** Gets the voice ready. Without `download` it uses only a model that is already on this computer. */
 export function loadAtlasVoice(download: boolean): Promise<boolean> {
@@ -270,6 +273,7 @@ export async function speakAtlasVoice(said: string, o: SpeakOptions): Promise<st
   const c = status.state === "ready" && english(text) ? audio() : null;
   if (!c) return text;
   stopAtlasVoice(); // before anything new is made: stopping also drops what waits
+  if (waiting.size) drop(); // lines made ahead must not stand in front of an answer
   const parts = speechParts(text);
   const jobs = parts.map((p) => make(p, o.voice, o.speed));
   return play(c, text, parts, async (i) => {
@@ -278,7 +282,12 @@ export async function speakAtlasVoice(said: string, o: SpeakOptions): Promise<st
     const b = c.createBuffer(1, s.length, RATE);
     b.copyToChannel(s as Float32Array<ArrayBuffer>, 0);
     return b;
-  }, { robot: o.robot, first: limits.first, late: () => { tooSlow = true; end({ state: "failed", why: "this computer is too slow for it" }); }, slow: (i, b) => (i === 0 && cost > 1 && parts.length > 1 ? Math.min(1, Math.max(0, parts.slice(1).reduce((n, p) => n + seconds(p, o.speed), 0) * (cost - 1) - b.duration)) : 0) });
+  }, { robot: o.robot, first: limits.first, late: () => {
+    // The wait includes sentences that were in front. A computer that was fast enough gets one more try.
+    if (++misses < 2 && cost <= 1) return drop();
+    tooSlow = true;
+    end({ state: "failed", why: "this computer is too slow for it" });
+  }, slow: (i, b) => (i === 0 && cost > 1 && parts.length > 1 ? Math.min(1, Math.max(0, parts.slice(1).reduce((n, p) => n + seconds(p, o.speed), 0) * (cost - 1) - b.duration)) : 0) });
 }
 /** Any voice that can make a sentence into sound: in order, without gaps, and it can be stopped. Returns what was not said. */
 export async function play(c: AudioContext, text: string, parts: string[], sound: (i: number) => Promise<AudioBuffer | null>, o: { robot?: boolean; late?: () => void; slow?: (i: number, b: AudioBuffer) => number; stopped?: () => void; limit?: number; /** The same for the first part: nobody waits long in silence. */ first?: number; ahead?: boolean }): Promise<string> {
@@ -376,6 +385,7 @@ export function resetAtlasVoice(port?: () => Port) {
   settle = [];
   wish = false;
   tooSlow = false;
+  misses = 0;
   cost = 1;
   ctx = null;
   input = null;

@@ -5,10 +5,10 @@ Each version is a git tag on `main`: https://github.com/shr1-live/Atlas/tags
 
 ## Unreleased
 
-- **The calm British voice is now the voice of Atlas for everybody.** The high browser voice is gone. The voice is loaded once (92 MB, not over mobile data). Until it is there, a deep voice of the browser speaks.
+- **The calm British voice is now the voice of Talk.** It is loaded once (92 MB; on phones and over mobile data only when you ask). Until it is there, and when an answer is read aloud, the browser speaks with a man's voice, or a lowered one where it has none.
 - **Talk listens sooner:** after a tap in about 4 seconds, not 19 (measured with demo data and 2 alerts). Atlas greets in one line, and alerts no longer close the microphone on you: they are told when you say nothing for 4 seconds.
 - **Spoken answers begin sooner:** "One moment" is said once, not twice, and a plain question waits at most 4 seconds for the AI to decide what it is, not 15.
-- **Turn into code:** one click on a document (admin, at the computer, with Atlas Fixer) makes a small app with tests from its rules, steps or tables. You see the step, can stop it, then open the app or its code files.
+- **Turn into code:** one click on a document (admin, at the computer, with Atlas Fixer) makes a small app with tests from its rules, steps or tables. You see the step, can stop it, then open the app or its code files. An app that did not pass a check shows only its code files.
 - **Atlas checks what the AI wrote before you see it:** the opposite of the document, something the document does not say, a link that is in no document, or the AI's own instructions are stopped. You then get the quote and the reason.
 - **Hidden orders in uploaded files** are found in more forms: encoded, spelled out, with digits for letters, in Hindi, or as a note to the AI.
 - An answer with a numbered list is no longer thrown away because of its "1. 2. 3.".

@@ -136,9 +136,11 @@ it("says the rest again right after it was stopped, before the worker is free", 
 });
 it("gives up on a voice that does not answer, and on a download the person cancels", async () => {
   await ready();
-  limits.sentence = 20;
+  limits.first = 20;
   expect(await speakAtlasVoice("One.", O)).toBe("One.");
-  limits.sentence = 25_000;
+  expect(atlasVoiceStatus().state).toBe("ready"); // one late start can be a busy moment
+  expect(await speakAtlasVoice("Two.", O)).toBe("Two.");
+  limits.first = 10_000;
   expect(atlasVoiceStatus().state).toBe("failed");
   const p = loadAtlasVoice(true);
   cancelAtlasVoice();

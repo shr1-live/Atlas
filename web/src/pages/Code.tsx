@@ -1135,10 +1135,11 @@ function VoiceSettings({ voice, neural }: { voice: ReturnType<typeof useVoice>; 
             </select>
           </label>
         )}
-        {voice.prefs.engine === "browser" && (
+        {(!neural || voice.prefs.engine === "browser") && (
           <label className="field">
             <span>Voice</span>
-            <select value={voice.current?.voiceURI ?? ""} onChange={(e) => voice.setPrefs({ voiceURI: e.target.value || null })}>
+            {/* The Atlas voice is not loaded on this page: choosing a voice here means the browser's */}
+            <select value={voice.current?.voiceURI ?? ""} onChange={(e) => voice.setPrefs({ voiceURI: e.target.value || null, engine: "browser" })}>
               {list.length === 0 && <option value="">Browser default</option>}
               {list.map((v) => (
                 <option key={v.voiceURI} value={v.voiceURI}>

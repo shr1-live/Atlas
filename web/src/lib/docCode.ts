@@ -45,7 +45,8 @@ export async function documentToCode(api: Api, d: DocumentRecord): Promise<Start
     })
     .finally(() => clearTimeout(t));
   if (!paper) throw sorry(`Atlas could not read ${d.title}, so nothing was built. Try again in a minute.`);
-  const title = d.title.trim().slice(0, 60);
+  // The name goes into the order itself, between quotes: it must not be able to close them
+  const title = d.title.replace(/["“”]/g, "'").trim().slice(0, 60);
   await startBuild(api, { title, what: WHAT, data: "", extra: "", document: paper.text, document_title: paper.title.slice(0, 300) }, title);
   return { id: buildsNow().building?.id ?? "", title, part: paper.part };
 }

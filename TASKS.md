@@ -1,6 +1,6 @@
 # Atlas tasks
 
-Last updated: 2026-12-18 (leave feature removed from api, ai, evals, scripts, docs; web follows)
+Last updated: 2026-12-31 (voice-fast reviewed by three agents, fixes made)
 Task count: see `python scripts/pipeline/queue.py status` (counted from the checkboxes; recount after every change)
 
 Format: `- [ ] ID [worker] title | needs: IDs | check: command`. Workers: `claude`, `opencode`, `owner`, `any`. Detail for every ticket: `docs/plan/05-delivery-and-qa.md` and `docs/plan/00-master-plan.md` section 6. Tick a ticket only with proof written below it.
@@ -323,6 +323,7 @@ Scenarios looked at: answer in one piece and streamed, server and laptop model, 
 - [x] P14-1 [claude] Voice: measure why Talk is slow, then listen and answer sooner | check: `cd web && npx vitest run src/test/voice-fast.test.tsx` | proof: (2026-12-31, Chrome, stand-in microphone and server) tap to listening 19.4 s before, 4.3 s after; answer 7.1 s before, 5.9 s after (decide 1.5 s, answer 3 s); AI that does not decide 16.4 s before, 8.4 s after; web 1459 passed, 1 skipped
 - [x] P14-2 [claude] The Atlas voice is the start value; no high browser voice | check: as P14-1 | proof: real voice model in Chrome: first sound 0.3 s after the tap on a second visit; on the first visit a deep browser voice until it is loaded
 - [x] P14-3 [claude] One click: a document becomes a small app (`lib/docCode.ts`, `components/DocCode.tsx`) | check: `npx vitest run src/test/doc-code.test.tsx` | proof: 9 tests passed; an independent review found 10 points, all fixed
+- [ ] P14-6 [claude] Three reviewers before the push: two documents could start two builds; an app that failed a check could be opened in one click; a failed voice download started again on each tap; the voice gave up on a fast computer; docs claimed more than the code | check: GitHub checks on the pull request | changed after review, not run on the office laptop
 - [ ] P14-4 [owner] On the real site: open Talk, ask one question, turn one synthetic document into code with Atlas Fixer | needs: merge, an AI key in Render, Atlas Fixer running
 - [ ] P14-5 [claude] Decide with the owner: speak while the answer is still being written (sooner, but before its check is done) | needs: owner
 - [x] P13-5 [claude] Independent review in two rounds, read only | proof: (2026-12-31) 10 findings fixed, then three general fixes; numbers in `docs/GUARDRAILS.md`

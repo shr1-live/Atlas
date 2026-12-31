@@ -65,6 +65,15 @@ it("shows the step and the minutes, then opens the app and its files", async () 
   await userEvent.click(within(s.li).getByRole("button", { name: "Open the app" }));
   expect(s.openProject).toHaveBeenLastCalledWith("travel-policy");
 }, 15_000);
+it("an app that did not pass a check shows its code, not a button that opens it", async () => {
+  const s = await open({ projects: async () => ({ folder: "D", running: null, projects: done ? [{ ...APP, problems: ["it calls an outside address"] }] : [] }) });
+  await click(s.li);
+  done = true;
+  job = { status: "done", result: { project: APP.name, title: APP.title, checks: APP.checks, problems: ["it calls an outside address"] } };
+  expect(await within(s.li).findByText(/Read the code before you open it/, {}, { timeout: 6000 })).toBeInTheDocument();
+  expect(within(s.li).queryByRole("button", { name: "Open the app" })).toBeNull();
+  expect(within(s.li).getByRole("button", { name: "Show the code files" })).toBeInTheDocument();
+}, 15_000);
 it("can be stopped, and says why it failed", async () => {
   const s = await open();
   await click(s.li);

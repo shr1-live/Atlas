@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { Link } from "react-router-dom";
 import { ApiError, type DocumentRecord } from "../api";
 import { useApp } from "../context";
@@ -8,13 +8,29 @@ import { dismissNews } from "../lib/news";
 
 /** One document at a time. Kept here, so that the row still shows it when the person comes back to the page. */
 let last: { doc: string; user: string; at: Started } | null = null;
-export const forgetDocCode = () => void (last = null);
+export const forgetDocCode = () => {
+  last = null;
+  setReading(null);
+};
+
+/** The document being read right now, shared by all rows and kept while the person is on another page: two clicks never start two builds. */
+let reading: string | null = null;
+const watchers = new Set<() => void>();
+function setReading(doc: string | null) {
+  reading = doc;
+  watchers.forEach((w) => w());
+}
+const useReading = () =>
+  useSyncExternalStore(
+    (w) => (watchers.add(w), () => void watchers.delete(w)),
+    () => reading,
+  );
 
 /** One click: the document becomes a small app with code and tests, built by Atlas Fixer on this computer. */
 export function useDocCode(doc: DocumentRecord) {
   const { api, me } = useApp();
   const { building, projects, ended } = useBuilds();
-  const [starting, setStarting] = useState(false);
+  const starting = useReading();
   const [stopping, setStopping] = useState(false);
   const [error, setError] = useState("");
   const [, again] = useState(0);
@@ -24,14 +40,15 @@ export function useDocCode(doc: DocumentRecord) {
   const app = end?.project ? projects?.find((p) => p.name === end.project) : undefined;
 
   async function start() {
+    if (reading) return;
     setError("");
-    setStarting(true);
+    setReading(doc.id);
     try {
       last = { doc: doc.id, user: me.id, at: await documentToCode(api, doc) };
     } catch (e) {
       setError(e instanceof ApiError && e.message ? e.message : "That did not work, so nothing was built. Try again.");
     } finally {
-      setStarting(false);
+      setReading(null);
     }
   }
   const act = async (work: () => Promise<unknown>, sorry: string) => {
@@ -54,8 +71,8 @@ export function useDocCode(doc: DocumentRecord) {
   }
 
   const button = (
-    <button type="button" className="btn btn-small" disabled={starting || !!building} onClick={() => void start()} aria-label={`Turn ${doc.title} into code`}>
-      {starting ? "Reading it" : running ? "Writing code" : "Turn into code"}
+    <button type="button" className="btn btn-small" disabled={!!starting || !!building} onClick={() => void start()} aria-label={`Turn ${doc.title} into code`}>
+      {starting === doc.id ? "Reading it" : running ? "Writing code" : "Turn into code"}
     </button>
   );
   const line = (
@@ -76,10 +93,14 @@ export function useDocCode(doc: DocumentRecord) {
         <div className="doc-code">
           <p className="small" role="status">
             The code is ready. {checkedLine(app.checks, app.problems)}
+            {app.problems.length > 0 ? " Read the code before you open it." : ""}
           </p>
-          <button type="button" className="btn btn-primary btn-small" onClick={() => void act(async () => (await api.local!.openProject!(app.name), dismissNews(`build-${mine!.id}`)), "It could not be opened.")}>
-            Open the app
-          </button>
+          {/* A document can carry hidden orders: an app that failed a check is not one click away */}
+          {app.problems.length === 0 && (
+            <button type="button" className="btn btn-primary btn-small" onClick={() => void act(async () => (await api.local!.openProject!(app.name), dismissNews(`build-${mine!.id}`)), "It could not be opened.")}>
+              Open the app
+            </button>
+          )}
           <button type="button" className="btn btn-small" onClick={() => void act(() => api.local!.openProject!(app.name, true), "The folder could not be opened.")}>
             Show the code files
           </button>

@@ -239,6 +239,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     if (!p || p.at >= p.steps.length) {
       todo.current = null;
       setPlan(null);
+      if (!typed.current) holdNews(); // the list is done: the person speaks first
       return listen();
     }
     const step = p.steps[p.at];
