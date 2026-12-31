@@ -5,6 +5,12 @@ Each version is a git tag on `main`: https://github.com/shr1-live/Atlas/tags
 
 ## Unreleased
 
+- **New screens, made for the phone first.** Home, Documents, Code and Manage are always in reach at the bottom of the screen. Alerts are a strip in the page and no longer cover it. The question box is two lines. Manage has a first page that shows what waits. Users and Documents show the list first and the form second. Home is light with a navy top for everybody.
+- **A missing topic can be closed in one go:** add a document for it, "Check now", read the answer, say yes. Atlas never closes a topic itself. Every step is saved, so a check goes on after a restart (`sql/010_workflow_runs.sql`).
+- A question typed in Quick actions on another page is no longer lost.
+- The white scrollbar in the navy sidebar (Windows) is gone.
+- For the capstone: compare ways to cut and search documents, find out if the search or the writing lost an answer, compare models, a model as judge (`evals/rag_quality.py`); a load test (`perf/ask_load.py`); where the time of a request went; MCP resources and prompts. All topics: `docs/NEXT-PHASE.md`.
+
 - An app is now written by the model you chose. Before, choosing the model on your computer did not apply to builds, so the words and a document still went to Claude. A code task you speak follows the choice too. For orders from the phone, update Atlas Fixer.
 - "Do anything" in the sidebar is now "Quick actions".
 

@@ -296,3 +296,15 @@ The rest of the owner's ten points:
 ## Phase 9 follow-up (branch wave/local-models, 2026-12-31, owner: "it should work with both the local cloud models", "remove the word do anything")
 
 - [x] P9-21 [claude] A build uses the chosen model, local or Claude; "Do anything" is renamed "Quick actions" | proof (2026-12-31): web shards 347, 319, 688 passed, 1 skipped, then `build-model.test.ts` 8 passed after its order was fixed; `tsc` and `vite build` ok. Not tried: a real build with Ollama
+
+## Phase 12: new workflow and screens, all capstone topics (branch wave/ui-flow, 2026-12-31, owner: "redesign the work flow of atlas and the ui, mobile friendly", "implement the pending topics for capstone", "not separate tab")
+Scenarios looked at: employee and admin; 390, 820 and 1366 px; light and dark; no data, a failed count, a service that is not set up; a second click, two admins at once, a crash between two steps, a topic deleted in between.
+
+- [x] P12-1 [claude] Four places at the bottom of the phone, a Manage overview, alerts as a strip, a two-line question box, lists before forms, one home for every role | check: `cd web && npm test && npm run build` | proof: @WEB@
+- [x] P12-2 [claude] The loop missing topic, document, check, yes: `service/workflow.py`, `components/TopicCheck.tsx` | check: `python -m pytest ai/tests/test_topic_workflow.py -q` | proof: 16 passed; the same steps also ran on a real Postgres 16 (checkpoint, lock, row security, delete)
+- [x] P12-3 [claude] Two faults: a question from Quick actions was lost when Ask was not open (`lib/handoff.ts`); white scrollbar in the sidebar on Windows (owner's screenshot) | check: `npx vitest run src/test/flow.test.tsx` | proof: 15 passed; pictures before and after with Windows-style scrollbars
+- [x] P12-4 [claude] Capstone topics that had no code: `evals/rag_quality.py`, `perf/ask_load.py`, `service/trace.py`, MCP resources and prompts | check: `python -m pytest ai/tests/test_rag_quality.py ai/tests/test_mcp_http.py -q` | proof: @AI@. Not measured: the real search model and real AI models
+- [ ] P12-5 [claude] Run `ai/atlas_ai/service/sql/010_workflow_runs.sql` on the live Supabase project (rule 11), then check deploy and `/health/ready` | needs: P12-2 merged | check: a query shows `ai.workflow_runs` and its policy
+- [ ] P12-6 [claude] Real numbers: `python evals/rag_quality.py --out evals/results/rag-search.md`, not on the office laptop (rule 18: it downloads a model) | needs: the owner's yes for a place
+- [ ] P12-7 [owner] The five steps in `docs/NEXT-PHASE.md`, section 2
+- [ ] P12-8 [owner] `wave/pending` (29 commits, package in `atlas-ui-rework/`) was never pushed: say if it still comes. It changes the same screens

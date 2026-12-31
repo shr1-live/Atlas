@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import type { KnowledgeGap } from "../api";
+import { TopicCheck } from "../components/TopicCheck";
 import { ErrorNotice } from "../components/ErrorNotice";
 import { useApp } from "../context";
 import { formatDate } from "../lib/format";
@@ -60,7 +61,13 @@ export function Gaps() {
               {g.people === 1 ? "1 person asked" : `${g.people} people asked`}, last on {formatDate(g.last_asked.slice(0, 10))}
             </p>
           </div>
+          {!g.done && <TopicCheck topicKey={g.key} question={g.question} onCovered={() => void load()} />}
           <div className="document-actions">
+            {!g.done && (
+              <Link className="btn btn-small btn-primary" to="/documents" state={{ topic: { key: g.key, question: g.question } }} aria-label={`Add a document for: ${g.question}`}>
+                Add a document
+              </Link>
+            )}
             <button type="button" className="btn btn-small" disabled={busy === g.key} aria-label={g.done ? `Open again: ${g.question}` : `Mark as covered: ${g.question}`} onClick={() => void act(g.key, () => api.ai.setGapDone(g.key, !g.done))}>
               {g.done ? "Open again" : "Mark as covered"}
             </button>
@@ -87,16 +94,7 @@ export function Gaps() {
           <p className="muted">When Atlas cannot answer, people can send you the question from the chat. It will show here.</p>
         </div>
       )}
-      {open.length > 0 && (
-        <>
-          {list(open, "Open topics")}
-          <p>
-            <Link className="btn btn-primary" to="/documents">
-              Add a document
-            </Link>
-          </p>
-        </>
-      )}
+      {open.length > 0 && list(open, "Open topics")}
       {done.length > 0 && (
         <section aria-labelledby="gaps-done">
           <h2 id="gaps-done">Covered</h2>

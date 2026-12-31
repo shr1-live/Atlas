@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { takeOver } from "../lib/handoff";
 import { ApiError } from "../api";
 import { useCode } from "../code/context";
 import { initialView, reduce, speakable, type Item } from "../code/reducer";
@@ -172,10 +173,18 @@ export function Code() {
   useEffect(() => {
     const onTask = (e: Event) => {
       const text = (e as CustomEvent<string>).detail;
+      takeOver("code-task");
       if (typeof text === "string" && text.trim()) setDraft(text.trim());
     };
+    const waits = window.setTimeout(() => {
+      const text = takeOver("code-task"); // given on another page, before this one was open
+      if (text) setDraft(text);
+    });
     window.addEventListener("atlas:code-task", onTask);
-    return () => window.removeEventListener("atlas:code-task", onTask);
+    return () => {
+      window.clearTimeout(waits);
+      window.removeEventListener("atlas:code-task", onTask);
+    };
   }, []);
 
   const stop = useCallback(async () => {
@@ -299,7 +308,7 @@ export function Code() {
           <div className="code-head-tools">
             <ModePicker mode={view.mode} onChange={changeMode} disabled={!session} />
             <button type="button" className="btn btn-small" onClick={() => void newSession()} disabled={view.running || !session}>
-              New session
+              New<span className="wide-only">&nbsp;session</span>
             </button>
             <button
               type="button"

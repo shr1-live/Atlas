@@ -101,6 +101,16 @@ export interface KnowledgeGap {
   done: boolean;
 }
 
+/** One run of "is this topic covered now?". `answer` is there only while it waits for the admin. */
+export interface TopicCheckRun {
+  id: string;
+  status: "running" | "waiting" | "done" | "failed";
+  step: string;
+  result: "covered" | "still_missing" | "rejected" | "gone" | "replaced" | null;
+  titles: string[];
+  answer?: string;
+}
+
 export interface DocumentUploadInput {
   file: File;
   department: string;
@@ -520,6 +530,9 @@ export interface AiApi {
   listGaps(o?: CallOptions): Promise<KnowledgeGap[]>;
   setGapDone(key: string, done: boolean, o?: CallOptions): Promise<void>;
   deleteGap(key: string, o?: CallOptions): Promise<void>;
+  /** Ask the topic again. It waits for a decision when a document answers it now. */
+  checkGap(key: string, o?: CallOptions): Promise<TopicCheckRun>;
+  decideGap(runId: string, covered: boolean, o?: CallOptions): Promise<TopicCheckRun>;
   /** Admin only. days: 1 to 30. */
   adminStats(days: number, o?: CallOptions): Promise<AiStats>;
   /** Admin only: apps registered to use Atlas. */

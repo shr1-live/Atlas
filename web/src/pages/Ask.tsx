@@ -18,6 +18,7 @@ import {
   IconRefresh,
   IconDoc,
   IconInfo,
+  IconSettings,
   IconSpinner,
   IconStop,
   IconThumbDown,
@@ -38,6 +39,8 @@ import { cleanForSpeech } from "../lib/speech";
 import { HomeBoard, TalkButton } from "../components/HomeBoard";
 import { KEY_REFUSED, REFUSALS, SECRET } from "../lib/refusals";
 import { coverOf } from "../lib/cover";
+import { takeOver } from "../lib/handoff";
+import { useNarrow } from "../lib/useNarrow";
 import { keepUnsent, openTalk, setAskHandler, tellAtlas, talkOpen, talkSupported, talkUser, unsentNow, useTalkOpen, type AskResult } from "../lib/talkState";
 import { ACCEPT, uploadErrorMessage, validateUpload } from "../lib/upload";
 
@@ -524,6 +527,9 @@ export function Ask() {
   const [startedOllama, setStartedOllama] = useState<{ models: string[] } | null>(null);
   const [startState, setStartState] = useState<{ busy: boolean; note: string }>({ busy: false, note: "" });
   const code = mode === "code";
+  const narrow = useNarrow();
+  /** Phones: which documents, which model and the mode stand behind one button, so the box stays small. */
+  const [optsOpen, setOptsOpen] = useState(false);
   const talking = useTalkOpen();
   const agent = useLocalAgent(api);
   const online = useOnline();
@@ -931,6 +937,7 @@ export function Ask() {
   useEffect(() => {
     const onAsk = (e: Event) => {
       const text = (e as CustomEvent<string>).detail;
+      takeOver("ask");
       if (typeof text === "string" && text.trim().length >= MIN_Q) {
         setQError(null);
         route(text.trim()); // an order is an order here too
@@ -939,6 +946,19 @@ export function Ask() {
     window.addEventListener("atlas:ask", onAsk);
     return () => window.removeEventListener("atlas:ask", onAsk);
   });
+
+  // Words that were given on another page, before this one was open
+  const latestRoute = useRef(route);
+  latestRoute.current = route;
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      const write = takeOver("write");
+      const ask = takeOver("ask")?.trim();
+      if (ask && ask.length >= MIN_Q) latestRoute.current(ask);
+      else if (ask || write) editQuestion(ask ?? write ?? "");
+    });
+    return () => window.clearTimeout(t);
+  }, []);
 
   // "Talk with Atlas" (on every page, for admins) asks through this page, so a spoken question is an ordinary one.
   useEffect(() => {
@@ -1040,6 +1060,7 @@ export function Ask() {
   // "Start" in the window with everything Atlas can do: the beginning of the sentence, the person finishes it
   useEffect(() => {
     const onWrite = (e: Event) => {
+      takeOver("write");
       setMode("documents");
       editQuestion(String((e as CustomEvent).detail ?? ""));
     };
@@ -1343,7 +1364,14 @@ export function Ask() {
               Up to {max} characters. Enter to send, Shift+Enter for a new line.
             </p>
             <div className="composer-row">
-              <div className="pills">
+              <div className={narrow && !code ? `pills is-folded${optsOpen ? " is-open" : ""}` : "pills"} id="ask-options">
+                {narrow && !code && (
+                  <button type="button" className="opts-btn" aria-expanded={optsOpen} aria-controls="ask-options" onClick={() => setOptsOpen((v) => !v)}>
+                    <IconSettings size={18} />
+                    <span className="sr-only">Options. Search in: </span>
+                    <span className="opts-now">{activeDoc?.title ?? "All documents"}</span>
+                  </button>
+                )}
 <div className="mode-row">
               <div className="seg" role="group" aria-label="Mode">
                 <button type="button" aria-pressed={!code} onClick={() => setMode("documents")}>

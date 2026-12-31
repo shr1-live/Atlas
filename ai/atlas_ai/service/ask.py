@@ -39,6 +39,7 @@ from .auth import Caller
 from .config import Settings
 from .intent import keylike
 from .limits import DailyCounter
+from .trace import span
 from .store import AccessScope, DocRecord, Hit, KnowledgeStore, visible_to
 
 PROMPT_VERSION = "ask-v1"
@@ -482,6 +483,10 @@ class AskPipeline:
         self._store, self._s, self._model, self._daily = store, settings, model, daily
         self._provider = provider or (_provider_of(model) if model is not None else None)
 
+    def _search(self, *a, **kw) -> list[Hit]:
+        with span("search"):
+            return self._store.search(*a, **kw)
+
     def run(self, question: str, caller: Caller, document: DocRecord | None = None, *,
             model=_UNSET, provider: str | None = None, previous: str | None = None, fresh: bool = False,
             beyond: bool = False, before: str | None = None) -> AskOutcome:
@@ -552,9 +557,9 @@ class AskPipeline:
         if len(parts) > 1:
             return self._multi_plan(question, parts, scope, document, t0)
         kw = {"document_id": document.id} if document is not None else {}
-        hits = self._store.search(question, self._s.top_k, scope, **kw)
+        hits = self._search(question, self._s.top_k, scope, **kw)
         if alone is not None:             # two passages from each reading (measured: evals/followup_quality.py)
-            both = hits[:2] + self._store.search(alone, self._s.top_k, scope, **kw)[:2]
+            both = hits[:2] + self._search(alone, self._s.top_k, scope, **kw)[:2]
             best_of: dict[tuple[str, str], Hit] = {}
             for h in sorted(both, key=lambda h: -h.score):      # equal scores keep the joined reading first
                 best_of.setdefault((h.document_id, h.text), h)
@@ -598,7 +603,7 @@ class AskPipeline:
         plan.skipped = parts[MAX_SEARCHES:]
         for part in parts[:MAX_SEARCHES]:
             kw = {"document_id": doc_id} if doc_id else {}
-            hits = self._checked(self._store.search(part, self._s.top_k, scope, **kw), scope)
+            hits = self._checked(self._search(part, self._s.top_k, scope, **kw), scope)
             if max((h.score for h in hits), default=0.0) < self._s.min_score:
                 named = None if document is not None else self._named_document(part, scope)
                 hits = [Hit(named.id, named.title, p, self._s.min_score, named.page_of(i), named.review_state())
@@ -904,10 +909,11 @@ class AskPipeline:
         window = answer_window_s(model, self._s)
         if not stream:
             try:
-                res = call_with_timeout(
-                    lambda: getattr(model, "generate_text", model.generate)(prompt, prompt_version=version, passages=model_passages,
-                                                 deadline=time.monotonic() + window),
-                    window)
+                with span("model"):
+                    res = call_with_timeout(
+                        lambda: getattr(model, "generate_text", model.generate)(prompt, prompt_version=version, passages=model_passages,
+                                                                                deadline=time.monotonic() + window),
+                        window)
             except CallTimeout:
                 out.fallback = "timeout"
                 return
@@ -1105,7 +1111,7 @@ class AskPipeline:
         best_of: dict[tuple[str, str], Hit] = {}
         searches = []
         for q in [question, *phrases]:
-            found = [h for h in self._checked(self._store.search(q, self._s.top_k, scope, **kw), scope) if h.score >= floor]
+            found = [h for h in self._checked(self._search(q, self._s.top_k, scope, **kw), scope) if h.score >= floor]
             if q != question:
                 searches.append({"query": q, "found": bool(found)})
             for h in found:

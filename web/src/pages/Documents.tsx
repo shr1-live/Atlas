@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from "react";
 import type { DocumentRecord, ReviewInput } from "../api";
-import { Link } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { TopicCheck } from "../components/TopicCheck";
 import { ErrorNotice } from "../components/ErrorNotice";
 import { useApp } from "../context";
 import { canAsk } from "../lib/askable";
@@ -79,7 +80,20 @@ function ReviewForm({ doc, onSave, onClose }: { doc: DocumentRecord; onSave: (b:
   );
 }
 
+/** A missing topic that this visit is for: the person came from "Add a document" on the Missing topics page. */
+interface Topic {
+  key: string;
+  question: string;
+}
+const needsReview = (d: DocumentRecord) => d.status === "flagged" || d.review === "overdue";
+
 export function Documents() {
+  const given = (useLocation().state as { topic?: Topic } | null)?.topic;
+  const [topic, setTopic] = useState<Topic | null>(given ?? null);
+  /** The document for the topic is in: now it can be asked again. */
+  const [topicReady, setTopicReady] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const reviewOnly = params.get("show") === "review";
   const { api, me } = useApp();
   const [docs, setDocs] = useState<DocumentRecord[] | null>(null);
   const [loadError, setLoadError] = useState<unknown>(null);
@@ -124,7 +138,7 @@ export function Documents() {
   const fileProblem = file ? validateUpload(file, "x").file : undefined;
   const needle = query.trim().toLowerCase();
   const visibleDocs = (docs ?? []).filter(
-    (d) => !needle || d.title.toLowerCase().includes(needle) || d.department.toLowerCase().includes(needle),
+    (d) => (!reviewOnly || needsReview(d)) && (!needle || d.title.toLowerCase().includes(needle) || d.department.toLowerCase().includes(needle)),
   );
 
   function pickFile(f: File | null) {
@@ -177,6 +191,7 @@ export function Documents() {
           ? `Uploaded ${result.title}. Flagged for review and excluded from answers.`
           : `Uploaded ${result.title}.${scanned}${unread}`,
       );
+      if (topic && result.status !== "flagged") setTopicReady(true);
       setTitle("");
       setDepartment(departments.length === 1 ? departments[0].slug : "");
       setOrg(false);
@@ -225,10 +240,34 @@ export function Documents() {
         Add a document
       </a>
 
+      {topic && (
+        <section className="topic-card" aria-label="Missing topic">
+          <p>
+            <small>{topicReady ? "The document is in. Does it answer the question?" : "You are adding a document for:"}</small>
+            <b>{topic.question}</b>
+          </p>
+          <div className="document-actions">
+            {topicReady && (
+              <TopicCheck
+                primary
+                topicKey={topic.key}
+                question={topic.question}
+                onCovered={() => {
+                  setNotice("Covered. The next person who asks gets the answer.");
+                  setTopic(null);
+                }}
+              />
+            )}
+            <Link className="btn btn-small" to="/admin/gaps">
+              Back to missing topics
+            </Link>
+          </div>
+        </section>
+      )}
       {notice && (
         <p className="notice notice-success" role="status">
           {notice}
-          {notice.startsWith("Uploaded") && !notice.includes("Flagged") && (
+          {!topic && notice.startsWith("Uploaded") && !notice.includes("Flagged") && (
             <>
               {" "}
               <Link to="/ask" className="btn btn-primary">
@@ -271,13 +310,23 @@ export function Documents() {
                   autoComplete="off"
                 />
               </div>
+              {(docs.some(needsReview) || reviewOnly) && (
+                <div className="seg" role="group" aria-label="Show">
+                  <button type="button" aria-pressed={!reviewOnly} onClick={() => setParams({}, { replace: true })}>
+                    All
+                  </button>
+                  <button type="button" aria-pressed={reviewOnly} onClick={() => setParams({ show: "review" }, { replace: true })}>
+                    Needs review ({docs.filter(needsReview).length})
+                  </button>
+                </div>
+              )}
               <p className="muted small docs-count" role="status">
                 Showing {visibleDocs.length} of {docs.length}
               </p>
             </div>
             {visibleDocs.length === 0 && (
               <div className="empty-state docs-empty">
-                <p>No documents match your search. Try a different title or department.</p>
+                <p>{reviewOnly && !needle ? "Nothing needs a review." : "No documents match your search. Try a different title or department."}</p>
               </div>
             )}
             {visibleDocs.length > 0 && (

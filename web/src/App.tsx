@@ -28,7 +28,6 @@ import {
   IconPencil,
   IconSearch,
   IconTrash,
-  IconMenu,
   IconSettings,
   IconShield,
   IconSidebar,
@@ -59,6 +58,10 @@ import { setRemote } from "./lib/linked";
 import { readLocalConfig } from "./lib/localAgent";
 import { useApp } from "./context";
 import { ManageTabs } from "./components/ManageTabs";
+import { TabBar } from "./components/TabBar";
+import { useNarrow } from "./lib/useNarrow";
+import { dropHandoffs } from "./lib/handoff";
+import { Manage } from "./pages/Manage";
 import { News } from "./components/News";
 import { useAlerts, useWatch } from "./lib/watch";
 import { RequestAccess } from "./pages/RequestAccess";
@@ -146,23 +149,6 @@ const NAV_ICON: Record<string, ReactNode> = {
   "/admin/security": <IconShield />,
   "/apps": <IconApps />,
 };
-
-const NARROW = "(max-width: 760px)";
-
-/** True on phone widths. Where matchMedia does not exist (tests) the full sidebar is always shown. */
-function useNarrow(): boolean {
-  const get = () => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(NARROW).matches;
-  const [narrow, setNarrow] = useState(get);
-  useEffect(() => {
-    if (typeof window.matchMedia !== "function") return;
-    const mq = window.matchMedia(NARROW);
-    const on = () => setNarrow(mq.matches);
-    on();
-    mq.addEventListener("change", on);
-    return () => mq.removeEventListener("change", on);
-  }, []);
-  return narrow;
-}
 
 const ROLE_LABEL: Record<string, string> = { employee: "Employee", manager: "Manager", admin: "Admin" };
 
@@ -324,7 +310,7 @@ function Sidebar({ me, narrow, theme, onTheme, onSignOut, onHide, onNewChat, clo
           {group("main")}
           {admin.length > 0 && (
             <li>
-              <Link to={admin[0].to} aria-current={admin.some((n) => n.to === pathname) ? "page" : undefined}>
+              <Link to="/manage" aria-current={pathname === "/manage" || admin.some((n) => n.to === pathname) ? "page" : undefined}>
                 <IconSettings />
                 <span>Manage</span>
                 {alerts.length > 0 && (
@@ -587,12 +573,15 @@ function Frame({ auth, me }: { auth: AuthClient; me: Me }) {
       // Signing out ends it, and forgets what was typed: the next person in this tab must not see it
       setTalkUser("");
       forgetUnderstood();
+      dropHandoffs();
     };
   }, [me.id]);
   const setThemeTo = (t: ThemeChoice) => {
     setTheme(t);
     applyTheme(t);
   };
+  const manageItems = navFor(me).filter((n) => n.group === "admin");
+  const managing = manageItems.length > 0 && (pathname === "/manage" || manageItems.some((n) => n.to === pathname));
   const sidebarHidden = narrow ? !menuOpen : collapsed;
 
   return (
@@ -603,18 +592,6 @@ function Frame({ auth, me }: { auth: AuthClient; me: Me }) {
       <div className="app">
         {narrow && (
           <header className="mobilebar">
-            <button
-              type="button"
-              ref={menuBtn}
-              className="icon-btn"
-              aria-label="Menu"
-              title="Menu"
-              aria-expanded={menuOpen}
-              aria-controls="sidebar"
-              onClick={() => setMenuOpen(true)}
-            >
-              <IconMenu />
-            </button>
             <Brand />
             <button type="button" className="icon-btn" aria-label="New chat" title="New chat" onClick={newChat}>
               <IconCompose />
@@ -671,7 +648,9 @@ function Frame({ auth, me }: { auth: AuthClient; me: Me }) {
           />
         </aside>
         <div className="app-main">
-          {navFor(me).some((n) => n.group === "admin" && n.to === pathname) && <ManageTabs items={navFor(me).filter((n) => n.group === "admin")} />}
+          {managing && <ManageTabs items={manageItems} narrow={narrow} />}
+          {/* In the page, not over it: a message never covers what the person reads. The home screen shows the same things in its board. */}
+          {me.role === "admin" && !(pathname === "/ask" && !chats.current) && <News />}
           <Routes>
             <Route path="/ask" element={<Ask />} />
             <Route path="/documents" element={<Documents />} />
@@ -689,6 +668,7 @@ function Frame({ auth, me }: { auth: AuthClient; me: Me }) {
                 </Suspense>
               }
             />
+            <Route path="/manage" element={<Manage />} />
             <Route path="/admin/setup" element={<Setup />} />
             <Route path="/admin/users" element={<AdminUsers />} />
             <Route path="/admin/audit" element={<AuditLog />} />
@@ -699,7 +679,7 @@ function Frame({ auth, me }: { auth: AuthClient; me: Me }) {
             <Route path="*" element={<Navigate to="/ask" replace />} />
           </Routes>
         </div>
-        {me.role === "admin" && !(pathname === "/ask" && !chats.current) && <News />} {/* the home screen shows the same things in its board */}
+        {narrow && <TabBar admin={me.role === "admin"} managing={managing} menuOpen={menuOpen} onMenu={() => setMenuOpen(true)} menuRef={menuBtn} />}
       </div>
     </>
   );

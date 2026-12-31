@@ -35,6 +35,9 @@ from .config import Settings
 from .errors import ApiError, error_body
 from .extract import ALLOWED, extract_document, file_kind, join_pages
 from .gaps import GapStore, MemoryGapStore
+from . import trace
+from .workflow import MemoryRunStore, RunStore, TopicCheck
+from .workflow import body as run_body
 from .injection import scan
 from .limits import (DailyCounter, FailureLimiter, InMemoryDailyCounter, InMemoryRateLimiter,
                      RateLimiter)
@@ -79,6 +82,7 @@ class Services:
     tenants: CachedTenants = field(default_factory=lambda: CachedTenants(InMemoryTenantStore()))
     security: SecurityWatch = field(default_factory=SecurityWatch)   # refused and changed things, counted; blocked addresses
     gaps: GapStore = field(default_factory=MemoryGapStore)   # questions people asked to have covered
+    runs: RunStore = field(default_factory=MemoryRunStore)   # checkpoints of the topic workflow
 
 
 def ip_of(headers, connection_host: str | None, s: Settings) -> str:
@@ -132,6 +136,7 @@ class _Middleware:
         authed = headers.get("authorization", "").lower().startswith("bearer ") and len(headers.get("authorization", "")) <= 4200
         limit = s.max_body_bytes if upload else (s.max_file_bytes + 65_536 if app_doc and authed else s.max_json_body_bytes)
         info = {"status": 0, "started": False}
+        spans = trace.begin()
         watch = self.svc.security
         ip = ip_of(headers, (scope.get("client") or (None,))[0], s)
         blocked = not scope["path"].startswith("/health/") and watch.is_blocked(clean_ip(ip) or ip)
@@ -153,6 +158,8 @@ class _Middleware:
                     # An answer stream: still never stored, and proxies must not hold it back.
                     hs = [(k, v) for k, v in hs if k != b"cache-control"] + [(b"cache-control", b"no-cache, no-store")]
                 hs.append((b"x-request-id", rid.encode()))
+                if spans:
+                    hs.append((b"server-timing", trace.header(spans).encode()))
                 if client_rid:
                     hs.append((b"x-client-request-id", client_rid.encode()))
                 msg = {**msg, "headers": hs}
@@ -197,6 +204,8 @@ class _Middleware:
             if info["status"] >= 500 and not info.get("reported"):
                 monitoring.capture_server_error(info["status"], request_id=rid, route=_route_of(scope))
             self._log(scope, state, info["status"], rid, t0)
+            if spans:
+                log.info("trace request_id=%s route=%s total=%.1fms %s", rid, _route_of(scope), (time.perf_counter() - t0) * 1000, trace.line(spans))
             await self._stats(scope, state, info["status"], rid, t0)
             await self._watch(scope, state, info["status"], ip, blocked)
 
@@ -302,6 +311,10 @@ class ReviewBody(BaseModel):
 class GapBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     question: str = Field(min_length=2, max_length=500)
+
+
+class GapDecision(BaseModel):
+    covered: bool = Field(strict=True)
 
 
 class GapPatch(BaseModel):
@@ -1058,7 +1071,23 @@ def create_app(svc: Services) -> FastAPI:
         limited(c, "admin_gaps", s.documents_per_minute)
         if not svc.gaps.delete(s.org_id, _gap_key(key)):
             raise ApiError(404, "not_found", "Not found.")
+        try:
+            svc.runs.forget(s.org_id, key)        # a check that waits or failed still holds the question
+        except ApiError:
+            pass                                  # sql/010 has not run: there are no runs
         return Response(status_code=204)
+
+    # A person starts the check and a person decides. Asking counts against the admin's own limits, like every question.
+    @app.post("/v1/admin/gaps/{key}/check")
+    def check_gap(key: str, c: Caller = Depends(admin_of)):
+        limited(c, "ask", s.ask_per_minute)
+        return run_body(TopicCheck(svc.gaps, svc.runs, lambda q: pipeline.run(q, c), s.org_id).check(_gap_key(key)))
+
+    @app.post("/v1/admin/gaps/checks/{run_id}/decision")
+    def decide_gap(run_id: uuid.UUID, body: GapDecision, c: Caller = Depends(admin_of)):
+        limited(c, "admin_gaps", s.documents_per_minute)
+        flow = TopicCheck(svc.gaps, svc.runs, lambda q: pipeline.run(q, c), s.org_id)
+        return run_body(flow.decide(str(run_id), body.covered, c.user_id))
 
     # ---------- admin stats (counts and timings only, never text) ----------
     @app.get("/v1/admin/stats")
