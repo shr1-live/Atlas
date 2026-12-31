@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { TopicCheckRun } from "../api";
 import { useApp } from "../context";
 import { ErrorNotice } from "./ErrorNotice";
@@ -15,6 +15,7 @@ export function TopicCheck({ topicKey, question, primary, onCovered }: { topicKe
   const [run, setRun] = useState<TopicCheckRun | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const result = useRef<HTMLDivElement>(null);
 
   async function go(work: () => Promise<TopicCheckRun>) {
     setBusy(true);
@@ -23,6 +24,7 @@ export function TopicCheck({ topicKey, question, primary, onCovered }: { topicKe
       const r = await work();
       setRun(r);
       if (r.result === "covered") onCovered();
+      else window.setTimeout(() => result.current?.focus()); // the pressed button is gone: go on at the result
     } catch (e) {
       setRun(null);
       setError(e);
@@ -38,7 +40,7 @@ export function TopicCheck({ topicKey, question, primary, onCovered }: { topicKe
           {busy ? "Checking" : "Check now"}
         </button>
       )}
-      <div role="status">
+      <div role="status" ref={result} tabIndex={-1}>
         {waits && (
           <div className="topic-answer">
             <p>{run.answer}</p>

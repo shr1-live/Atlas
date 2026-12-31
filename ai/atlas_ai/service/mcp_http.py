@@ -58,6 +58,15 @@ PROMPTS = [
 ]
 
 
+def join_passages(parts: list[str]) -> str:
+    """The passages of a document as one text. Neighbours share a few words at the border (chunk overlap): shown once."""
+    out = ""
+    for p in parts:
+        n = next((n for n in range(min(len(p), len(out), 200), 7, -1) if out.endswith(p[:n])), 0)
+        out += (p[n:] if n else ("\n\n" if out else "") + p)
+    return out
+
+
 def prompt_text(name: str, a: dict) -> str:
     """The typed words stand in quotes as data. Whatever they say, the rules around them stay."""
     q = {k: json.dumps(v, ensure_ascii=False) for k, v in a.items()}
@@ -138,7 +147,7 @@ def install(app: FastAPI, svc, *, caller_of, limited, pipeline, log_answer) -> N
         d = next((d for d in readable(c) if DOC_URI + d.id == uri), None)
         if d is None:
             return None
-        text = "\n\n".join(t for t in (sanitize(p)[0] for p in d.passages) if t)
+        text = join_passages([t for t in (sanitize(p)[0] for p in d.passages) if t])
         if len(text) > MAX_RESOURCE:
             text = text[:MAX_RESOURCE] + "\n\n[The document is longer. Use search_documents for the rest.]"
         return {"contents": [{"uri": uri, "mimeType": "text/plain", "text": text}]}

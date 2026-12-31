@@ -75,6 +75,15 @@ def test_grounded_needs_the_words_and_every_number():
     assert rq.grounded("[1]", p) == (0, 0)
 
 
+def test_a_reversed_meaning_is_not_right():
+    p = "You may carry over 5 leave days."
+    assert rq.grounded("You may carry over 5 leave days.", [p]) == (1, 1)
+    assert rq.grounded("You may not carry over 5 leave days.", [p]) == (0, 1)
+    assert rq.grounded("Do not wait until the next day.", ["Report it within 1 hour. Do not wait until the next day."]) == (1, 1)
+    q = {"expect": "carry over 5 leave days"}
+    assert rq.verdict(q, out(p, False, p), p) == "right" and rq.verdict(q, out("You can't carry over 5 leave days.", False, p), p) == "writing"
+
+
 def say(x):
     return FakeModel([x if isinstance(x, str) else json.dumps(x)])
 
@@ -104,10 +113,12 @@ def test_agreement():
 
 
 def test_the_recommendation():
-    r = lambda n, right, cost, ms: {"name": n, "right": right, "cost": cost, "ms": ms}  # noqa: E731
+    r = lambda n, right, cost, ms: {"name": n, "right": right, "cost": cost, "ms": ms, "model": True}  # noqa: E731
     assert rq.recommend([r("a", 60, 0.5, 900), r("b", 59, 0.1, 400)]).startswith("b: only 1 fewer")
     assert rq.recommend([r("a", 60, 0.5, 900), r("b", 40, 0.0, 1)]).startswith("a: most right")
-    assert rq.recommend([]) == "No model was measured."
+    assert rq.recommend([]).startswith("none.")
+    assert rq.recommend([{**r("dead", 70, 0, 1), "failed": 3}, r("b", 40, 0.1, 9)]).startswith("b:")
+    assert rq.recommend([{**r("quotes only", 70, 0, 1), "model": False}]).startswith("none.")
 
 
 def test_both_reports_run_end_to_end_without_a_model(monkeypatch, capsys):
@@ -127,4 +138,4 @@ def test_a_model_is_counted_with_its_cost_and_its_failures():
     text = "\n".join(rq.answer_report(rq.stand_in, 500, 60, docs, None, 0.3))
     assert "| fake |" in text and "Recommendation" in text
     text = "\n".join(rq.answer_report(rq.stand_in, 500, 60, {"broken": FakeModel([])}, None, 0.3))
-    assert "calls failed" in text
+    assert "calls failed" in text and "**Recommendation:** none." in text

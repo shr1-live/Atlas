@@ -165,3 +165,13 @@ def test_the_name_header_must_match_for_resources_too(e):
 def test_a_bad_cursor(e):
     assert rpc(e, "resources/list", cursor="x")["error"]["code"] == -32602
     assert rpc(e, "resources/list", cursor="9999")["error"]["code"] == -32602
+
+
+def test_the_overlap_of_two_passages_is_shown_once():
+    from atlas_ai.service.chunking import chunk_pages
+    from atlas_ai.service.mcp_http import join_passages
+    text = " ".join(f"Rule {i} says that number {i} holds for all staff." for i in range(40))
+    parts = [c for c, _ in chunk_pages([(None, text)], 300, 60)]
+    assert len(parts) > 3 and len(" ".join(parts)) > len(text)
+    assert " ".join(join_passages(parts).split()) == text
+    assert join_passages([]) == "" and join_passages(["a b", "c d"]) == "a b\n\nc d"

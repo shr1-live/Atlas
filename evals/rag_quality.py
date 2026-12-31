@@ -31,7 +31,8 @@ from atlas_ai.service.chunking import chunk_pages  # noqa: E402
 
 WORD = re.compile(r"[^\W_]+")
 SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+")
-SMALL = frozenset("a an and are as at be by can do for from has have i if in is it me my of on or our that the there this to we what when where which who will with you your not no".split())
+SMALL = frozenset("a an and are as at be by can do for from has have i if in is it me my of on or our that the there this to we what when where which who will with you your".split())
+NOT = frozenset("not no never none cannot without".split())
 Embed = Callable[[list[str]], list[list[float]]]
 
 
@@ -182,15 +183,21 @@ def measure(index: Index, questions: list[dict], mode: str, ks: tuple[int, ...])
 
 
 # ---- answers ----
+def denies(sentence: str) -> bool:
+    return bool(NOT & set(WORD.findall(sentence.lower()))) or "n't" in sentence.lower()
+
+
 def grounded(answer: str, passages: list[str], share: float = 0.6) -> tuple[int, int]:
-    """(sentences with support, all sentences). Support: enough of its words, and every number, stand in one passage."""
-    bags = [set(words(p)) for p in passages]
+    """(sentences with support, all sentences). Support: enough of its words, and every number, stand in one passage, and the
+    nearest sentence there says yes or no like the answer does. Counted by code: it does not understand the text."""
+    texts = [(set(words(p)), [(set(words(x)), denies(x)) for x in sentences(p)]) for p in passages]
     s = [x for x in sentences(re.sub(r"\[\d+(?:,\s?\d+)*\]", "", answer)) if words(x)]
     ok = 0
     for x in s:
-        w = set(words(x))
+        w = set(words(x)) - NOT
         nums = {n for n in w if n[0].isdigit()}
-        ok += any(nums <= b and len(w & b) / len(w) >= share for b in bags)
+        ok += bool(w) and any(nums <= b and len(w & b) / len(w) >= share and max(near, key=lambda n: len(w & n[0]))[1] == denies(x)
+                              for b, near in texts if near)
     return ok, len(s)
 
 
@@ -201,9 +208,11 @@ def verdict(q: dict, out, found: str = "") -> str:
         return "right" if out.refused else "answered_without_evidence"
     flat = lambda t: " ".join((t or "").lower().split())  # noqa: E731
     want = flat(q["expect"])
+    evidence = " ".join([found, *(x["excerpt"] for x in out.sources)])
     if not out.refused and want in flat(out.answer):
-        return "right"
-    if want not in flat(" ".join([found, *(x["excerpt"] for x in out.sources)])):
+        said, written = ([denies(x) for x in sentences(t) if want in flat(x)] for t in (out.answer, evidence))
+        return "writing" if said and written and said[0] not in written else "right"      # "you may NOT ..." is not the same fact
+    if want not in flat(evidence):
         return "search"
     if out.refused:
         return "refused_wrongly"
@@ -267,9 +276,11 @@ class Meter:
 
 
 def recommend(rows: list[dict]) -> str:
-    """Most right answers wins. Within two answers of the best: the cheaper one, then the faster one."""
+    """Most right answers wins. Within two answers of the best: the cheaper one, then the faster one.
+    Only models that answered every call: after a failed call Atlas shows a quote, and that is not the model's work."""
+    rows = [r for r in rows if r.get("model") and not r.get("failed")]
     if not rows:
-        return "No model was measured."
+        return "none. No AI model was measured without failed calls."
     best = max(r["right"] for r in rows)
     near = sorted((r for r in rows if best - r["right"] <= 2), key=lambda r: (r["cost"], r["ms"]))
     r = near[0]
@@ -374,7 +385,8 @@ def answer_report(embed: Embed, size: int, overlap: int, models: dict, judge_nam
                 cited += any(q["expect"].lower() in t.lower() for t in texts)
             if judge_name and models.get(judge_name) is not None:
                 opinions.append(judge(models[judge_name], q["question"], r.answer, texts))
-        row = {"name": name, "right": n["right"], "cost": meter.cost if meter else 0.0, "ms": statistics.median(times)}
+        row = {"name": name, "right": n["right"], "cost": meter.cost if meter else 0.0, "ms": statistics.median(times),
+               "model": meter is not None, "failed": meter.failed if meter else 0}
         rows.append(row)
         out.append(f"| {name} | " + " | ".join(f"{n[k]} of {len(qs)}" if k == "right" else str(n[k]) for k in kinds) + f" | {ok} of {total} | {cited} of {has} | "
                    + (f"{meter.tokens_in} / {meter.tokens_out} | {meter.cost:.4f}" if meter else "0 / 0 | 0") + f" | {row['ms']:.0f} |")

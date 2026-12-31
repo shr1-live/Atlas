@@ -17,11 +17,11 @@ States: **Built** = code and tests are in Atlas. **Needs you** = the code is the
 | W2.1 RAG architecture | `docs/ARCHITECTURE.md`; upload, search and answer are separate steps; a clear refusal | Built |
 | W2.2 Chunking, embeddings | **New:** five ways to cut a document compared on the same questions (fixed, words, sentences, headings, meaning), size and overlap can be set | Built |
 | W2.3 Vector search | pgvector with HNSW, department filter inside the query, optional reranker. **New:** words, meaning and both compared at Top-K 1, 3, 5, 10 with recall, precision, MRR, nDCG and time | Built |
-| W2.4 RAG quality | **New:** says for every wrong answer if the search or the writing lost it; support of each sentence; right source. Earlier gain, measured with the real search model: 40 to 46 of 70, 52 with the reranker (`docs/evidence/search-quality.md`) | Built |
+| W2.4 RAG quality | **New:** says for every wrong answer if the search or the writing lost it; support of each sentence (counted by code, it does not understand text); right source. Earlier gain, measured with the real search model: 40 to 46 of 70, 52 with the reranker (`docs/evidence/search-quality.md`) | Built |
 | W2.5 RAG application | Upload, answers with sources, departments, own space per app, hidden orders in files are caught | Built |
 | W3.1 MCP | Server over stdio and over HTTP. **New:** the HTTP server also gives resources (the documents you may read) and prompts, not only tools | Built |
 | W3.2 Agents | `ai/atlas_ai/agent/`: at most 6 steps and 30 seconds, a named reason for every stop, a log line per step | Built |
-| W3.3 Workflows | **New, was missing:** the old workflow left with the leave feature. Now "is this missing topic covered?" (`service/workflow.py`): two branches, retry with growing pauses, a checkpoint after each step, goes on after a crash, nothing happens twice | Built. Needs you: `sql/010` |
+| W3.3 Workflows | **New, was missing:** the old workflow left with the leave feature. Now "is this missing topic covered?" (`service/workflow.py`): two branches, retry with growing pauses, a checkpoint after each step, goes on after a crash, nothing happens twice | Built. Claude runs `sql/010` after the merge (P12-5); until then "Check now" says it is not set up |
 | W3.4 Human approval, security | **New:** the same workflow waits for an admin's yes; yes and no are both recorded with who and when; employees get 403. Also access requests and the audit log | Built |
 | W3.5 Agent quality, proposal | `docs/evidence/w3d5.md`, `docs/PROPOSAL.md` | Needs you: send it to the mentor |
 | W4.1 Agentic coding | One ticket, one branch, plan, review, proof: `TASKS.md` | Built |

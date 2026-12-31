@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from "react";
 import type { DocumentRecord, ReviewInput } from "../api";
-import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { TopicCheck } from "../components/TopicCheck";
 import { ErrorNotice } from "../components/ErrorNotice";
 import { useApp } from "../context";
@@ -88,8 +88,13 @@ interface Topic {
 const needsReview = (d: DocumentRecord) => d.status === "flagged" || d.review === "overdue";
 
 export function Documents() {
-  const given = (useLocation().state as { topic?: Topic } | null)?.topic;
-  const [topic, setTopic] = useState<Topic | null>(given ?? null);
+  const place = useLocation();
+  const navigate = useNavigate();
+  const [topic, setTopic] = useState<Topic | null>((place.state as { topic?: Topic } | null)?.topic ?? null);
+  // Taken once. It must not stay in the history of the tab: not for a reload, and not for the next person who signs in here.
+  useEffect(() => {
+    if (place.state) navigate({ pathname: place.pathname, search: place.search }, { replace: true, state: null });
+  }, []);
   /** The document for the topic is in: now it can be asked again. */
   const [topicReady, setTopicReady] = useState(false);
   const [params, setParams] = useSearchParams();
@@ -138,7 +143,7 @@ export function Documents() {
   const fileProblem = file ? validateUpload(file, "x").file : undefined;
   const needle = query.trim().toLowerCase();
   const visibleDocs = (docs ?? []).filter(
-    (d) => (!reviewOnly || needsReview(d)) && (!needle || d.title.toLowerCase().includes(needle) || d.department.toLowerCase().includes(needle)),
+    (d) => (!isAdmin || !reviewOnly || needsReview(d)) && (!needle || d.title.toLowerCase().includes(needle) || d.department.toLowerCase().includes(needle)),
   );
 
   function pickFile(f: File | null) {
@@ -240,7 +245,7 @@ export function Documents() {
         Add a document
       </a>
 
-      {topic && (
+      {topic && isAdmin && (
         <section className="topic-card" aria-label="Missing topic">
           <p>
             <small>{topicReady ? "The document is in. Does it answer the question?" : "You are adding a document for:"}</small>
@@ -267,7 +272,7 @@ export function Documents() {
       {notice && (
         <p className="notice notice-success" role="status">
           {notice}
-          {!topic && notice.startsWith("Uploaded") && !notice.includes("Flagged") && (
+          {!(topic && isAdmin) && notice.startsWith("Uploaded") && !notice.includes("Flagged") && (
             <>
               {" "}
               <Link to="/ask" className="btn btn-primary">
@@ -310,7 +315,7 @@ export function Documents() {
                   autoComplete="off"
                 />
               </div>
-              {(docs.some(needsReview) || reviewOnly) && (
+              {isAdmin && (docs.some(needsReview) || reviewOnly) && (
                 <div className="seg" role="group" aria-label="Show">
                   <button type="button" aria-pressed={!reviewOnly} onClick={() => setParams({}, { replace: true })}>
                     All

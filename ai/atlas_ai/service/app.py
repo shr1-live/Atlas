@@ -6,6 +6,7 @@ There is no route that approves, rejects or changes anything on its own: the AI 
 """
 from __future__ import annotations
 
+import contextvars
 import asyncio
 import json
 import threading
@@ -615,7 +616,7 @@ def create_app(svc: Services) -> FastAPI:
             finally:
                 loop.call_soon_threadsafe(queue.put_nowait, None)
 
-        worker = loop.run_in_executor(None, work)
+        worker = loop.run_in_executor(None, contextvars.copy_context().run, work)   # with the trace of this request
         streamed = ""          # text sent since the last reset
         finished = False
         try:
@@ -1059,11 +1060,20 @@ def create_app(svc: Services) -> FastAPI:
             raise ApiError(404, "not_found", "Not found.")
         return raw
 
+    def _forget_checks(key: str) -> None:
+        """The topic is over by hand: a check that waits or failed still holds the question and maybe the answer."""
+        try:
+            svc.runs.forget(s.org_id, key)
+        except ApiError:
+            pass                                  # sql/010 has not run: there are no checks
+
     @app.patch("/v1/admin/gaps/{key}", status_code=204)
     def patch_gap(key: str, body: GapPatch, c: Caller = Depends(admin_of)):
         limited(c, "admin_gaps", s.documents_per_minute)
         if not svc.gaps.set_done(s.org_id, _gap_key(key), body.done):
             raise ApiError(404, "not_found", "Not found.")
+        if body.done:
+            _forget_checks(key)
         return Response(status_code=204)
 
     @app.delete("/v1/admin/gaps/{key}", status_code=204)
@@ -1071,17 +1081,14 @@ def create_app(svc: Services) -> FastAPI:
         limited(c, "admin_gaps", s.documents_per_minute)
         if not svc.gaps.delete(s.org_id, _gap_key(key)):
             raise ApiError(404, "not_found", "Not found.")
-        try:
-            svc.runs.forget(s.org_id, key)        # a check that waits or failed still holds the question
-        except ApiError:
-            pass                                  # sql/010 has not run: there are no runs
+        _forget_checks(key)
         return Response(status_code=204)
 
     # A person starts the check and a person decides. Asking counts against the admin's own limits, like every question.
     @app.post("/v1/admin/gaps/{key}/check")
     def check_gap(key: str, c: Caller = Depends(admin_of)):
         limited(c, "ask", s.ask_per_minute)
-        return run_body(TopicCheck(svc.gaps, svc.runs, lambda q: pipeline.run(q, c), s.org_id).check(_gap_key(key)))
+        return run_body(TopicCheck(svc.gaps, svc.runs, lambda q: pipeline.run(q, c), s.org_id).check(_gap_key(key), c.user_id))
 
     @app.post("/v1/admin/gaps/checks/{run_id}/decision")
     def decide_gap(run_id: uuid.UUID, body: GapDecision, c: Caller = Depends(admin_of)):

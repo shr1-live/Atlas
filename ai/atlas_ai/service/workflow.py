@@ -23,13 +23,15 @@ from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from typing import Protocol
 
-from ..llm.base import CallTimeout, call_with_timeout
+from ..llm.base import call_with_timeout
 from .errors import ApiError
 
 MAX_NODES = 20                 # a loop in the graph ends here
-STALE_S = 120.0                # a run nobody touched for this long was left by a crash and may be taken over
+ASK_S = 200.0                  # longer than the longest answer window (a slow model on a laptop)
+STALE_S = 300.0                # a run nobody touched for this long was left by a crash. Longer than any step
+RESUME_S = 900.0               # an old yes is not carried out later than this: the topic is asked again
 KEEP_DAYS = 180
-TRANSIENT = (TimeoutError, ConnectionError, CallTimeout)
+TRANSIENT = (TimeoutError, ConnectionError)   # not CallTimeout: that step may still be running, a second one beside it helps nobody
 _TRANSIENT_NAMES = frozenset({"OperationalError", "PoolTimeout", "InterfaceError"})   # psycopg, imported only with Postgres
 
 
@@ -233,7 +235,7 @@ class TopicCheck:
 
         return {
             "find": Node(find, lambda s: None if s.get("result") else "ask", attempts=3),
-            "ask": Node(ask, lambda s: None if s.get("result") else "approve", attempts=2, timeout_s=60.0),
+            "ask": Node(ask, lambda s: None if s.get("result") else "approve", attempts=2, timeout_s=ASK_S),
             "approve": Node(lambda s: {} if s["decision"] else {"result": "rejected"},
                             lambda s: None if s.get("result") else "cover", waits=True),
             "cover": Node(cover, lambda s: None, attempts=3),
@@ -245,18 +247,26 @@ class TopicCheck:
         except Lost:
             raise ApiError(409, "conflict", "This topic is being checked right now. Try again in a moment.") from None
 
-    def check(self, key: str) -> Run:
+    @staticmethod
+    def _may_go_on(run: Run, by: str) -> bool:
+        """Before the yes: only the admin who started it, because the answer was made with that person's access.
+        After the yes: for a short time, for every admin, because nothing is shown any more."""
+        if run.node == "cover":
+            return time.time() - run.updated < RESUME_S
+        return run.state.get("starter") == by
+
+    def check(self, key: str, by: str = "") -> Run:
         """Start a check, or go on with one that stopped half-way."""
         last = self._runs.latest(self._org, key)
         if last is not None and last.status == "running" and time.time() - last.updated < STALE_S:
             raise ApiError(409, "conflict", "This topic is being checked right now. Try again in a moment.")
-        if last is not None and last.status in ("running", "failed"):
+        if last is not None and last.status in ("running", "failed") and self._may_go_on(last, by):
             return self._drive(last)
-        if last is not None and last.status == "waiting":      # the documents may have changed: the old answer must not be approved
+        if last is not None and last.status != "done":         # the documents may have changed: the old answer must not be approved
             last.status, last.state = "done", {"result": "replaced"}
             if not self._runs.save(last):
                 raise ApiError(409, "conflict", "Somebody else just decided this. Load the list again.")
-        run = Run(self._org, key, "find")
+        run = Run(self._org, key, "find", state={"starter": by})
         self._runs.add(run)
         return self._drive(run)
 

@@ -39,6 +39,7 @@ from .auth import Caller
 from .config import Settings
 from .intent import keylike
 from .limits import DailyCounter
+from .trace import add as add_time
 from .trace import span
 from .store import AccessScope, DocRecord, Hit, KnowledgeStore, visible_to
 
@@ -959,6 +960,7 @@ class AskPipeline:
         except Exception as e:   # a broken connection mid-stream may not arrive as ModelError: still fall back to the quoted answer
             out.fallback = "key_rejected" if getattr(e, "status", None) in (401, 403) else "model_error"
         finally:
+            add_time("model", (time.monotonic() - (deadline - window)) * 1000)
             gen.close()   # stops the model call (closes its HTTP stream) when we leave early
         if res is not None:
             self._judge(out, res, passages, math)

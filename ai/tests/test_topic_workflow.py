@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 from atlas_ai.service.errors import ApiError
 from atlas_ai.service.gaps import MemoryGapStore, gap_key
-from atlas_ai.service.workflow import MAX_NODES, MemoryRunStore, Node, Run, TopicCheck, body, drive
+from atlas_ai.service.workflow import MAX_NODES, RESUME_S, STALE_S, MemoryRunStore, Node, Run, TopicCheck, body, drive
 from test_service_support import LEAVE_Q, env, make_env  # noqa: F401
 
 Q = "Can I bring my dog to the office?"
@@ -108,9 +108,55 @@ def test_a_crash_between_doing_and_saving_does_it_only_once_in_effect():
         f.decide(run.id, True, "a")
     left = runs.get("o", run.id)
     assert (left.status, left.node) == ("running", "cover") and done(gaps)
-    runs._rows[run.id].updated -= 1000       # nobody touched it for a while
+    runs._rows[run.id].updated -= STALE_S + 1  # nobody touched it for a while
     end = f.check(gap_key(Q))
     assert end.id == run.id and end.state["result"] == "covered" and done(gaps)
+
+
+def test_another_admin_never_gets_an_answer_made_with_my_access():
+    class LosesOneSave(MemoryRunStore):
+        lose = True
+
+        def save(self, run):
+            if self.lose and run.status == "waiting":
+                self.lose = False
+                raise KeyboardInterrupt
+            return super().save(run)
+    runs, asked = LosesOneSave(), []
+    f, _ = flow(lambda q: asked.append(q) or YES, runs=runs)
+    with pytest.raises(KeyboardInterrupt):
+        f.check(gap_key(Q), "a")
+    left = runs.latest("o", gap_key(Q))
+    assert left.node == "approve" and "answer" in left.state
+    runs._rows[left.id].updated -= 1000
+    got = f.check(gap_key(Q), "b")
+    assert got.id != left.id and len(asked) == 2 and got.state["starter"] == "b"
+    assert "answer" not in runs.get("o", left.id).state
+
+
+def test_an_old_yes_is_not_carried_out_later():
+    class Broken(Gaps):
+        broken = True
+
+        def set_done(self, *a):
+            if self.broken:
+                raise ValueError("x")
+            return super().set_done(*a)
+    runs, gaps = MemoryRunStore(), Broken()
+    f, _ = flow(lambda q: YES, gaps, runs)
+    run = f.decide(f.check(gap_key(Q), "a").id, True, "a")
+    assert (run.status, run.node) == ("failed", "cover")
+    gaps.broken = False
+    runs._rows[run.id].updated -= RESUME_S + 1
+    again = f.check(gap_key(Q), "b")
+    assert again.id != run.id and again.status == "waiting" and not done(gaps)
+
+
+def test_a_step_that_takes_too_long_is_not_started_twice():
+    runs, run, n = MemoryRunStore(), Run("o", "k", "a"), []
+    runs.add(run)
+    end = drive(run, {"a": Node(lambda s: n.append(1) or __import__("time").sleep(0.3) or {}, lambda s: None, attempts=3, timeout_s=0.05)}, runs)
+    assert end.status == "failed" and len(n) == 1
 
 
 def test_a_second_click_does_nothing():
@@ -190,6 +236,21 @@ def test_only_an_admin_and_only_true_or_false(env):
     assert post(env, f"/v1/admin/gaps/checks/{b['id']}/decision", covered="yes").status_code == 422
     assert post(env, "/v1/admin/gaps/checks/not-an-id/decision", covered=True).status_code == 422
     assert post(env, "/v1/admin/gaps/checks/00000000-0000-0000-0000-000000000000/decision", covered=True).status_code == 404
+
+
+def test_marking_it_by_hand_leaves_no_text_behind(env):
+    key = add(env, LEAVE_Q)
+    b = post(env, f"/v1/admin/gaps/{key}/check").json()
+    assert env.client.patch(f"/v1/admin/gaps/{key}", json={"done": True}, headers=env.h("u-admin")).status_code == 204
+    assert env.svc.runs.get(env.svc.settings.org_id, b["id"]) is None
+
+
+def test_a_streamed_answer_logs_where_its_time_went(caplog):
+    from atlas_ai.llm import FakeModel
+    env = make_env(model=FakeModel(["The answer is here. [1]"], repeat_last=True))
+    with caplog.at_level("INFO"):
+        env.client.post("/v1/ask/stream", json={"question": LEAVE_Q}, headers=env.h("u-eng")).read()
+    assert any("trace request_id=" in r.getMessage() and "search=" in r.getMessage() and "model=" in r.getMessage() for r in caplog.records)
 
 
 def test_deleting_the_topic_deletes_its_checks(env):

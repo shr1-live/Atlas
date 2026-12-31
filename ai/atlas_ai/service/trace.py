@@ -1,4 +1,4 @@
-"""Where the time of one request went: named spans (search, model, check), never text.
+"""Where the time of one request went: named spans (search, model), never text.
 
 The middleware opens a trace for every request. The code calls `span("search")` anywhere below it. The result is one log line
 with the request id, and the standard Server-Timing header, which the browser's network panel draws as a chart.
@@ -24,12 +24,18 @@ def begin() -> list:
 
 @contextmanager
 def span(name: str) -> Iterator[None]:
-    spans, t0 = _spans.get(), time.perf_counter()
+    t0 = time.perf_counter()
     try:
         yield
     finally:
-        if spans is not None and len(spans) < MAX_SPANS:
-            spans.append((name, (time.perf_counter() - t0) * 1000))
+        add(name, (time.perf_counter() - t0) * 1000)
+
+
+def add(name: str, ms: float) -> None:
+    """For work that is not one block, like a streamed answer."""
+    spans = _spans.get()
+    if spans is not None and len(spans) < MAX_SPANS:
+        spans.append((name, ms))
 
 
 def totals(spans: list) -> dict[str, tuple[int, float]]:

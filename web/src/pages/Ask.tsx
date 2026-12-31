@@ -954,6 +954,7 @@ export function Ask() {
     const t = window.setTimeout(() => {
       const write = takeOver("write");
       const ask = takeOver("ask")?.trim();
+      if (ask || write) setMode("documents"); // the words are for the documents or for Atlas, also when Code was open last
       if (ask && ask.length >= MIN_Q) latestRoute.current(ask);
       else if (ask || write) editQuestion(ask ?? write ?? "");
     });

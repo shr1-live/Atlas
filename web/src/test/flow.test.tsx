@@ -123,6 +123,27 @@ describe("The loop: a missing topic, a document, the answer, the admin's yes", (
   });
 });
 
+describe("The topic belongs to the admin who came with it", () => {
+  it("moves the focus to the result", async () => {
+    renderApp({ email: admin, route: "/admin/gaps" });
+    await userEvent.click(await screen.findByRole("button", { name: `Check now: ${DOG}` }));
+    await waitFor(() => expect(document.activeElement).toHaveTextContent("Still not answered"));
+  });
+  it("is not there for the next person in this tab", async () => {
+    renderApp({ email: admin, route: "/admin/gaps" });
+    await userEvent.click(await screen.findByRole("link", { name: `Add a document for: ${DOG}` }));
+    await screen.findByRole("region", { name: "Missing topic" });
+    await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await userEvent.type(await screen.findByLabelText("Email"), "sam@example.com");
+    await userEvent.type(screen.getByLabelText("Password"), "x");
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await screen.findByRole("heading", { level: 1, name: "Documents" });
+    await screen.findByRole("list", { name: "Documents" });
+    expect(screen.queryByText(DOG)).toBeNull();
+    expect(screen.queryByRole("button", { name: /Needs review/ })).toBeNull();
+  });
+});
+
 describe("Words given on another page are not lost", () => {
   it("asks a question that was typed in Quick actions on the Documents page", async () => {
     renderApp({ route: "/documents" });
