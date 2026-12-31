@@ -30,6 +30,10 @@ const WHY_NO_AI: Record<string, string> = {
   timeout: "the AI took too long",
   model_error: "the AI call failed; an admin can see why in the server log",
   unverified: "the AI's answer could not be checked against your documents",
+  guard_reversed: "the AI said the opposite of your document, so its text is not shown",
+  guard_unsupported: "the AI said something that is not in your document, so its text is not shown",
+  guard_link: "the AI added a link that is not in your documents, so its text is not shown",
+  guard_leak: "the AI repeated its own instructions, so its text is not shown",
 };
 
 /** What a finished answer says about who wrote it and how fast. Null when the server sent nothing. */

@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import logging
 import re
 import threading
 import time
@@ -35,6 +36,7 @@ from ..llm import (CallTimeout, ExtractiveModel, Model, ModelError, ModelResult,
                    call_with_timeout, stream_of)
 from ..llm.ollama import SYSTEM_MESSAGE as OLLAMA_SYSTEM_MESSAGE
 from . import calc, general
+from . import guard
 from .auth import Caller
 from .config import Settings
 from .intent import keylike
@@ -43,6 +45,7 @@ from .trace import add as add_time
 from .trace import span
 from .store import AccessScope, DocRecord, Hit, KnowledgeStore, visible_to
 
+log = logging.getLogger("atlas_ai.service")
 PROMPT_VERSION = "ask-v1"
 SUMMARY_PROMPT_VERSION = "summary-v1"
 MULTI_PROMPT_VERSION = "ask-multi-v1"
@@ -365,6 +368,10 @@ def _summary_prompt(passages: list[tuple[int, str]]) -> str:
             "Write 3 to 5 short sentences in plain English. End each sentence with the number of the "
             "passage it comes from, like [1]. If the passages say nothing readable, reply exactly REFUSE.\n"
             f"DATA START\n{data}\nDATA END")
+
+
+# Every rule text that Atlas gives a model for an answer: none of it may come back in one
+RULES = "\n".join((_prompt("", []), _math_prompt("", []), _multi_prompt("", []), _summary_prompt([])))
 
 
 def _verify(text: str, passages: list[tuple[int, str]], also: str = "") -> list[int] | None:
@@ -863,7 +870,12 @@ class AskPipeline:
             out.tokens_in, out.tokens_out, out.model_name = res.tokens_in, res.tokens_out, res.model
             out.seconds = round(time.monotonic() - t0, 2)
             if not general.refused(res.text):
-                out.text = general.clean(res.text) or None
+                stop = guard.check_general(res.text, general.prompt(""))   # only the rules: a text to rewrite may come back
+                if stop is not None:
+                    out.trouble = "guard_" + stop
+                    log.warning("general answer stopped guard=%s model=%s", stop, res.model)
+                else:
+                    out.text = general.clean(res.text) or None
         if sent and out.text is None:
             yield AskEvent("reset", {})
 
@@ -999,6 +1011,11 @@ class AskPipeline:
             cited = _verify(text, passages)
         if cited is None:
             out.fallback = "unverified"
+            return
+        stop = guard.check_answer(text, passages, RULES)
+        if stop is not None:
+            out.fallback = "guard_" + stop
+            log.warning("answer stopped guard=%s model=%s", stop, res.model)   # never the text
             return
         out.text, out.cited = text, cited
 

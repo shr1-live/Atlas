@@ -26,6 +26,7 @@ from typing import Callable, Literal, Mapping, Protocol
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from atlas_ai.llm import CallTimeout, ExtractiveModel, Model, ModelError, Passage, call_with_timeout
+from .hidden import hidden_order
 from atlas_ai.llm.base import current_step
 
 log = logging.getLogger("atlas_ai.agent")
@@ -258,10 +259,10 @@ def sanitize(text: str) -> tuple[str, bool]:
     for sent in sentences:
         at = t.index(sent, pos)
         pos = at + len(sent)
-        if not finds_order(_INJECTION, fold_confusables(sent), lines[at:pos]):
+        if not finds_order(_INJECTION, fold_confusables(sent), lines[at:pos]) and not hidden_order(sent):
             kept.append(sent)
     hit = len(kept) != len(sentences)
-    if not hit and finds_order(_INJECTION, fold_confusables(t), lines):  # phrase spans sentences: drop everything
+    if not hit and (finds_order(_INJECTION, fold_confusables(t), lines) or hidden_order(lines)):  # phrase spans sentences: drop everything
         return "", True
     return " ".join(kept), hit
 

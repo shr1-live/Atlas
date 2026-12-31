@@ -1,4 +1,5 @@
 import { type Api, type AskResponse, type LocalHealth, type Source } from "../api";
+import { checkAnswer } from "./guard";
 import type { LocalAgentState } from "./useLocalAgent";
 
 /** The laptop model asks Ollama through Atlas Fixer. Retrieval stays on the hosted service; the answer is written and checked here. */
@@ -147,7 +148,7 @@ export async function askWithLaptop(api: Api, question: string, h: LaptopHooks):
     return { resp: { ...noEvidence(ctx.request_id), ...read, generation: gen(done, tokens) }, note: null, fellBack: false };
   }
   const cited = verifyAnswer(raw, ctx.passages);
-  if (!cited) return fallback();
+  if (!cited || checkAnswer(raw, ctx.passages, ctx.prompt, `${question} ${h.previous ?? ""}`)) return fallback();
   const sources: Source[] = ctx.sources.filter((s) => cited.includes(s.n));
   const resp: AskResponse = {
     request_id: ctx.request_id,

@@ -544,7 +544,8 @@ def create_app(svc: Services) -> FastAPI:
 
     def log_answer(request: Request, question: str, out: AskOutcome) -> None:
         tried_model = not out.reused and (out.generator in ("llm", "general") or out.tokens_in > 0
-                       or out.fallback_reason in ("timeout", "model_error", "key_rejected", "unverified"))
+                       or out.fallback_reason in ("timeout", "model_error", "key_rejected", "unverified")
+                       or (out.fallback_reason or "").startswith("guard_"))
         request.state.log.update(
             reason=out.reason, used_model=out.generator in ("llm", "general"), model_calls=(1 if tried_model else 0) + out.extra_model_calls,
             outcome="refused" if out.refused else "answered", generator=out.generator,
