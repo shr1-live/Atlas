@@ -1,6 +1,7 @@
 """GeminiModel: key from GEMINI_API_KEY, model id from GEMINI_MODEL. No live call in tests."""
 from __future__ import annotations
 
+import base64
 import http.client
 import json
 import os
@@ -173,11 +174,12 @@ class GeminiModel:
 
     def generate(self, prompt: str, *, prompt_version: str,
                  passages: tuple[Passage, ...] = (),
-                 deadline: float | None = None, as_json: bool = True) -> ModelResult:
+                 deadline: float | None = None, as_json: bool = True,
+                 image: tuple[str, bytes] | None = None, max_out: int | None = None) -> ModelResult:
         if self._key and self.name:
             self._breaker_check()
         try:
-            res = self._generate(prompt, prompt_version, deadline, as_json)
+            res = self._generate(prompt, prompt_version, deadline, as_json, image, max_out)
         except ModelError as e:
             if e.status in (401, 403):
                 self.key_rejected = True
@@ -189,6 +191,11 @@ class GeminiModel:
         self.key_rejected = False
         self._breaker_record(True)
         return res
+
+    def generate_more(self, prompt: str, *, prompt_version: str, deadline: float | None = None,
+                      image: tuple[str, bytes] | None = None, max_out: int = 2048) -> ModelResult:
+        """Plain text with room for a longer reply, and with a picture (media type, bytes) when there is one."""
+        return self.generate(prompt, prompt_version=prompt_version, deadline=deadline, as_json=False, image=image, max_out=max_out)
 
     def _refused(self, fail, status: int, why: str) -> ModelError:
         if status in (400, 401, 403):
@@ -313,18 +320,20 @@ class GeminiModel:
         log_call(res)
         yield res
 
-    def _generate(self, prompt: str, prompt_version: str, deadline: float | None, as_json: bool = True) -> ModelResult:
+    def _generate(self, prompt: str, prompt_version: str, deadline: float | None, as_json: bool = True,
+                  image: tuple[str, bytes] | None = None, max_out: int | None = None) -> ModelResult:
         if not self._key or not self.name:
             raise ModelError("GEMINI_API_KEY or GEMINI_MODEL not set")
         if not _MODEL_ID.match(self.name):
             raise ModelError("GEMINI_MODEL has characters that are not allowed")
         url = BASE_URL.format(model=self.name)
         headers = {"Content-Type": "application/json", "x-goog-api-key": self._key}
+        picture = [{"inline_data": {"mime_type": image[0], "data": base64.b64encode(image[1]).decode("ascii")}}] if image else []
         body = json.dumps({
-            "contents": [{"parts": [{"text": prompt}]}],
+            "contents": [{"parts": [*picture, {"text": prompt}]}],
             "generationConfig": {**({"responseMimeType": "application/json"} if as_json else {}),
                                  "temperature": self._temp,
-                                 "maxOutputTokens": self._max_out},
+                                 "maxOutputTokens": max_out or self._max_out},
         }).encode("utf-8")
         t0 = now_ms()
 

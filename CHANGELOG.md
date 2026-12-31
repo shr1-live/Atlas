@@ -5,6 +5,17 @@ Each version is a git tag on `main`: https://github.com/shr1-live/Atlas/tags
 
 ## Unreleased
 
+## v0.16.0 (2026-12-31)
+
+Tested with stand-in models only: no real AI has answered in these new parts yet.
+
+- **Tasks:** your own to-do list, on the home screen and by voice. Say "send the report on Friday, and the invoice is done". Atlas adds, changes and ticks; it never deletes without your yes. It also works by hand, without any AI. Needs `sql/011_tasks.sql`.
+- **Compare:** check up to five offers or CVs against what you need. Every answer has the sentence from the text that proves it. No score and no winner: you decide. Lines about age, gender, religion and other personal traits are left out when Atlas knows the word.
+- **Ask about a picture:** put a photo or a screenshot in the question box, or paste it, and ask. The picture is made smaller in your browser and Atlas does not keep it.
+- These three pages name the AI service that gets your words, and that it may keep them on a free plan. Without an AI they say so before you type.
+- **A second AI can take over** when the first one fails or hangs. Off until you set `ATLAS_BACKUP=1` on the AI service, with the keys of both Gemini and Claude: the same text then goes to a second company. AI quality shows it.
+- The prompts are files with a version number (`ai/atlas_ai/prompts/`). The words the AI gets for a question are the same as before.
+
 ## v0.15.0 (2026-12-31)
 
 - **You see what Atlas does while you talk:** Talk lists each step, the seconds of the one it is at, and the running build with its agents.

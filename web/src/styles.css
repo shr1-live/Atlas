@@ -422,6 +422,17 @@ input[type="checkbox"] { width: 20px; height: 20px; flex: none; }
   font-size: var(--fs-body); line-height: var(--lh-body); overflow-y: auto;
 }
 .composer textarea:focus-visible { outline: none; }
+.home-more { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: var(--s-3); margin-top: var(--s-5); }
+.home-more a, .home-more button { display: flex; align-items: center; gap: var(--s-3); min-height: 64px; padding: var(--s-3) var(--s-4); border: 0; border-radius: var(--r-md); background: var(--surface); box-shadow: var(--sheet); color: var(--text); font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
+.home-more a:hover, .home-more button:hover { background: var(--surface-2); }
+.home-more svg { flex: none; color: var(--text-2); }
+.home-more span { display: grid; min-width: 0; }
+.home-more b { font-weight: var(--fw-title); }
+.home-more small { color: var(--text-2); font-size: var(--fs-caption); }
+.picture-chip {display: flex; align-items: center; gap: var(--s-3); padding-bottom: var(--s-2); border-bottom: 1px solid var(--border); }
+.picture-chip img { flex: none; width: 56px; height: 56px; object-fit: cover; border-radius: var(--r-sm); }
+.picture-chip > span { flex: 1 1 auto; min-width: 0; display: grid; overflow-wrap: anywhere; }
+.picture-chip .btn { flex: none; min-height: 44px; }
 .composer-row { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); margin-left: calc(-1 * var(--s-2)); }
 .composer-right { display: flex; align-items: center; gap: var(--s-2); }
 .send-btn {
@@ -1171,7 +1182,7 @@ html:has(.talk:not(.talk-full)) { scroll-padding-top: 40vh; }
 /* ===== Four places: Home, Documents, Code, Manage (2026-12-31) ===== */
 :root { --tabbar-h: 0px; }
 @media (max-width: 760px) {
-  :root { --tabbar-h: calc(60px + env(safe-area-inset-bottom, 0px)); }
+  :root { --tabbar-h: calc(60px + env(safe-area-inset-bottom, 0px)); scroll-padding-bottom: calc(var(--tabbar-h) + var(--s-2)); /* the bar never hides what has the focus */ }
   .mobilebar { padding-left: var(--s-4); min-height: calc(var(--topbar-h) + env(safe-area-inset-top, 0px)); padding-top: calc(var(--s-1) + env(safe-area-inset-top, 0px)); }
   .app-main { min-height: calc(100dvh - var(--topbar-h) - var(--tabbar-h)); }
   .app { padding-bottom: var(--tabbar-h); }

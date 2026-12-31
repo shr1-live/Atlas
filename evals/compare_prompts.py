@@ -7,8 +7,8 @@ What this script really measures per version:
   - structural checks: data delimiters, injection warning, citation rule, refuse rule, examples
   - extractive answer quality on the cases (same for all versions)
 It does NOT say which prompt Gemini would answer best. That needs A-007 and a real run.
-The production prompt is the inline `_prompt` in ai/atlas_ai/service/ask.py (ask-v1). The
-files in ai/atlas_ai/prompts/ are candidates and are not loaded by production.
+Production loads ai/atlas_ai/prompts/ask_v1.md (service/prompts.py). ask_v2.md and ask_v3.md
+are candidates and are not loaded by production.
 
 Usage: python evals/compare_prompts.py [--output evals/results/prompt-comparison.md] [--date YYYY-MM-DD]
 """
@@ -107,8 +107,7 @@ def main(argv: list[str] | None = None) -> int:
         "comparison needs the Gemini key (A-007) and is still open.", "",
         f"Cases used: {total} of {len(cases)} eval cases (answerable, unanswerable, "
         "access_control and injection cases; agent, tool and leave cases are skipped).", "",
-        "Production uses the inline prompt `ask-v1` in `ai/atlas_ai/service/ask.py`. "
-        "`ask_v1.md` is a copy of that text. `ask_v2.md` and `ask_v3.md` are candidates. "
+        "Production loads `ask_v1.md`. `ask_v2.md` and `ask_v3.md` are candidates. "
         "Nothing here changes production.", "",
         "| Version | Avg prompt tokens | Min | Max | Extractive pass |",
         "|---|---:|---:|---:|---:|",

@@ -25,7 +25,9 @@ export const ABILITIES: AbilityGroup[] = [
     items: [
       { name: "Ask your documents", line: "An answer with its sources, or a clear \u201cI do not know\u201d.", write: "What does the policy say about " },
       { name: "Add and check documents", line: "Upload, choose who may read, confirm that they are still right. Scans are read too, when that is switched on.", go: "/documents" },
-      { name: "Missing topics", line: "What people asked and no document answers.", go: "/admin/gaps" },
+      { name: "Ask about a picture", line: "Put a photo or a screenshot in the chat box and ask about it. The picture is not kept.", go: "/ask" },
+      { name: "Compare offers or people", line: "Each text is checked against what you need, with the sentence that proves it. No score: you decide.", go: "/compare" },
+      { name: "Missing topics",line: "What people asked and no document answers.", go: "/admin/gaps" },
     ],
   },
   {
@@ -43,6 +45,7 @@ export const ABILITIES: AbilityGroup[] = [
     title: "Your day",
     items: [
       { name: "What is on today", line: "Meetings and reminders in one answer.", say: "What is on today", needs: ["fixer", "calendar"] },
+      { name: "Your to-do list", line: "Say it in your words: \u201cSend the report on Friday, and the invoice is done.\u201d Only you see the list.", go: "/tasks" },
       { name: "Plan a meeting", line: "Makes a meeting file that your calendar opens.", write: "Put a meeting with " },
       { name: "Reminders and notes", line: "They stay in this browser.", write: "Remind me in ten minutes to " },
       { name: "Write a mail", line: "It opens in your mail program. You send it.", write: "Write a mail to ", needs: ["fixer", "claude"] },

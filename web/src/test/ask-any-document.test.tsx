@@ -51,7 +51,7 @@ describe("Ask about any document", () => {
       }),
     });
     const text = "Every Friday the platform team freezes deployments at 14:00.\n\nOpen incidents go to the weekend rota.";
-    await userEvent.upload(await screen.findByLabelText("Choose a document to attach"), new File([text], "Friday.md", { type: "text/markdown" }));
+    await userEvent.upload(await screen.findByLabelText("Choose a document or a picture to attach"), new File([text], "Friday.md", { type: "text/markdown" }));
     await screen.findByText(/Friday is ready/);
     await waitFor(() => expect((screen.getByLabelText("Search in") as HTMLSelectElement).selectedOptions[0].text).toBe("Friday"));
 

@@ -171,9 +171,67 @@ export interface AskResponse {
   reworded?: boolean;
   /** Who wrote the answer and how fast (AI service; absent on older servers). */
   generation?: Generation;
+  /** Made in the browser from POST /v1/ask/image: the answer is about a picture, which is not kept. */
+  picture?: true;
 }
 
-export type LlmProviderId = "extractive" | "gemini" | "claude" | "ollama" | "llamacpp";
+/** POST /v1/ask/image */
+export interface PictureAnswer {
+  answer: string | null;
+  trouble: string | null;
+  generation: Generation | null;
+}
+
+/** GET /v1/tasks items: the person's own to-do list. */
+export interface TodoTask {
+  id: string;
+  title: string;
+  /** YYYY-MM-DD */
+  due: string | null;
+  done: boolean;
+  created_at: string;
+}
+export interface TodoChange {
+  title?: string;
+  due?: string | null;
+  done?: boolean;
+}
+/** POST /v1/tasks/ask. `actions` is written by code: what was really done. `say` is the AI's own sentence. */
+export interface TaskReply {
+  say: string | null;
+  /** `before`: the old title, when it was changed. */
+  actions: { what: "added" | "done" | "opened again" | "changed"; task: TodoTask; before?: string }[];
+  /** The list the person asked to see. */
+  tasks: TodoTask[] | null;
+  /** Asked to be deleted. Nothing is deleted before the person says yes. */
+  confirm: TodoTask[];
+  trouble: string | null;
+}
+
+export type CompareKind = "people" | "documents";
+export type CompareMet = "yes" | "partly" | "no" | "not_stated" | "unclear";
+export interface CompareItemInput {
+  name: string;
+  text: string;
+}
+export interface CompareItem {
+  name: string;
+  results: { n: number; met: CompareMet; quote: string | null }[];
+  /** Lines that were not passed on to the AI. */
+  left_out: ("orders" | "secrets")[];
+  trouble: string | null;
+  provider: string | null;
+}
+/** POST /v1/compare. There is no score and no order: a person decides. */
+export interface CompareResult {
+  requirements: string[];
+  /** Numbers (from 1) of the requirements about personal traits. Atlas does not check these about people. */
+  not_checked: number[];
+  items: CompareItem[];
+  trouble: string | null;
+}
+
+export type LlmProviderId= "extractive" | "gemini" | "claude" | "ollama" | "llamacpp";
 
 export interface Generation {
   provider: LlmProviderId | string;
@@ -196,6 +254,8 @@ export interface LlmProvider {
 export interface LlmStatus {
   providers: LlmProvider[];
   default: string;
+  /** Who writes when the default AI fails. Absent on an older server. */
+  backup?: string[];
 }
 
 export type UserStatus = "active" | "disabled";
@@ -526,6 +586,19 @@ export interface AiApi {
   briefing(o?: CallOptions): Promise<Briefing>;
   /** Admin only. */
   reviewDocument(id: string, body: ReviewInput, o?: CallOptions): Promise<DocumentRecord>;
+  /** A question about one picture (PNG, JPEG or WebP, up to 4 MB). The picture is not kept. `provider`: only when the person picked one. */
+  askImage(file: File, question: string, o?: CallOptions & { provider?: string }): Promise<PictureAnswer>;
+  /** The person's own to-do list. */
+  listTasks(o?: CallOptions): Promise<TodoTask[]>;
+  addTask(title: string, due: string | null, o?: CallOptions): Promise<TodoTask>;
+  changeTask(id: string, change: TodoChange, o?: CallOptions): Promise<TodoTask>;
+  deleteTask(id: string, o?: CallOptions): Promise<void>;
+  /** One sentence about the list. today: the person's own date, YYYY-MM-DD. */
+  askTasks(text: string, today: string, o?: CallOptions): Promise<TaskReply>;
+  /** requirements: one per line. */
+  compare(kind: CompareKind, requirements: string, items: CompareItemInput[], o?: CallOptions): Promise<CompareResult>;
+  /** The words of a file, for compare(). The file is not kept. `cut`: it was longer than Atlas reads. */
+  readForCompare(file: File, o?: CallOptions): Promise<{ name: string; text: string; cut: boolean }>;
   /** The person asks for a topic to be covered. This is the only way a question is kept. */
   addGap(question: string, o?: CallOptions): Promise<void>;
   /** Admin only. */

@@ -66,6 +66,7 @@ Every value below is a placeholder. Real secrets are typed by the owner into the
 | `ATLAS_SEED` | `1` | no | Optional, first start only: loads the synthetic documents when the store is empty. Remove after. |
 | `FASTEMBED_CACHE_PATH` | `/opt/models` | no | Set in the Dockerfile (model is baked into the image). |
 | `ATLAS_LLM` | `claude` | no | Render, optional. Which answer model: `claude`, `gemini` or `none` (extractive only, no model call). Unset: Claude when `ANTHROPIC_API_KEY` is set, else Gemini when `GEMINI_API_KEY` is set, else none (`build_model` in `service/main.py`). Naming a provider whose key is missing stops start-up. |
+| `ATLAS_BACKUP` | `1` | no | Render, optional. Off when unset. With `1` and keys of both Gemini and Claude, the second one answers when the first fails or hangs (not when it declines). The same text then goes to a second company. |
 | `ANTHROPIC_API_KEY` | `<key>` | **yes** (for Claude answers) | Render (`sync: false`), optional. Turns on `ClaudeModel` (`llm/claude.py`, official `anthropic` SDK). Passed to the SDK only; never logged, never in an error message or repr. |
 | `ANTHROPIC_MODEL` | `claude-haiku-5-5` | no | Render, optional. Default `claude-haiku-5-5` (cheap, fast). Only letters, digits, `.`, `-`, `_` are accepted. |
 | `OLLAMA_MODEL` | `qwen2.5:7b-instruct` | no | AI service, optional. Turns on the laptop model (Ollama) as an option per question; with `ATLAS_LLM=ollama` it is also the default. Letters, digits, `.`, `-`, `_`, `:`, `/` only. |

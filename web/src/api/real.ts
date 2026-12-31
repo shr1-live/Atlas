@@ -168,6 +168,24 @@ export function createRealApi(
     understand: (text, pages, apps, o) => ai("POST", "/v1/assistant/understand", { body: { text, pages, apps }, ...o }),
     briefing: (o) => ai("GET", "/v1/briefing", o),
     reviewDocument: (id, body, o) => ai("PUT", `/v1/documents/${encodeURIComponent(id)}/review`, { body, ...o }),
+    askImage: (file, question, { provider, ...o } = {}) => {
+      const form = new FormData();
+      form.append("file", file, file.name);
+      form.append("question", question);
+      if (provider) form.append("provider", provider);
+      return ai("POST", "/v1/ask/image", { form, ...o });
+    },
+    listTasks: (o) => ai("GET", "/v1/tasks", o),
+    addTask: (title, due, o) => ai("POST", "/v1/tasks", { body: { title, due }, ...o }),
+    changeTask: (id, body, o) => ai("PATCH", `/v1/tasks/${encodeURIComponent(id)}`, { body, ...o }),
+    deleteTask: (id, o) => ai("DELETE", `/v1/tasks/${encodeURIComponent(id)}`, o),
+    askTasks: (text, today, o) => ai("POST", "/v1/tasks/ask", { body: { text, today }, ...o }),
+    compare: (kind, requirements, items, o) => ai("POST", "/v1/compare", { body: { kind, requirements, items }, ...o }),
+    readForCompare: (file, o) => {
+      const form = new FormData();
+      form.append("file", file, file.name);
+      return ai("POST", "/v1/compare/read", { form, ...o });
+    },
     addGap: (question, o) => ai("POST", "/v1/gaps", { body: { question }, ...o }),
     listGaps: (o) => ai("GET", "/v1/admin/gaps", o),
     setGapDone: (key, done, o) => ai("PATCH", `/v1/admin/gaps/${encodeURIComponent(key)}`, { body: { done }, ...o }),
