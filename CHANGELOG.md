@@ -5,6 +5,9 @@ Each version is a git tag on `main`: https://github.com/shr1-live/Atlas/tags
 
 ## Unreleased
 
+- An app is now written by the model you chose. Before, choosing the model on your computer did not apply to builds, so the words and a document still went to Claude. A code task you speak follows the choice too. For orders from the phone, update Atlas Fixer.
+- "Do anything" in the sidebar is now "Quick actions".
+
 ## v0.13.1 (2026-12-31)
 
 - A request that names a document ("work on a leave dashboard, the document I attached") is no longer just searched in the documents when the server's AI cannot answer: Atlas Fixer's AI decides what you meant.

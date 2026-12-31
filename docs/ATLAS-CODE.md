@@ -159,9 +159,9 @@ In demo mode (`npm run dev:mock`) the page runs a scripted session in the browse
 
 Server security: it listens on 127.0.0.1 only (a warning is printed if you pick another host). A bearer token is checked in constant time. CORS allows only `ATLAS_CODE_ORIGINS` (default: Vite ports 5173 and 4173 on localhost). The workspace is fixed when the server starts. The file API refuses paths outside the workspace and secret files. The hosted site's CSP allows `http://127.0.0.1:8765` and `http://localhost:8765`, but using the hosted site with a local server also needs your origin in `ATLAS_CODE_ORIGINS`. Running the web app locally is simpler.
 
-## Do anything (Ctrl+K)
+## Quick actions (Ctrl+K)
 
-Press `Ctrl+K` (`Cmd+K` on a Mac) on any page, or click **Do anything** in the sidebar.
+Press `Ctrl+K` (`Cmd+K` on a Mac) on any page, or click **Quick actions** in the sidebar.
 
 - Type a question, and the first choice sends it to Atlas to answer from your documents.
 - Type a change ("add a search box to the documents list"), and the second choice opens Atlas Code with it in the composer, ready to send or edit. Atlas Code is offered only to people whose role has the Code page.

@@ -8,7 +8,7 @@ const SHELL_STOPS = (links: string[]): Stop[] => [
   { role: "link", name: "Skip to content" },
   { role: "button", name: "Hide sidebar" },
   { role: "button", name: "New chat" },
-  { role: "button", name: /Do anything/ },
+  { role: "button", name: /Quick actions/ },
   ...links.map((n) => ({ role: "link", name: n })),
   { role: "button", name: /: settings$/ },
   { role: "button", name: "Sign out" },

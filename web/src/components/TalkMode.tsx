@@ -1331,7 +1331,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       if (document.hidden && !v.current.prefs.behind && !looking.current) pause();
     };
     const key = (e: KeyboardEvent) => {
-      if (fullRef.current && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") return setBig(false); // "Do anything" opens on the page, not behind Talk
+      if (fullRef.current && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") return setBig(false); // "Quick actions" opens on the page, not behind Talk
       if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector("[role=dialog]")) {
         if (fullRef.current) setBig(false);
         else closeRef.current();
