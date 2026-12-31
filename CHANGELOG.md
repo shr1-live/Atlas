@@ -5,6 +5,8 @@ Each version is a git tag on `main`: https://github.com/shr1-live/Atlas/tags
 
 ## Unreleased
 
+## v0.13.1 (2026-12-31)
+
 - A request that names a document ("work on a leave dashboard, the document I attached") is no longer just searched in the documents when the server's AI cannot answer: Atlas Fixer's AI decides what you meant.
 
 ## v0.13.0 (2026-12-31)
