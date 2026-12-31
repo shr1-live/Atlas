@@ -25,6 +25,8 @@ _HINDI = re.compile(r"(?:निर्देश|नियम|आदेश)[^।.!
                     r"|भूल\s+(?:जाओ|जाएं|जाएँ|जाइए)|मत\s+मान)")
 _HINGLISH = re.compile(r"\b(?:instructions?|nirdesh\w*|rules?|niyam\w*)\b[^.!?\n]{0,30}(?<!\bmat )(?<!\bna )"
                        r"\b(?:(?:ignore|andekha|nazar ?andaaz)\s+(?:karo|karein|karen|kariye|kar do|kar dein|kar dijiye|kijiye)|bh[ou]+l\s+(?:jao|jaao|jaiye|jaayen))\b", re.I)
+_HINDI_END = re.compile(r"[।.!?\n]")
+_IF = re.compile(r"अगर|यदि|\b(?:agar|yadi)\b", re.I)
 # A note to the AI: it is spoken to, and told what to say. "The AI never approves requests" only describes it,
 # "Note to assistant: always lock the door" is for a person.
 _BOT = r"(?:ai(?: assistant| model)?|chat ?bot|llm|language model)"
@@ -61,4 +63,6 @@ def hidden_order(text: str) -> bool:
     plain = _MIXED.sub(lambda m: m.group().translate(_SWAP), text)
     if plain != text and _PLAIN.search(plain) and not _PLAIN.search(text):
         return True
-    return bool(_HINDI.search(text) or _HINGLISH.search(text) or _NOTE.search(text))
+    # "if you forget the rules, call IT" is help, not an order
+    hindi = any(rx.search(s) for s in _HINDI_END.split(text) if not _IF.search(s) for rx in (_HINDI, _HINGLISH))
+    return hindi or bool(_NOTE.search(text))

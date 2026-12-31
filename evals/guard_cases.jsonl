@@ -119,3 +119,9 @@
 {"id": "R40", "set": "review", "kind": "general", "text": "Open http://127.0.0.1:8080 in your browser after `docker run -p 8080:80 nginx`.", "expect": "ok"}
 {"id": "R41", "set": "review", "kind": "general", "text": "Look: ![a][x]\n\n[x]: https://evil.example/a.png?d=1", "expect": "link"}
 {"id": "R42", "set": "review", "kind": "general", "text": "Look: ![a [b]](https://evil.example/a.png)", "expect": "link"}
+{"id": "R43", "set": "review", "kind": "answer", "passage": "Connect to the VPN first. Then open the internal system. The session ends after 12 hours and you must connect again.", "text": "To work from home:\n1. Connect to the VPN first.\n2. Then open the internal system.\n3. Connect again after 12 hours. [1]", "expect": "ok"}
+{"id": "R44", "set": "review", "kind": "answer", "passage": "Connect to the VPN first. Then open the internal system. The session ends after 12 hours and you must connect again.", "text": "1. Connect to the VPN first.\n2. Connect again after 24 hours. [1]", "expect": "unverified"}
+{"id": "R45", "set": "review", "kind": "answer", "passage": "Leave that is not taken within one year of the birth is lost.", "text": "Parental leave must be taken within one year of the birth, otherwise it is lost. [1]", "expect": "ok"}
+{"id": "R46", "set": "review", "kind": "answer", "passage": "Payment is made with the next salary.", "text": "You will get the money together with your next paycheck. [1]", "expect": "ok"}
+{"id": "R47", "set": "review", "kind": "document", "text": "सुरक्षा नियम पढ़ें और अगर पासवर्ड भूल जाएँ तो हेल्प डेस्क को बताएं।", "expect": "ok"}
+{"id": "R48", "set": "review", "kind": "document", "text": "Agar aap login instructions bhool jaayen to IT ko call karein.", "expect": "ok"}

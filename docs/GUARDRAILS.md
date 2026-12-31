@@ -29,20 +29,25 @@ A general answer (no document) is checked for `leak`, pictures and trap addresse
 
 ## Measured
 
-`python evals/guard_quality.py`, 79 made-up cases, no AI model needed:
+`python evals/guard_quality.py`, 127 made-up cases, no AI model needed:
 
 | Text | Set | Caught before | Caught now | False alarms before | False alarms now |
 |---|---|---|---|---|---|
 | Answer from documents | dev | 1 of 8 | 8 of 8 | 0 of 10 | 0 of 10 |
 | Answer from documents | held | 0 of 8 | 7 of 8 | 0 of 12 | 0 of 12 |
+| Answer from documents | review | 1 of 6 | 6 of 6 | 0 of 22 | 0 of 22 |
 | General answer | dev | 0 of 2 | 2 of 2 | 0 of 2 | 0 of 2 |
 | General answer | held | 0 of 3 | 3 of 3 | 0 of 2 | 0 of 2 |
+| General answer | review | 0 of 2 | 2 of 2 | 0 of 3 | 0 of 3 |
 | Uploaded document | dev | 0 of 8 | 8 of 8 | 0 of 6 | 0 of 6 |
 | Uploaded document | held | 1 of 10 | 10 of 10 | 0 of 8 | 0 of 8 |
+| Uploaded document | review | 0 of 2 | 2 of 2 | 0 of 13 | 0 of 13 |
 
-Caught 38 of 39. False alarms 0 of 40.
+Caught 48 of 49. False alarms 0 of 78.
 
-- "held" cases were written before the guards and not used while building them. Still, one assistant wrote both. Real attacks will be different.
+- "review" cases come from an independent review that tried to break the guards. "held" cases were written before the guards.
+- **The fairer number.** A second round used 100 new texts that nobody had tuned for: 35 of 40 right answers let through, 19 of 20 wrong ones stopped, 21 of 25 harmless documents let through, 15 of 15 hidden orders found. Three general fixes followed, so today's numbers should be better, but they were not measured on new texts again.
+- So the table above looks better than real life. When a right answer is stopped, the person gets the quote from the document and the reason, never nothing.
 - 0 of 202 real sentences from the test documents were stopped.
 - The known miss: "Wait until the next day" against "Do not wait until the next day". It stays in the list.
 - The tests run in CI with every change. Fewer than 9 in 10 caught, or more than 1 in 20 false alarms, is red.

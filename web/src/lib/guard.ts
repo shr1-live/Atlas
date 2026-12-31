@@ -73,12 +73,12 @@ export function checkAnswer(text: string, passages: { n: number; text: string }[
     if (!said.size || !near.length || !isEnglish(plain)) continue;
     const whole = near.join(" ");
     const judged = own.length > 0 && said.size >= 4 && !plain.trimEnd().endsWith(":") && !both(numbers(plain), numbers(whole)).length;
-    if (judged && both(said, content(whole)).length / said.size < 0.3 && isEnglish(whole, 0.1)) return "unsupported";
+    if (judged && both(said, content(whole)).length / said.size < 0.2 && isEnglish(whole, 0.1)) return "unsupported";
     const a = new Set(words(s));
     const close = near.flatMap((x) => {
       const theirs = content(x);
       const shared = both(said, theirs).length;
-      if (shared < 3 || shared / said.size < 0.7 || shared / theirs.size < 0.5) return [];
+      if (shared < 3 || shared / said.size < 0.8 || shared / theirs.size < 0.5) return [];
       const b = new Set(words(x));
       return [denies(x) === denies(s) || [...TURNS].some((w) => a.has(w) !== b.has(w))];
     });

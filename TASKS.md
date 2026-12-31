@@ -316,7 +316,8 @@ Scenarios looked at: employee and admin; 390, 820 and 1366 px; light and dark; n
 ## Phase 13: guardrails and evals (branch wave/guardrails, 2026-12-31, owner: "add guard rails evals")
 Scenarios looked at: answer in one piece and streamed, server and laptop model, general answers, several sources, other languages, uploads and documents that are already stored, very long text.
 
-- [x] P13-1 [claude] Four checks on every AI answer (`service/guard.py`, `web/src/lib/guard.ts`), with the reason on the screen | check: `python -m pytest ai/tests/test_guards.py -q` | proof: @GUARD@
-- [x] P13-2 [claude] Hidden orders in documents (`agent/hidden.py`) | check: as P13-1 | proof: hidden orders found: 1 of 18 before, 18 of 18 now; 0 of 14 harmless texts flagged
-- [x] P13-3 [claude] Eval of the guards with a held-back part (`evals/guard_quality.py`), run by CI through the tests | check: `python evals/guard_quality.py` | proof: @EVAL@
+- [x] P13-1 [claude] Four checks on every AI answer (`service/guard.py`, `web/src/lib/guard.ts`), with the reason on the screen | check: `python -m pytest ai/tests/test_guards.py -q` | proof: (2026-12-31) 141 passed; the same cases pass in the browser version (`web/src/test/guard.test.ts`); all: web 1441 passed, 1 skipped; `ai/tests` and `scripts/tests` 1746 passed, 323 skipped, 1 failed (`test_real_repo_context_paths_exist`, the same on `develop01`)
+- [x] P13-2 [claude] Hidden orders in documents (`agent/hidden.py`) | check: as P13-1 | proof: hidden orders found: 1 of 20 before, 20 of 20 now; 0 of 27 harmless texts flagged; on new texts of the reviewer 15 of 15, and 4 of 25 harmless ones flagged
+- [x] P13-3 [claude] Eval of the guards with a held-back part (`evals/guard_quality.py`), run by CI through the tests | check: `python evals/guard_quality.py` | proof: caught 48 of 49, false alarms 0 of 78; on new texts of the reviewer: 19 of 20 caught, 5 of 40 right answers stopped (before the last three fixes)
 - [ ] P13-4 [claude] After the merge: count `answer stopped guard=` in the live log for a week and loosen a guard that is too strict | needs: merge, a model key
+- [x] P13-5 [claude] Independent review in two rounds, read only | proof: (2026-12-31) 10 findings fixed, then three general fixes; numbers in `docs/GUARDRAILS.md`

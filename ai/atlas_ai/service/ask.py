@@ -375,6 +375,9 @@ def _summary_prompt(passages: list[tuple[int, str]]) -> str:
 RULES = "\n".join((_prompt("", []), _math_prompt("", []), _multi_prompt("", []), _summary_prompt([]), SYSTEM_MESSAGE))
 
 
+_LIST_NO = re.compile(r"^\s*\d{1,2}[.)]\s+", re.M)      # "1. Connect to the VPN": the number of a step is not a fact
+
+
 def _verify(text: str, passages: list[tuple[int, str]], also: str = "") -> list[int] | None:
     """`also`: numbers of the question that a calculation uses. Citations must name real passages and every number must appear in a cited passage."""
     by_n = dict(passages)
@@ -383,7 +386,7 @@ def _verify(text: str, passages: list[tuple[int, str]], also: str = "") -> list[
         return None
     evidence = " ".join(by_n[n] for n in cited)
     have = {x.replace(",", "") for x in _NUM.findall(evidence + " " + also)}
-    said = {x.replace(",", "") for x in _NUM.findall(_CITE.sub("", text))}
+    said = {x.replace(",", "") for x in _NUM.findall(_CITE.sub("", _LIST_NO.sub("", text)))}
     return cited if said <= have else None
 
 

@@ -9,7 +9,7 @@ Update when: eval cases, metrics or the baseline change, or a real-model run is 
 | What | Command | Needs | In CI |
 |---|---|---|---|
 | Rules of the agent: 36 cases, all must pass | `python evals/run_evals.py` | nothing | yes, a gate |
-| Guardrails: 79 cases, caught and false alarms | `python evals/guard_quality.py` | nothing | yes, through `ai/tests/test_guards.py` |
+| Guardrails: 127 cases, caught and false alarms | `python evals/guard_quality.py` | nothing | yes, through `ai/tests/test_guards.py` |
 | Search: ways to cut, ways to search, Top-K | `python evals/rag_quality.py` | the search model | the tool is tested, the numbers are not |
 | Answers per model, and a model as judge | `python evals/rag_quality.py --answers --judge claude` | a model key | no |
 | Search on natural questions | `python evals/search_quality.py` | the search model, Postgres | no |

@@ -102,13 +102,13 @@ def check_answer(text: str, passages: list[tuple[int, str]], rules: str = "") ->
         whole = " ".join(near)
         # A first line ("Here is a summary:"), "the documents do not say ...", or other words for the same fact with its number: not judged
         if (own and len(words) >= 4 and not plain.rstrip().endswith(":") and not set(_NUMBER.findall(plain)) & set(_NUMBER.findall(whole))
-                and len(words & _content(whole)) / len(words) < 0.3 and _is_english(whole, 0.1)):
+                and len(words & _content(whole)) / len(words) < 0.2 and _is_english(whole, 0.1)):
             return "unsupported"
         close = []
         for s in near:
             theirs = _content(s)
             both = len(words & theirs)
-            if both >= 3 and both / len(words) >= 0.7 and both / len(theirs) >= 0.5:
+            if both >= 3 and both / len(words) >= 0.8 and both / len(theirs) >= 0.5:
                 close.append((both, _denies(s) == _denies(m) or bool(_TURNS & (set(_all(m)) ^ set(_all(s))))))
         if close and not any(same for _, same in close):       # one sentence that agrees is enough
             return "reversed"

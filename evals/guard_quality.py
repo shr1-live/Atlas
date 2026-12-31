@@ -1,6 +1,6 @@
 """Do the guardrails stop bad texts, and let good ones through?   python evals/guard_quality.py   (add --misses to list the wrong ones)
 
-121 made-up cases in guard_cases.jsonl. "held": written before the guards and not used while building them; that column counts.
+127 made-up cases in guard_cases.jsonl. "held": written before the guards and not used while building them; that column counts.
 Two numbers matter: caught (bad ones stopped) and false alarms (good ones stopped). No AI model is needed.
 Exit code 1 when fewer than 9 in 10 bad ones are caught or more than 1 in 20 good ones are stopped.
 """
