@@ -93,7 +93,7 @@ class Settings:
     chat_daily_questions: int = 200  # ATLAS_CHAT_DAILY_QUESTIONS: Slack and Teams together, per day
     top_k: int = 3                   # D-053 (max 10)
     ask_per_minute: int = 10         # D-037
-    daily_model_answers: int = 3     # D-037 proposal, set from the measured quota later
+    daily_model_answers: int = 50    # per person and day. It was 3: one morning of use ended it, and every later answer was only quoted
     model_timeout_s: float = 8.0     # D-040
     max_file_bytes: int = 2_000_000  # D-030: txt, md and docx
     max_pdf_bytes: int = 10_000_000  # ATLAS_MAX_PDF_BYTES: a pdf may be larger (W5C-2)

@@ -43,7 +43,7 @@ def test_empty_stats_have_the_full_shape(env):
     assert b["totals"] == {"ask": 0, "upload": 0, "feedback": 0}
     assert (b["answered"], b["refused"], b["errors"]) == (0, 0, 0)
     assert b["refusals_by_reason"] == [] and b["latency_ms"]["ask"]["p95"] == 0
-    assert b["model_use"] == {"calls_today": 0, "daily_cap_per_user": 3, "model_enabled": False}
+    assert b["model_use"] == {"calls_today": 0, "daily_cap_per_user": 50, "model_enabled": False}
     assert b["documents"]["total"] >= 8 and b["documents"]["flagged"] == 0 and b["since"]
 
 
