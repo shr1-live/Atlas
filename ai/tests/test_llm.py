@@ -388,6 +388,12 @@ def test_from_env_none_without_key_and_built_with_it():
     assert GeminiModel.from_env({"GEMINI_API_KEY": KEY}).name == gem_mod.DEFAULT_MODEL
 
 
+@pytest.mark.parametrize("pasted", [f" {KEY}", f"{KEY}\n", f'"{KEY}"', f" '{KEY}' \r\n"])
+def test_a_key_copied_with_spaces_or_quotes_is_sent_clean(pasted):
+    assert GeminiModel.from_env({"GEMINI_API_KEY": pasted})._key == KEY
+    assert GeminiModel.from_env({"GEMINI_API_KEY": ' "" '}) is None
+
+
 def test_from_env_bad_number_error_does_not_echo_value():
     with pytest.raises(ModelError) as ei:
         GeminiModel.from_env({"GEMINI_API_KEY": KEY, "GEMINI_TIMEOUT_S": "abc" + KEY})

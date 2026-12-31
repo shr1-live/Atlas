@@ -134,7 +134,7 @@ describe("A spoken question is always answered", () => {
 
   it("a server that never answers", async () => {
     const old = { ...patience };
-    Object.assign(patience, { again: 1700, giveUp: 2600 });
+    Object.assign(patience, { wait: 900, again: 1700, giveUp: 2600 });
     try {
       await open({ ask: () => new Promise(() => {}) });
       await hear(Q);
@@ -184,6 +184,7 @@ describe("A spoken question is always answered", () => {
   });
 
   it("does not wait for ever for a voice that never begins or never reports its end", async () => {
+    localStorage.setItem("atlas-voice", JSON.stringify({ engine: "browser", v: 3 }));
     vi.useFakeTimers();
     const { result } = renderHook(() => useVoice({ onFinal: () => {} }));
     let ok: boolean | null = null;

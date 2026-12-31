@@ -12,12 +12,13 @@ import { checkSites, sitesNow, takeSites, siteWish, spokenSites } from "../lib/s
 import { phraseOf, routineWish, splitSteps } from "../lib/steps";
 import { spokenBriefing } from "../lib/briefing";
 import { answer, clearYes, meansFile, newDraft, verdict, projectWish, QUESTIONS, SIMPLE, type Draft, type ProjectWish } from "../lib/buildTalk";
-import { appOrder, correctTech, documentText, heldOrder, holdOrder, noDocument, pickDocument, readOrder, serverInTalk, STACKS, techInTalk, type Held } from "../lib/buildOrder";
+import { appOrder, correctTech, heldOrder, holdOrder, noDocument, pickDocument, readOrder, serverInTalk, STACKS, techInTalk, type Held } from "../lib/buildOrder";
 import { ATLAS, computerWish, pick, type ComputerWish } from "../lib/computer";
 import { buildsNow, checkedLine, refreshProjects, startBuild, STEPS, stopBuild, teamLine, whyNotBuild, type Building } from "../lib/builds";
 import { addressOf, callOut, courtesy, dry, greet, startLine, waitLine } from "../lib/butler";
 import { cleanForSpeech, stopSpeaking } from "../lib/speech";
 import { ApiError } from "../api/errors";
+import { readPaper } from "../lib/docCode";
 import { linked, viaServer } from "../lib/linked";
 import { formatWhen, parseReminder, useNotebook } from "../lib/notebook";
 import { nextToSay, said, useNews } from "../lib/news";
@@ -26,11 +27,13 @@ import { askFirst, canUnderstand, serverCan, soundsLikeCode, staysHere, understa
 import { alertsNow, refreshAlerts, spokenAlerts } from "../lib/watch";
 import { askHandler, talkSupported, typedDone, typedNow, useTyped, waitForAsk } from "../lib/talkState";
 import { openEar, type Ear } from "../voice/ear";
-import { atlasVoiceSounds, audio, chime, loadAtlasVoice, prepare, voiceLevel } from "../voice/atlasVoice";
+import { atlasVoiceSounds, atlasVoiceSupported, audio, chime, autoLoad, loadAtlasVoice, useAtlasVoice, voiceLevel } from "../voice/atlasVoice";
+import { prepareLines } from "../voice/lines";
 import { readPrefs, useVoice } from "../voice/useVoice";
 import { britishVoice } from "../voice/voices";
 import { IconClose, IconExpand, IconShrink } from "./Icons";
 import { AtlasVoiceSettings } from "./AtlasVoiceSettings";
+import { LiveWork } from "./LiveWork";
 import { RealVoiceSettings } from "./RealVoiceSettings";
 import { TalkOrb } from "./TalkOrb";
 import { TalkNumbers } from "./TalkNumbers";
@@ -47,10 +50,12 @@ const LABEL: Record<Phase, string> = {
 /** After this many silent rounds the microphone goes off by itself (or Atlas waits for its name, when that is on). */
 const MAX_SILENT = 2;
 const MAX_Q = 500;
-/** Longer than this without an answer: Atlas says "One moment". */
-const WAIT_MS = 1500;
+/** Atlas waits this long for facts and for its own voice before it greets. */
+const GREET_MS = 1200;
+const VOICE_MS = 2000;
 /** Then it says again and again that it is still looking, and after four minutes it stops and says that too. */
-export const patience = { again: 30_000, giveUp: 240_000 };
+/** `wait`: longer than this without an answer, and Atlas says "One moment". `hold`: after Atlas spoke, the person has this long to begin before news is told. */
+export const patience = { again: 30_000, giveUp: 240_000, hold: 4_000, wait: 2_500 };
 /** A side request that takes longer than this counts as failed. */
 const SIDE_MS = 20_000;
 const soon = <T,>(p: Promise<T>): Promise<T> => Promise.race([p, new Promise<never>((_, no) => setTimeout(() => no(new Error("late")), SIDE_MS))]);
@@ -89,10 +94,26 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     phaseRef.current = p;
     setPhaseState(p);
   };
-  const [heard, setHeard] = useState("");
+  /** Every step for the order that was heard last, so that the person sees what Atlas is doing and what it did. */
+  const [trail, setTrail] = useState<string[]>([]);
+  const step = (t: string) => setTrail((was) => (was[was.length - 1] === t ? was : [...was, t].slice(-6)));
+  const [heard, setHeardState] = useState("");
+  const setHeard = (t: string) => {
+    setHeardState(t);
+    setTrail([]);
+  };
   const [saying, setSaying] = useState("");
   const [unheard, setUnheard] = useState(false); // no voice could say it: then it is shown
-  const [busy, setBusy] = useState("");
+  const [busy, setBusyState] = useState("");
+  const setBusy = (t: string) => {
+    setBusyState(t);
+    if (t) step(t);
+  };
+  useEffect(() => {
+    if (phase !== "thinking" || busy) return;
+    const t = window.setTimeout(() => step(LABEL.thinking), 400); // not for the moment between two steps
+    return () => window.clearTimeout(t);
+  }, [phase, busy]);
   const [full, setFull] = useState(false);
   const box = useRef<HTMLElement>(null);
   const [wake, setWakeState] = useState(false);
@@ -111,6 +132,10 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   const [voiceNote, setVoiceNote] = useState("");
   const [talkOverNote, setTalkOverNote] = useState("");
   const falseStops = useRef(0);
+  const waited = useRef(-1); // the turn in which "One moment" was said
+  const hold = useRef(false);
+  const holdTimer = useRef<number>();
+  const [held, setHeld] = useState(0); // looks for news again when the moment is over
   const myTurn = useRef(false); // the person interrupted: no news until they spoke or stayed silent
   const cutIn = useRef(false); // listening because somebody talked over Atlas
   /** A meeting without a time, while Atlas waits for the time. */
@@ -162,6 +187,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     onRealWorks: () => setVoiceNote(""),
     onRealFailed: (e) => setVoiceNote(`${e instanceof ApiError && e.message && e.code !== "local_unreachable" ? e.message : "The real voice did not answer."} Atlas speaks with its other voice.`),
   });
+  const { state: atlasState } = useAtlasVoice();
   const v = useRef(voice);
   v.current = voice;
 
@@ -179,6 +205,17 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
 
   const call = () => v.current.prefs.callMe;
   const who = () => addressOf(call(), me.display_name);
+
+  /** Now the person: news waits for a moment, else they talk to a microphone that closes again. */
+  function holdNews() {
+    window.clearTimeout(holdTimer.current);
+    hold.current = patience.hold > 0;
+    if (hold.current)
+      holdTimer.current = window.setTimeout(() => {
+        hold.current = false;
+        if (alive.current) setHeld((n) => n + 1);
+      }, patience.hold);
+  }
 
   /** Says it, or shows it when no voice works: an answer never ends in silence. */
   async function aloud(text: string, mine: number) {
@@ -212,6 +249,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     unwatch?.();
     if (!alive.current || mine !== turn.current) return;
     if (todo.current && !waiting()) return nextStep(mine);
+    holdNews();
     listen();
   }
 
@@ -222,6 +260,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     if (!p || p.at >= p.steps.length) {
       todo.current = null;
       setPlan(null);
+      if (!typed.current) holdNews(); // the list is done: the person speaks first
       return listen();
     }
     const step = p.steps[p.at];
@@ -598,6 +637,12 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
         return plainly(dry(cmd.do, "Is this better?", call()));
       }
       case "british": {
+        if (atlasVoiceSupported()) {
+          v.current.setPrefs({ engine: "atlas" });
+          void loadAtlasVoice(true);
+          await new Promise((r) => setTimeout(r, 0));
+          return reply("At your service.");
+        }
         const b = britishVoice(v.current.voices);
         if (!b) return reply("This browser has no British voice. Edge has the most voices.");
         v.current.setPrefs({ voiceURI: b.voiceURI });
@@ -691,12 +736,10 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   async function fromDocument(o: Held, d: DocumentRecord, mine: number): Promise<void> {
     setBusy(`Reading ${d.title}`);
     setPhase("thinking");
-    // The passages from the start of the document, in order. No model is asked for this.
-    const c = await soon(api.ai.askContext("Summarise this document", { documentId: d.id })).catch(() => null);
+    const paper = await soon(readPaper(api, d)).catch(() => null);
     if (mine !== turn.current || !alive.current) return;
-    const t = c && !c.refused ? documentText(c.passages) : null;
-    if (!c || c.refused || !t?.text) return fail(`I could not read ${d.title}, so I built nothing.`, mine);
-    return toDraft(o, { title: d.title, text: t.text, part: t.cut || d.chunk_count > c.passages.length }, mine);
+    if (!paper) return fail(`I could not read ${d.title}, so I built nothing.`, mine);
+    return toDraft(o, paper, mine);
   }
   async function toDraft(o: Held, document: Draft["document"], mine: number): Promise<void> {
     // A file that was found just before: in the same sentence, or when the words point to it
@@ -771,7 +814,11 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     const tell = (text: string) => {
       if (still() && !readsOnly()) moment = moment.then(() => (still() ? v.current.speak(text).catch(() => false) : undefined));
     };
-    const slow = window.setTimeout(() => tell(waitLine(call())), WAIT_MS);
+    const slow = window.setTimeout(() => {
+      if (waited.current === mine) return; // said once already for this question
+      waited.current = mine;
+      tell(waitLine(call()));
+    }, patience.wait);
     const again = window.setInterval(() => tell("This takes longer than usual. I am still looking."), patience.again);
     return () => {
       window.clearTimeout(slow);
@@ -1222,14 +1269,20 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
             setTalkOverNote("Atlas stopped twice although nobody spoke. It may hear itself. Talking over it is off until you open Talk again. Headphones help.");
           }
         }
-        if (voice.error) setPhase("paused");
+        if (voice.error) {
+          hold.current = false; // no microphone: an alert is still told
+          setPhase("paused");
+        }
         else if (p === "waiting" || (wakeRef.current && silent.current >= MAX_SILENT)) {
           setPhase("waiting");
           again = window.setTimeout(() => phaseRef.current === "waiting" && listen("waiting"), 300);
         } else if (silent.current >= MAX_SILENT) setPhase("paused");
         else listen();
       }
-    } else if (!voice.listening && voice.error && phaseRef.current !== "paused" && !typed.current) setPhase("paused"); // it never started
+    } else if (!voice.listening && voice.error && phaseRef.current !== "paused" && !typed.current) {
+      hold.current = false;
+      setPhase("paused"); // it never started
+    }
     was.current = voice.listening;
     return () => window.clearTimeout(again);
   }, [voice.listening, voice.error, listen]);
@@ -1237,7 +1290,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   // Speaks first: an alert or a due reminder is said as soon as nobody is talking. Never while paused.
   useEffect(() => {
     const idle = typed.current ? v.current.prefs.dictation && phase === "paused" && !line : phase === "listening" || phase === "waiting";
-    if (!idle || voice.interim || myTurn.current) return;
+    if (!idle || voice.interim || myTurn.current || hold.current) return;
     if (phaseRef.current === "speaking" || phaseRef.current === "thinking") return; // the screen is one step behind: do not cut in
     if (todo.current) return; // first the orders that were given
     if ((pendingRef.current?.until ?? 0) > Date.now() || pendingRef.current?.voice || draft.current || papers.current || asked.current) return; // a question is open: news waits, so that nobody says yes to the wrong thing
@@ -1256,7 +1309,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     if (rest.length && !n.project) return void say(`${callOut(who(), n.text)} So I did not go on with: ${rest.join(", ")}.`, mine);
     void say(`${callOut(who(), n.text)}${rest.length ? "" : n.project ? " Say open it." : !n.alert ? "" : n.ip ? " Say show me, or block it." : " Say show me."}`, mine);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase, voice.interim, voice.listening, news, pending, line]);
+  }, [phase, voice.interim, voice.listening, news, pending, line, held]);
 
   // A question about the computer goes away by itself, so that news can be told again
   useEffect(() => {
@@ -1280,6 +1333,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     v.current.cancelListening();
     setPhase("thinking");
     if (p.go) return p.go(mine);
+    setBusy("Working on it");
     let ok = true;
     const text = await p.run().catch((e: unknown) => ((ok = false), e instanceof ApiError && e.message ? (e.code === "local_unreachable" ? "Atlas Fixer does not answer. Start it on this computer." : e.message) : "I got no clear answer, so I cannot say that this was done. Please check before you try again."));
     void refreshAlerts(api);
@@ -1291,24 +1345,26 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     audio();
     chime();
     if (v.current.prefs.engine === "real") void loadAtlasVoice(false); // the second voice, if it was downloaded before
+    // The first time it is downloaded (92 MB, once). Nobody waits for that: until it is there a deep voice of the browser speaks.
     const [, , brief, prs] = await Promise.all([
       v.current.prefs.engine === "atlas"
-        ? within(loadAtlasVoice(false).then((ready) => ready && prepare([`${greet(who())}.`], v.current.prefs.atlasVoice, v.current.prefs.rate)), 6000) // the greeting is made while the facts load
+        ? within(autoLoad().then((ready) => ready && prepareLines(me.display_name)), VOICE_MS) // the greeting is made while the facts load
         : null,
-      within(refreshAlerts(api), 2000),
-      within(api.ai.briefing(), 2000),
-      api.local?.openPrs ? within(api.local.openPrs(), 2000) : null,
+      within(refreshAlerts(api), GREET_MS),
+      within(api.ai.briefing(), GREET_MS),
+      api.local?.openPrs ? within(api.local.openPrs(), GREET_MS) : null,
     ]);
     if (api.local?.computer && linked()) void api.local.computer().then((x) => (pc.current = x), () => {});
     const today = new Date().setHours(24, 0, 0, 0);
     const kept = heldOrder(me.id);
+    const alerts = alertsNow().length; // one that was not told yet follows in full, when nobody asks anything first
     await say(startLine(who(), {
-      alerts: nextToSay()?.alert ? 0 : alertsNow().length, // an alert that was not told yet comes next, in full
+      alerts,
       reminders: book.reminders.filter((r) => r.at > Date.now() && r.at < today).length,
-      prs: prs?.open ?? null,
-      overdue: brief?.overdue.count ?? 0,
+      // Short, so that the person can speak soon. "What's new" tells the rest.
+      prs: alerts ? null : (prs?.open ?? null),
+      overdue: alerts ? 0 : (brief?.overdue.count ?? 0),
     }) + (kept ? ` I still have your order${kept.wish.title ? ` for ${kept.wish.title}` : " to build an app"}. Say: go on.` : ""), mine);
-    if (alive.current && v.current.prefs.engine === "atlas") prepare([waitLine(call()), courtesy("Yes?", call())], v.current.prefs.atlasVoice, v.current.prefs.rate);
   }
 
   function setBig(on: boolean) {
@@ -1360,8 +1416,8 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     if (typed.current && v.current.prefs.dictation) {
       audio();
       const mine = turn.current;
-      const own = v.current.prefs.engine === "browser" ? null : loadAtlasVoice(false); // the voice that was downloaded before
-      if (typedNow() === null) void Promise.resolve(v.current.prefs.engine === "atlas" ? within(own!, 6000) : null).then(() => say(`${greet(who())}.`, mine));
+      const own = v.current.prefs.engine === "browser" ? null : v.current.prefs.engine === "atlas" ? autoLoad() : loadAtlasVoice(false);
+      if (typedNow() === null) void Promise.resolve(v.current.prefs.engine === "atlas" ? within(own!, VOICE_MS) : null).then(() => say(`${greet(who())}.`, mine));
     } else if (!typed.current) void start(turn.current);
     const hide = () => {
       if (document.hidden && !v.current.prefs.behind && !looking.current) pause();
@@ -1421,6 +1477,8 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     if (phase === "paused" && papers.current) return void whichPaper(mine);
     if (phase === "paused" && asked.current) return void say(asked.current.question, mine);
     myTurn.current = phase === "speaking";
+    holdNews(); // they tapped to say something
+    if (v.current.prefs.engine === "atlas") void autoLoad(); // Talk was opened with typed words
     cutOff.current = v.current.stopSpeaking() || cutOff.current;
     listen();
   }
@@ -1455,6 +1513,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
           ))}
         </ol>
       )}
+      <LiveWork steps={trail} busy={phase === "thinking"} />
       {voiceNote && voice.prefs.engine === "real" && <p className="talk-more small">{voiceNote}</p>}
       {talkOverNote && <p className="talk-more small">{talkOverNote}</p>}
       {voice.error && (
@@ -1559,8 +1618,8 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
           I speak with Wispr Flow
         </label>
         <p className="muted small">Wispr Flow is your own program: it writes what you say into the box. Atlas then sends it after a second, answers aloud, and keeps its own microphone off.</p>
-        <div className="field">
-          <label htmlFor="talk-voice">{voice.prefs.engine !== "browser" ? "Browser voice, when the other voice cannot speak" : "Voice"}</label>
+        {(voice.prefs.engine === "browser" || atlasState === "failed" || !atlasVoiceSupported()) && <div className="field">
+          <label htmlFor="talk-voice">Voice</label>
           <select id="talk-voice" value={voice.prefs.voiceURI ?? ""} onChange={(e) => voice.setPrefs({ voiceURI: e.target.value || null })}>
             <option value="">Best voice of this browser</option>
             {voice.voices.map((x) => (
@@ -1569,7 +1628,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
               </option>
             ))}
           </select>
-        </div>
+        </div>}
         <div className="field">
           <label htmlFor="talk-rate">Speed: {voice.prefs.rate.toFixed(1)}</label>
           <input id="talk-rate" type="range" min={0.6} max={1.6} step={0.1} value={voice.prefs.rate} onChange={(e) => voice.setPrefs({ rate: Number(e.target.value) })} />

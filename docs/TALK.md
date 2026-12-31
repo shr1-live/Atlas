@@ -1,10 +1,18 @@
 Owner: shr1-live (repo owner)
-Last updated: 2026-12-23
+Last updated: 2026-12-31
 Update when: `web/src/components/TalkMode.tsx` or `web/src/lib/talk.ts` changes.
 
 # Talk with Atlas (admins only)
 
 Open it from the sidebar, the button in the question box, or Ctrl+K. Use Chrome or Edge. The button is hidden in browsers that cannot listen.
+
+## The voice, and how fast it is
+
+- The Atlas voice (British, calm) speaks in Talk. It is loaded once, 92 MB, and then runs in your browser. Over mobile data and on phones it is loaded only when you ask for it under "Voice and commands". Until then a deep voice of the browser speaks.
+- It needs a computer with some power. If the first words take longer than 10 seconds, the browser voice says them. When that happens twice in a row, or the computer is measured as too slow, the browser voice stays until the page is loaded again.
+- After Atlas has spoken, alerts wait 4 seconds so that you can begin. If you say nothing, they are told.
+- A question needs two steps: an AI decides what you want, then the documents are searched and the answer is written and checked. Only then it is spoken. With a free server that is asleep, the first answer is much slower.
+- Without a working AI key, Atlas reads out quotes from the documents. That sounds fixed, because it is.
 
 ## What you can say
 

@@ -5,7 +5,7 @@
  */
 import { useSyncExternalStore } from "react";
 import { readPrefs } from "../voice/prefs";
-import { bestVoice, chunkForSpeech } from "../voice/voices";
+import { chunkForSpeech, deepVoice } from "../voice/voices";
 
 /* ---------- Dictation (speech to text) ---------- */
 
@@ -123,8 +123,12 @@ const notify = () => listeners.forEach((l) => l());
  * "Premium"/"Enhanced"), or the one the person picked. Null means the browser default.
  */
 export function naturalVoice(lang: string): SpeechSynthesisVoice | null {
-  if (!canSpeak() || typeof window.speechSynthesis.getVoices !== "function") return null;
-  return bestVoice(window.speechSynthesis.getVoices(), lang, readPrefs().voiceURI);
+  return pick(lang).voice;
+}
+/** The voice and how low it is spoken: a voice that is not a man's is spoken low. */
+function pick(lang: string): { voice: SpeechSynthesisVoice | null; pitch: number } {
+  if (!canSpeak() || typeof window.speechSynthesis.getVoices !== "function") return { voice: null, pitch: 1 };
+  return deepVoice(window.speechSynthesis.getVoices(), lang, readPrefs().voiceURI);
 }
 
 /** Read text aloud for one owner (an answer id). Stops whatever was reading before. */
@@ -134,7 +138,7 @@ export function speak(owner: string, text: string): void {
   current = null;
   synth.cancel();
   const lang = (typeof navigator !== "undefined" && navigator.language) || "en-US";
-  const voice = naturalVoice(lang);
+  const { voice, pitch } = pick(lang);
   const rate = readPrefs().rate;
   // Sentence-sized parts: some browsers cut one long utterance off after about 15 seconds.
   const parts = chunkForSpeech(text);
@@ -144,6 +148,7 @@ export function speak(owner: string, text: string): void {
     u.lang = voice?.lang || lang;
     if (voice) u.voice = voice;
     u.rate = rate;
+    u.pitch = pitch;
     return u;
   });
   const last = utterances[utterances.length - 1];

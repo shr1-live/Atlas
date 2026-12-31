@@ -26,7 +26,7 @@ export interface VoicePrefs {
 }
 
 const KEY = "atlas-voice";
-export const DEFAULT_PREFS: VoicePrefs = { voiceURI: null, rate: 1, autoSpeak: false, handsFree: false, engine: "browser", atlasVoice: "george", realVoice: "", robot: false, callMe: "sir", talkOver: true, behind: false, dictation: false };
+export const DEFAULT_PREFS: VoicePrefs = { voiceURI: null, rate: 1, autoSpeak: false, handsFree: false, engine: "atlas", atlasVoice: "george", realVoice: "", robot: false, callMe: "sir", talkOver: true, behind: false, dictation: false };
 
 export function readPrefs(): VoicePrefs {
   try {
@@ -34,17 +34,18 @@ export function readPrefs(): VoicePrefs {
     if (!raw) return DEFAULT_PREFS;
     const p = JSON.parse(raw);
     // Saved before the rename: the old engine name and voice field are still read, never written
-    const engine = p.engine === "jarvis" ? "atlas" : p.engine;
+    // Before version 3 the browser voice was the start value and not a choice: the owner wants the Atlas voice for everybody
+    const engine = p.engine === "jarvis" || (p.engine === "browser" && !(p.v >= 3)) ? "atlas" : p.engine;
     const atlasVoice = p.atlasVoice ?? p.jarvisVoice;
     return {
-      voiceURI: typeof p.voiceURI === "string" ? p.voiceURI : null,
+      voiceURI: typeof p.voiceURI === "string" && p.v >= 3 ? p.voiceURI : null, // the high voice of before is not kept
       rate: typeof p.rate === "number" && p.rate >= 0.6 && p.rate <= 1.6 ? p.rate : 1,
       autoSpeak: !!p.autoSpeak,
       handsFree: !!p.handsFree,
-      engine: engine === "server" || engine === "atlas" || (engine === "real" && typeof p.realVoice === "string" && p.realVoice) ? engine : "browser",
+      engine: engine === "server" || engine === "browser" || (engine === "real" && typeof p.realVoice === "string" && p.realVoice) ? engine : "atlas",
       atlasVoice: typeof atlasVoice === "string" ? atlasVoice : "george",
       realVoice: typeof p.realVoice === "string" ? p.realVoice : "",
-      robot: p.v === 2 && p.robot === true, // it was on by default before, and sounded like a robot
+      robot: p.v >= 2 && p.robot === true, // it was on by default before, and sounded like a robot
       callMe: ["sir", "ma'am", "name", "none"].includes(p.callMe) ? p.callMe : "sir",
       talkOver: p.talkOver !== false,
       behind: p.behind === true,
@@ -57,7 +58,7 @@ export function readPrefs(): VoicePrefs {
 
 export function writePrefs(p: VoicePrefs) {
   try {
-    localStorage.setItem(KEY, JSON.stringify({ ...p, v: 2 }));
+    localStorage.setItem(KEY, JSON.stringify({ ...p, v: 3 }));
   } catch {
     /* storage can be blocked */
   }

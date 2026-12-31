@@ -26,6 +26,14 @@ export function soundsLikeCode(said: string): boolean {
   return ACTS.test(t) || (CODE.test(t) && !RULES.test(t)); // "python coding guidelines" is a document
 }
 
+/** A question for the documents by its first words. "Find and fix the bug" and "do a code review" begin like one, but are work. */
+function plainQuestion(said: string): boolean {
+  if (/\batlas,? (?:should|must|has to|have to|needs? to)\b/i.test(said)) return false; // "Atlas should open a new chat" is an order
+  const t = withoutHello(said);
+  if (FIX_IT.test(t) || (/^(?:find|have|do)\b(?! (?:i|we|you)\b)/i.test(t) && CODE.test(t))) return false;
+  return PLAIN_QUESTION.test(t);
+}
+
 /** The person chose a model on this computer, or no model: then the words do not go to Claude either. */
 export const staysHere = () => ["ollama", "llamacpp", "laptop", "extractive"].includes(readProvider());
 
@@ -59,7 +67,7 @@ export const worthAsking = (api: Api, said: string) => (canUnderstand(api) ? sai
 const PAGES = ["Documents", "Code", "Setup", "Users", "Audit log", "AI quality", "Missing topics", "Security", "Apps"];
 const MOST = 2000; // ai/atlas_ai/service/intent.py: MAX_SAID
 /** The server's AI. null: it could not decide, so the next one is asked. "code": it is code work, Atlas Fixer knows in which project. */
-async function askServer(api: Api, said: string, ms: number): Promise<Understood | "code" | null> {
+async function askServer(api: Api, said: string, ms: number, short: boolean): Promise<Understood | "code" | null> {
   const down = (why: string) => {
     downUntil = Date.now() + (DOWN_MS[why] ?? 0);
     return null;
@@ -79,6 +87,7 @@ async function askServer(api: Api, said: string, ms: number): Promise<Understood
     return r.do === "code" ? "code" : r;
   } catch (e) {
     if (e instanceof ApiError && e.status === 429) return null;
+    if (short && ctrl.signal.aborted) return null; // our own short limit says nothing about the server: the next order asks it again
     return down(e instanceof ApiError && (e.status === 404 || e.status === 403) ? "old" : "slow");
   } finally {
     clearTimeout(t);
@@ -104,10 +113,17 @@ export async function understand(api: Api, said: string): Promise<Understood> {
   return work;
 }
 
+/** A plain question goes to the documents when no AI has decided after this time: nobody waits 15 seconds for that. */
+const QUESTION_MS = 4_000;
 async function decide(api: Api, said: string, here: boolean): Promise<Understood> {
-  const u = serverCan(api) ? await askServer(api, said, 15_000) : null;
+  const asks = serverCan(api);
+  const plain = plainQuestion(said);
+  const u =asks ? await askServer(api, said, plain ? QUESTION_MS : 15_000, plain) : null;
   if (u && u !== "code") return u;
   const code = u === "code";
+  // A plain question does not wait for Atlas Fixer after that (up to 90 seconds): the documents answer it. Also while the server's AI is
+  // known to be down and is not asked at all.
+  if (!code && plain && !here && api.ai?.understand) return { do: "ask" };
   // The server did not decide: the AI of Atlas Fixer does, whatever words the sentence has
   if (!fixerCan(api)) {
     const failed = !code && !here && api.ai?.understand ? "The AI of Atlas did not answer. " : "";

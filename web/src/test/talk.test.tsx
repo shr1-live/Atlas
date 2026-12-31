@@ -583,7 +583,7 @@ describe("Briefing", () => {
     renderApp({ email: "admin@example.com" });
     expect(await screen.findByRole("heading", { name: /^Good (morning|afternoon|evening), Hana\.$/ })).toBeInTheDocument();
     const box = await screen.findByRole("region", { name: /Needs you/ });
-    expect(await within(box).findByRole("link", { name: /1 document is past the review day: Contractor handbook/ })).toHaveAttribute("href", "/documents");
+    expect(await within(box).findByRole("link", { name: /1 document is past the review day: Contractor handbook/ })).toHaveAttribute("href", "/documents?show=review");
     expect(within(box).getByRole("link", { name: /2 topics that no document covers/ })).toHaveAttribute("href", "/admin/gaps");
   });
   it("claims no calm when it could not look", async () => {

@@ -107,7 +107,8 @@ class GeminiModel:
     def from_env(cls, env=None, **kw) -> "GeminiModel | None":
         """Build from env; None when GEMINI_API_KEY is not set. The key is read, never logged."""
         env = os.environ if env is None else env
-        key = env.get("GEMINI_API_KEY", "")
+        # Copied with a space, a line end or quotes around it, Google refuses a good key
+        key = env.get("GEMINI_API_KEY", "").strip().strip("\"'").strip()
         if not key:
             return None
         return cls(

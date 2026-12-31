@@ -114,7 +114,23 @@ describe("asking the AI of the server", () => {
     expect(await isWork(a, "cart thik karo")).toBe(true);
     expect(await understand(a, "cart thik karo")).toMatchObject({ no: expect.stringMatching(/does not answer/), sure: true });
   });
-  it.each(["how many leaves do I have", "open a new chat", "I want to start fresh"])("asks Atlas Fixer when the server fails, whatever the words: %s", async (said) => {
+  it("a plain question goes to the documents when the server fails: it does not wait 90 seconds for Atlas Fixer", async () => {
+    link();
+    const fixer = vi.fn(async (): Promise<Work> => ({ do: "ask" }));
+    const { api: a } = both(async () => ({ do: null, reason: "key_rejected" }), fixer);
+    expect(await understand(a, "how many leaves do I have")).toEqual({ do: "ask" });
+    // The server is not asked again for a while: the next question does not go to Atlas Fixer either
+    expect(await understand(a, "what is the notice period")).toEqual({ do: "ask" });
+    expect(fixer).not.toHaveBeenCalled();
+  });
+  it.each(["find and fix the bug in the cart", "do a code review"])("work that begins like a question still goes to Atlas Fixer: %s", async (said) => {
+    link();
+    const fixer = vi.fn(async (): Promise<Work> => ({ do: "ask" }));
+    const { api: a } = both(async () => ({ do: null, reason: "key_rejected" }), fixer);
+    await understand(a, said);
+    expect(fixer).toHaveBeenCalledTimes(1);
+  });
+  it.each(["open a new chat", "I want to start fresh"])("asks Atlas Fixer when the server fails, whatever the words: %s", async (said) => {
     link();
     const fixer = vi.fn(async (): Promise<Work> => ({ do: "ask" }));
     const { api: a } = both(async () => ({ do: null, reason: "key_rejected" }), fixer);

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { takeOver } from "../lib/handoff";
 import { ApiError } from "../api";
 import { useCode } from "../code/context";
 import { initialView, reduce, speakable, type Item } from "../code/reducer";
@@ -172,10 +173,18 @@ export function Code() {
   useEffect(() => {
     const onTask = (e: Event) => {
       const text = (e as CustomEvent<string>).detail;
+      takeOver("code-task");
       if (typeof text === "string" && text.trim()) setDraft(text.trim());
     };
+    const waits = window.setTimeout(() => {
+      const text = takeOver("code-task"); // given on another page, before this one was open
+      if (text) setDraft(text);
+    });
     window.addEventListener("atlas:code-task", onTask);
-    return () => window.removeEventListener("atlas:code-task", onTask);
+    return () => {
+      window.clearTimeout(waits);
+      window.removeEventListener("atlas:code-task", onTask);
+    };
   }, []);
 
   const stop = useCallback(async () => {
@@ -299,7 +308,7 @@ export function Code() {
           <div className="code-head-tools">
             <ModePicker mode={view.mode} onChange={changeMode} disabled={!session} />
             <button type="button" className="btn btn-small" onClick={() => void newSession()} disabled={view.running || !session}>
-              New session
+              New<span className="wide-only">&nbsp;session</span>
             </button>
             <button
               type="button"
@@ -1119,7 +1128,8 @@ function VoiceSettings({ voice, neural }: { voice: ReturnType<typeof useVoice>; 
         {neural && (
           <label className="field">
             <span>Engine</span>
-            <select value={voice.prefs.engine} onChange={(e) => voice.setPrefs({ engine: e.target.value as "browser" | "server" })}>
+            <select value={voice.prefs.engine} onChange={(e) => voice.setPrefs({ engine: e.target.value as "atlas" | "browser" | "server" })}>
+              <option value="atlas">Atlas voice</option>
               <option value="server">Neural voice (server)</option>
               <option value="browser">Browser voice</option>
             </select>
@@ -1128,7 +1138,8 @@ function VoiceSettings({ voice, neural }: { voice: ReturnType<typeof useVoice>; 
         {(!neural || voice.prefs.engine === "browser") && (
           <label className="field">
             <span>Voice</span>
-            <select value={voice.current?.voiceURI ?? ""} onChange={(e) => voice.setPrefs({ voiceURI: e.target.value || null })}>
+            {/* The Atlas voice is not loaded on this page: choosing a voice here means the browser's */}
+            <select value={voice.current?.voiceURI ?? ""} onChange={(e) => voice.setPrefs({ voiceURI: e.target.value || null, engine: "browser" })}>
               {list.length === 0 && <option value="">Browser default</option>}
               {list.map((v) => (
                 <option key={v.voiceURI} value={v.voiceURI}>

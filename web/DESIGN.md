@@ -43,9 +43,13 @@ One family: Atkinson Hyperlegible Next, bundled through `@fontsource-variable/at
 
 ## Pages
 
-- **Shell:** a 256 px navy sidebar: mark, New chat, Do anything (Ctrl+K), Talk, Documents, Code, Manage, Recent chats, account. **No new entries** (owner, 2026-12-24): a new feature goes onto the home screen or becomes a sentence for the box, and an admin page becomes a tab of Manage. From 760 px down it is a drawer. Every rule for focus, Escape and scrolling is unchanged.
-- **Home of an admin:** one night chart in both themes. The talk button is a set of turning rings with a beating light (`orb.ts`, a WebGL shader; simple drawn rings where WebGL is missing; one still picture with reduced motion). It leans towards the pointer and shows the voice as bars. Below the box three columns without boxes: Needs you, Your day, What you run. No forms: a "+" writes the start of the sentence into the box.
-- **Home of everybody else:** the question, the composer (one row of controls), then "Documents you can ask about" with Summarise and Ask in it.
+- **Shell:** a 256 px navy sidebar: mark, New chat, Quick actions (Ctrl+K), Talk, Documents, Code, Manage, Recent chats, account. **No new entries** (owner, 2026-12-24): a new feature goes onto the home screen or becomes a sentence for the box, and an admin page becomes a row of Manage.
+- **Phones (up to 760 px, 2026-12-31):** the places stand in a bar at the bottom: Home, Documents, Code, Manage (admins), More. More opens the sidebar as a drawer, for chats and the account. The question box has two lines; what to search in, the model and the mode open with one button that names what is searched.
+- **Messages** (alert, reminder, finished app) are a strip in the page, at most one of each kind. Nothing lies over what a person reads. The Security page shows its alerts itself.
+- **Manage** opens on an overview: every admin page with one line and what waits there. Wide screens have tabs, phones a way back.
+- **Lists first, the form second:** Documents and Users show what is there; the form stands beside it (from 1180 px) or below it, with a button that jumps to it.
+- **Home, for every role (2026-12-31, replaces the night chart over the whole page):** a navy chart at the top, the question box across its edge, then sheets on the page. Admins: the talk button, three quick buttons, Needs you (most urgent first; alerts and sites that are down are never folded away), Your day, What you run. Then the documents. A "+" writes the start of the sentence into the box.
+- **Scrollbars** are thin and take the colour of what they stand on.
 - **Answer:** the question as a heading; for a question with several parts, one line that says what was searched and what was not found; the answer; the action row; and the sources. `src/lib/evidence.ts` marks the sentences that share the most words with the cited part of the answer. It points at text, it does not prove the answer.
 - **Streaming:** text is grey under "Checking the sources" until the server has checked it, then replaced by the checked answer.
 - **Refusal:** a white card with the reason in words and what to try next.

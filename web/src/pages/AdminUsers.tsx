@@ -198,13 +198,155 @@ export function AdminUsers() {
     setDepts((cur) => (cur.includes(slug) ? cur.filter((s) => s !== slug) : [...cur, slug]));
 
   return (
-    <main id="main" className="lv-page">
+    <main id="main" className="docs-page people-page">
       <h1>Users</h1>
       <p className="muted page-lead">
         Invite people, approve access requests and set roles. Everyone you add can ask questions as soon as documents exist.
       </p>
+      <a className="btn btn-primary docs-jump" href="#inv-email">
+        Invite a person
+      </a>
 
-      <section aria-labelledby="invite-h" className="card">
+      {notice && (
+        <p className="notice notice-success" role="status">
+          {notice}
+        </p>
+      )}
+      {actionError !== null && <ErrorNotice error={actionError} />}
+      {loadError !== null && <ErrorNotice error={loadError} onRetry={() => void load()} />}
+
+      <AccessRequests
+        departments={departments}
+        onApproved={(made) => {
+          setCreated(made);
+          setCopyState("idle");
+          void load();
+        }}
+      />
+
+      <section aria-labelledby="users-h">
+        <h2 id="users-h">People</h2>
+        {!users && !loadError && (
+          <>
+            <p role="status">Loading people</p>
+            <div className="skeleton" aria-hidden="true" />
+          </>
+        )}
+        {users && users.length === 0 && (
+          <div className="card lv-empty">
+            <h3>No people yet</h3>
+            <p className="muted">Use "Invite a person" on this page to add the first one.</p>
+          </div>
+        )}
+        {users && users.length > 0 && (
+          <ul className="cards" aria-label="People">
+            {users.map((u) => {
+              const self = u.id === me.id;
+              return (
+                <li key={u.id} className="card">
+                  <div className="document-head">
+                    <h3 className="document-title">{u.display_name}</h3>
+                    <span className={`chip ${u.status === "active" ? "chip-active" : "chip-disabled"}`}>
+                      Status: {cap(u.status)}
+                    </span>
+                  </div>
+                  <dl className="document-meta">
+                    <div>
+                      <dt>Email</dt>
+                      <dd>{u.email}</dd>
+                    </div>
+                    <div>
+                      <dt>Role</dt>
+                      <dd>
+                        <span className={`chip chip-role-${u.role}`}>{cap(u.role)}</span>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Departments</dt>
+                      <dd>{u.departments.length ? u.departments.map((d) => d.name).join(", ") : "None"}</dd>
+                    </div>
+                  </dl>
+                  <div className="document-actions">
+                    <button
+                      type="button"
+                      className={`btn btn-small ${u.status === "active" ? "btn-danger" : ""}`}
+                      disabled={busy === u.id || (self && u.status === "active")}
+                      onClick={() => void toggle(u)}
+                      aria-label={`${u.status === "active" ? "Disable" : "Enable"} ${u.display_name}`}
+                      aria-describedby={self ? `self-${u.id}` : undefined}
+                    >
+                      {busy === u.id ? "Saving" : u.status === "active" ? "Disable" : "Enable"}
+                    </button>
+                    {self && (
+                      <span id={`self-${u.id}`} className="muted small">
+                        This is you. You cannot disable your own account.
+                      </span>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+
+      <section aria-labelledby="invites-h">
+        <h2 id="invites-h">Invites</h2>
+        {!invites && !loadError && <div className="skeleton" aria-hidden="true" />}
+        {invites && invites.length === 0 && (
+          <div className="card lv-empty">
+            <h3>No invites yet</h3>
+            <p className="muted">Invites you create show here with their status.</p>
+          </div>
+        )}
+        {invites && invites.length > 0 && (
+          <ul className="cards" aria-label="Invites">
+            {invites.map((i) => (
+              <li key={i.id} className="card">
+                <div className="document-head">
+                  <h3 className="document-title">{i.email}</h3>
+                  <span
+                    className={`chip ${i.status === "pending" ? "chip-pending" : i.status === "accepted" ? "chip-approved" : "chip-" + i.status}`}
+                  >
+                    Status: {cap(i.status)}
+                  </span>
+                </div>
+                <dl className="document-meta">
+                  <div>
+                    <dt>Role</dt>
+                    <dd>
+                      <span className={`chip chip-role-${i.role}`}>{cap(i.role)}</span>
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Departments</dt>
+                    <dd>{i.departments.length ? i.departments.map((d) => d.name).join(", ") : "None"}</dd>
+                  </div>
+                  <div>
+                    <dt>Expires</dt>
+                    <dd>{formatDate(i.expires_at.slice(0, 10))}</dd>
+                  </div>
+                </dl>
+                {i.status === "pending" && (
+                  <div className="document-actions">
+                    <button
+                      type="button"
+                      className="btn btn-small btn-danger"
+                      disabled={busy === i.id}
+                      onClick={() => void revoke(i)}
+                      aria-label={`Revoke invite for ${i.email}`}
+                    >
+                      {busy === i.id ? "Revoking" : "Revoke"}
+                    </button>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section aria-labelledby="invite-h" className="card docs-add">
         <h2 id="invite-h">Invite a person</h2>
         <form onSubmit={(e) => void invite(e)} aria-label="Invite a person" className="stack" noValidate>
           {errList.length > 0 && (
@@ -336,145 +478,6 @@ export function AdminUsers() {
             {copyState === "copied" && <p role="status">Copied to the clipboard.</p>}
             {copyState === "failed" && <p role="status">Could not copy. Select the token above and copy it by hand.</p>}
           </div>
-        )}
-      </section>
-
-      {notice && (
-        <p className="notice notice-success" role="status">
-          {notice}
-        </p>
-      )}
-      {actionError !== null && <ErrorNotice error={actionError} />}
-      {loadError !== null && <ErrorNotice error={loadError} onRetry={() => void load()} />}
-
-      <AccessRequests
-        departments={departments}
-        onApproved={(made) => {
-          setCreated(made);
-          setCopyState("idle");
-          void load();
-        }}
-      />
-
-      <section aria-labelledby="users-h">
-        <h2 id="users-h">People</h2>
-        {!users && !loadError && (
-          <>
-            <p role="status">Loading people</p>
-            <div className="skeleton" aria-hidden="true" />
-          </>
-        )}
-        {users && users.length === 0 && (
-          <div className="card lv-empty">
-            <h3>No people yet</h3>
-            <p className="muted">Create an invite above to add the first person.</p>
-          </div>
-        )}
-        {users && users.length > 0 && (
-          <ul className="cards" aria-label="People">
-            {users.map((u) => {
-              const self = u.id === me.id;
-              return (
-                <li key={u.id} className="card">
-                  <div className="document-head">
-                    <h3 className="document-title">{u.display_name}</h3>
-                    <span className={`chip ${u.status === "active" ? "chip-active" : "chip-disabled"}`}>
-                      Status: {cap(u.status)}
-                    </span>
-                  </div>
-                  <dl className="document-meta">
-                    <div>
-                      <dt>Email</dt>
-                      <dd>{u.email}</dd>
-                    </div>
-                    <div>
-                      <dt>Role</dt>
-                      <dd>
-                        <span className={`chip chip-role-${u.role}`}>{cap(u.role)}</span>
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>Departments</dt>
-                      <dd>{u.departments.length ? u.departments.map((d) => d.name).join(", ") : "None"}</dd>
-                    </div>
-                  </dl>
-                  <div className="document-actions">
-                    <button
-                      type="button"
-                      className={`btn btn-small ${u.status === "active" ? "btn-danger" : ""}`}
-                      disabled={busy === u.id || (self && u.status === "active")}
-                      onClick={() => void toggle(u)}
-                      aria-label={`${u.status === "active" ? "Disable" : "Enable"} ${u.display_name}`}
-                      aria-describedby={self ? `self-${u.id}` : undefined}
-                    >
-                      {busy === u.id ? "Saving" : u.status === "active" ? "Disable" : "Enable"}
-                    </button>
-                    {self && (
-                      <span id={`self-${u.id}`} className="muted small">
-                        This is you. You cannot disable your own account.
-                      </span>
-                    )}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
-
-      <section aria-labelledby="invites-h">
-        <h2 id="invites-h">Invites</h2>
-        {!invites && !loadError && <div className="skeleton" aria-hidden="true" />}
-        {invites && invites.length === 0 && (
-          <div className="card lv-empty">
-            <h3>No invites yet</h3>
-            <p className="muted">Invites you create show here with their status.</p>
-          </div>
-        )}
-        {invites && invites.length > 0 && (
-          <ul className="cards" aria-label="Invites">
-            {invites.map((i) => (
-              <li key={i.id} className="card">
-                <div className="document-head">
-                  <h3 className="document-title">{i.email}</h3>
-                  <span
-                    className={`chip ${i.status === "pending" ? "chip-pending" : i.status === "accepted" ? "chip-approved" : "chip-" + i.status}`}
-                  >
-                    Status: {cap(i.status)}
-                  </span>
-                </div>
-                <dl className="document-meta">
-                  <div>
-                    <dt>Role</dt>
-                    <dd>
-                      <span className={`chip chip-role-${i.role}`}>{cap(i.role)}</span>
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Departments</dt>
-                    <dd>{i.departments.length ? i.departments.map((d) => d.name).join(", ") : "None"}</dd>
-                  </div>
-                  <div>
-                    <dt>Expires</dt>
-                    <dd>{formatDate(i.expires_at.slice(0, 10))}</dd>
-                  </div>
-                </dl>
-                {i.status === "pending" && (
-                  <div className="document-actions">
-                    <button
-                      type="button"
-                      className="btn btn-small btn-danger"
-                      disabled={busy === i.id}
-                      onClick={() => void revoke(i)}
-                      aria-label={`Revoke invite for ${i.email}`}
-                    >
-                      {busy === i.id ? "Revoking" : "Revoke"}
-                    </button>
-                  </div>
-                )}
-              </li>
-            ))}
-          </ul>
         )}
       </section>
     </main>

@@ -25,7 +25,9 @@ interface PageCase {
 
 const EMPLOYEE_LINKS = ["Documents", "Code"];
 /** The admin pages are tabs of one place; the tabs come before the page. */
-const TABS: Stop[] = ["Setup", "Users", "Audit log", "AI quality", "Missing topics", "Security 2 alerts", "Apps"].map((name) => ({ role: "link", name }));
+const TABS: Stop[] = ["Overview", "Setup", "Users", "Audit log", "AI quality", "Missing topics", "Security 2 alerts", "Apps"].map((name) => ({ role: "link", name }));
+/** The strip with the newest alert stands above the page, after the tabs. */
+const STRIP: Stop[] = [{ role: "link", name: "Show me" }, { role: "button", name: "Close this message" }];
 const cases: PageCase[] = [
   {
     label: "Ask",
@@ -42,6 +44,7 @@ const cases: PageCase[] = [
     ready: "Travel and expenses policy 2026",
     links: [...EMPLOYEE_LINKS, "Manage 2 alerts"],
     first: [
+      ...STRIP,
       { role: "link", name: "Add a document" },
       { role: "searchbox", name: /Search documents/ },
     ],
@@ -52,10 +55,9 @@ const cases: PageCase[] = [
     route: "/admin/users",
     ready: "Sam Lee",
     links: [...EMPLOYEE_LINKS, "Manage 2 alerts"],
-    first: [...TABS, 
-      { role: "textbox", name: "Email" },
-      { role: "combobox", name: "Role" },
-      { role: "checkbox", name: "Engineering" },
+    first: [...TABS, ...STRIP,
+      { role: "link", name: "Invite a person" },
+      { role: "combobox", name: /^Role for/ },
     ],
   },
   {
@@ -64,7 +66,7 @@ const cases: PageCase[] = [
     route: "/admin/setup",
     ready: "Company named",
     links: [...EMPLOYEE_LINKS, "Manage 2 alerts"],
-    first: [...TABS, 
+    first: [...TABS, ...STRIP,
       { role: "link", name: "Company named" },
     ],
   },
@@ -74,7 +76,7 @@ const cases: PageCase[] = [
     route: "/admin/audit",
     ready: /uploaded a document/,
     links: [...EMPLOYEE_LINKS, "Manage 2 alerts"],
-    first: [...TABS, { role: "combobox", name: "Show" }],
+    first: [...TABS, ...STRIP, { role: "combobox", name: "Show" }],
   },
   {
     label: "AI quality",
@@ -82,7 +84,7 @@ const cases: PageCase[] = [
     route: "/admin/stats",
     ready: "Refusals by reason",
     links: [...EMPLOYEE_LINKS, "Manage 2 alerts"],
-    first: [...TABS, { role: "combobox", name: "Period" }],
+    first: [...TABS, ...STRIP, { role: "combobox", name: "Period" }],
   },
   {
     label: "Missing topics",
@@ -90,7 +92,7 @@ const cases: PageCase[] = [
     route: "/admin/gaps",
     ready: "Can I bring my dog to the office?",
     links: [...EMPLOYEE_LINKS, "Manage 2 alerts"],
-    first: [...TABS, { role: "button", name: "Mark as covered: Can I bring my dog to the office?" }],
+    first: [...TABS, ...STRIP, { role: "button", name: "Check now: Can I bring my dog to the office?" }],
   },
   {
     label: "Security",
@@ -106,7 +108,7 @@ const cases: PageCase[] = [
     route: "/apps",
     ready: "HR portal",
     links: [...EMPLOYEE_LINKS, "Manage 2 alerts"],
-    first: [...TABS, { role: "button", name: "Add app" }],
+    first: [...TABS, ...STRIP, { role: "button", name: "Add app" }],
   },
 ];
 

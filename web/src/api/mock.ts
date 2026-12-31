@@ -196,6 +196,8 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
     const review = reviewOf(d);
     return review === "none" ? {} : { review };
   };
+  const SEEDED = new Set(documents.map((d) => d.id));
+  const checks = new Map<string, string>();
   const gaps: KnowledgeGap[] = [
     { key: "g1", question: "Can I bring my dog to the office?", people: 4, last_asked: "2026-12-21T10:00:00Z", done: false },
     { key: "g2", question: "What is the dress code for customer visits?", people: 2, last_asked: "2026-12-18T15:30:00Z", done: false },
@@ -947,6 +949,25 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
         const i = gaps.findIndex((x) => x.key === key);
         if (i < 0) throw new ApiError({ status: 404, code: "not_found", message: "Not found." });
         gaps.splice(i, 1);
+      },
+      // Demo: a document that was added in this session answers every topic; before that, none does
+      checkGap: async (key, o) => {
+        await wait(delayMs, o?.signal);
+        requireAdmin();
+        if (!gaps.some((x) => x.key === key)) return { id: "none", status: "done", step: "find", result: "gone", titles: [] };
+        const added = documents.find((d) => d.status === "ready" && !SEEDED.has(d.id));
+        if (!added) return { id: `run-${++seq}`, status: "done", step: "ask", result: "still_missing", titles: [] };
+        const id = `run-${++seq}`;
+        checks.set(id, key);
+        return { id, status: "waiting", step: "approve", result: null, titles: [added.title], answer: `Demo answer from ${added.title}. [1]` };
+      },
+      decideGap: async (runId, covered, o) => {
+        await wait(delayMs / 2, o?.signal);
+        requireAdmin();
+        const g = gaps.find((x) => x.key === checks.get(runId));
+        if (!g || !checks.delete(runId)) throw new ApiError({ status: 409, code: "conflict", message: "This check was already decided or replaced." });
+        if (covered) g.done = true;
+        return { id: runId, status: "done", step: "cover", result: covered ? "covered" : "rejected", titles: [] };
       },
       uploadDocument,
       deleteDocument,

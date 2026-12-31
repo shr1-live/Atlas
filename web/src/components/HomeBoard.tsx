@@ -19,6 +19,8 @@ import { TalkOrb } from "./TalkOrb";
 import { TeamList } from "./TeamList";
 import { ReadAloudButton } from "./Voice";
 
+/** Rows of "Needs you" before the rest is folded. */
+const NEEDS_FIRST = 5;
 const quietOrb = () => 0;
 export function TalkButton() {
   return (
@@ -72,6 +74,7 @@ export function HomeBoard({ write }: { write: (start: string) => void }) {
     await work().catch(() => setProblem("Atlas Fixer did not do that. Is it running on this computer?"));
     setBusy(false);
   };
+  const [allNeeds, setAllNeeds] = useState(false);
   const lines = brief ? briefingLines(brief) : [];
   const down = (sites ?? []).filter((s) => s.up === false);
   const fine = (sites ?? []).filter((s) => s.up !== false);
@@ -80,8 +83,71 @@ export function HomeBoard({ write }: { write: (start: string) => void }) {
   const missing = Object.keys(read).filter((k) => !read[k]);
   const nothing = read["the documents"] && read["the security alerts"] && (!isLinked || read["your sites"]) && !built.length && !waits.length && !asks.length && !alerts.length && !down.length && !lines.length;
 
+  // Most urgent first. An alert or a site that is down is never folded away.
+  const first = Math.max(NEEDS_FIRST, Math.min(alerts.length, 3) + down.length);
+  const needs = [
+    ...alerts.slice(0, 3).map((a) => (
+      <li key={a.id} className="is-hot">
+        <Link to="/admin/security">{a.text}</Link>
+      </li>
+    )),
+    ...down.map((s) => (
+      <li key={s.url} className="is-hot">
+        <span>
+          <b>{s.name} is down.</b> {s.why.charAt(0).toUpperCase() + s.why.slice(1)}
+          {s.since ? `, since ${since(s.since)}` : ""}.
+        </span>
+        <button type="button" className="board-link" disabled={busy} onClick={() => void act(() => checkSites(api, s.name))}>
+          Look again
+        </button>
+      </li>
+    )),
+    ...built.map((n) => (
+      <li key={n.id} className={n.project ? undefined : "is-warm"}>
+        <span>{n.text.charAt(0).toUpperCase() + n.text.slice(1)}</span>
+        {n.project && (
+          <button type="button" className="board-link" disabled={busy} onClick={() => void act(() => api.local!.openProject!(n.project!).then(() => dismissNews(n.id)))}>
+            Open it
+          </button>
+        )}
+        <button type="button" className="board-x" aria-label="Close this message" title="Close" onClick={() => dismissNews(n.id)}>
+          <IconClose size={14} />
+        </button>
+      </li>
+    )),
+    ...waits.slice(0, 3).map((p) => (
+      <li key={p.url}>
+        <a href={p.url} target="_blank" rel="noreferrer">
+          {p.title}: Atlas made a pull request for {p.repo}. Read it, then merge it.
+        </a>
+      </li>
+    )),
+    ...asks.map((n) => (
+      <li key={n.id} className="is-warm">
+        <span>{n.text}</span>
+        <button type="button" className="board-x" aria-label="Close this message" title="Close" onClick={() => dismissNews(n.id)}>
+          <IconClose size={14} />
+        </button>
+      </li>
+    )),
+    ...lines.map((l) => (
+      <li key={l.text} className={l.kind === "flag" || l.kind === "late" ? "is-warm" : undefined}>
+        <Link to={l.to}>{l.text}</Link>
+      </li>
+    )),
+  ];
+
   return (
     <div className="board">
+      <p className="board-all">
+        <button type="button" onClick={() => openHub("all")}>
+          Everything Atlas can do
+        </button>
+        <Link to="/documents">Add a document</Link>
+        <button type="button" onClick={() => write("Build me a ")}>
+          Build an app
+        </button>
+      </p>
       {builds.building && (
         <section className="board-build" aria-label="Being built">
           <h3>
@@ -108,57 +174,14 @@ export function HomeBoard({ write }: { write: (start: string) => void }) {
         </h3>
         {missing.length > 0 && <p className="board-calm">I could not check {missing.join(" and ")}.</p>}
         {nothing && <p className="board-calm">Nothing. All quiet.</p>}
-        <ul className="board-needs">
-          {built.map((n) => (
-            <li key={n.id} className={n.project ? undefined : "is-warm"}>
-              <span>{n.text.charAt(0).toUpperCase() + n.text.slice(1)}</span>
-              {n.project && (
-                <button type="button" className="board-link" disabled={busy} onClick={() => void act(() => api.local!.openProject!(n.project!).then(() => dismissNews(n.id)))}>
-                  Open it
-                </button>
-              )}
-              <button type="button" className="board-x" aria-label="Close this message" title="Close" onClick={() => dismissNews(n.id)}>
-                <IconClose size={14} />
-              </button>
-            </li>
-          ))}
-          {waits.slice(0, 3).map((p) => (
-            <li key={p.url}>
-              <a href={p.url} target="_blank" rel="noreferrer">
-                {p.title}: Atlas made a pull request for {p.repo}. Read it, then merge it.
-              </a>
-            </li>
-          ))}
-          {asks.map((n) => (
-            <li key={n.id} className="is-warm">
-              <span>{n.text}</span>
-              <button type="button" className="board-x" aria-label="Close this message" title="Close" onClick={() => dismissNews(n.id)}>
-                <IconClose size={14} />
-              </button>
-            </li>
-          ))}
-          {alerts.slice(0, 3).map((a) => (
-            <li key={a.id} className="is-hot">
-              <Link to="/admin/security">{a.text}</Link>
-            </li>
-          ))}
-          {down.map((s) => (
-            <li key={s.url} className="is-hot">
-              <span>
-                <b>{s.name} is down.</b> {s.why.charAt(0).toUpperCase() + s.why.slice(1)}
-                {s.since ? `, since ${since(s.since)}` : ""}.
-              </span>
-              <button type="button" className="board-link" disabled={busy} onClick={() => void act(() => checkSites(api, s.name))}>
-                Look again
-              </button>
-            </li>
-          ))}
-          {lines.map((l) => (
-            <li key={l.text} className={l.kind === "flag" || l.kind === "late" ? "is-warm" : undefined}>
-              <Link to={l.to}>{l.text}</Link>
-            </li>
-          ))}
+        <ul className="board-needs" id="b-needs-list">
+          {allNeeds ? needs : needs.slice(0, first)}
         </ul>
+        {needs.length > first && (
+          <button type="button" className="board-link" aria-expanded={allNeeds} aria-controls="b-needs-list" onClick={() => setAllNeeds((v) => !v)}>
+            {allNeeds ? "Show less" : `Show all ${needs.length}`}
+          </button>
+        )}
       </section>
 
       <section className="board-col" aria-labelledby="b-day">
@@ -265,11 +288,6 @@ export function HomeBoard({ write }: { write: (start: string) => void }) {
           </p>
         )}
       </section>
-      <p className="board-all">
-        <button type="button" onClick={() => openHub("all")}>
-          Everything Atlas can do
-        </button>
-      </p>
     </div>
   );
 }

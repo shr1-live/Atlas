@@ -17,14 +17,12 @@ export function AtlasVoiceSettings({ voice }: { voice: UseVoice }) {
         <div className="field atlas-voice">
           <span className="field-label">Atlas voice</span>
           {on && state === "ready" ? (
-            <button type="button" className="btn btn-small" onClick={() => setPrefs({ engine: "browser" })}>
-              Use the browser voice instead
-            </button>
+            <p className="small muted">On. It runs on this computer. What Atlas says is not sent anywhere.</p>
           ) : state === "loading" || state === "checking" ? (
             <>
               <progress max={1} value={state === "loading" ? progress : undefined} aria-label="Loading the Atlas voice" />
               <p className="small muted">{progress > 0 && progress < 1 ? `${Math.round(progress * 100)} percent of ${MODEL_MB} MB` : "Getting it ready"}</p>
-              <button type="button" className="btn btn-small" onClick={cancelAtlasVoice}>
+              <button type="button" className="btn btn-small" onClick={() => { cancelAtlasVoice(); if (on) setPrefs({ engine: "browser" }); /* a choice: it does not start again by itself */ }}>
                 Cancel
               </button>
             </>
@@ -38,7 +36,7 @@ export function AtlasVoiceSettings({ voice }: { voice: UseVoice }) {
           )}
           {state === "failed" && (
             <p className="field-error" role="alert">
-              The Atlas voice did not load ({why}). Atlas uses the browser voice. Check your connection and try again.
+              The Atlas voice did not load ({why}). Until then a deep voice of the browser speaks. Check your connection and try again.
             </p>
           )}
         </div>

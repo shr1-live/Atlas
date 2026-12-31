@@ -5,10 +5,27 @@ Each version is a git tag on `main`: https://github.com/shr1-live/Atlas/tags
 
 ## Unreleased
 
+- **You see what Atlas does while you talk:** Talk lists each step, the seconds of the one it is at, and the running build with its agents.
+- **Nothing important stands at the far right any more.** Talk is a band at the top of the page, on the phone too: it moves the page down and stays in sight when you scroll. The home screen is one column with your apps in a grid. A conversation without sources stands in the middle.
+- **A refused AI key says why:** an admin sees Google's reason in plain words and three steps to repair it. Quotes or spaces copied with the key no longer break it.
+- **Sample documents:** an admin can add nine made-up company documents with one click on Documents, to try every kind of question.
 - Each new app or change opens its own chat. It shows the steps, the agents and each file as they are written, then the result with "Open it". It stays after a reload of the page.
 - "Give me the dashboard when it is ready" no longer starts another build: the AI can now say that you mean an app that exists or is being made. You get its progress, or Atlas asks to open it.
 - "Open a new chat", "I want to start fresh" and the like open a new chat: the AI decides. Every sentence of two words or more that is no fixed command now goes to an AI, so with only Atlas Fixer a question takes some seconds longer. Update Atlas Fixer for this.
 - Atlas no longer says that a build "can take up to half an hour". It tells the real step and minutes.
+- **The calm British voice is now the voice of Talk.** It is loaded once (92 MB; on phones and over mobile data only when you ask). Until it is there, and when an answer is read aloud, the browser speaks with a man's voice, or a lowered one where it has none.
+- **Talk listens sooner:** after a tap in about 4 seconds, not 19 (measured with demo data and 2 alerts). Atlas greets in one line, and alerts no longer close the microphone on you: they are told when you say nothing for 4 seconds.
+- **Spoken answers begin sooner:** "One moment" is said once, not twice, and a plain question waits at most 4 seconds for the AI to decide what it is, not 15.
+- **Turn into code:** one click on a document (admin, at the computer, with Atlas Fixer) makes a small app with tests from its rules, steps or tables. You see the step, can stop it, then open the app or its code files. An app that did not pass a check shows only its code files.
+- **Atlas checks what the AI wrote before you see it:** the opposite of the document, something the document does not say, a link that is in no document, or the AI's own instructions are stopped. You then get the quote and the reason.
+- **Hidden orders in uploaded files** are found in more forms: encoded, spelled out, with digits for letters, in Hindi, or as a note to the AI.
+- An answer with a numbered list is no longer thrown away because of its "1. 2. 3.".
+- All guards and what they caught in the tests: `docs/GUARDRAILS.md`.
+- **New screens, made for the phone first.** Home, Documents, Code and Manage are always in reach at the bottom of the screen. Alerts are a strip in the page and no longer cover it. The question box is two lines. Manage has a first page that shows what waits. Users and Documents show the list first and the form second. Home is light with a navy top for everybody.
+- **A missing topic can be closed in one go:** add a document for it, "Check now", read the answer, say yes. Atlas never closes a topic itself. Every step is saved, so a check goes on after a restart (`sql/010_workflow_runs.sql`).
+- A question typed in Quick actions on another page is no longer lost.
+- The white scrollbar in the navy sidebar (Windows) is gone.
+- For the capstone: compare ways to cut and search documents, find out if the search or the writing lost an answer, compare models, a model as judge (`evals/rag_quality.py`); a load test (`perf/ask_load.py`); where the time of a request went; MCP resources and prompts. All topics: `docs/NEXT-PHASE.md`.
 
 ## v0.14.2 (2026-12-31)
 

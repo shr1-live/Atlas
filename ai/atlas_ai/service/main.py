@@ -115,6 +115,12 @@ def build_stats_log(s: Settings, store):
     return MemoryStatsLog()
 
 
+def build_runs(s: Settings, store):
+    """Checkpoints of the topic workflow: ai.workflow_runs (sql/010) in Postgres, else in memory."""
+    from .workflow import MemoryRunStore, PgRunStore
+    return PgRunStore(store.pool) if s.store_backend == "pg" else MemoryRunStore()
+
+
 def build_gaps(s: Settings, store):
     """Questions people asked to have covered: ai.knowledge_gaps (sql/005) in Postgres, else in memory."""
     if s.store_backend == "pg":
@@ -164,7 +170,7 @@ def create_app_from_env():
     models, default_provider = build_models()
     audit, feedback = build_audit(s, store)
     svc = Services(settings=s, audit=audit, feedback=feedback, auth=Authenticator(JwksKeyFetcher(s.jwks_url), access,
-                                                  s.jwt_issuer, s.jwt_audience), store=store, daily=daily, stats_log=build_stats_log(s, store), tenants=build_tenants(s, store), gaps=build_gaps(s, store), security=build_security(s, store),
+                                                  s.jwt_issuer, s.jwt_audience), store=store, daily=daily, stats_log=build_stats_log(s, store), tenants=build_tenants(s, store), gaps=build_gaps(s, store), runs=build_runs(s, store), security=build_security(s, store),
                    model=models.get(default_provider) if default_provider else None,  # None: extractive
                    providers=models, default_provider=default_provider,
                    ready_check=(lambda: {"db": "ok" if store.ping() else "down"})

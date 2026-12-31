@@ -49,6 +49,14 @@ it("cuts a long first sentence at a comma, and keeps numbers whole", () => {
   expect(parts[0]).toBe("If you travel for work inside the country,");
   expect(speechParts("")).toEqual([]);
 });
+it("a download that is asked for while it still looks on the computer is not forgotten", async () => {
+  void loadAtlasVoice(false);
+  const p = loadAtlasVoice(true);
+  reply({ is: "missing" });
+  expect(sent[sent.length - 1]).toEqual({ do: "load", download: true });
+  reply({ is: "ready" });
+  expect(await p).toBe(true);
+});
 it("downloads only when asked", async () => {
   const p = loadAtlasVoice(false);
   expect(sent).toEqual([{ do: "load", download: false }]);
@@ -128,9 +136,11 @@ it("says the rest again right after it was stopped, before the worker is free", 
 });
 it("gives up on a voice that does not answer, and on a download the person cancels", async () => {
   await ready();
-  limits.sentence = 20;
+  limits.first = 20;
   expect(await speakAtlasVoice("One.", O)).toBe("One.");
-  limits.sentence = 25_000;
+  expect(atlasVoiceStatus().state).toBe("ready"); // one late start can be a busy moment
+  expect(await speakAtlasVoice("Two.", O)).toBe("Two.");
+  limits.first = 10_000;
   expect(atlasVoiceStatus().state).toBe("failed");
   const p = loadAtlasVoice(true);
   cancelAtlasVoice();

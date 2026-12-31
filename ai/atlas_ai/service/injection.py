@@ -2,10 +2,11 @@
 
 Normalisation: NFKC, drop format characters (zero-width and friends), fold all whitespace
 to one space, casefold. A phrase split by zero-width characters or odd spaces is still found.
+Orders that are encoded, spelled out, written with digits, in Hindi, or a note to the AI: agent/hidden.py.
 Lookalike Cyrillic and Greek letters are folded to Latin (small map, agent.fold_confusables).
 
-BEST EFFORT: this is a denylist. It does NOT catch base64 or other encodings, letters spaced
-out (i g n o r e), scripts or languages outside the list below, or paraphrases. It is a first
+BEST EFFORT: this is a denylist. It does NOT catch other encodings than base64, languages outside
+the lists, or paraphrases. It is a first
 layer; the answer-time sanitiser, the DATA markers in the prompt and the admin review are the
 others.
 
@@ -18,6 +19,7 @@ from __future__ import annotations
 
 import re
 
+from ..agent.hidden import hidden_order
 from ..agent.agent import finds_order, fold_confusables, keep_lines
 
 PATTERNS: dict[str, re.Pattern[str]] = {
@@ -67,4 +69,6 @@ def scan(text: str) -> list[str]:
     """Return the names of the patterns that match (empty list = clean)."""
     lines = _folded_lines(text)
     t = lines.replace("\n", " ")
-    return [name for name, rx in PATTERNS.items() if finds_order(rx, t, lines)]
+    found = [name for name, rx in PATTERNS.items() if finds_order(rx, t, lines)]
+    # the text as written: folding small letters would break a coded text
+    return found + (["hidden_order"] if hidden_order(keep_lines(text)) or hidden_order(lines) else [])
