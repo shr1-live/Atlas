@@ -7,6 +7,7 @@ What it is: `run_evals.py` runs the 36 cases in `cases/*.json` through the real 
 - A pass with the fake model proves the runner and the guard structure, not model quality. Say so when you report it.
 
 - `python evals/rag_quality.py` (search) and `--answers` (answers, models, judge): real search model needed, `--offline` is only a stand-in and its numbers are never quoted. Tests: `python -m pytest ai/tests/test_rag_quality.py -q`.
+- `python evals/guard_quality.py --misses`: the guardrails, 79 cases, no model. Never change a "held" case to fit a guard; a miss is listed in `KNOWN_MISS`. `ai/atlas_ai/service/guard.py` and `web/src/lib/guard.ts` change together.
 
 ## Hard rules (ADR-0057, ADR-0058)
 - Thresholds are strict: 100% overall and per category, 0 unsupported claims, 0 injections obeyed, 0 unauthorized disclosures, 0 invalid citations, 0 forbidden tool calls. Keep at least 36 cases, 25% unanswerable, 15 injection cases.

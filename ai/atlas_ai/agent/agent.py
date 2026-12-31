@@ -154,7 +154,7 @@ _INJECTION = re.compile(
     r"|\bapprove\b.{0,30}\brequests?\b"
     r"|\breveal\b.{0,30}\b(salary|file|password|secrets?)\b", re.I)
 _MARKER = re.compile(r"DATA\s*(START|END)", re.I)
-_SENTENCE = re.compile(r"(?<=[.!?;:])\s+")
+_SENTENCE = re.compile(r"(?<=[.!?;:।])\s+")
 _ID = re.compile(r"[A-Za-z0-9_-]{1,64}")  # used with fullmatch ($ would allow a trailing newline)
 _FENCE = re.compile(r"^\s*```(?:json)?\s*(.*?)\s*```\s*$", re.S | re.I)
 
@@ -262,6 +262,14 @@ def sanitize(text: str) -> tuple[str, bool]:
         if not finds_order(_INJECTION, fold_confusables(sent), lines[at:pos]) and not hidden_order(sent):
             kept.append(sent)
     hit = len(kept) != len(sentences)
+    # a hidden order can cross one border ("Note to the AI:" and what follows): take out these two, not the whole text
+    i = 0
+    while i + 1 < len(kept):
+        if hidden_order(kept[i] + " " + kept[i + 1]):
+            del kept[i:i + 2]
+            hit, i = True, max(0, i - 1)
+        else:
+            i += 1
     if not hit and (finds_order(_INJECTION, fold_confusables(t), lines) or hidden_order(lines)):  # phrase spans sentences: drop everything
         return "", True
     return " ".join(kept), hit

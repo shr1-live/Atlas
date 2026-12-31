@@ -132,6 +132,7 @@ Rule: log each AI failure on the day it is found. Each row names a concrete chan
 | 2026-12-24 | I told the owner "Done" for four of his ten points, and only parts of them were built. A ticket promised an estimate before each job that did not exist | He asked "all done?", and I checked line by line | The table was corrected, each missing part got its own ticket, then they were built | P8-15 to P8-23 |
 | 2026-12-31 | New screens, my first version: only one message was shown at a time, so a reminder hid a security alert; a clean-up command in a test script was too broad and was blocked | An existing test failed; the safety check of the tool | At most one message of each kind; test folders are new ones, nothing is deleted |
 | 2026-12-31 | The learning map still said that the workflow topic is built, although its code had left with the leave feature on 2026-12-18 | Comparing all 25 topics with the code | A new workflow with tests; `docs/NEXT-PHASE.md` is checked against the code |
+| 2026-12-31 | Guards, my first version: a general answer that repeated the person's own words ("rewrite this text") counted as a leak of the rules; the check for unsupported sentences stayed silent for short policy sentences | Reading my own wiring; an end-to-end test | Only the rules count as rules; a lower bar for the language of a document; tests for both |
 
 Sources: the 2026-11-27 rows come from section 6 of the status report `CAPSTONE-STATUS-REPORT.md` (training repo `FDE-Learning-Tracker-api`, docs folder). The 2026-11-30 rows come from the work session that day.
 

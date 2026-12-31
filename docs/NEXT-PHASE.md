@@ -12,7 +12,7 @@ States: **Built** = code and tests are in Atlas. **Needs you** = the code is the
 | W1.1 LLM basics, choosing a model | `ai/atlas_ai/llm/` (Claude, Gemini, Ollama, llama.cpp; timeout, retry, tokens, cost). **New:** `python evals/rag_quality.py --answers` runs every model that is set up on the same 94 questions and recommends one | Needs you: a key |
 | W1.2 Prompts | Versioned prompts in `ai/atlas_ai/prompts/`, `evals/compare_prompts.py`; typed words and documents are data, never orders | Needs you: a key for real numbers |
 | W1.3 Structured output, tools | Typed, checked replies in `ai/atlas_ai/agent/`; tools run only in code; Atlas Code asks before it changes a file | Built |
-| W1.4 Evaluation, guardrails | 36-case gate in CI, `evals/run_evals.py`. **New:** a model as judge, and a test of the judge itself (kappa) | Built. Judge: needs a key |
+| W1.4 Evaluation, guardrails | 36-case gate in CI, `evals/run_evals.py`. **New:** a model as judge, and a test of the judge itself (kappa); four checks on every AI answer with an eval of 79 cases (`docs/GUARDRAILS.md`) | Built. Judge: needs a key |
 | W1.5 End-to-end app | Web, Core API, AI service, streaming, chats, limits, live on Vercel and Render | Built |
 | W2.1 RAG architecture | `docs/ARCHITECTURE.md`; upload, search and answer are separate steps; a clear refusal | Built |
 | W2.2 Chunking, embeddings | **New:** five ways to cut a document compared on the same questions (fixed, words, sentences, headings, meaning), size and overlap can be set | Built |

@@ -32,6 +32,7 @@ from dataclasses import dataclass, field, replace
 from typing import Iterator
 
 from ..agent import sanitize
+from ..llm.ollama import SYSTEM_MESSAGE
 from ..llm import (CallTimeout, ExtractiveModel, Model, ModelError, ModelResult, Passage,
                    call_with_timeout, stream_of)
 from ..llm.ollama import SYSTEM_MESSAGE as OLLAMA_SYSTEM_MESSAGE
@@ -371,7 +372,7 @@ def _summary_prompt(passages: list[tuple[int, str]]) -> str:
 
 
 # Every rule text that Atlas gives a model for an answer: none of it may come back in one
-RULES = "\n".join((_prompt("", []), _math_prompt("", []), _multi_prompt("", []), _summary_prompt([])))
+RULES = "\n".join((_prompt("", []), _math_prompt("", []), _multi_prompt("", []), _summary_prompt([]), SYSTEM_MESSAGE))
 
 
 def _verify(text: str, passages: list[tuple[int, str]], also: str = "") -> list[int] | None:

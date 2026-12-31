@@ -148,7 +148,7 @@ export async function askWithLaptop(api: Api, question: string, h: LaptopHooks):
     return { resp: { ...noEvidence(ctx.request_id), ...read, generation: gen(done, tokens) }, note: null, fellBack: false };
   }
   const cited = verifyAnswer(raw, ctx.passages);
-  if (!cited || checkAnswer(raw, ctx.passages, ctx.prompt, `${question} ${h.previous ?? ""}`)) return fallback();
+  if (!cited || checkAnswer(raw, ctx.passages, `${ctx.system}\n${ctx.prompt}`, `${question} ${h.previous ?? ""}`)) return fallback();
   const sources: Source[] = ctx.sources.filter((s) => cited.includes(s.n));
   const resp: AskResponse = {
     request_id: ctx.request_id,

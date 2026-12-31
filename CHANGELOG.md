@@ -5,6 +5,9 @@ Each version is a git tag on `main`: https://github.com/shr1-live/Atlas/tags
 
 ## Unreleased
 
+- **Atlas checks what the AI wrote before you see it:** the opposite of the document, something the document does not say, a link that is in no document, or the AI's own instructions are stopped. You then get the quote and the reason.
+- **Hidden orders in uploaded files** are found in more forms: encoded, spelled out, with digits for letters, in Hindi, or as a note to the AI.
+- All guards and what they caught in the tests: `docs/GUARDRAILS.md`.
 - **New screens, made for the phone first.** Home, Documents, Code and Manage are always in reach at the bottom of the screen. Alerts are a strip in the page and no longer cover it. The question box is two lines. Manage has a first page that shows what waits. Users and Documents show the list first and the form second. Home is light with a navy top for everybody.
 - **A missing topic can be closed in one go:** add a document for it, "Check now", read the answer, say yes. Atlas never closes a topic itself. Every step is saved, so a check goes on after a restart (`sql/010_workflow_runs.sql`).
 - A question typed in Quick actions on another page is no longer lost.

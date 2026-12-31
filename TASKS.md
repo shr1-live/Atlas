@@ -312,3 +312,11 @@ Scenarios looked at: employee and admin; 390, 820 and 1366 px; light and dark; n
 - [ ] P12-8 [owner] `wave/pending` (29 commits, package in `atlas-ui-rework/`) was never pushed: say if it still comes. It changes the same screens
 
 - [x] P9-28 [claude] Test report against the training sheet (owner, 2026-12-31: "test it and publish the report as per the sheet") | check: `python scripts/docs_check.py` | proof (2026-12-31): `docs/evidence/SHEET-REPORT-2026-12-31.md`, test numbers from CI run 52923267784 on `ddd564d`, live-check 52923267804 passed, `docs_check.py` PASS x3. Docs only; the three reviewers were not run
+
+## Phase 13: guardrails and evals (branch wave/guardrails, 2026-12-31, owner: "add guard rails evals")
+Scenarios looked at: answer in one piece and streamed, server and laptop model, general answers, several sources, other languages, uploads and documents that are already stored, very long text.
+
+- [x] P13-1 [claude] Four checks on every AI answer (`service/guard.py`, `web/src/lib/guard.ts`), with the reason on the screen | check: `python -m pytest ai/tests/test_guards.py -q` | proof: @GUARD@
+- [x] P13-2 [claude] Hidden orders in documents (`agent/hidden.py`) | check: as P13-1 | proof: hidden orders found: 1 of 18 before, 18 of 18 now; 0 of 14 harmless texts flagged
+- [x] P13-3 [claude] Eval of the guards with a held-back part (`evals/guard_quality.py`), run by CI through the tests | check: `python evals/guard_quality.py` | proof: @EVAL@
+- [ ] P13-4 [claude] After the merge: count `answer stopped guard=` in the live log for a week and loosen a guard that is too strict | needs: merge, a model key
