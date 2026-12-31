@@ -38,7 +38,7 @@ describe("several orders in one sentence", () => {
   });
   it("knows a preference from a note and a question", () => {
     expect(talkCommand("I prefer charts in rupees")).toEqual({ do: "prefer", text: "I prefer charts in rupees" });
-    expect(talkCommand("Jarvis, always use dark colours")).toEqual({ do: "prefer", text: "always use dark colours" });
+    expect(talkCommand("Atlas, always use dark colours")).toEqual({ do: "prefer", text: "always use dark colours" });
     expect(talkCommand("remember that I like filter coffee")?.do).toBe("remember");
     for (const t of ["do I always need approval", "I want to know the leave policy", "what do I like about it", "I like to know how many sick leaves are there", "I prefer to work from home on Fridays is that allowed", "I don't like my manager who can I talk to"]) expect(talkCommand(t)?.do).not.toBe("prefer");
   });
@@ -182,7 +182,7 @@ describe("orders by voice", () => {
     await hear("no", /did nothing/);
     await hear("go on", /nothing left/);
     await hear("close excel and then lock my computer", /Close excel\?/);
-    await speak("jarvis");
+    await speak("atlas");
     await listening();
     await userEvent.click(screen.getByRole("button", { name: "Pause" }));
     await userEvent.click(screen.getByRole("button", { name: "Start listening" }));
@@ -252,7 +252,7 @@ describe("routines and preferences by voice", () => {
     await hear("when I say good night lock my computer and pause the music", /When you say good night, I will do this: lock my computer, pause the music\. Shall I keep that\?/);
     expect(localStorage.getItem("atlas-about:u-admin")).toBeNull();
     await hear("yes", /Say good night, and I do it/);
-    await hear("Good night, Jarvis.", /Did play-pause/);
+    await hear("Good night, Atlas.", /Did play-pause/);
     expect(s.run.mock.calls.map((c) => c[0])).toEqual(["lock", "play-pause"]);
     await hear("my routines", /one routine\. When you say good night: lock my computer, pause the music/);
     await hear("delete the good night routine", /Shall I delete/);

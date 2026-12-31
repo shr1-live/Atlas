@@ -9,12 +9,12 @@ export interface VoicePrefs {
   rate: number;
   autoSpeak: boolean;
   handsFree: boolean;
-  /** jarvis: the British voice that runs in this browser, after it was downloaded once. */
-  engine: "browser" | "server" | "jarvis" | "real";
+  /** atlas: the British voice that runs in this browser, after it was downloaded once. */
+  engine: "browser" | "server" | "atlas" | "real";
   /** The ElevenLabs voice (its id), through Atlas Fixer on this computer. */
   realVoice: string;
-  jarvisVoice: string;
-  /** The light computer effect on the Jarvis voice. */
+  atlasVoice: string;
+  /** The light computer effect on the Atlas voice. */
   robot: boolean;
   callMe: CallMe;
   /** Talking while Atlas speaks stops it. */
@@ -26,20 +26,23 @@ export interface VoicePrefs {
 }
 
 const KEY = "atlas-voice";
-export const DEFAULT_PREFS: VoicePrefs = { voiceURI: null, rate: 1, autoSpeak: false, handsFree: false, engine: "browser", jarvisVoice: "george", realVoice: "", robot: false, callMe: "sir", talkOver: true, behind: false, dictation: false };
+export const DEFAULT_PREFS: VoicePrefs = { voiceURI: null, rate: 1, autoSpeak: false, handsFree: false, engine: "browser", atlasVoice: "george", realVoice: "", robot: false, callMe: "sir", talkOver: true, behind: false, dictation: false };
 
 export function readPrefs(): VoicePrefs {
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return DEFAULT_PREFS;
     const p = JSON.parse(raw);
+    // Saved before the rename: the old engine name and voice field are still read, never written
+    const engine = p.engine === "jarvis" ? "atlas" : p.engine;
+    const atlasVoice = p.atlasVoice ?? p.jarvisVoice;
     return {
       voiceURI: typeof p.voiceURI === "string" ? p.voiceURI : null,
       rate: typeof p.rate === "number" && p.rate >= 0.6 && p.rate <= 1.6 ? p.rate : 1,
       autoSpeak: !!p.autoSpeak,
       handsFree: !!p.handsFree,
-      engine: p.engine === "server" || p.engine === "jarvis" || (p.engine === "real" && typeof p.realVoice === "string" && p.realVoice) ? p.engine : "browser",
-      jarvisVoice: typeof p.jarvisVoice === "string" ? p.jarvisVoice : "george",
+      engine: engine === "server" || engine === "atlas" || (engine === "real" && typeof p.realVoice === "string" && p.realVoice) ? engine : "browser",
+      atlasVoice: typeof atlasVoice === "string" ? atlasVoice : "george",
       realVoice: typeof p.realVoice === "string" ? p.realVoice : "",
       robot: p.v === 2 && p.robot === true, // it was on by default before, and sounded like a robot
       callMe: ["sir", "ma'am", "name", "none"].includes(p.callMe) ? p.callMe : "sir",

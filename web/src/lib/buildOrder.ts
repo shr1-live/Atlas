@@ -33,7 +33,7 @@ export function correctTech(words: string, had: string): { tech: string; rest: s
   const left = simple ? said.replace(simple[0], " ") : said;
   const named = CHOSEN.exec(left);
   if (!simple && !named) return { tech: had, rest: said };
-  const rest = tidy(named ? left.replace(named[0], " ") : left).replace(/^(?:(?:and|but|also|please|instead|no|jarvis|atlas)\b[\s,.]*)+/i, "");
+  const rest = tidy(named ? left.replace(named[0], " ") : left).replace(/^(?:(?:and|but|also|please|instead|no|atlas)\b[\s,.]*)+/i, "");
   return { tech: named ? techOf(named[0]) : "", rest };
 }
 /** Words with a question of Atlas between them: only the lines of the person. */
@@ -46,7 +46,7 @@ export const techInTalk = (talk: string) =>
     .map((l) => techOf(hearTech(l)))
     .find(Boolean) ?? "";
 
-const LEAD = /^\s*(?:(?:hey|hi|hello|ok|okay)[\s,]+)?(?:(?:atlas|altas|atlus|at last|jarvis)\b[\s,.!?]*)?(?:(?:please|pls|kindly|now|and|so|also|just|okay|ok|yes|read|proceed|go ahead|(?:can|could|would|will) (?:you|u)|(?:i|we) (?:want|need|would like) (?:you|u) to|i'd like (?:you|u) to|(?:(?:is it|would it be) possible (?:for (?:you|u) )?to|do (?:you|u) think (?:you|u) (?:can|could)|(?:i was |i am |i'm )?wondering if (?:you|u) (?:can|could))(?=\s+(?:please )?(?:build|create|make|develop|generate|design|prepare)\b)|i want to|i need to|let's|help me|do one thing)\b[\s,.:]+)*/i;
+const LEAD = /^\s*(?:(?:hey|hi|hello|ok|okay)[\s,]+)?(?:(?:atlas|altas|atlus|at last)\b[\s,.!?]*)?(?:(?:please|pls|kindly|now|and|so|also|just|okay|ok|yes|read|proceed|go ahead|(?:can|could|would|will) (?:you|u)|(?:i|we) (?:want|need|would like) (?:you|u) to|i'd like (?:you|u) to|(?:(?:is it|would it be) possible (?:for (?:you|u) )?to|do (?:you|u) think (?:you|u) (?:can|could)|(?:i was |i am |i'm )?wondering if (?:you|u) (?:can|could))(?=\s+(?:please )?(?:build|create|make|develop|generate|design|prepare)\b)|i want to|i need to|let's|help me|do one thing)\b[\s,.:]+)*/i;
 const QUESTION = /^(?:what|how|why|when|who|whom|whose|where|which|is|are|am|was|were|does|do|did|can|may|should|shall|must|could|would|will|has|have|if|explain|tell me|summari[sz]e|find|search)\b/i;
 /** For understand.ts: the sentence without "hey Atlas, can you please", and does it begin like a question? */
 export const withoutHello = (said: string) => said.replace(/[’‘]/g, "'").replace(LEAD, "").trim();

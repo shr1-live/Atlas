@@ -18,7 +18,7 @@ const admin = "admin@example.com";
 
 describe("understanding", () => {
   it.each([
-    ["build me a sales dashboard", "Sales dashboard", ""], ["Hey Jarvis, can you please build me a sales analyzer dashboard?", "Sales analyzer dashboard", ""], ["create a leave tracker for my team", "Leave tracker", "my team"],
+    ["build me a sales dashboard", "Sales dashboard", ""], ["Hey Atlas, can you please build me a sales analyzer dashboard?", "Sales analyzer dashboard", ""], ["create a leave tracker for my team", "Leave tracker", "my team"],
     ["build me software", "", ""], ["make me an app", "", ""], ["build me a software for tracking stock", "Stock", "tracking stock"], ["make a new todo list that shows what is late", "Todo list", "shows what is late"],
     ["build me a dash board", "Dashboard", ""], ["I want you to develop a small invoice generator", "Invoice generator", ""], ["design a website for my shop", "My shop", "my shop"],
     ["I need an app for stock", "Stock", "stock"], ["I need a dashboard for my shop", "Dashboard", "my shop"], ["build a dashboard showing sales by region", "Dashboard", "showing sales by region"], ["build me a dashboard of monthly sales", "Dashboard", "of monthly sales"],
@@ -208,7 +208,7 @@ describe("by voice", () => {
   it("changes an app after Yes, and says why it failed", async () => {
     const s = setup({}, [SALES]);
     await open();
-    await hear("Hey Jarvis, add a filter by region to the sales dashboard", /Shall I\?/);
+    await hear("Hey Atlas, add a filter by region to the sales dashboard", /Shall I\?/);
     await userEvent.click(screen.getByRole("button", { name: "Yes" }));
     await waitFor(() => expect(s.startBuild).toHaveBeenCalledWith({ project: "sales-dashboard", change: "add a filter by region to the sales dashboard" }));
     await waitFor(() => expect(last()).toMatch(/started/));
