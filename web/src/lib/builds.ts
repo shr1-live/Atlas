@@ -23,6 +23,8 @@ interface State {
   building: Building | null;
   /** The last one that did not work. */
   failed: string;
+  /** How the last one ended, by its id: titles repeat ("Leave policy", then "Leave policy 2"). */
+  ended: { id: string; project?: string; failed?: string } | null;
 }
 export const STEPS: Record<string, string> = { plan: "Getting ready", edit: "Writing the app", build: "Testing and building it on GitHub", test: "Testing it", review: "Saving it" };
 const POLL_MS = 3000;
@@ -44,7 +46,7 @@ function kept(): Building | null {
   }
 }
 
-let state: State = { projects: null, folder: "", building: null, failed: "" };
+let state: State = { projects: null, folder: "", building: null, failed: "", ended: null };
 const listeners = new Set<() => void>();
 const set = (s: Partial<State>) => {
   if ("building" in s && s.building?.id !== state.building?.id) keep(s.building ?? null);
@@ -84,7 +86,7 @@ export async function startBuild(api: Api, body: BuildRequest, title: string): P
     await api.local!.cancel(id).catch(() => {});
     throw new ApiError({ status: 409, code: "fixer_old", message: "Your Atlas Fixer is too old to use a document, so I stopped the build. Update it, start it again, and say it again." });
   }
-  set({ building: { id, title, step: "", seconds: 0, agents: [] }, failed: "" });
+  set({ building: { id, title, step: "", seconds: 0, agents: [] }, failed: "", ended: null });
 }
 /** Asks for a stop, then looks what became of it: the computer only takes note of the wish, and a build can be finished first. */
 export async function stopBuild(api: Api, ms = 6000): Promise<"stopped" | "finished" | "asked"> {
@@ -96,7 +98,7 @@ export async function stopBuild(api: Api, ms = 6000): Promise<"stopped" | "finis
   for (const end = Date.now() + ms; ; ) {
     const j = await inTime(api.local!.getJob(b.id), Math.max(end - Date.now(), 500)).catch(() => null);
     if (j?.status === "cancelled") {
-      if (state.building?.id === b.id) set({ building: null });
+      if (state.building?.id === b.id) set({ building: null, ended: { id: b.id } });
       return "stopped";
     }
     if (j?.status === "done" || j?.status === "error") return "finished";
@@ -123,24 +125,25 @@ export function checkedLine(c: LocalProject["checks"], problems: string[]): stri
 async function look(api: Api): Promise<void> {
   const b = state.building;
   if (!b || !api.local) return;
+  const broke = (failed: string) => set({ building: null, failed, ended: { id: b.id, failed } });
   let j: LocalJobInfo;
   try {
     j = await api.local.getJob(b.id);
   } catch (e) {
-    if (e instanceof ApiError && e.status === 404) set({ building: null, failed: `Atlas Fixer was restarted, so ${b.title} was not finished.` });
+    if (e instanceof ApiError && e.status === 404) broke(`Atlas Fixer was restarted, so ${b.title} was not finished.`);
     return; // not reachable for a moment: look again
   }
   if (state.building?.id !== b.id) return;
   if (j.status === "done" && j.result) {
-    set({ building: null });
     const r = j.result;
+    set({ building: null, ended: { id: b.id, project: r.project } });
     addNews({ id: `build-${b.id}`, text: `the app ${r.title} is ready. ${checkedLine(r.checks, r.problems)}`, alert: false, project: r.project });
     await refreshProjects(api).catch(() => {});
   } else if (j.status === "error" || j.status === "done") {
     const why = j.error?.message ? ` ${j.error.message.charAt(0).toUpperCase()}${j.error.message.slice(1)}.` : "";
-    set({ building: null, failed: `${b.title} was not built.${why}`.replace(/\.\.$/, ".") });
+    broke(`${b.title} was not built.${why}`.replace(/\.\.$/, "."));
     addNews({ id: `build-${b.id}`, text: `${b.title} was not built.${why}`.replace(/\.\.$/, "."), alert: false });
-  } else if (j.status === "cancelled") set({ building: null });
+  } else if (j.status === "cancelled") set({ building: null, ended: { id: b.id } });
   else set({ building: { ...fromJob(b.id, j), title: j.title ?? b.title } });
 }
 
@@ -163,7 +166,7 @@ export function useBuildWatch(enabled: boolean) {
     }, POLL_MS);
     return () => {
       window.clearInterval(t);
-      state = { projects: null, folder: "", building: null, failed: "" }; // signed out; the build goes on, and is remembered
+      state = { projects: null, folder: "", building: null, failed: "", ended: null }; // signed out; the build goes on, and is remembered
     };
   }, [enabled, api, isLinked]);
 }

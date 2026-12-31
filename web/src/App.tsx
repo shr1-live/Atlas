@@ -4,6 +4,9 @@ import { SettingsDialog } from "./components/Settings";
 import { NetBadge } from "./components/NetBadge";
 import { Mark } from "./components/Mark";
 import { Palette } from "./components/Palette";
+import { readPrefs } from "./voice/prefs";
+import { loadAtlasVoice } from "./voice/atlasVoice";
+import { prepareLines } from "./voice/lines";
 import { TalkMode } from "./components/TalkMode";
 import { closeTalk, openTalk, setTalkUser, talkSupported, useTalkOpen } from "./lib/talkState";
 import { forgetUnderstood } from "./lib/understand";
@@ -57,6 +60,7 @@ import { Hub } from "./components/Hub";
 import { setRemote } from "./lib/linked";
 import { readLocalConfig } from "./lib/localAgent";
 import { useApp } from "./context";
+import { forgetDocCode } from "./components/DocCode";
 import { ManageTabs } from "./components/ManageTabs";
 import { TabBar } from "./components/TabBar";
 import { useNarrow } from "./lib/useNarrow";
@@ -574,8 +578,15 @@ function Frame({ auth, me }: { auth: AuthClient; me: Me }) {
       setTalkUser("");
       forgetUnderstood();
       dropHandoffs();
+      forgetDocCode();
     };
   }, [me.id]);
+  // The Atlas voice is made ready before somebody taps Talk (only from this computer, nothing is downloaded here)
+  useEffect(() => {
+    if (!canTalk || readPrefs().engine !== "atlas") return;
+    const t = window.setTimeout(() => void loadAtlasVoice(false).then((ok) => ok && prepareLines(me.display_name)), 2500);
+    return () => window.clearTimeout(t);
+  }, [canTalk, me.display_name]);
   const setThemeTo = (t: ThemeChoice) => {
     setTheme(t);
     applyTheme(t);

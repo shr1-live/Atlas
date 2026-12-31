@@ -71,7 +71,7 @@ export const worthAsking = (api: Api, said: string) => (serverCan(api) ? said.tr
 const PAGES = ["Documents", "Code", "Setup", "Users", "Audit log", "AI quality", "Missing topics", "Security", "Apps"];
 const MOST = 2000; // ai/atlas_ai/service/intent.py: MAX_SAID
 /** The server's AI. null: it could not decide, so the next one is asked. "code": it is code work, Atlas Fixer knows in which project. */
-async function askServer(api: Api, said: string, ms: number): Promise<Understood | "code" | null> {
+async function askServer(api: Api, said: string, ms: number, short: boolean): Promise<Understood | "code" | null> {
   const down = (why: string) => {
     downUntil = Date.now() + (DOWN_MS[why] ?? 0);
     return null;
@@ -89,6 +89,7 @@ async function askServer(api: Api, said: string, ms: number): Promise<Understood
     return r.do === "code" ? "code" : r;
   } catch (e) {
     if (e instanceof ApiError && e.status === 429) return null;
+    if (short && ctrl.signal.aborted) return null; // our own short limit says nothing about the server: the next order asks it again
     return down(e instanceof ApiError && (e.status === 404 || e.status === 403) ? "old" : "slow");
   } finally {
     clearTimeout(t);
@@ -115,9 +116,12 @@ export async function understand(api: Api, said: string, quick = false): Promise
   return work;
 }
 
+/** A plain question goes to the documents when no AI has decided after this time: nobody waits 15 seconds for that. */
+const QUESTION_MS = 4_000;
 async function decide(api: Api, said: string, here: boolean, quick: boolean): Promise<Understood> {
   const asks = serverCan(api);
-  const u = asks ? await askServer(api, said, quick ? 6_000 : 15_000) : null;
+  const plain = !quick && PLAIN_QUESTION.test(withoutHello(said));
+  const u = asks ? await askServer(api, said, quick ? 6_000 : plain ? QUESTION_MS : 15_000, plain) : null;
   if (u && u !== "code") return u;
   const code = u === "code";
   // The server did not decide. A plain question or an order for the computer does not wait for Atlas Fixer after that.

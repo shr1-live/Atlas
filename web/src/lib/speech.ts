@@ -5,7 +5,7 @@
  */
 import { useSyncExternalStore } from "react";
 import { readPrefs } from "../voice/prefs";
-import { bestVoice, chunkForSpeech } from "../voice/voices";
+import { chunkForSpeech, deepVoice } from "../voice/voices";
 
 /* ---------- Dictation (speech to text) ---------- */
 
@@ -124,7 +124,7 @@ const notify = () => listeners.forEach((l) => l());
  */
 export function naturalVoice(lang: string): SpeechSynthesisVoice | null {
   if (!canSpeak() || typeof window.speechSynthesis.getVoices !== "function") return null;
-  return bestVoice(window.speechSynthesis.getVoices(), lang, readPrefs().voiceURI);
+  return deepVoice(window.speechSynthesis.getVoices(), lang, readPrefs().voiceURI).voice;
 }
 
 /** Read text aloud for one owner (an answer id). Stops whatever was reading before. */

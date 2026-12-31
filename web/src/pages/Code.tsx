@@ -1128,13 +1128,14 @@ function VoiceSettings({ voice, neural }: { voice: ReturnType<typeof useVoice>; 
         {neural && (
           <label className="field">
             <span>Engine</span>
-            <select value={voice.prefs.engine} onChange={(e) => voice.setPrefs({ engine: e.target.value as "browser" | "server" })}>
+            <select value={voice.prefs.engine} onChange={(e) => voice.setPrefs({ engine: e.target.value as "atlas" | "browser" | "server" })}>
+              <option value="atlas">Atlas voice</option>
               <option value="server">Neural voice (server)</option>
               <option value="browser">Browser voice</option>
             </select>
           </label>
         )}
-        {(!neural || voice.prefs.engine === "browser") && (
+        {voice.prefs.engine === "browser" && (
           <label className="field">
             <span>Voice</span>
             <select value={voice.current?.voiceURI ?? ""} onChange={(e) => voice.setPrefs({ voiceURI: e.target.value || null })}>

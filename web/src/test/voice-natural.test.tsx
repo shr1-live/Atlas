@@ -1,7 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readPrefs, useVoice } from "../voice/useVoice";
-import { bestVoice, chunkForSpeech, isNatural, rankVoices, voiceScore, type VoiceLike } from "../voice/voices";
+import { bestVoice, deepVoice, chunkForSpeech, isNatural, rankVoices, voiceScore, type VoiceLike } from "../voice/voices";
 
 const v = (name: string, lang = "en-US", localService = true): VoiceLike => ({ name, lang, localService, voiceURI: name });
 
@@ -108,9 +108,9 @@ describe("useVoice", () => {
   it("keeps voice settings in this browser and ignores bad values", () => {
     const { result } = renderHook(() => useVoice({ onFinal: () => undefined }));
     act(() => result.current.setPrefs({ rate: 1.2, autoSpeak: true }));
-    expect(readPrefs()).toMatchObject({ rate: 1.2, autoSpeak: true, engine: "browser" });
+    expect(readPrefs()).toMatchObject({ rate: 1.2, autoSpeak: true, engine: "atlas" });
     localStorage.setItem("atlas-voice", JSON.stringify({ rate: 99, engine: "evil" }));
-    expect(readPrefs()).toMatchObject({ rate: 1, engine: "browser" });
+    expect(readPrefs()).toMatchObject({ rate: 1, engine: "atlas" });
     localStorage.setItem("atlas-voice", "{broken");
     expect(readPrefs().rate).toBe(1);
   });
@@ -153,7 +153,8 @@ describe("Read aloud uses a natural voice", () => {
     localStorage.setItem("atlas-voice", JSON.stringify({ rate: 1.1 }));
     speak("a1", "First sentence. " + "More words here to make it long. ".repeat(12));
     expect(spoken.length).toBeGreaterThan(1);
-    expect(spoken.every((u) => u.voice?.name.includes("Natural"))).toBe(true);
+    expect(new Set(spoken.map((u) => u.voice?.name)).size).toBe(1); // one voice for all of it
+    expect(spoken[0].voice).toBe(deepVoice(VOICES, navigator.language).voice);
     expect(spoken[0].rate).toBe(1.1);
     stopSpeaking();
     delete (window as unknown as Record<string, unknown>).speechSynthesis;

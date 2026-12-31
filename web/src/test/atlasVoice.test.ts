@@ -49,6 +49,14 @@ it("cuts a long first sentence at a comma, and keeps numbers whole", () => {
   expect(parts[0]).toBe("If you travel for work inside the country,");
   expect(speechParts("")).toEqual([]);
 });
+it("a download that is asked for while it still looks on the computer is not forgotten", async () => {
+  void loadAtlasVoice(false);
+  const p = loadAtlasVoice(true);
+  reply({ is: "missing" });
+  expect(sent[sent.length - 1]).toEqual({ do: "load", download: true });
+  reply({ is: "ready" });
+  expect(await p).toBe(true);
+});
 it("downloads only when asked", async () => {
   const p = loadAtlasVoice(false);
   expect(sent).toEqual([{ do: "load", download: false }]);

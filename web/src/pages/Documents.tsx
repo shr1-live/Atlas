@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from "react";
 import type { DocumentRecord, ReviewInput } from "../api";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { DocCode } from "../components/DocCode";
 import { TopicCheck } from "../components/TopicCheck";
 import { ErrorNotice } from "../components/ErrorNotice";
 import { useApp } from "../context";
@@ -116,6 +117,7 @@ export function Documents() {
   const [query, setQuery] = useState("");
   const [org, setOrg] = useState(false);
   const isAdmin = me.role === "admin";
+  const codes = isAdmin && !!api.local?.startBuild; // building is for the admin at the computer, as by voice
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   const latestLoad = useRef(0);
@@ -329,6 +331,11 @@ export function Documents() {
                 Showing {visibleDocs.length} of {docs.length}
               </p>
             </div>
+            {codes && visibleDocs.length > 0 && (
+              <p className="muted small">
+                “Turn into code” makes a small app with tests from a document, in one click. The text of the document goes to the AI that Atlas Fixer uses: Claude gets it over the internet, a local model keeps it on this computer.
+              </p>
+            )}
             {visibleDocs.length === 0 && (
               <div className="empty-state docs-empty">
                 <p>{reviewOnly && !needle ? "Nothing needs a review." : "No documents match your search. Try a different title or department."}</p>
@@ -359,6 +366,8 @@ export function Documents() {
                       <p className="muted small">Review reasons: {doc.flag_reasons.join(", ")}</p>
                     )}
                     {((doc.status === "ready" && canAsk(me, doc)) || isAdmin || doc.mine) && (
+                    <DocCode doc={doc}>
+                    {(toCode) => (
                     <div className="document-actions">
                       {doc.status === "ready" && canAsk(me, doc) && (
                         <Link
@@ -369,6 +378,7 @@ export function Documents() {
                           Ask about this
                         </Link>
                       )}
+                      {codes && doc.status === "ready" && canAsk(me, doc) && toCode}
                       {isAdmin && (
                         <button
                           type="button"
@@ -393,6 +403,8 @@ export function Documents() {
                       </button>
                       )}
                     </div>
+                    )}
+                    </DocCode>
                     )}
                     {isAdmin && reviewing === doc.id && (
                       <ReviewForm

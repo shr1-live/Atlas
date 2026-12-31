@@ -750,6 +750,8 @@ mark { background: var(--mark-bg); color: var(--mark-text); box-shadow: inset 0 
 .docs-page .document-item { padding: var(--s-4) 0; border: 0; border-bottom: 1px solid var(--border); background: transparent; box-shadow: none; }
 .docs-page .document-actions .btn-danger, .gap .btn-danger { background: transparent; border-color: transparent; color: var(--danger); }
 .docs-page .document-actions .btn-danger:hover:not(:disabled), .gap .btn-danger:hover:not(:disabled) { background: var(--danger-soft); border-color: transparent; }
+.doc-code { margin-top: var(--s-3); display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+.doc-code p { margin: 0; flex: 1 1 100%; }
 .docs-page .docs-jump { justify-self: start; margin-bottom: var(--s-5); }
 @media (min-width: 1180px) { .docs-page .docs-jump { display: none; } }
 .docs-page .docs-add { scroll-margin-top: var(--s-6); }

@@ -62,7 +62,7 @@ export function RealVoiceSettings({ voice }: { voice: UseVoice }) {
             className={on ? "btn btn-small" : "btn btn-primary btn-small"}
             onClick={() => {
               audio(); // from this click, so that the browser allows sound
-              setPrefs(on ? { engine: "browser" } : { engine: "real", realVoice: info.voices.some((x) => x.id === prefs.realVoice) ? prefs.realVoice : first });
+              setPrefs(on ? { engine: "atlas" } : { engine: "real", realVoice: info.voices.some((x) => x.id === prefs.realVoice) ? prefs.realVoice : first });
             }}
           >
             {on ? "Stop using the real voice" : "Use the real voice"}
