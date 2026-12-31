@@ -10,6 +10,11 @@ export interface AskHandler {
   cancel: () => void;
   /** Search in one document (its title, or null when none or several match); null: search everywhere. */
   searchIn: (name: string | null) => string | null;
+  /** The document that is chosen on the page, or null. */
+  chosen?: () => string | null;
+  /** Starts a code job in the chat, after the person's Yes. The change is shown there and waits for approval. */
+  /** Gives null when Atlas Fixer took the job, else the reason why not. */
+  code?: (job: { task: string; repo: string; branch: string | null }) => Promise<string | null>;
 }
 
 let open = false;
@@ -33,6 +38,19 @@ export function tellAtlas(text: string) {
   typed = { text, n: ++count };
   if (open) listeners.forEach((l) => l());
   else set(true);
+}
+/** A question that was typed, and the Ask page was left before it was clear where it goes. It waits for the box. */
+let unsent = "";
+export const keepUnsent = (text: string) => void (unsent = text);
+export const unsentNow = () => unsent;
+/** Who is signed in. Words that somebody typed are never shown to, or done for, the next person in this tab. */
+let user = "";
+export const talkUser = () => user;
+export function setTalkUser(id: string) {
+  user = id;
+  typed = null;
+  unsent = "";
+  set(false);
 }
 export const typedNow = () => typed;
 export function useTyped() {

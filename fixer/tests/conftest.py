@@ -81,6 +81,8 @@ class FakeOllama:
                         msg = {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": item[1], "arguments": item[2]}}]}
                     else:
                         msg = {"role": "assistant", "content": json.dumps({"tool": item[1], "args": item[2]})}
+                elif item[0] == "raw":                   # word for word what the model writes
+                    msg = {"role": "assistant", "content": item[1]}
                 else:
                     text = item[1] if native else json.dumps({"final": item[1]})
                     msg = {"role": "assistant", "content": text}

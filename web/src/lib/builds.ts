@@ -23,7 +23,7 @@ interface State {
   /** The last one that did not work. */
   failed: string;
 }
-export const STEPS: Record<string, string> = { plan: "Getting ready", edit: "Writing the app", test: "Testing it", review: "Saving it" };
+export const STEPS: Record<string, string> = { plan: "Getting ready", edit: "Writing the app", build: "Testing and building it on GitHub", test: "Testing it", review: "Saving it" };
 const POLL_MS = 3000;
 const KEY = "atlas-build"; // the build that is running, so that its end is told also after a reload
 function keep(b: Building | null) {
@@ -71,16 +71,23 @@ export async function refreshProjects(api: Api): Promise<void> {
 }
 
 export async function startBuild(api: Api, body: BuildRequest, title: string): Promise<void> {
-  const { id } = await api.local!.startBuild!(body);
+  const { id, document } = await api.local!.startBuild!(body);
+  if ("document" in body && body.document && !document) {
+    // An older Atlas Fixer would build something that has nothing to do with the document
+    await api.local!.cancel(id).catch(() => {});
+    throw new ApiError({ status: 409, code: "fixer_old", message: "Your Atlas Fixer is too old to use a document, so I stopped the build. Update it, start it again, and say it again." });
+  }
   set({ building: { id, title, step: "", seconds: 0, agents: [] }, failed: "" });
 }
 /** Asks for a stop, then looks what became of it: the computer only takes note of the wish, and a build can be finished first. */
 export async function stopBuild(api: Api, ms = 6000): Promise<"stopped" | "finished" | "asked"> {
   const b = state.building;
   if (!b) return "finished";
-  await api.local!.cancel(b.id);
+  // A computer that takes the call and never replies must not hold this up for ever
+  const inTime = <T,>(p: Promise<T>, left: number): Promise<T> => Promise.race([p, new Promise<never>((_, no) => setTimeout(() => no(new Error("late")), left))]);
+  await inTime(api.local!.cancel(b.id), ms);
   for (const end = Date.now() + ms; ; ) {
-    const j = await api.local!.getJob(b.id).catch(() => null);
+    const j = await inTime(api.local!.getJob(b.id), Math.max(end - Date.now(), 500)).catch(() => null);
     if (j?.status === "cancelled") {
       if (state.building?.id === b.id) set({ building: null });
       return "stopped";
@@ -166,8 +173,8 @@ export async function whyNotBuild(api: Api): Promise<string> {
     return "";
   } catch (e) {
     if (e instanceof ApiError && (e.code === "not_you" || e.code === "phone_off")) return e.message;
-    if (e instanceof ApiError && e.code === "local_not_configured") return "Atlas Fixer is not connected. Open the Code page and connect it first.";
+    if (e instanceof ApiError && e.code === "local_not_configured") return "Atlas Fixer, the program on your computer that builds, is not connected. Open the Code page and connect it first.";
     if (e instanceof ApiError && e.status === 404) return "Your Atlas Fixer is too old for this. Update it, then start it again.";
-    return e instanceof ApiError && e.code === "local_token" ? e.message : "Atlas Fixer does not answer. Start it on this computer, then say it again.";
+    return e instanceof ApiError && e.code === "local_token" ? e.message : "Atlas Fixer, the program on your computer that builds, does not answer. Start it: open a terminal in the fixer folder and run python -m atlas_fixer.";
   }
 }

@@ -84,6 +84,11 @@ export function normalizeRepo(input: string): string | null {
   return m ? `https://github.com/${m[1]}/${m[2]}` : null;
 }
 
+/** The repository of the last code task, so that it need not be typed again. The trust box is never remembered. */
+const REPO_KEY = "atlas.code.repo";
+export const lastRepo = (): string => normalizeRepo(get(() => localStorage, REPO_KEY) ?? "") ?? "";
+export const saveRepo = (repo: string) => put(() => localStorage, REPO_KEY, repo);
+
 /** Only https links from outside are shown as links. */
 export const isHttps = (u: string | null | undefined): u is string => {
   if (!u) return false;
@@ -96,12 +101,16 @@ export const isHttps = (u: string | null | undefined): u is string => {
 
 /** The answer writer chosen in the Model menu, kept for this tab only ("" is Auto). */
 const PROVIDER_KEY = "atlas.provider";
-const PROVIDERS = ["extractive", "gemini", "claude", "ollama", "laptop"];
+const PROVIDERS = ["extractive", "gemini", "claude", "ollama", "llamacpp", "laptop"];
+let notStored = ""; // storage can be blocked: "only my laptop" must still hold
 export const readProvider = (): string => {
-  const v = get(() => sessionStorage, PROVIDER_KEY) ?? "";
+  const v = get(() => sessionStorage, PROVIDER_KEY) ?? notStored;
   return PROVIDERS.includes(v) ? v : "";
 };
-export const saveProvider = (p: string) => put(() => sessionStorage, PROVIDER_KEY, p);
+export const saveProvider = (p: string) => {
+  put(() => sessionStorage, PROVIDER_KEY, p);
+  notStored = (get(() => sessionStorage, PROVIDER_KEY) ?? "") === p ? "" : p;
+};
 
 /** The link that makes Atlas Fixer send this browser back here with its token (one click, no copy and paste). */
 export const pairUrl = (base = LOCAL_DEFAULT_URL, here = window.location.origin) =>

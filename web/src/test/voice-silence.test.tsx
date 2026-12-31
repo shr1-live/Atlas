@@ -74,8 +74,9 @@ async function open(ai: Partial<Api["ai"]> = {}, local: Partial<NonNullable<Api[
   renderApp({ email: "admin@example.com", api: (b) => ({ ...b, ai: { ...b.ai, security: async () => CALM, ask: async () => RESP, ...ai }, local: { ...b.local!, ...local } }) });
   await userEvent.click((await screen.findAllByRole("button", { name: "Talk with Atlas" }))[0]);
   await waitFor(() => expect(words()).toMatch(/^Good /));
-  await finish();
-  said = [];
+  const greeting = said[said.length - 1];
+  said = []; // before its end: what comes right after the greeting (an alert) must not be wiped
+  await act(async () => greeting.onend?.());
 }
 
 describe("A spoken question is always answered", () => {
@@ -149,7 +150,9 @@ describe("A spoken question is always answered", () => {
 
   it("words that are too short, and a command that breaks", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    await open({ briefing: () => { throw new Error("boom"); } });
+    let boom = false; // only after the page is up: the real client never throws while it loads
+    await open({ briefing: () => { if (boom) throw new Error("boom"); return Promise.resolve({ days: 7, documents: 0, new_documents: { count: 0, titles: [] }, overdue: { count: 0, titles: [] }, flagged: { count: 0, titles: [] } }); } });
+    boom = true;
     await hear("hm");
     await waitFor(() => expect(words()).toMatch(/I did not catch that/));
     await finish();
@@ -162,16 +165,13 @@ describe("A spoken question is always answered", () => {
     await hear(Q, false);
     await waitFor(() => expect(words()).toMatch(/25 days/));
     await finish();
-    await hear("remember that the audit is on Friday");
+    await hear("when I say good night, lock my computer");
     await finish();
-    await hear("delete my notes");
-    await finish();
+    expect(within(box()).getByRole("group", { name: "Confirm" })).toBeInTheDocument();
     said = [];
-    if (within(box()).queryByRole("group", { name: "Confirm" })) {
-      await hear("yes", false);
-      await waitFor(() => expect(words()).toMatch(/did not hear that to the end, so I did nothing/));
-    }
-    expect(JSON.parse(localStorage.getItem("atlas-notebook:u-admin")!).notes).toHaveLength(1);
+    await hear("yes", false);
+    await waitFor(() => expect(words()).toMatch(/did not hear that to the end, so I did nothing/));
+    expect(JSON.stringify(localStorage)).not.toContain("good night");
   });
 
   it("shows the answer in the panel when the voice of the browser does not work", async () => {
@@ -216,6 +216,14 @@ describe("Nothing is called done without its result", () => {
     const local = job("running");
     await open({}, local);
     expect(await stopBuild({ local } as unknown as Api, 0)).toBe("asked");
+  });
+  it("an Atlas Fixer that takes the call and never replies does not hold the stop for ever", async () => {
+    saveLocalConfig("http://127.0.0.1:8787", "test");
+    const local = job("running");
+    await open({}, local);
+    const never = () => new Promise<never>(() => {});
+    await expect(stopBuild({ local: { ...local, getJob: never } } as unknown as Api, 30)).resolves.toBe("asked");
+    await expect(stopBuild({ local: { ...local, cancel: never } } as unknown as Api, 30)).rejects.toThrow("late");
   });
   it("a note that the browser did not save", async () => {
     await open();

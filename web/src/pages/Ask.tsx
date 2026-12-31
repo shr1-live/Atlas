@@ -3,7 +3,7 @@ import { greeting } from "../lib/briefing";
 import { isOrder } from "../lib/order";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { ApiError, isAbort, type AskResponse, type DocumentRecord, type DocumentUploadInput, type Estimate, type LlmProviderId, type LlmStatus } from "../api";
+import { ApiError, isAbort, type AskResponse, type DocumentRecord, type DocumentUploadInput, type Estimate, type LocalJobRequest, type LlmProviderId, type LlmStatus } from "../api";
 import { newId, useChats, type ChatDocument, type ThreadItem } from "../chat";
 import { AnswerText, markFresh, useReveal } from "../components/AnswerText";
 import { CodeJobView } from "../components/CodeJobView";
@@ -29,15 +29,16 @@ import { useApp } from "../context";
 import { canAsk } from "../lib/askable";
 import { jobSummary, startCodeJob } from "../lib/codeJobs";
 import { linked } from "../lib/linked";
-import { normalizeRepo, openLocalSettings, readMode, readProvider, saveMode, saveProvider, type Mode } from "../lib/localAgent";
+import { lastRepo, normalizeRepo, openLocalSettings, readMode, readProvider, saveMode, saveProvider, saveRepo, type Mode } from "../lib/localAgent";
+import { isWork, serverCan, staysHere, worthAsking } from "../lib/understand";
 import { askWithLaptop, laptopState } from "../lib/laptop";
 import { useLocalAgent, useOnline } from "../lib/useLocalAgent";
 import { markEvidence } from "../lib/evidence";
 import { cleanForSpeech } from "../lib/speech";
 import { HomeBoard, TalkButton } from "../components/HomeBoard";
-import { REFUSALS } from "../lib/refusals";
+import { KEY_REFUSED, REFUSALS, SECRET } from "../lib/refusals";
 import { coverOf } from "../lib/cover";
-import { openTalk, setAskHandler, tellAtlas, talkOpen, talkSupported, useTalkOpen, type AskResult } from "../lib/talkState";
+import { keepUnsent, openTalk, setAskHandler, tellAtlas, talkOpen, talkSupported, talkUser, unsentNow, useTalkOpen, type AskResult } from "../lib/talkState";
 import { ACCEPT, uploadErrorMessage, validateUpload } from "../lib/upload";
 
 const MIN_Q = 2;
@@ -63,16 +64,6 @@ function validDoc(d: unknown): ChatDocument | null {
   return typeof id === "string" && typeof title === "string" ? { id, title } : null;
 }
 
-
-/** The repository of the last code task, so that it need not be typed again. The trust box is never remembered. */
-const REPO_KEY = "atlas.code.repo";
-const lastRepo = () => {
-  try {
-    return normalizeRepo(localStorage.getItem(REPO_KEY) ?? "") ?? "";
-  } catch {
-    return "";
-  }
-};
 
 type Phase = "searching" | "writing" | "slow";
 interface Pending {
@@ -328,6 +319,8 @@ function AnswerMessage({ resp, question, onRegenerate, onAskAlone }: { resp: Ask
           </p>
           <p>{refusal.lead ?? "I could not find this in the documents you can read, so I will not guess."}</p>
           <p className="muted">{refusal.line}</p>
+          {resp.fallback_reason === "key_rejected" && <p className="notice notice-warning">{KEY_REFUSED}</p>}
+          {resp.fallback_reason === "secret" && <p className="notice notice-warning">{SECRET}</p>}
           <p className="muted small">
             {refusal.hint ??
               "Try words that appear in the document, choose one document in the Search in box, or attach a document that covers it."}{" "}
@@ -355,6 +348,12 @@ function AnswerMessage({ resp, question, onRegenerate, onAskAlone }: { resp: Ask
           )}
           {done && resp.second?.verdict === "doubts" && (
             <p className="notice notice-warning review-note">Not sure: a second AI model does not agree with this answer. Read the source before you rely on it.</p>
+          )}
+          {done && resp.generator === "general" && (
+            <p className="msg-quiet">
+              <IconInfo size={14} />
+              <span>General answer, not from your documents. Check important facts.</span>
+            </p>
           )}
           {done && caption && (
             <p className="gen-caption">
@@ -449,6 +448,22 @@ function previousQuestion(items: ThreadItem[], doc: string | undefined, answerId
   return undefined;
 }
 
+/** The last answer of this chat (before `answerId` when that one is redone), only when it was a general one: "make it shorter" is about it. */
+function lastGeneralAnswer(items: ThreadItem[], answerId?: string): string | undefined {
+  const end = answerId ? items.findIndex((x) => x.id === answerId) : items.length;
+  for (let i = end - 1; i >= 0; i--) {
+    const it = items[i];
+    if (it.kind === "answer") return it.resp.generator === "general" && !it.resp.refused ? it.resp.answer || undefined : undefined;
+  }
+  return undefined;
+}
+
+/** A few words about "it", right under an answer: "make it shorter", "translate that". They are about this answer, so nobody has to work out what is wanted. */
+function aboutAnswer(items: ThreadItem[], said: string): boolean {
+  const last = items[items.length - 1];
+  return last?.kind === "answer" && !last.resp.refused && said.split(/\s+/).length <= 6 && /\b(?:it|this|that)\b/i.test(said);
+}
+
 const SHELF_MAX = 6;
 /** The documents this person can ask about, on the empty home screen: pick one, or get its summary at once. */
 function Shelf({ docs, onAsk, onSummarise }: { docs: DocumentRecord[]; onAsk: (d: DocumentRecord) => void; onSummarise: (d: DocumentRecord) => void }) {
@@ -485,7 +500,8 @@ function Shelf({ docs, onAsk, onSummarise }: { docs: DocumentRecord[]; onAsk: (d
 export function Ask() {
   const { api, me } = useApp();
   const chats = useChats();
-  const [q, setQ] = useState("");
+  const [q, setQ] = useState(unsentNow);
+  useEffect(() => keepUnsent(""), []);
   const [qError, setQError] = useState<string | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const [mode, setModeState] = useState<Mode>(readMode);
@@ -707,6 +723,7 @@ export function Ask() {
     const store = live.current.chats;
     let chatId = store.currentId;
     const previous = alone ? undefined : previousQuestion(store.current?.items ?? [], (store.current ? store.current.doc : draftDoc)?.id, again?.answerId);
+    const previousAnswer = alone ? undefined : lastGeneralAnswer(store.current?.items ?? [], again?.answerId);
     const doc = store.current ? validDoc(store.current.doc) : draftDoc;
     setDocNotice(null);
     if (!chatId) {
@@ -760,6 +777,8 @@ export function Ask() {
           documentId: doc?.id,
           previous,
           fresh: !!again,
+          general: !doc, // one chosen document: only that document answers
+          previousAnswer,
           provider: provider || undefined, // only when the person picked one
           onEvent: (e) => {
             if (e.type === "status") mine((s) => ({ ...s, phase: e.phase }));
@@ -771,6 +790,8 @@ export function Ask() {
           },
         });
       if (c.signal.aborted) return "stopped";
+      // A reply without its sources is not one the page can show: say that, instead of crashing
+      if (!Array.isArray(resp.sources)) throw new ApiError({ status: 0, code: "bad_reply", message: "The server sent an answer that could not be read. Please ask again." });
       if (!streamed) markFresh(resp.request_id); // no stream from this server: reveal it word by word here
       if (note) live.current.chats.add(chatId, { kind: "note", id: newId(), tone: "info", text: note });
       live.current.chats.add(chatId, { kind: "answer", id: newId(), resp, ...(doc ? { doc: doc.id } : {}), ...(alone ? { alone: true } : {}) });
@@ -816,18 +837,9 @@ export function Ask() {
     setQ("");
     setTrust(false);
     setTrustedRepo(clean);
-    try {
-      localStorage.setItem(REPO_KEY, clean);
-    } catch {
-      /* storage can be blocked */
-    }
     setSetupOpen(false);
-    const store = live.current.chats;
-    const chatId = store.currentId ?? store.startChat("Code job", false);
-    const itemId = newId();
     const updateTask = taskKind !== "none";
-    const jobId = startCodeJob(
-      api,
+    void beginCode(
       {
         task,
         repo: clean,
@@ -837,13 +849,30 @@ export function Ask() {
         trust_repo: true,
         task_ref: updateTask ? { kind: taskKind, ref: taskKind === "tasks_md" ? "TASKS.md" : issueNo.trim() } : { kind: "none", ref: "" },
       },
+      updateTask,
+    );
+  }
+
+  /** The job as an item in the chat. Only after the person said that the repository is trusted: the box here, or the Yes in Talk. */
+  function beginCode(req: LocalJobRequest, updateTask: boolean): Promise<string | null> {
+    saveRepo(req.repo);
+    let told: (problem: string | null) => void;
+    const begun = new Promise<string | null>((resolve) => (told = resolve));
+    const store = live.current.chats;
+    const chatId = store.currentId ?? store.startChat("Code job", false);
+    const itemId = newId();
+    const jobId = startCodeJob(
+      api,
+      req,
       {
         updateTask,
+        onBegun: (problem) => told(problem),
         onSettled: (j) =>
           live.current.chats.replace(chatId, itemId, [{ kind: "code-job", id: itemId, jobId: j.id, summary: jobSummary(j) }]),
       },
     );
-    store.add(chatId, { kind: "code-job", id: itemId, jobId, summary: jobSummary({ task, status: "running", result: null }) });
+    store.add(chatId, { kind: "code-job", id: itemId, jobId, summary: jobSummary({ task: req.task, status: "running", result: null }) });
+    return begun;
   }
 
   function onQChange(value: string) {
@@ -865,9 +894,37 @@ export function Ask() {
     if (question.length < MIN_Q) return setQError(`Type at least ${MIN_Q} characters.`);
     if (question.length > MAX_Q) return setQError(`Keep it under ${MAX_Q} characters (you have ${question.length}).`);
     setQError(null);
-    setQ("");
-    if (me.role === "admin" && isOrder(question, navFor(me), me.id)) return tellAtlas(question); // "build me ...", "is my shop up"
-    void run(question);
+    route(question);
+  }
+
+  /** An order goes to Atlas itself, a question to the documents. When it is no fixed command, an AI decides (lib/understand.ts). */
+  const [checking, setChecking] = useState(false);
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => void (here.current = false);
+  }, []);
+  const latestRun = useRef(run);
+  latestRun.current = run;
+  function route(text: string) {
+    // The words stay in the box until it is known where they go. So nothing is lost when that takes a while.
+    if (checking) return void (q.trim() || setQ(text));
+    const done = () => setQ((now) => (now.trim() === text ? "" : now));
+    if (me.role !== "admin") return done(), void run(text);
+    if (isOrder(text, navFor(me), me.id)) return done(), tellAtlas(text); // "build me ...", "is my shop up"
+    if (!worthAsking(api, text) || aboutAnswer(live.current.chats.current?.items ?? [], text)) return done(), void run(text);
+    const chat = live.current.chats.currentId;
+    setQ(text);
+    setChecking(true);
+    void isWork(api, text).then((work) => {
+      if (talkUser() !== me.id) return; // signed out meanwhile: nothing of it stays for the next person
+      if (!here.current) return work ? tellAtlas(text) : keepUnsent(text);
+      setChecking(false);
+      if (!work && live.current.chats.currentId !== chat) return; // another chat was opened: the question waits in the box
+      done();
+      if (work) tellAtlas(text);
+      else void latestRun.current(text);
+    });
   }
 
   // The command palette (Ctrl+K) can send a question straight here.
@@ -876,7 +933,7 @@ export function Ask() {
       const text = (e as CustomEvent<string>).detail;
       if (typeof text === "string" && text.trim().length >= MIN_Q) {
         setQError(null);
-        void run(text.trim());
+        route(text.trim()); // an order is an order here too
       }
     };
     window.addEventListener("atlas:ask", onAsk);
@@ -903,6 +960,8 @@ export function Ask() {
         chooseDoc(hit[0].id);
         return hit[0].title;
       },
+      chosen: () => activeDoc?.id ?? null,
+      code: ({ task, repo: address, branch }) => beginCode({ task, repo: address, engine: "auto", claude_model: null, base_branch: branch, trust_repo: true, task_ref: { kind: "none", ref: "" } }, false),
     });
   });
   useEffect(() => () => setAskHandler(null), []);
@@ -1088,7 +1147,7 @@ export function Ask() {
                 ? "Code mode: Atlas Fixer changes code in a GitHub repository on this laptop, shows you the result, and opens a pull request only after you approve."
                 : home
                   ? "Ask about your documents, or tell Atlas what to do."
-                  : "Atlas answers only from documents you can read, and shows where each answer comes from."}
+                  : "Atlas looks in the documents you can read first and shows where the answer comes from. It can also help with general questions."}
             </p>
             {docNotice && (
               <p className="muted small" role="status">
@@ -1405,12 +1464,17 @@ export function Ask() {
               {startState.note}
             </p>
           )}
+          {checking && (
+            <p className="set-hint small" role="status">
+              Working out what you want… {staysHere() ? "The model on this computer reads your sentence." : serverCan(api) ? "The AI of Atlas reads your sentence, and the names of your apps." : "Atlas Fixer gives your sentence to Claude over the internet, or to the model on this computer."}
+            </p>
+          )}
           <p id="ask-err" className="field-error" role={qError ? "alert" : undefined}>
             {qError}
           </p>
           {!empty && (
             <p className="composer-foot">
-              {code ? "Atlas Fixer works on this laptop. Check the changes before you approve." : "Atlas answers only from your documents. Check the sources."}
+              {code ? "Atlas Fixer works on this laptop. Check the changes before you approve." : "Atlas looks in your documents first. An answer without sources is general knowledge. Check important facts."}
             </p>
           )}
         </div>

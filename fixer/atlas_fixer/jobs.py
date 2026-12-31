@@ -12,7 +12,7 @@ import time
 import uuid
 from pathlib import Path
 
-from . import agents, build, gitops
+from . import agents, build, frameworks, gitops
 from .config import Config
 from . import budget as money
 from . import projmap, second
@@ -372,7 +372,7 @@ class JobManager:
         if job.spec.get("kind") == "build":
             job.dir.mkdir(parents=True, exist_ok=True)
             (job.dir / JOB_MARKER).touch()
-            return build.run_build(self, job)
+            return frameworks.run_framework(self, job) if job.spec["stack"] else build.run_build(self, job)
         job.status = "running"
         cfg = self.cfg
         work = sandbox.settings(cfg.home)

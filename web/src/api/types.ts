@@ -142,7 +142,8 @@ export interface AskResponse {
   refused: boolean;
   reason: string | null;
   cited: number;
-  generator: "llm" | "extractive";
+  /** "general": from the AI's general knowledge, not from a document. It has no sources. */
+  generator: "llm" | "extractive" | "general";
   fallback_reason: string | null;
   /** Set when the question was read together with the one before it. */
   standalone_question?: string;
@@ -332,6 +333,10 @@ export interface AskOptions extends CallOptions {
   previous?: string;
   /** Regenerate: do not take an answer that was kept from before. */
   fresh?: boolean;
+  /** When the documents hold no answer, the AI may answer from general knowledge (generator "general"). */
+  general?: boolean;
+  /** The last general answer of this chat, so "make it shorter" is understood. */
+  previousAnswer?: string;
 }
 
 export interface CoreApi {
@@ -432,7 +437,7 @@ export interface AskContextReady {
   passages: { n: number; text: string }[];
   max_chars: number;
 }
-export type AskContext = (AskContextReady & { standalone_question?: string }) | (Omit<AskResponse, "answer" | "generator"> & { refused: true; answer: string | null; generator: "llm" | "extractive" | null });
+export type AskContext = (AskContextReady & { standalone_question?: string }) | (Omit<AskResponse, "answer" | "generator"> & { refused: true; answer: string | null; generator: AskResponse["generator"] | null });
 
 // ---- Registered apps (other dashboards that use the Atlas assistant) ----
 
@@ -503,6 +508,8 @@ export interface AiApi {
   alertSeen(id: string, lastAt: string, o?: CallOptions): Promise<void>;
   /** Free speech: the AI names one entry of a fixed list, or none. It runs nothing. */
   command(text: string, pages: string[], o?: CallOptions): Promise<{ command: string | null; text: string | null }>;
+  /** What the person wants, decided by the server's AI. `do` null: it could not decide, `reason` says why. It runs nothing. Optional: an older server does not have it. */
+  understand?(text: string, pages: string[], apps: string[], o?: CallOptions): Promise<Meaning>;
   /** Admin only. */
   briefing(o?: CallOptions): Promise<Briefing>;
   /** Admin only. */
@@ -584,6 +591,14 @@ export interface LocalProject {
   checks: { tests: number | null; browser: boolean | null };
   problems: string[];
   summary: string;
+  /** "angular" or "react": a change is built on GitHub too. */
+  stack?: string;
+}
+/** Where Angular and React apps are built. `why`: the reason when it is not possible. */
+export interface BuildPlace {
+  ready: boolean;
+  repo: string;
+  why: string;
 }
 /** The own calendar for one day, read by Atlas Fixer. `on` false: no calendar was added at the computer. */
 export interface DayPlan {
@@ -605,8 +620,20 @@ export interface LocalSite {
   since: number | null;
   was_down_s: number | null;
 }
+/** What free words mean. `repo` null: the person has not named any project yet. */
+export type Work =
+  | { do: "ask" }
+  | { do: "question"; question: string }
+  /** One name of the fixed list of commands. */
+  | { do: "command"; command: string | null; text: string | null }
+  /** `tech` and `server` (a backend was asked for): only from the server's AI. */
+  | { do: "build"; title: string; what: string; from: string; tech?: string; server?: boolean }
+  | { do: "change"; project: string; what: string }
+  | { do: "code"; repo: string | null; name: string; branch: string | null; what: string };
+/** The answer of the server's AI. It knows no repository: Atlas Fixer finds that. */
+export type Meaning = Exclude<Work, { do: "code" }> | { do: "code"; what: string } | { do: null; reason: string };
 /** `file`: the id of a found file. Only its name and its column names are given to the AI. */
-export type BuildRequest = { title: string; what: string; data: string; extra: string; file?: string } | { project: string; change: string };
+export type BuildRequest = { title: string; what: string; data: string; extra: string; file?: string; /** Text of a document the app is made from (at most 6000 characters). */ document?: string; document_title?: string; /** A real Angular or React app, built on GitHub. */ stack?: "angular" | "react"; /** The private repository the person said yes to. */ upload?: string } | { project: string; change: string; upload?: string };
 export interface LocalJobInfo {
   /** Only for a build. */
   title?: string;
@@ -833,7 +860,9 @@ export interface LocalAgentApi {
   fileColumns?(id: string, o?: LocalCallOptions): Promise<string[]>;
   /** New apps ("build me a sales dashboard"). Optional: an older Atlas Fixer does not have it. */
   projects?(o?: LocalCallOptions): Promise<{ folder: string; running: string | null; projects: LocalProject[] }>;
-  startBuild?(body: BuildRequest, o?: LocalCallOptions): Promise<{ id: string }>;
+  /** `document`: true when the text of a document was taken over. An older Atlas Fixer ignores it and does not say so. */
+  startBuild?(body: BuildRequest, o?: LocalCallOptions): Promise<{ id: string; document?: boolean }>;
+  buildPlace?(o?: LocalCallOptions): Promise<BuildPlace>;
   openProject?(name: string, folder?: boolean, o?: LocalCallOptions): Promise<void>;
   /** The version before the last change. */
   undoProject?(name: string, o?: LocalCallOptions): Promise<void>;
@@ -865,6 +894,8 @@ export interface LocalAgentApi {
   jobBack?(id: string, o?: LocalCallOptions): Promise<string>;
   undoPr?(url: string, o?: LocalCallOptions): Promise<{ say: string; url: string | null }>;
   lookup?(question: string, o?: LocalCallOptions): Promise<{ say: string; pages: string[] }>;
+  /** What does the person want? The AI of Atlas Fixer chooses; it starts nothing. `repo`: the project used last. `here`: only a model on this computer, never Claude. */
+  understand?(said: string, repo: string | null, o?: LocalCallOptions & { here?: boolean }): Promise<Work>;
   log?(o?: LocalCallOptions): Promise<LogRow[]>;
   work?(o?: LocalCallOptions): Promise<WorkSettings>;
   setWork?(web: boolean, sandbox: WorkSettings["sandbox"], o?: LocalCallOptions): Promise<WorkSettings>;

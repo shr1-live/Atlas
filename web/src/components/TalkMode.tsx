@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import type { AskResponse, ComputerInfo, FoundFile } from "../api";
+import type { AskResponse, BuildPlace, ComputerInfo, DocumentRecord, FoundFile, Work } from "../api";
 import type { NavItem } from "../App";
 import { useApp } from "../context";
 import { likesLine, routineFor, useAbout, whyNotRoutine } from "../lib/about";
@@ -10,7 +10,8 @@ import { changeMeeting, parseMeeting, saveMeeting, type Meeting } from "../lib/m
 import { checkSites, sitesNow, takeSites, siteWish, spokenSites } from "../lib/sites";
 import { phraseOf, routineWish, splitSteps } from "../lib/steps";
 import { spokenBriefing } from "../lib/briefing";
-import { answer, clearYes, meansFile, newDraft, verdict, projectWish, QUESTIONS, type Draft, type ProjectWish } from "../lib/buildTalk";
+import { answer, clearYes, meansFile, newDraft, verdict, projectWish, QUESTIONS, SIMPLE, type Draft, type ProjectWish } from "../lib/buildTalk";
+import { appOrder, correctTech, documentText, heldOrder, holdOrder, noDocument, pickDocument, readOrder, serverInTalk, STACKS, techInTalk, type Held } from "../lib/buildOrder";
 import { ATLAS, computerWish, pick, type ComputerWish } from "../lib/computer";
 import { buildsNow, checkedLine, refreshProjects, startBuild, STEPS, stopBuild, teamLine, whyNotBuild } from "../lib/builds";
 import { addressOf, callOut, courtesy, dry, greet, startLine, waitLine } from "../lib/butler";
@@ -20,6 +21,7 @@ import { linked, viaServer } from "../lib/linked";
 import { formatWhen, parseReminder, useNotebook } from "../lib/notebook";
 import { nextToSay, said, useNews } from "../lib/news";
 import { afterWakeWord, fromAi, maybeCommand, restOfAnswer, spokenAnswer, spokenSources, spokenStats, talkCommand, withoutLead, type TalkCommand } from "../lib/talk";
+import { askFirst, canUnderstand, mayBeWork, serverCan, soundsLikeCode, staysHere, understand, worthAsking } from "../lib/understand";
 import { alertsNow, refreshAlerts, spokenAlerts } from "../lib/watch";
 import { askHandler, talkSupported, typedDone, typedNow, useTyped, waitForAsk } from "../lib/talkState";
 import { openEar, type Ear } from "../voice/ear";
@@ -32,6 +34,7 @@ import { RealVoiceSettings } from "./RealVoiceSettings";
 import { TalkOrb } from "./TalkOrb";
 import { TalkNumbers } from "./TalkNumbers";
 
+type CodeWork = Extract<Work, { do: "code" }>;
 type Phase = "listening" | "waiting" | "thinking" | "speaking" | "paused";
 const LABEL: Record<Phase, string> = {
   listening: "Listening",
@@ -114,6 +117,11 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   const told = useRef<{ ip: string | null; project?: string; to?: string } | null>(null);
   /** An app that Atlas asks about before it builds. The answers stay on this computer. */
   const draft = useRef<Draft | null>(null);
+  /** An order that names a document, while Atlas asks which one is meant. */
+  const papers = useRef<{ order: Held; list: DocumentRecord[] } | null>(null);
+  /** A question back about a coding order. What is said next is the answer to it. */
+  const asked = useRef<{ said: string; question: string } | null>(null);
+  const codeNext = useRef<CodeWork | null>(null); // a corrected coding task
   const pc = useRef<ComputerInfo | null>(null); // what this computer offers
   const looking = useRef(false);
   const goingDown = useRef(0); // until then "cancel" means the shutdown
@@ -131,8 +139,8 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   const news = useNews();
   /** Something that waits for a yes. With `until` (the computer) only a clear yes as the very next words counts, for a short
    *  time. With `voice` (an app) a spoken yes is enough, and `more` takes a correction; without it
-   *  (block an address, delete the notes) only the button counts. */
-  const [pending, setPendingState] = useState<{ label: string; run: () => Promise<string>; voice?: boolean; until?: number; more?: (words: string) => void; change?: (words: string) => Promise<void> | undefined } | null>(null);
+   *  (block an address, delete the notes) only the button counts. `go`: the yes leads to more questions, not to a last word. */
+  const [pending, setPendingState] = useState<{ label: string; run: () => Promise<string>; go?: (mine: number) => Promise<void>; voice?: boolean; until?: number; /** Only a clear yes counts, and only until then. */ clearUntil?: number; /** "Yes, from my leave document": yes and more words. */ yesAnd?: (words: string) => Held; /** `all`: the sentence with its "no" in front. */ more?: (words: string, all: string) => void; change?: (words: string) => Promise<void> | undefined } | null>(null);
   const pendingRef = useRef(pending);
   /** The ref changes at once: what runs before the next render must not see an old question. */
   const setPending = (p: typeof pending) => {
@@ -204,7 +212,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   }
 
   /** Atlas asked something and needs the answer first. */
-  const waiting = () => !!(pendingRef.current || draft.current || files.current || askTime.current || meet.current);
+  const waiting = () => !!(pendingRef.current || draft.current || papers.current || asked.current || files.current || askTime.current || meet.current);
   function nextStep(mine: number): Promise<void> | void {
     const p = todo.current;
     if (!p || p.at >= p.steps.length) {
@@ -303,6 +311,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
         return pause();
       case "no":
         noMore();
+        holdOrder(null);
         if (!pendingRef.current) return reply("Okay.");
         setPending(null);
         return reply("Okay, I did nothing.");
@@ -381,6 +390,15 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
         const rest = cutOff.current;
         const more = left.current;
         left.current = [];
+        const kept = heldOrder(me.id);
+        if (kept && rest) {
+          left.current = more;
+          return plainly(rest);
+        }
+        if (kept) {
+          if (more.length) todo.current = { steps: more, at: 0 }; // first the app, then what was said after it
+          return onOrder(kept, mine);
+        }
         if (more.length) {
           if (!rest) return runSteps(more, mine);
           todo.current = { steps: more, at: 0 }; // first the rest of the sentence, then the other orders
@@ -393,16 +411,8 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       case "small":
         setBig(false);
         return reply("As before.");
-      case "build": {
-        const no = await whyNotBuild(api);
-        if (no) return sorry(no);
-        // A file that was found just before: in the same sentence, or when the words point to it
-        const file = chosen.current && (todo.current || meansFile(cmd.what)) ? chosen.current : null;
-        chosen.current = null;
-        draft.current = newDraft(cmd, file ? { ...file, columns: (await api.local?.fileColumns?.(file.id).catch(() => [])) ?? [] } : undefined);
-        if (mine !== turn.current || !alive.current) return void (draft.current = null);
-        return askNext(mine);
-      }
+      case "build":
+        return onOrder({ user: me.id, wish: { title: cmd.title, what: cmd.what, server: cmd.server }, from: cmd.from ?? null, tech: cmd.tech ?? "" }, mine);
       case "projects": {
         const no = await whyNotBuild(api);
         const all = buildsNow().projects;
@@ -420,7 +430,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
         if (!buildsNow().building) return reply("Nothing is being built.");
         afterBuild.current = null;
         setBusy("Stopping the build");
-        return reply(await stopBuild(api).then((is) => ({ stopped: "I stopped. Nothing was saved.", finished: "It had already ended before I could stop it.", asked: "I asked it to stop. It has not confirmed that yet. Ask me again in a minute: is it ready?" })[is], () => "I could not stop it. Try the button on the home screen."));
+        return reply(await stopBuild(api).then((is) => ({ stopped: "I stopped. Nothing was saved on this computer.", finished: "It had already ended before I could stop it.", asked: "I asked it to stop. It has not confirmed that yet. Ask me again in a minute: is it ready?" })[is], () => "I got no clear answer, so I cannot say that it stopped. Try the button on the home screen."));
       case "about": {
         const l = about.likes.map((x) => x.text);
         return reply(l.length ? `You told me: ${l.slice(0, 8).join(". ")}.` : "You told me no preferences yet. Say, for example: I prefer charts in rupees.");
@@ -626,29 +636,194 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     }
   }
 
+  /** "Build me ...": can it be built now, from which document, and then the questions. */
+  async function onOrder(o: Held, mine: number): Promise<void> {
+    const no = await whyNotBuild(api);
+    if (mine !== turn.current || !alive.current) return;
+    if (no) {
+      if (buildsNow().building) return fail(courtesy(no, call()), mine);
+      holdOrder(o);
+      return fail(courtesy(`${no} I kept your order. When that is done, say: go on.`, call()), mine);
+    }
+    holdOrder(null);
+    if (!o.from) return toDraft(o, undefined, mine);
+    if (viaServer()) return fail("From here I cannot send a document to your computer. Say it again at the computer.", mine);
+    setBusy("Looking for the document");
+    setPhase("thinking");
+    const docs = await soon(api.ai.listDocuments()).catch(() => null);
+    if (mine !== turn.current || !alive.current) return;
+    if (!docs) return fail("I could not open the list of documents, so I built nothing. Try again in a minute.", mine);
+    const hit = pickDocument(docs, o.from, `${o.wish.title} ${o.wish.what}`, askHandler()?.chosen?.() ?? null);
+    if (hit.one) return fromDocument(o, hit.one, mine);
+    if (!hit.ask?.length) return fail("There is no document that I can read yet. Upload it on the Documents page, then say it again.", mine);
+    papers.current = { order: o, list: hit.ask.slice(0, 8) };
+    return whichPaper(mine);
+  }
+  const whichPaper = (mine: number) => say(`Which document should I use? ${papers.current!.list.map((d) => d.title).join(". ")}. Say its name, or: the first one.`, mine);
+  async function fromDocument(o: Held, d: DocumentRecord, mine: number): Promise<void> {
+    setBusy(`Reading ${d.title}`);
+    setPhase("thinking");
+    // The passages from the start of the document, in order. No model is asked for this.
+    const c = await soon(api.ai.askContext("Summarise this document", { documentId: d.id })).catch(() => null);
+    if (mine !== turn.current || !alive.current) return;
+    const t = c && !c.refused ? documentText(c.passages) : null;
+    if (!c || c.refused || !t?.text) return fail(`I could not read ${d.title}, so I built nothing.`, mine);
+    return toDraft(o, { title: d.title, text: t.text, part: t.cut || d.chunk_count > c.passages.length }, mine);
+  }
+  async function toDraft(o: Held, document: Draft["document"], mine: number): Promise<void> {
+    // A file that was found just before: in the same sentence, or when the words point to it
+    const file = !document && chosen.current && (todo.current || meansFile(o.wish.what)) ? chosen.current : null;
+    chosen.current = null;
+    const columns = file ? ((await api.local?.fileColumns?.(file.id).catch(() => [])) ?? []) : [];
+    if (mine !== turn.current || !alive.current) return;
+    draft.current = { ...newDraft(o.wish, file ? { ...file, columns } : undefined, document), ...(o.tech ? { tech: o.tech } : {}), ...(o.wish.server ? { server: true } : {}) };
+    return askNext(mine);
+  }
+  /** It sounds like an order, but a part was misheard or is missing. */
+  function isItAnOrder(o: Held, mine: number): Promise<void> {
+    if (!o.wish.title) return onOrder(o, mine); // it asks "What should I build?"
+    const label = `Do you want me to build “${o.wish.title}”${o.from ? ` from ${o.from.replace(/^my\b/i, "your")}` : ""}?`;
+    const yesAnd = (words: string): Held => {
+      const c = correctTech(words, o.tech);
+      const from = readOrder(`build me an app ${c.rest}`)?.from;
+      const wish = { ...o.wish, server: o.wish.server || c.server };
+      return from ? { ...o, tech: c.tech, from, wish } : { ...o, tech: c.tech, wish: { ...wish, what: [o.wish.what, c.rest].filter(Boolean).join(". ") } };
+    };
+    setPending({ voice: true, label, run: async () => "", go: (now) => onOrder(o, now), yesAnd });
+    return say(label, mine);
+  }
+
+  /** Where an Angular or React app is built. Asked before the plan, so that the person hears where the code goes. */
+  async function buildPlace(): Promise<BuildPlace> {
+    if (!api.local?.buildPlace) return { ready: false, repo: "", why: "This Atlas Fixer is too old for that." };
+    setBusy("Looking at GitHub");
+    setPhase("thinking");
+    const at = await within(api.local.buildPlace(), 20_000);
+    setBusy("");
+    return at ?? { ready: false, repo: "", why: "Atlas Fixer is too old for that, or GitHub does not answer." };
+  }
   /** The next question about a new app, or the plan with a Yes button. */
-  function askNext(mine: number): Promise<void> {
+  async function askNext(mine: number): Promise<void> {
     const d = draft.current!;
     if (d.next !== "yes") return say(QUESTIONS[d.next], mine);
+    const stack = d.tech ? STACKS[d.tech] : undefined;
+    const place = stack ? await buildPlace() : null;
+    if (mine !== turn.current || !alive.current) return; // stopped, or something else was said
     draft.current = null;
     const likes = likesLine(me.id);
+    const paper = d.document;
+    const there = stack && place?.ready ? { stack, upload: place.repo } : null;
+    const noServer = d.server ? "I cannot build the server part (.NET, Java or a database): the app runs in the browser only, without a server" : "";
+    const kind = there
+      ? `It will be a real ${d.tech} app. Its code${paper ? ", with facts of your document," : ""} goes to the private GitHub repository ${there.upload}, where GitHub tests and builds it. ${place!.why ? `${place!.why} ` : ""}${d.file || /\b(?:own file|excel|xlsx?|csv)\b/i.test(d.data) ? "It can open CSV files, not Excel files. " : ""}To keep everything on this computer, say: a simple page`
+      : d.tech
+        ? `It will not be in ${d.tech}: ${(place?.why || "I can build Angular, React, or a simple page").replace(/[.\s]+$/, "")}. I build a simple page that opens without installing anything`
+        : "";
+    const how = [noServer, kind].filter(Boolean).join(". ");
     setPending({
       voice: true,
-      more: (words) => {
-        draft.current = { ...d, extra: [d.extra, words].filter(Boolean).join(". ").slice(0, 1000) };
+      more: (words, all) => {
+        const c = correctTech(!SIMPLE.test(words) && SIMPLE.test(all) ? all : words, d.tech ?? ""); // "no GitHub": its "no" is only in `all`
+        draft.current = { ...d, tech: c.tech, server: d.server || c.server, extra: [d.extra, c.rest].filter(Boolean).join(". ").slice(0, 1000) };
       },
-      label: `Build “${d.title}” on this computer? ${[d.what, d.data ? `Data: ${d.data}` : d.file ? `For your file ${d.file.name}. From it the AI gets the name and ${d.file.columns?.length ? `only these words: ${d.file.columns.join("; ")}` : "nothing else"}` : "Starts with example data", d.extra, likes && "Your preferences are used too"].filter(Boolean).join(". ")}.`.replace(/\.\.$/, "."),
+      label: `Build “${d.title}”${there ? "" : " on this computer"}? ${[d.what, how, d.data ? `Data: ${d.data}` : paper ? `Made from ${paper.part ? "the first part of " : ""}your document “${paper.title}”. That text goes to the AI that Atlas Fixer uses: Claude gets it over the internet, a local model keeps it on this computer` : d.file ? `For your file ${d.file.name}. From it the AI gets the name and ${d.file.columns?.length ? `only these words: ${d.file.columns.join("; ")}` : "nothing else"}` : "Starts with example data", d.extra, likes && "Your preferences are used too"].filter(Boolean).join(". ")}.`.replace(/\.\.$/, "."),
       run: async () => {
-        await startBuild(api, { title: d.title, what: d.what, data: d.data, extra: [d.extra, likes].filter(Boolean).join(". ").slice(0, 1000), ...(d.file ? { file: d.file.id } : {}) }, d.title);
+        await startBuild(api, { title: d.title, what: d.what, data: d.data, extra: [d.extra, likes].filter(Boolean).join(". ").slice(0, 1000), ...(d.file ? { file: d.file.id } : {}), ...(paper ? { document: paper.text, document_title: paper.title.slice(0, 300) } : {}), ...there }, d.title);
         return begun("I have started. It can take up to half an hour. I will tell you when it is ready.");
       },
     });
-    return say(`Here is the plan for ${d.title}: ${d.what.slice(0, 160)}${d.extra ? `. Also: ${d.extra.slice(0, 160)}` : ""}. ${d.file ? `It is made for your file ${d.file.name}. ${d.file.columns?.length ? "The A I gets only its column names. They are on the screen." : "I found no column names in it."} ` : ""}Shall I build it?`, mine);
+    return say(`Here is the plan for ${d.title}: ${d.what.slice(0, 160)}${d.extra ? `. Also: ${d.extra.slice(0, 160)}` : ""}. ${d.file ? `It is made for your file ${d.file.name}. ${d.file.columns?.length ? "The A I gets only its column names. They are on the screen." : "I found no column names in it."} ` : ""}${paper ? `It is made from ${paper.part ? "the first part of " : ""}your document ${paper.title}. ` : ""}${how ? `${how}. ` : ""}Shall I build it?`, mine);
+  }
+
+  /** While something takes a while, Atlas says so instead of being silent. Call the result when it is there: it ends the lines and waits for the one being said. */
+  function meanwhile(mine: number): () => Promise<unknown> {
+    let moment: Promise<unknown> = Promise.resolve();
+    const still = () => mine === turn.current && phaseRef.current === "thinking";
+    const tell = (text: string) => {
+      if (still() && !readsOnly()) moment = moment.then(() => (still() ? v.current.speak(text).catch(() => false) : undefined));
+    };
+    const slow = window.setTimeout(() => tell(waitLine(call())), WAIT_MS);
+    const again = window.setInterval(() => tell("This takes longer than usual. I am still looking."), patience.again);
+    return () => {
+      window.clearTimeout(slow);
+      window.clearInterval(again);
+      return moment;
+    };
+  }
+
+  /** Free words. "done": dealt with here. "ask": a question for the documents. "unknown": no AI could tell. `reply`: the answer to a question of Atlas. */
+  async function onWork(words: string, mine: number, reply?: { said: string; question: string }, quick = false): Promise<"done" | "ask" | "unknown"> {
+    setBusy("Working out what you want");
+    setPhase("thinking");
+    const quiet = meanwhile(mine);
+    const u = await understand(api, words, quick);
+    await quiet();
+    if (mine !== turn.current || !alive.current) return "done"; // stopped meanwhile
+    setBusy("");
+    if ("no" in u) {
+      if (!reply && u.code !== "secret" && !u.sure && (quick || !soundsLikeCode(words))) return "unknown";
+      // The order is still there and the person can answer once more. Not when the program for it is missing: then the next sentence is a new one
+      if (reply && !u.sure && !["off", "phone", "old"].includes(u.code)) asked.current = reply;
+      await fail(u.no, mine); // never a line from a document as the answer to a coding order
+      return "done";
+    }
+    switch (u.do) {
+      case "ask":
+        return "ask";
+      case "command": {
+        const c = fromAi(u, nav);
+        if (!c) return "ask";
+        await command(c, mine);
+        return "done";
+      }
+      case "question":
+        asked.current = { said: words, question: u.question };
+        await say(u.question, mine);
+        return "done";
+      case "build": {
+        const own = words.replace(/^You asked me: .*$/gm, ""); // "Angular or React?" was Atlas, not the person
+        await onOrder({ user: me.id, wish: { title: u.title, what: u.what, server: u.server ?? serverInTalk(words) }, from: u.from && !noDocument(u.from) ? u.from : null, tech: u.tech || techInTalk(own) }, mine);
+        return "done";
+      }
+      case "change": {
+        if (!buildsNow().projects) await within(refreshProjects(api), 3000);
+        if (mine !== turn.current || !alive.current) return "done";
+        const project = buildsNow().projects?.find((p) => p.name === u.project);
+        await (project ? ownApp({ do: "change", project, change: u.what.replace(/[.\s]+$/, "") }, mine) : fail("I found no app with that name. Say: my apps.", mine));
+        return "done";
+      }
+      case "code":
+        await onCode(u, mine);
+        return "done";
+    }
+  }
+  /** A coding task in a project: the plan, a Yes, then the job in the chat. The change is read and approved there, as always. */
+  function onCode(w: CodeWork, mine: number): Promise<void> {
+    const repo = w.repo;
+    if (!repo) return fail("I know none of your projects yet. Choose Code on the Ask page, write the address of the project there and start the first task. After that you can say it here.", mine);
+    const full = repo.slice("https://github.com/".length);
+    const task = w.what.replace(/[.\s]+$/, "");
+    setPending({
+      voice: true,
+      clearUntil: Date.now() + 5 * 60_000,
+      more: (words) => void (codeNext.current = { ...w, what: `${w.what.replace(/[.\s]+$/, "")}. ${words}`.slice(0, 2000) }),
+      label: `Do this in ${full}${w.branch ? `, branch ${w.branch}` : ""}? ${task}. Atlas Fixer runs the tests of this project on this computer: say yes only when you trust it. You see the change first, and nothing is pushed before you approve it.`,
+      run: async () => {
+        setBig(false); // the job is on the page
+        const h = await onAskPage();
+        if (!h?.code) return "The Ask page did not open, so I started nothing.";
+        const no = await h.code({ task: w.what, repo, branch: w.branch });
+        if (no) throw new ApiError({ status: 0, code: "not_begun", message: `I started nothing. ${no}` });
+        return "I have started. You see every step in the chat. When the change is ready, read it there and approve it. Nothing is pushed before that.";
+      },
+    });
+    return say(`In ${full} I will do this: ${task.slice(0, 240)}${task.length > 240 ? ". The rest is on the screen" : ""}. Its tests run on this computer, so say yes only if you trust it. Shall I start?`, mine);
   }
 
   async function ownApp(w: ProjectWish, mine: number): Promise<void> {
     if (w.do === "open") return openApp(w.project.name, mine);
     const no = await whyNotBuild(api);
+    if (mine !== turn.current || !alive.current) return; // something else was said meanwhile: this plan must not take its place
     if (no) return fail(no, mine);
     if (w.do === "undo") {
       setPending({
@@ -659,13 +834,17 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       });
       return say(`Shall I go back to the version of ${w.project.title} before the last change?`, mine);
     }
+    const place = w.project.stack ? await buildPlace() : null;
+    if (mine !== turn.current || !alive.current) return;
+    if (place && !place.ready) return fail(`${w.project.title} is built on GitHub, and that is not possible now. ${place.why}`, mine);
+    const how = place ? ` Its code goes to the private GitHub repository ${place.repo} again.` : "";
     setPending({
       voice: true,
       more: (words) => void (next.current = { ...w, change: `${w.change}. ${words}`.slice(0, 2000) }),
-      label: `Change “${w.project.title}”? ${w.change}. The version before is kept.`,
-      run: async () => (await startBuild(api, { project: w.project.name, change: w.change }, w.project.title), begun("I have started. I will tell you when it is ready.")),
+      label: `Change “${w.project.title}”? ${w.change}.${how} The version before is kept.`,
+      run: async () => (await startBuild(api, { project: w.project.name, change: w.change, ...(place ? { upload: place.repo } : {}) }, w.project.title), begun("I have started. I will tell you when it is ready.")),
     });
-    return say(`I will change ${w.project.title}: ${w.change.slice(0, 200)}. Shall I?`, mine);
+    return say(`I will change ${w.project.title}: ${w.change.slice(0, 200)}.${how} Shall I?`, mine);
   }
 
   /** Something for this computer: at once, or after a yes when unsaved work could be lost. */
@@ -773,6 +952,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
 
   async function handle(q: string, mine: number, own: boolean): Promise<void> {
     let cmd = talkCommand(q, nav);
+    let known = false; // the AI said already that it is a question
     const same = !!cmd && ["go-on", "pause", "repeat"].includes(cmd.do);
     if (!own && !same) left.current = []; // "go on" is only for what was just said
     if (Date.now() < goingDown.current && /^(?:(?:hey )?(?:atlas|jarvis)[, ]+)?(?:no|stop|cancel|abort|wait|don'?t|do not)\b/i.test(q)) {
@@ -794,14 +974,22 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     if (waits?.voice && !(cmd && ["pause", "repeat", "help", "stop", "time", "date"].includes(cmd.do))) {
       // Yes, no, or a correction. Everything said now is about this plan, so nothing of it goes to the server.
       const v2 = verdict(q);
+      if (v2 === "yes" && waits.clearUntil) {
+        if (Date.now() > waits.clearUntil) return setPending(null), say("That was too long ago, so I did nothing. Say it again.", mine);
+        if (!clearYes(q) && !/^start(?: it)?[.!]?$/i.test(q)) return say("This runs code on your computer, so I need a clear yes. Say yes, or no.", mine); // "right" is what people say to each other
+      }
       if (v2 === "yes") return confirmYes();
       setPending(null); // for the computer: other words mean no, and are handled as usual below
       if (v2 === "no") return noMore(), say(courtesy("Okay, I did nothing.", call()), mine);
+      if (waits.yesAnd && !/\?\s*$/.test(q) && /^(?:yes|yeah|yep|sure|ok|okay|from|based|using|with|for)\b/i.test(q)) return onOrder(waits.yesAnd(v2.more), mine);
       if (waits.change) return waits.change(v2.more) ?? say(courtesy("I did not understand that, so I made no meeting. Say the whole meeting again.", call()), mine);
       if (waits.more) {
-        waits.more(v2.more);
+        waits.more(v2.more, q);
         const w2 = next.current;
         next.current = null;
+        const c2 = codeNext.current;
+        codeNext.current = null;
+        if (c2) return onCode(c2, mine);
         return w2 ? ownApp(w2, mine) : askNext(mine);
       }
     }
@@ -815,6 +1003,39 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
         return m ? onMeeting(m) : say(courtesy("I still did not understand the time. Say the whole meeting again.", call()), mine);
       }
     }
+    if (papers.current && !(cmd && ["pause", "repeat", "help"].includes(cmd.do))) {
+      const { order, list } = papers.current;
+      if (verdict(q) === "no" || cmd?.do === "stop") {
+        papers.current = null;
+        noMore();
+        return say(courtesy("Okay, I build nothing.", call()), mine);
+      }
+      const w2 = withoutLead(q);
+      const other = !!cmd || /\?\s*$/.test(q) || /^(?:what|how|when|which|who|where|why|does|do|did|is|are|may|should)\b/i.test(w2);
+      const at = pick(w2, list.length);
+      const one = other ? undefined : at ? list[at.at] : list.length === 1 && verdict(q) === "yes" ? list[0] : pickDocument(list, w2, "", null).one;
+      if (one) {
+        papers.current = null;
+        return fromDocument(order, one, mine);
+      }
+      if (!other) return whichPaper(mine);
+      papers.current = null; // something else was said: that is done instead
+    }
+    if (asked.current && !(cmd && ["pause", "repeat", "help"].includes(cmd.do))) {
+      const a = asked.current;
+      asked.current = null;
+      if (verdict(q) === "no" || cmd?.do === "stop") {
+        noMore();
+        return say(courtesy("Okay, I did nothing.", call()), mine);
+      }
+      // Another question or a quick order is done instead; everything else is the answer ("yes, build a new app", "I prefer charts")
+      if ((!cmd || ["build", "prefer"].includes(cmd.do)) && !/\?\s*$/.test(q)) {
+        if ((await onWork(`${a.said.slice(0, 1100)}\nYou asked me: ${a.question}\nMy answer: ${q}`, mine, a)) === "done") return;
+        cmd = null; // a question for the documents after all: with the first sentence, not only the answer
+        known = true;
+        q = `${a.said.split("\n")[0]}. ${q}`.slice(0, MAX_Q);
+      }
+    }
     if (draft.current && !(cmd && ["pause", "repeat", "help"].includes(cmd.do))) {
       // An answer to Atlas' question about a new app: it stays on this computer, whatever it sounds like
       if (/^(cancel|stop|never mind|forget it|stop it|cancel it)[.!]?$/i.test(q)) {
@@ -822,7 +1043,11 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
         noMore();
         return say(courtesy("Okay, I build nothing.", call()), mine);
       }
-      draft.current = answer(draft.current, q);
+      const d = draft.current;
+      const c = correctTech(q, d.tech ?? "");
+      // Only "in Angular": that is no answer to the question, so it is asked again. After "Anything else?" it is enough.
+      const now = { ...d, tech: c.tech, server: d.server || c.server };
+      draft.current = c.rest || d.next === "extra" ? answer(now, c.rest || "no") : now;
       return askNext(mine);
     }
     if (!cmd && !buildsNow().projects && linked()) await within(refreshProjects(api), 1500); // Atlas Fixer was started after this page
@@ -875,15 +1100,47 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     }
     const app = cmd ? null : projectWish(withoutLead(q), buildsNow().projects ?? []);
     if (app) return ownApp(app, mine);
+    // An order for this computer that cannot be done right now: said here, before any AI is asked
+    const cannot = () => fail(`I cannot do “${q}” right now. Is Atlas Fixer running, and control of this computer on?`, mine);
+    const forPc = own && !cmd && !ATLAS.test(q.toLowerCase()) && /^(?:open|close|start|launch|find|lock|mute|unmute|volume|turn|take|play|shut|restart|delete)\b/i.test(q);
+    if (forPc && !mayBeWork(q)) return cannot();
+    if (!cmd && !askTime.current && !known && !mayBeWork(q) && /\b(?:computer|laptop|pc)[.!?\s]*$/i.test(q) && appOrder(q)) return fail("I cannot do that on this computer. Is control of this computer switched on?", mine);
+    let decided = known; // an AI said that it is a question
+    // "Build a tracker in the talent pool project", "write a Python program ...": perhaps no new page for the browser
+    if (cmd?.do === "build" && !askTime.current && (serverCan(api) || (askFirst(q) && canUnderstand(api)))) {
+      const what = await onWork(q, mine, undefined, !askFirst(q));
+      if (what === "done") return;
+      if (what === "ask") {
+        cmd = null; // "write a program for the annual day" is a text
+        decided = true;
+      }
+    }
+    if (!cmd && !askTime.current && !decided) {
+      // Said here, and never sent to the documents: they would answer with a line that has nothing to do with it
+      const order = readOrder(q);
+      // No fixed command: an AI decides what is wanted. `order` is only used when none could
+      const what = serverCan(api) || !order?.sure ? (worthAsking(api, q) ? await onWork(q, mine, undefined, !!order?.sure && !askFirst(q)) : "unknown") : "unknown";
+      if (what === "done") return;
+      decided = what === "ask";
+      if (order && what !== "ask") {
+        const o: Held = { user: me.id, wish: order.wish, from: order.from, tech: order.tech };
+        return order.sure ? onOrder(o, mine) : isItAnOrder(o, mine);
+      }
+      if (!decided && appOrder(q)) {
+        const no = buildsNow().projects ? "" : await whyNotBuild(api);
+        if (mine !== turn.current || !alive.current) return;
+        return fail(no || (/\b(?:computer|laptop|pc)$/i.test(q.replace(/[.!?\s]+$/, "")) ? "I cannot do that on this computer. Is control of this computer switched on?" : "I found no app with that name. Say: my apps."), mine);
+      }
+    }
     if (askTime.current && cmd?.do !== "remind") {
       // The words after "when?" belong to a private reminder: they stay here too
       if (!cmd || cmd.do === "remember") cmd = { do: "remind", text: `remind me ${q}` };
       else askTime.current = null;
     }
-    // An order for this computer that cannot be done right now must not become a question to the server
-    if (own && !cmd && !ATLAS.test(q.toLowerCase()) && /^(?:open|close|start|launch|find|lock|mute|unmute|volume|turn|take|play|shut|restart|delete)\b/i.test(q)) return fail(`I cannot do “${q}” right now. Is Atlas Fixer running, and control of this computer on?`, mine);
+    if (forPc && !cmd) return cannot(); // never a question for the documents
     setPhase("thinking");
-    if (!cmd && maybeCommand(q)) {
+    // Not for somebody who chose a model on this computer, and not when the AI of the server has just failed
+    if (!cmd && !decided && maybeCommand(q) && !staysHere() && (!api.ai.understand || serverCan(api))) {
       cmd = await soon(api.ai.command(q.slice(0, 200), nav.map((n) => n.label))).then((r) => fromAi(r, nav), () => null);
       if (mine !== turn.current || !alive.current) return;
     }
@@ -893,22 +1150,13 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     const h = await onAskPage();
     if (mine !== turn.current || !alive.current) return;
     // An answer is only spoken after its sources were checked. When that takes a while, Atlas says so instead of being silent.
-    let moment: Promise<unknown> = Promise.resolve();
-    const tell = (text: string) => {
-      const still = () => mine === turn.current && phaseRef.current === "thinking";
-      if (still() && !readsOnly()) moment = moment.then(() => (still() ? v.current.speak(text).catch(() => false) : undefined));
-    };
-    const slow = window.setTimeout(() => tell(waitLine(call())), WAIT_MS);
-    const again = window.setInterval(() => tell("This takes longer than usual. I am still looking."), patience.again);
+    const quiet = meanwhile(mine);
     let giveUp = 0;
     const late = new Promise<"late">((r) => (giveUp = window.setTimeout(() => r("late"), patience.giveUp)));
     const resp = h ? await Promise.race([h.ask(q).catch(() => "failed" as const), late]) : ("failed" as const);
-    window.clearTimeout(slow);
-    window.clearInterval(again);
     window.clearTimeout(giveUp);
     if (resp === "late" && mine === turn.current) h?.cancel();
-    if (mine !== turn.current) return;
-    await moment;
+    await quiet();
     if (mine !== turn.current) return;
     if (resp === "stopped") return pause(); // the person did something else on the page: say nothing, microphone off
     if (resp === "late") return fail("I got no answer for a long time, so I stopped. Please ask again.", mine);
@@ -956,7 +1204,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     if (!idle || voice.interim || myTurn.current) return;
     if (phaseRef.current === "speaking" || phaseRef.current === "thinking") return; // the screen is one step behind: do not cut in
     if (todo.current) return; // first the orders that were given
-    if ((pendingRef.current?.until ?? 0) > Date.now() || pendingRef.current?.voice || draft.current) return; // a question is open: news waits, so that nobody says yes to the wrong thing
+    if ((pendingRef.current?.until ?? 0) > Date.now() || pendingRef.current?.voice || draft.current || papers.current || asked.current) return; // a question is open: news waits, so that nobody says yes to the wrong thing
     const n = nextToSay();
     if (!n) return;
     setPhase("speaking");
@@ -995,6 +1243,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     v.current.stopSpeaking();
     v.current.cancelListening();
     setPhase("thinking");
+    if (p.go) return p.go(mine);
     let ok = true;
     const text = await p.run().catch((e: unknown) => ((ok = false), e instanceof ApiError && e.message ? (e.code === "local_unreachable" ? "Atlas Fixer does not answer. Start it on this computer." : e.message) : "I got no clear answer, so I cannot say that this was done. Please check before you try again."));
     void refreshAlerts(api);
@@ -1016,12 +1265,13 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     ]);
     if (api.local?.computer && linked()) void api.local.computer().then((x) => (pc.current = x), () => {});
     const today = new Date().setHours(24, 0, 0, 0);
+    const kept = heldOrder(me.id);
     await say(startLine(who(), {
       alerts: nextToSay()?.alert ? 0 : alertsNow().length, // an alert that was not told yet comes next, in full
       reminders: book.reminders.filter((r) => r.at > Date.now() && r.at < today).length,
       prs: prs?.open ?? null,
       overdue: brief?.overdue.count ?? 0,
-    }), mine);
+    }) + (kept ? ` I still have your order${kept.wish.title ? ` for ${kept.wish.title}` : " to build an app"}. Say: go on.` : ""), mine);
     if (alive.current && v.current.prefs.engine === "jarvis") prepare([waitLine(call()), courtesy("Yes?", call())], v.current.prefs.jarvisVoice, v.current.prefs.rate);
   }
 
@@ -1132,6 +1382,8 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     }
     if (phase !== "paused" && !waiting()) dropSteps();
     if (phase === "paused" && draft.current) return void askNext(mine); // the question again: nobody remembers it after a break
+    if (phase === "paused" && papers.current) return void whichPaper(mine);
+    if (phase === "paused" && asked.current) return void say(asked.current.question, mine);
     myTurn.current = phase === "speaking";
     cutOff.current = v.current.stopSpeaking() || cutOff.current;
     listen();

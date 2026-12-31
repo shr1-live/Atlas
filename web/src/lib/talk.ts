@@ -1,8 +1,9 @@
 import type { HubTab } from "./pilot";
 import { meetingWords } from "./meeting";
 import type { AiStats, AskResponse } from "../api";
-import { buildWish, type BuildWish } from "./buildTalk";
-import { REFUSALS } from "./refusals";
+import type { BuildWish } from "./buildTalk";
+import { readOrder } from "./buildOrder";
+import { KEY_REFUSED, REFUSALS } from "./refusals";
 import { cleanForSpeech } from "./speech";
 
 const MAX_SPOKEN = 420;
@@ -36,7 +37,8 @@ export function spokenAnswer(resp: AskResponse): string {
   if (!resp.refused && !cleanForSpeech(resp.answer ?? "")) return "The answer came back empty, so I have nothing to tell you. Please ask again.";
   if (resp.refused || !resp.answer) {
     const why = REFUSALS[resp.reason ?? ""] ?? REFUSALS.no_evidence;
-    return `${joined}${why.lead ?? "I will not guess."} ${why.line}`;
+    const key = resp.fallback_reason === "key_rejected" ? ` ${KEY_REFUSED}` : "";
+    return `${joined}${why.lead ?? "I will not guess."} ${why.line}${key}`;
   }
   const full = cleanForSpeech(resp.answer);
   const said = opening(full);
@@ -45,6 +47,7 @@ export function spokenAnswer(resp: AskResponse): string {
     joined + said,
     said.length < full.length ? "The rest is on the screen." : "",
     from.length ? `That is from ${from.join(" and ")}.` : "",
+    resp.generator === "general" ? "That is general knowledge, not from your documents." : "",
     resp.second?.verdict === "doubts" ? "I am not sure: a second model does not agree. Please read the source." : "",
     resp.sources.some((s) => s.review === "overdue") ? "Careful, a document behind this is past its review day." : "",
   ]
@@ -65,7 +68,7 @@ export function spokenStats(s: AiStats): string {
 export type TalkCommand =
   | { do: "stop" | "pause" | "briefing" | "repeat" | "full" | "sources" | "stats" | "documents" | "help" | "new-chat" | "slower" | "faster" | "british" | "time" | "date" | "search-all" | "wake-on" | "wake-off" | "security" | "show" | "block" | "notes" | "forget" | "no" | "remember-or-ask" | "full-screen" | "small" | "go-on" | "projects" | "build-status" | "build-stop" | "about" | "routines" | "today" | "repairs" }
   | { do: "hub"; tab: HubTab }
-  | ({ do: "build" } & BuildWish)
+  | ({ do: "build"; from?: string; tech?: string } & BuildWish)
   | { do: "call-me"; as: "sir" | "ma'am" | "name" | "none" }
   | { do: "go"; to: string; label: string }
   | { do: "theme"; theme: "light" | "dark" }
@@ -83,7 +86,7 @@ const plain = (t: string) =>
     .toLowerCase()
     .replace(/[’‘]/g, "'")
     .replace(/[^\p{L}\p{N}' ]/gu, " ")
-    .replace(/\b(please|okay|ok|now|could you|can you)\b/g, " ")
+    .replace(/\b(please|okay|ok|now|(?:could|can) (?:you|u))\b/g, " ")
     .replace(/^\s*(hey |hello |hi )?(atlas|jarvis)\b/, " ")
     .replace(/\b(atlas|jarvis)\s*$/, " ")
     .replace(/\s+/g, " ")
@@ -151,7 +154,7 @@ const NO_LOOK = /\b(?:policy|policies|allowed|hours|rules?|handbook)\b/i;
 const TYPE = /^(type|write|dictate) (.{1,1500}?) (?:in|into|to|on) (?:the |my )?(microsoft word|word|excel|notepad|outlook|teams|powerpoint|onenote|slack|whatsapp|wordpad)(?: (?:window|app|document|file|chat))?(?: please)?$/i;
 /** "Write a summary of the travel policy in Word" wants new words from the documents, not this text. */
 const NEW_WORDS = /^(?:a|an|the|my) (?:\w+ ){1,3}(?:of|about|for|on)\b/i;
-const NO_MAIL = /^\s*(?:policy|policies|rules?|address(?:es)?|retention|server|security|guidelines?|templates?|tracker|app)\b/i;
+const NO_MAIL = /^\s*(?:fields?|inputs?|columns?|buttons?|links?|forms?|validation|policy|policies|rules?|address(?:es)?|retention|server|security|guidelines?|templates?|tracker|app)\b/i;
 /** Every sentence that sounds like a mail or like typing is private: it is done here, or Atlas asks again. It is never sent as a question. */
 function mailWords(t: string): string | null {
   const m = /^(?:send|write|draft|compose|prepare|make)\s+((?:[\w'’-]+\s+){0,5}?)(?:e-?mail|mail|reply)\b(.*)$/i.exec(t);
@@ -182,10 +185,10 @@ function databaseWords(t: string): string | null {
 }
 /** Anything that asks for one's own mails. Atlas reads only who wrote and the subject of the unread ones. */
 const MY_MAIL = /^(?:(?:check|read|show(?: me)?|open|see|search)\s+(?:my|the last|the latest)\b.*\b(?:e-?mails?|mails?|inbox|gmail)\b.*|(?:do i have|have i got|did i get|are there|is there|any)\b.*\b(?:e-?mails?|mails?)\b(?:\s+(?:from|about|today|yesterday|for me)\b.*)?|what(?:'s| is) in my inbox)$/i;
-const LEAD = /^\s*(?:(?:hey|hi|hello|ok|okay)[\s,]+)?(?:(?:atlas|atlus|at last|jarvis)\b[\s,.!?]*)?(?:(?:please|pls|kindly|now|and|so|also|just|okay|ok|yes|yeah|well|um+|uh+|can you|could you|would you|will you|i want you to|i need you to|i'd like you to|i would like you to|i want to|i need to|i have to|i must|let me(?! know)|let's|help me)[\s,]+)*/i;
+const LEAD = /^\s*(?:(?:hey|hi|hello|ok|okay)[\s,]+)?(?:(?:atlas|atlus|at last|jarvis)\b[\s,.!?]*)?(?:(?:please|pls|kindly|now|and|so|also|just|okay|ok|yes|yeah|well|um+|uh+|(?:can|could|would|will) (?:you|u)|i (?:want|need|would like) (?:you|u) to|i'd like (?:you|u) to|i want to|i need to|i have to|i must|let me(?! know)|let's|help me)[\s,]+)*/i;
 const REMIND = /\bremind me\b|^reminder(?=\s*[:,]|\s+(?:to|for|at|in|on|about|that|tomorrow)\b)|^(?:(?:create|add|make|schedule|put|set|give|i need|i want|i'd like|new|another)\b.{0,20}\breminder\b(?! (?:policy|policies|letters?|e?mails?|template)))/i;
 const TELL = /^(?:wake me(?: up)?|(?:let me know|tell me|alert me|ping me|notify me)(?= (?:in (?:about )?(?:\d+|an?|half an?|one|two|three|four|five|ten|fifteen|twenty|thirty) (?:sec|min|hour|day|week)|at \d|tomorrow|tonight)))\b/i;
-const NOTE = /^(?:i (?:must|should) not forget|i mustn't forget|not forget|do ?n[o']?t forget|don't let me forget|remember|(?:(?:make|take|write|add|save|create|new|another|a|an|this|that|me|quick|short|personal|private)\s+){0,4}note|save (?:this|that|it)|(?:write|jot|put) (?:this |that |it )?down|keep in mind)\b[\s:,.]*(?:(?:down|of|this|that|as a note)\b[\s:,]*)*/i;
+const NOTE = /^(?:i (?:must|should) not forget|i mustn't forget|not forget|do ?n[o']?t forget|don't let me forget|remember|(?:(?:make|take|write|add|save|create|new|another|a|an|this|that|me|quick|short|personal|private)\s+){0,4}note(?! (?:field|column|box|button|section)\b)|save (?:this|that|it)|(?:write|jot|put) (?:this |that |it )?down|keep in mind)\b[\s:,.]*(?:(?:down|of|this|that|as a note)\b[\s:,]*)*/i;
 const INSIDE = /\b(?:remember that|note that|note down|write down|don't forget)\b/i;
 const ASKS = /^(?:what|how|when|which|who|where|why|does|do|did|is|are|was|should|must|may)\b/i;
 /**
@@ -217,7 +220,8 @@ export function talkCommand(heard: string, pages: { to: string; label: string }[
   if (theme) return { do: "theme", theme: theme[1] as "light" | "dark" };
   const only = /^(?:search|look) only in (?:the )?(.{3,80})$/.exec(t);
   if (only) return { do: "search-in", name: only[1] };
-  const wish = buildWish(withoutLead(heard));
+  const order = readOrder(heard);
+  const wish = order?.sure ? { ...order.wish, ...(order.from ? { from: order.from } : {}), ...(order.tech ? { tech: order.tech } : {}) } : null;
   // "create a reminder app" is an app, "create a reminder to call Raj" is a reminder
   if (wish && /\b(?:reminders?|notes?|note[- ]taking) \w+$/i.test(wish.title)) return { do: "build", ...wish };
   const raw = withoutLead(heard).trim().replace(/[.!]+$/, "");
