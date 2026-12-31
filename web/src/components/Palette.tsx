@@ -9,6 +9,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import type { NavItem } from "../App";
 import type { HubTab } from "../lib/pilot";
+import { handOver } from "../lib/handoff";
 import { IconChat, IconClose, IconCode, IconCompose, IconMoon, IconSettings, IconSun, IconTalk } from "./Icons";
 
 export type PaletteAction = {
@@ -40,7 +41,7 @@ export function paletteActions(opts: {
       icon: <IconChat size={18} />,
       run: () => {
         opts.navigate("/ask");
-        window.dispatchEvent(new CustomEvent("atlas:ask", { detail: typed }));
+        handOver("ask", typed);
       },
     });
     if (opts.nav.some((n) => n.to === "/code"))
@@ -51,7 +52,7 @@ export function paletteActions(opts: {
         icon: <IconCode size={18} />,
         run: () => {
           opts.navigate("/code");
-          window.dispatchEvent(new CustomEvent("atlas:code-task", { detail: typed }));
+          handOver("code-task", typed);
         },
       });
   }

@@ -15,7 +15,9 @@ export type ThreadItem =
   | { kind: "note"; id: string; text: string; tone: "progress" | "ready" | "info" | "local" }
   | { kind: "upload-error"; id: string; error: unknown; message?: string }
   /** An Atlas Fixer code job. Its live state is in memory (lib/codeJobs.ts); never saved to the account chats. */
-  | { kind: "code-job"; id: string; jobId: string; summary: string };
+  | { kind: "code-job"; id: string; jobId: string; summary: string }
+  /** An app that Atlas Fixer builds (components/BuildView.tsx). Kept in this tab; never saved to the account chats. */
+  | { kind: "build"; id: string; buildId: string; title: string };
 
 export interface Chat {
   id: string;
@@ -51,6 +53,7 @@ export function clearChatStorage() {
       if (k && (k.startsWith(PREFIX) || k === OLD_HISTORY_KEY)) keys.push(k);
     }
     keys.forEach((k) => sessionStorage.removeItem(k));
+    localStorage.removeItem("atlas-build-ends"); // how builds ended (lib/builds.ts): names of apps, not for the next person
   } catch {
     /* storage may be blocked; nothing to clear */
   }
@@ -99,8 +102,8 @@ function writeChats(key: string, chats: Chat[]) {
     // In this tab a code job is kept as one summary line only (the code, diff and output stay in memory).
     const asNote = (it: ThreadItem): ThreadItem =>
       it.kind === "code-job" ? { kind: "note", id: it.id, text: it.summary, tone: "local" } : it;
-    // Summary notes of code jobs (tone "local") stay in this tab only: they are written here, but never saved to the account.
-    const slim = chats.map((c) => ({ ...c, items: c.items.map(asNote).filter((it) => keep(it) || (it.kind === "note" && it.tone === "local")) }));
+    // Summary notes of code jobs (tone "local") and builds stay in this tab only: written here, but never saved to the account.
+    const slim = chats.map((c) => ({ ...c, items: c.items.map(asNote).filter((it) => keep(it) || it.kind === "build" || (it.kind === "note" && it.tone === "local")) }));
     sessionStorage.setItem(key, JSON.stringify(slim));
   } catch {
     /* storage can be blocked or full; the chats still live in memory */
@@ -148,7 +151,8 @@ export function ChatProvider({ userId, children }: { userId: string; children: R
   // A different person (or sign-out): stop their code jobs, close the streams and cancel what still runs on the laptop.
   useEffect(() => () => resetCodeJobs(), [userId]);
 
-  useEffect(() => writeChats(key, chats.filter((c) => !c.stub)), [key, chats]);
+  // A stub is written only when it holds a build's card: the server never has that, so the tab must keep it
+  useEffect(() => writeChats(key, chats.filter((c) => !c.stub || c.items.length > 0)), [key, chats]);
 
   // ---- Chat history on the server (Core /api/v1/chats), so chats follow the person to other devices. ----
   // Off in Settings, or when this server has no chat routes yet (then everything stays in this tab, as before).
@@ -168,7 +172,7 @@ export function ChatProvider({ userId, children }: { userId: string; children: R
           const onServer = new Map(list.map((r) => [r.id, r]));
           const mine = local.map((c) => {
             const r = onServer.get(c.id);
-            return r ? { id: c.id, title: r.title, titled: true, items: [], stub: true, updatedAt: r.updated_at } : c;
+            return r ? { id: c.id, title: r.title, titled: true, items: c.items.filter((it) => it.kind === "build"), stub: true, updatedAt: r.updated_at } : c;
           });
           const have = new Set(local.map((c) => c.id));
           const stubs: Chat[] = list
@@ -233,7 +237,7 @@ export function ChatProvider({ userId, children }: { userId: string; children: R
           const items = (Array.isArray(r.items) ? r.items : []) as ThreadItem[];
           saved.current.set(id, JSON.stringify({ title: r.title, doc: r.doc ?? null, items }));
           // A question asked while it was loading stays, after the saved lines.
-          setChats((list) => touch(list, id, (x) => ({ ...x, title: r.title, doc: r.doc ?? null, items: [...items, ...x.items], stub: false })));
+          setChats((list) => touch(list, id, (x) => ({ ...x, title: r.title, doc: r.doc ?? null, items: [...x.items.filter((it) => it.kind === "build"), ...items, ...x.items.filter((it) => it.kind !== "build")], stub: false })));
         },
         (e: unknown) => {
           // Only "not found" makes it an empty chat. Offline or a server error keeps it a stub: it is never saved over

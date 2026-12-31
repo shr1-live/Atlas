@@ -65,7 +65,7 @@ export function AccessRequests({
     try {
       const made = await api.core.approveAccessRequest(r.id, { role: p.role, departments: p.dept ? [p.dept] : [] });
       onApproved(made);
-      setNotice(`Approved ${r.full_name}. Send them the invite link shown below (${window.location.origin}/accept-invite#token=...). The token is shown once.`);
+      setNotice(`Approved ${r.full_name}. Send them the invite link shown under "Invite a person" (${window.location.origin}/accept-invite#token=...). The token is shown once.`);
       await load();
     } catch (err) {
       setActionError(err);

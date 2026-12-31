@@ -51,6 +51,23 @@ export function bestVoice<T extends VoiceLike>(voices: T[], lang: string, prefer
   return ranked.length && voiceScore(ranked[0], lang) > -100 ? ranked[0] : null;
 }
 
+const MALE = /\b(ryan|thomas|daniel|george|oliver|arthur|noah|elliot|ethan|alfie|male|david|mark|guy|ravi|prabhat|james|william|liam|connor|brian|andrew|christopher|eric|roger|steffan|aaron|rishi|gordon)\b/i;
+const isMale = (v: VoiceLike) => MALE.test(v.name) && !/female/i.test(v.name);
+/**
+ * The voice that speaks while the Atlas voice is not there yet: calm and deep, never the high voice that many browsers start with.
+ * A British man, then any English-speaking man, else the best voice, spoken lower. Other languages keep their own best voice.
+ */
+export function deepVoice<T extends VoiceLike>(voices: T[], lang: string, preferredURI?: string | null): { voice: T | null; pitch: number } {
+  const own = preferredURI ? voices.find((v) => v.voiceURI === preferredURI) : undefined;
+  if (own) return { voice: own, pitch: 1 };
+  if (!/^en\b/i.test(lang)) return { voice: bestVoice(voices, lang), pitch: 1 };
+  const gb = britishVoice(voices);
+  if (gb && isMale(gb)) return { voice: gb, pitch: 1 };
+  const man = rankVoices(voices.filter((v) => /^en\b/i.test(v.lang.replace("_", "-")) && isMale(v) && !ROBOTIC.test(v.name)), lang)[0];
+  return man ? { voice: man, pitch: 1 } : { voice: bestVoice(voices, lang), pitch: LOW };
+}
+const LOW = 0.7;
+
 /** A calm British voice when this browser has one: male first, as in the films. It is the browser's own voice, not an actor's. */
 export function britishVoice<T extends VoiceLike>(voices: T[]): T | null {
   const gb = voices.filter((v) => /^en[-_]gb/i.test(v.lang) && !ROBOTIC.test(v.name));

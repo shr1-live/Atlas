@@ -31,6 +31,21 @@ def test_anything_else_is_no_decision(raw):
     assert intent.parse(raw, PAGES, APPS) == {"do": None, "reason": "unclear"}
 
 
+@pytest.mark.parametrize("name", ["new-chat", "my-app"])
+def test_p9_23_24_the_model_can_name_a_new_chat_and_an_app_that_exists(name):
+    assert read(do="command", command=name) == {"do": "command", "command": name, "text": None}
+
+
+def test_p9_23_the_app_that_was_named_comes_through():
+    assert read(do="command", command="my-app", text=" Sales  dashboard ") == {"do": "command", "command": "my-app", "text": "Sales dashboard"}
+
+
+def test_p9_23_the_prompt_tells_the_model_that_asking_about_an_app_is_no_build():
+    p = intent.prompt("That said, give me the live dashboard when it is ready.", PAGES, ["Dashboard (being built now)"])
+    assert "- my-app:" in p and "never \"build\"" in p and "(being built now)" in p
+    assert intent.PROMPT_VERSION == "intent-v2"
+
+
 def test_odd_values_do_no_harm():
     assert read(do="command", command="approve_all") == {"do": "ask"}
     assert read(do="command", command="go", text="Bank") == {"do": "ask"}

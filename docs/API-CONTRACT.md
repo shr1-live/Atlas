@@ -82,6 +82,9 @@ Errors on every authenticated route: 401 `unauthorized`, 403 `account_disabled` 
 | POST | `/v1/gaps` | any | Body `{question}`. The person asks for a topic to be covered. 204. This is the only way a question is stored; the name is not | 429 (10 per minute, or `gaps_full`); 503 `gaps_not_ready` |
 | GET | `/v1/admin/gaps` | admin | `[{key, question, people, last_asked, done}]`, open and most asked first | 503 `gaps_not_ready` |
 | PATCH, DELETE | `/v1/admin/gaps/{key}` | admin | Body `{done}` for PATCH. 204 | 404 |
+| POST | `/v1/admin/gaps/{key}/check` | admin | Asks the topic again with the admin's own access. `{id, status, step, result, titles, trace, answer?}`. `status: waiting` = a document answers it now and an admin must decide; `answer` is there only then. `result`: `still_missing`, `covered`, `rejected`, `gone`. A check that stopped goes on where it stopped | 409 `conflict` (it runs right now); 503 `workflow_not_ready` until `sql/010` has run; 429 |
+| POST | `/v1/admin/gaps/checks/{id}/decision` | admin | Body `{covered: true or false}`. Closes the topic or leaves it open. Same reply | 404; 409 when it was decided or replaced |
+| (header) | `Server-Timing` | any | Where the time went (`search`, `model`), as milliseconds. Not on streams | |
 | POST | `/mcp` | any | Only with `ATLAS_MCP=1`. See `docs/mcp.md` | JSON-RPC errors |
 | GET | `/v1/remote` | admin | Only when `ATLAS_FIXER_KEY` is set. `{online}`: is the own computer connected | 404 |
 | POST | `/v1/remote/orders` | admin | `{op, body}` for the own computer; `op` is one of info, sites, sites-check, projects, build, job, cancel, computer. 202 `{id}` | 409 `computer_offline`, 413, 422, 429 |

@@ -74,6 +74,8 @@ export type TalkCommand =
   | { do: "theme"; theme: "light" | "dark" }
   | { do: "search-in"; name: string }
   | { do: "open-app"; name: string }
+  /** An app that exists or is being made (only the AI says this one). `name`: "" when none was named. */
+  | { do: "my-app"; name: string }
   | { do: "remind" | "remember" | "prefer" | "drop-routine" | "unwatch"; text: string }
   | { do: "watch"; url: string; name: string }
   | { do: "look" | "mail" | "meeting"; text: string }
@@ -286,6 +288,8 @@ export function fromAi(r: { command: string | null; text: string | null }, pages
     case "search-in":
     case "open-app":
       return text ? { do: r.command, name: text } : null;
+    case "my-app":
+      return { do: "my-app", name: text };
     case "briefing": case "security": case "stats": case "documents": case "repeat": case "full": case "sources": case "help":
     case "new-chat": case "slower": case "faster": case "search-all": case "pause": case "stop":
       return { do: r.command };

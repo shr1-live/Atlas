@@ -1,4 +1,5 @@
 import { type Api, type AskResponse, type LocalHealth, type Source } from "../api";
+import { checkAnswer } from "./guard";
 import type { LocalAgentState } from "./useLocalAgent";
 
 /** The laptop model asks Ollama through Atlas Fixer. Retrieval stays on the hosted service; the answer is written and checked here. */
@@ -40,6 +41,8 @@ function fromEngine(e: NonNullable<LocalHealth["engines"][number]> | { available
 }
 
 const CITE = /\[(\d{1,2})\]/g;
+/** "1. Connect to the VPN": the number of a step is not a fact. */
+const LIST_NO = /^\s*\d{1,2}[.)]\s+/gm;
 const NUM = /\d+(?:[.,]\d+)?/g;
 const matches = (re: RegExp, s: string) => s.match(re) ?? [];
 
@@ -50,7 +53,7 @@ export function verifyAnswer(text: string, passages: { n: number; text: string }
   if (cited.length === 0 || cited.some((n) => !by.has(n))) return null;
   const evidence = cited.map((n) => by.get(n)).join(" ");
   const have = new Set(matches(NUM, evidence).map((x) => x.replace(/,/g, "")));
-  const said = matches(NUM, text.replace(CITE, "")).map((x) => x.replace(/,/g, ""));
+  const said = matches(NUM, text.replace(LIST_NO, "").replace(CITE, "")).map((x) => x.replace(/,/g, ""));
   return said.every((x) => have.has(x)) ? cited : null;
 }
 
@@ -147,7 +150,7 @@ export async function askWithLaptop(api: Api, question: string, h: LaptopHooks):
     return { resp: { ...noEvidence(ctx.request_id), ...read, generation: gen(done, tokens) }, note: null, fellBack: false };
   }
   const cited = verifyAnswer(raw, ctx.passages);
-  if (!cited) return fallback();
+  if (!cited || checkAnswer(raw, ctx.passages, `${ctx.system}\n${ctx.prompt}`, `${question} ${h.previous ?? ""}`)) return fallback();
   const sources: Source[] = ctx.sources.filter((s) => cited.includes(s.n));
   const resp: AskResponse = {
     request_id: ctx.request_id,

@@ -44,6 +44,7 @@ let makeWorker = (): Port => new Worker(new URL("./kokoro/worker.ts", import.met
 let worker: Port | null = null;
 const waiting = new Map<number, (s: Float32Array | null) => void>();
 let settle: ((ok: boolean) => void)[] = [];
+let wish = false; // a download was asked for while it was still being looked up
 let nextId = 1;
 /** Seconds of work for one second of speech on this computer. Measured on every sentence. */
 let cost = 1;
@@ -73,6 +74,10 @@ function onMessage(m: FromWorker) {
   else if (m.is === "ready") {
     set({ state: "ready", progress: 1, why: "" });
     done(true);
+  } else if (m.is === "missing" && wish) {
+    wish = false;
+    set({ state: "loading", progress: 0 });
+    send({ do: "load", download: true });
   } else if (m.is === "missing") {
     set({ state: "missing" });
     done(false);
@@ -80,6 +85,7 @@ function onMessage(m: FromWorker) {
     set({ state: "failed", why: m.why });
     done(false);
   } else {
+    if (m.samples?.length) misses = 0;
     if (m.samples?.length && m.ms) cost = cost * 0.6 + (m.ms / 1000 / (m.samples.length / RATE)) * 0.4;
     waiting.get(m.id)?.(m.samples);
     waiting.delete(m.id);
@@ -87,6 +93,7 @@ function onMessage(m: FromWorker) {
 }
 
 function end(s: Partial<Status>) {
+  wish = false;
   worker?.terminate();
   worker = null;
   making.clear();
@@ -99,13 +106,31 @@ function end(s: Partial<Status>) {
 /** Stop a download. */
 export const cancelAtlasVoice = () => end({ state: "missing", progress: 0, why: "" });
 
+/** The voice comes by itself the first time, but not over mobile data or with "save data" on: then the person asks for it in the settings. */
+export function mayDownload(): boolean {
+  const net = (navigator as Navigator & { connection?: { saveData?: boolean; type?: string } }).connection;
+  // Phones and tablets always ask first: not all of them tell what network they are on
+  if (/iPhone|iPad|Android/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)) return false;
+  return !net?.saveData && net?.type !== "cellular";
+}
+/** This computer was too slow for the voice: not tried again by itself until the page is loaded again. */
+let tooSlow = false;
+/** Late first words in a row. One can be a busy moment, two are not. */
+let misses = 0;
+/** For Talk, when it opens: the voice comes by itself where that is fine. After a failure only the button tries again (92 MB). */
+export const autoLoad = () => (tooSlow || status.state === "failed" ? Promise.resolve(false) : loadAtlasVoice(mayDownload()));
+
 /** Gets the voice ready. Without `download` it uses only a model that is already on this computer. */
 export function loadAtlasVoice(download: boolean): Promise<boolean> {
   if (!atlasVoiceSupported()) return Promise.resolve(false);
   if (status.state === "ready") return Promise.resolve(true);
   return new Promise((resolve) => {
     settle.push(resolve);
-    if (status.state === "checking" || (status.state === "loading" && worker)) return; // already on its way
+    if (download) tooSlow = false;
+    if (status.state === "checking" || (status.state === "loading" && worker)) {
+      wish ||= download && status.state === "checking";
+      return; // already on its way
+    }
     if (!worker) {
       worker = makeWorker();
       worker.onmessage = (e) => onMessage(e.data);
@@ -190,9 +215,9 @@ export function speechParts(text: string): string[] {
   const parts = text.match(/[^.!?]+(?:[.!?](?!\s|$)[^.!?]*)*[.!?]*\s*/g)?.map((s) => s.trim()).filter(Boolean) ?? [];
   const out = parts.flatMap((s) => (s.length > 240 ? chunkForSpeech(s) : [s]));
   const first = out[0];
-  if (first && first.length > 90) {
-    const cut = first.slice(20, 90).search(/[,;:]\s/);
-    if (cut >= 0) out.splice(0, 1, first.slice(0, 20 + cut + 1), first.slice(20 + cut + 1).trim());
+  if (first && first.length > 50) {
+    const cut = first.slice(12, 90).search(/[,;:]\s/);
+    if (cut >= 0) out.splice(0, 1, first.slice(0, 12 + cut + 1), first.slice(12 + cut + 1).trim());
   }
   return out;
 }
@@ -231,7 +256,7 @@ export interface SpeakOptions {
   robot: boolean;
 }
 /** A sentence that takes longer than this will not come any more. */
-export const limits = { sentence: 25_000 };
+export const limits = { sentence: 25_000, first: 10_000 };
 /** Money as it is spoken (the voice knows $ and £, but not ₹). */
 export const sayable = (t: string) =>
   t.replace(/(?:₹|\bRs\.?|\bINR)\s?(\d[\d,]*(?:\.\d+)?)((?:\s(?:lakhs?|crores?|thousand|million))?)/g, (_, n: string, big: string) => `${n}${big} ${n === "1" && !big ? "rupee" : "rupees"}`);
@@ -248,6 +273,7 @@ export async function speakAtlasVoice(said: string, o: SpeakOptions): Promise<st
   const c = status.state === "ready" && english(text) ? audio() : null;
   if (!c) return text;
   stopAtlasVoice(); // before anything new is made: stopping also drops what waits
+  if (waiting.size) drop(); // lines made ahead must not stand in front of an answer
   const parts = speechParts(text);
   const jobs = parts.map((p) => make(p, o.voice, o.speed));
   return play(c, text, parts, async (i) => {
@@ -256,10 +282,15 @@ export async function speakAtlasVoice(said: string, o: SpeakOptions): Promise<st
     const b = c.createBuffer(1, s.length, RATE);
     b.copyToChannel(s as Float32Array<ArrayBuffer>, 0);
     return b;
-  }, { robot: o.robot, late: () => end({ state: "failed", why: "the voice took too long" }), slow: (i, b) => (i === 0 && cost > 1 && parts.length > 1 ? Math.min(2.5, Math.max(0, parts.slice(1).reduce((n, p) => n + seconds(p, o.speed), 0) * (cost - 1) - b.duration)) : 0) });
+  }, { robot: o.robot, first: limits.first, late: () => {
+    // The wait includes sentences that were in front. A computer that was fast enough gets one more try.
+    if (++misses < 2 && cost <= 1) return drop();
+    tooSlow = true;
+    end({ state: "failed", why: "this computer is too slow for it" });
+  }, slow: (i, b) => (i === 0 && cost > 1 && parts.length > 1 ? Math.min(1, Math.max(0, parts.slice(1).reduce((n, p) => n + seconds(p, o.speed), 0) * (cost - 1) - b.duration)) : 0) });
 }
 /** Any voice that can make a sentence into sound: in order, without gaps, and it can be stopped. Returns what was not said. */
-export async function play(c: AudioContext, text: string, parts: string[], sound: (i: number) => Promise<AudioBuffer | null>, o: { robot?: boolean; late?: () => void; slow?: (i: number, b: AudioBuffer) => number; stopped?: () => void; limit?: number; ahead?: boolean }): Promise<string> {
+export async function play(c: AudioContext, text: string, parts: string[], sound: (i: number) => Promise<AudioBuffer | null>, o: { robot?: boolean; late?: () => void; slow?: (i: number, b: AudioBuffer) => number; stopped?: () => void; limit?: number; /** The same for the first part: nobody waits long in silence. */ first?: number; ahead?: boolean }): Promise<string> {
   if (!input) return text;
   stopAtlasVoice();
   if (!parts.length) return "";
@@ -302,7 +333,7 @@ export async function play(c: AudioContext, text: string, parts: string[], sound
       if (stopped) break;
     }
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<"late">((r) => (timer = setTimeout(() => r("late"), o.limit ?? limits.sentence)));
+    const late = new Promise<"late">((r) => (timer = setTimeout(() => r("late"), (i === 0 ? o.first : undefined) ?? o.limit ?? limits.sentence)));
     const s = await Promise.race([sound(i).catch(() => null), halted, late]);
     clearTimeout(timer);
     if (stopped) break;
@@ -352,6 +383,9 @@ export function resetAtlasVoice(port?: () => Port) {
   made.clear();
   making.clear();
   settle = [];
+  wish = false;
+  tooSlow = false;
+  misses = 0;
   cost = 1;
   ctx = null;
   input = null;

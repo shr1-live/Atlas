@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError } from "../api/errors";
 import { speakReal, type RealVoice } from "./eleven";
 import { atlasVoiceStatus, speakAtlasVoice, stopAtlasVoice } from "./atlasVoice";
-import { bestVoice, chunkForSpeech, rankVoices } from "./voices";
+import { bestVoice, chunkForSpeech, deepVoice, rankVoices } from "./voices";
 import { readPrefs, writePrefs, type VoicePrefs } from "./prefs";
 import { dictationErrorMessage, getRecognition } from "../lib/speech";
 
@@ -236,7 +236,7 @@ export function useVoice(opts: {
         clean = unsaid;
       }
       if (!synth) return false;
-      const voice = bestVoice(synth.getVoices(), lang, p.voiceURI);
+      const { voice, pitch } = deepVoice(synth.getVoices(), lang, p.voiceURI);
       const parts = chunkForSpeech(clean);
       const mine = { parts, said: 0, held: [] as SpeechSynthesisUtterance[] };
       now.current = mine;
@@ -261,7 +261,7 @@ export function useVoice(opts: {
           if (voice) u.voice = voice;
           u.lang = voice?.lang ?? lang;
           u.rate = p.rate;
-          u.pitch = 1;
+          u.pitch = pitch;
           const ended = () => {
             begun = true;
             quiet = 0;

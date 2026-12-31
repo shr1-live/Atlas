@@ -172,6 +172,8 @@ export function createRealApi(
     listGaps: (o) => ai("GET", "/v1/admin/gaps", o),
     setGapDone: (key, done, o) => ai("PATCH", `/v1/admin/gaps/${encodeURIComponent(key)}`, { body: { done }, ...o }),
     deleteGap: (key, o) => ai("DELETE", `/v1/admin/gaps/${encodeURIComponent(key)}`, o),
+    checkGap: (key, o) => ai("POST", `/v1/admin/gaps/${encodeURIComponent(key)}/check`, o),
+    decideGap: (runId, covered, o) => ai("POST", `/v1/admin/gaps/checks/${encodeURIComponent(runId)}/decision`, { body: { covered }, ...o }),
     adminStats: (days, o) => ai("GET", `/v1/admin/stats?days=${encodeURIComponent(String(days))}`, o),
     listApps: (o) => ai("GET", "/v1/admin/apps", o),
     createApp: (body, o) => ai("POST", "/v1/admin/apps", { body, ...o }),
