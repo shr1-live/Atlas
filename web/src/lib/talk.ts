@@ -33,6 +33,8 @@ export function restOfAnswer(resp: AskResponse): string {
 /** What Atlas says aloud: the start of the answer, where it comes from, and when to look at the screen instead. */
 export function spokenAnswer(resp: AskResponse): string {
   const joined = resp.standalone_question ? "Taken together with your last question. " : "";
+  // An empty answer is no proof that the documents say nothing
+  if (!resp.refused && !cleanForSpeech(resp.answer ?? "")) return "The answer came back empty, so I have nothing to tell you. Please ask again.";
   if (resp.refused || !resp.answer) {
     const why = REFUSALS[resp.reason ?? ""] ?? REFUSALS.no_evidence;
     const key = resp.fallback_reason === "key_rejected" ? ` ${KEY_REFUSED}` : "";

@@ -190,11 +190,12 @@ describe("orders by voice", () => {
     expect(s.run.mock.calls.map((c) => c[0])).toEqual(["open-program", "volume-up"]);
   });
   it("a build that was stopped starts nothing later", async () => {
-    const s = await talk({ cancel: async () => {} });
+    let stop = () => {};
+    const s = await talk({ cancel: async () => stop() });
+    stop = () => void (s.job.now = { status: "cancelled", title: "x" }); // Atlas says "stopped" only when the job confirms it
     await hear("build me a sales dashboard and then lock my computer", /show or do/);
     for (const [t, r] of [["totals", /Which data/], ["example data", /Anything else/], ["no", /Shall I build/], ["yes", /Then I go on with: lock my computer/], ["stop the build", /I stopped/]] as [string, RegExp][]) await hear(t, r);
-    s.job.now = { status: "error", title: "x", error: { code: "x", message: "y" } };
-    await waitFor(() => expect(all()).toMatch(/was not built/), { timeout: 9000 });
+    await act(() => new Promise((r) => setTimeout(r, 1500)));
     expect(all()).not.toMatch(/So I did not go on/);
     expect(s.run).not.toHaveBeenCalled();
   }, 20_000);

@@ -111,6 +111,8 @@ export interface ChatStore {
   chats: Chat[];
   currentId: string | null;
   current: Chat | null;
+  /** The open chat right now, also before the next render. Code that waited for something must use this, not `currentId`. */
+  openId: () => string | null;
   /** Show an empty conversation. The chat itself is made when the first line is added. */
   newChat: () => void;
   openChat: (id: string) => void;
@@ -134,7 +136,13 @@ export function ChatProvider({ userId, children }: { userId: string; children: R
   const key = PREFIX + userId;
   const [chats, setChats] = useState<Chat[]>(() => readChats(key));
   // A new tab view opens on an empty chat; earlier ones are in Recent.
-  const [currentId, setCurrentId] = useState<string | null>(null);
+  const [currentId, setCurrentIdState] = useState<string | null>(null);
+  const shown = useRef<string | null>(null);
+  const setCurrentId = useCallback((id: string | null) => {
+    shown.current = id;
+    setCurrentIdState(id);
+  }, []);
+  const openId = useCallback(() => shown.current, []);
   const api: Api | undefined = useContext(AppContext)?.api;
 
   // A different person (or sign-out): stop their code jobs, close the streams and cancel what still runs on the laptop.
@@ -214,7 +222,7 @@ export function ChatProvider({ userId, children }: { userId: string; children: R
     return next;
   };
 
-  const newChat = useCallback(() => setCurrentId(null), []);
+  const newChat = useCallback(() => setCurrentId(null), [setCurrentId]);
   const openChat = useCallback(
     (id: string) => {
       setCurrentId(id);
@@ -234,14 +242,14 @@ export function ChatProvider({ userId, children }: { userId: string; children: R
         },
       );
     },
-    [api, chats],
+    [api, chats, setCurrentId],
   );
   const startChat = useCallback((title: string, titled: boolean) => {
     const id = newId();
     setChats((list) => [{ id, title: title.slice(0, 120), titled, items: [] }, ...list].slice(0, CHAT_MAX * 5));
     setCurrentId(id);
     return id;
-  }, []);
+  }, [setCurrentId]);
   const add = useCallback(
     (chatId: string, ...items: ThreadItem[]) =>
       setChats((list) => {
@@ -272,13 +280,13 @@ export function ChatProvider({ userId, children }: { userId: string; children: R
   const removeChat = useCallback(
     (chatId: string) => {
       setChats((list) => list.filter((c) => c.id !== chatId));
-      setCurrentId((cur) => (cur === chatId ? null : cur));
+      if (shown.current === chatId) setCurrentId(null);
       saved.current.delete(chatId);
       // Wait for a save on its way, so it cannot bring the chat back. Always asked, even with saving off: "delete" means everywhere.
       const wait = inflight.current.get(chatId) ?? Promise.resolve();
       void wait.then(() => api?.core.chats?.remove(chatId)).catch(() => {}); // already gone is fine
     },
-    [api],
+    [api, setCurrentId],
   );
 
   const clearAll = useCallback(() => {
@@ -287,7 +295,7 @@ export function ChatProvider({ userId, children }: { userId: string; children: R
     saved.current.clear();
     const waits = [...inflight.current.values()];
     void Promise.allSettled(waits).then(() => api?.core.chats?.removeAll()).catch(() => {});
-  }, [api]);
+  }, [api, setCurrentId]);
 
   const setDocument = useCallback(
     (chatId: string, doc: ChatDocument | null) =>
@@ -300,6 +308,7 @@ export function ChatProvider({ userId, children }: { userId: string; children: R
       chats,
       currentId,
       current: chats.find((c) => c.id === currentId) ?? null,
+      openId,
       newChat,
       openChat,
       startChat,
@@ -310,7 +319,7 @@ export function ChatProvider({ userId, children }: { userId: string; children: R
       clearAll,
       setDocument,
     }),
-    [chats, currentId, newChat, openChat, startChat, add, replace, setTitle, removeChat, clearAll, setDocument],
+    [chats, currentId, openId, newChat, openChat, startChat, add, replace, setTitle, removeChat, clearAll, setDocument],
   );
   return <ChatContext.Provider value={value}>{children}</ChatContext.Provider>;
 }
