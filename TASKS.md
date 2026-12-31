@@ -310,3 +310,5 @@ Scenarios looked at: employee and admin; 390, 820 and 1366 px; light and dark; n
 - [ ] P12-6 [claude] Real numbers: `python evals/rag_quality.py --out evals/results/rag-search.md`, not on the office laptop (rule 18: it downloads a model) | needs: the owner's yes for a place
 - [ ] P12-7 [owner] The five steps in `docs/NEXT-PHASE.md`, section 2
 - [ ] P12-8 [owner] `wave/pending` (29 commits, package in `atlas-ui-rework/`) was never pushed: say if it still comes. It changes the same screens
+
+- [x] P9-28 [claude] Test report against the training sheet (owner, 2026-12-31: "test it and publish the report as per the sheet") | check: `python scripts/docs_check.py` | proof (2026-12-31): `docs/evidence/SHEET-REPORT-2026-12-31.md`, test numbers from CI run 52923267784 on `ddd564d`, live-check 52923267804 passed, `docs_check.py` PASS x3. Docs only; the three reviewers were not run
