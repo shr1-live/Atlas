@@ -87,8 +87,8 @@ const plain = (t: string) =>
     .replace(/[’‘]/g, "'")
     .replace(/[^\p{L}\p{N}' ]/gu, " ")
     .replace(/\b(please|okay|ok|now|(?:could|can) (?:you|u))\b/g, " ")
-    .replace(/^\s*(hey |hello |hi )?(atlas|jarvis)\b/, " ")
-    .replace(/\b(atlas|jarvis)\s*$/, " ")
+    .replace(/^\s*(hey |hello |hi )?atlas\b/, " ")
+    .replace(/\batlas\s*$/, " ")
     .replace(/\s+/g, " ")
     .trim();
 
@@ -185,7 +185,7 @@ function databaseWords(t: string): string | null {
 }
 /** Anything that asks for one's own mails. Atlas reads only who wrote and the subject of the unread ones. */
 const MY_MAIL = /^(?:(?:check|read|show(?: me)?|open|see|search)\s+(?:my|the last|the latest)\b.*\b(?:e-?mails?|mails?|inbox|gmail)\b.*|(?:do i have|have i got|did i get|are there|is there|any)\b.*\b(?:e-?mails?|mails?)\b(?:\s+(?:from|about|today|yesterday|for me)\b.*)?|what(?:'s| is) in my inbox)$/i;
-const LEAD = /^\s*(?:(?:hey|hi|hello|ok|okay)[\s,]+)?(?:(?:atlas|atlus|at last|jarvis)\b[\s,.!?]*)?(?:(?:please|pls|kindly|now|and|so|also|just|okay|ok|yes|yeah|well|um+|uh+|(?:can|could|would|will) (?:you|u)|i (?:want|need|would like) (?:you|u) to|i'd like (?:you|u) to|i want to|i need to|i have to|i must|let me(?! know)|let's|help me)[\s,]+)*/i;
+const LEAD = /^\s*(?:(?:hey|hi|hello|ok|okay)[\s,]+)?(?:(?:atlas|atlus|at last)\b[\s,.!?]*)?(?:(?:please|pls|kindly|now|and|so|also|just|okay|ok|yes|yeah|well|um+|uh+|(?:can|could|would|will) (?:you|u)|i (?:want|need|would like) (?:you|u) to|i'd like (?:you|u) to|i want to|i need to|i have to|i must|let me(?! know)|let's|help me)[\s,]+)*/i;
 const REMIND = /\bremind me\b|^reminder(?=\s*[:,]|\s+(?:to|for|at|in|on|about|that|tomorrow)\b)|^(?:(?:create|add|make|schedule|put|set|give|i need|i want|i'd like|new|another)\b.{0,20}\breminder\b(?! (?:policy|policies|letters?|e?mails?|template)))/i;
 const TELL = /^(?:wake me(?: up)?|(?:let me know|tell me|alert me|ping me|notify me)(?= (?:in (?:about )?(?:\d+|an?|half an?|one|two|three|four|five|ten|fifteen|twenty|thirty) (?:sec|min|hour|day|week)|at \d|tomorrow|tonight)))\b/i;
 const NOTE = /^(?:i (?:must|should) not forget|i mustn't forget|not forget|do ?n[o']?t forget|don't let me forget|remember|(?:(?:make|take|write|add|save|create|new|another|a|an|this|that|me|quick|short|personal|private)\s+){0,4}note(?! (?:field|column|box|button|section)\b)|save (?:this|that|it)|(?:write|jot|put) (?:this |that |it )?down|keep in mind)\b[\s:,.]*(?:(?:down|of|this|that|as a note)\b[\s:,]*)*/i;
@@ -296,6 +296,6 @@ export function fromAi(r: { command: string | null; text: string | null }, pages
 
 /** What comes after "Hey Atlas". null: Atlas was not called. "" : called, nothing asked yet. */
 export function afterWakeWord(heard: string): string | null {
-  const m = /^\s*(?:(?:hey|hi|hello|ok|okay)[\s,]+)?(?:atlas|at last|atlus|jarvis)\b[\s,.!?]*(.*)$/i.exec(heard);
+  const m = /^\s*(?:(?:hey|hi|hello|ok|okay)[\s,]+)?(?:atlas|at last|atlus)\b[\s,.!?]*(.*)$/i.exec(heard);
   return m ? m[1].trim() : null;
 }

@@ -654,7 +654,7 @@ describe("Butler", () => {
     await waitFor(() => expect(words()).toBe("Opening Documents, sir."));
     await finishSpeaking();
     said = [];
-    await hear("Jarvis, call me by my name");
+    await hear("Atlas, call me by my name");
     await waitFor(() => expect(words()).toBe("Of course."));
     expect(JSON.parse(localStorage.getItem("atlas-voice")!).callMe).toBe("name");
   });

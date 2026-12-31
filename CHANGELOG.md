@@ -5,6 +5,10 @@ Each version is a git tag on `main`: https://github.com/shr1-live/Atlas/tags
 
 ## Unreleased
 
+- The assistant has one name everywhere: Atlas. Your saved voice setting stays. A downloaded Atlas voice is moved to its new place when it is next loaded, with no new download.
+
+## v0.13.2 (2026-12-31)
+
 - An app is now written by the model you chose. Before, choosing the model on your computer did not apply to builds, so the words and a document still went to Claude. A code task you speak follows the choice too. For orders from the phone, update Atlas Fixer.
 - "Do anything" in the sidebar is now "Quick actions".
 
@@ -14,7 +18,7 @@ Each version is a git tag on `main`: https://github.com/shr1-live/Atlas/tags
 
 ## v0.13.0 (2026-12-31)
 
-- Jarvis no longer stays silent: a quick answer to a new chat is read aloud, an answer that came back empty or cannot be read is said as such, and a server that does not answer does not leave Atlas waiting. It also no longer says that something was done when it got no confirmation: a stopped build is "stopped" only when the job says so.
+- Atlas no longer stays silent: a quick answer to a new chat is read aloud, an answer that came back empty or cannot be read is said as such, and a server that does not answer does not leave it waiting. It also no longer says that something was done when it got no confirmation: a stopped build is "stopped" only when the job says so.
 
 ## v0.12.0 (2026-12-30)
 

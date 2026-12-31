@@ -25,11 +25,11 @@ import { askFirst, canUnderstand, mayBeWork, serverCan, soundsLikeCode, staysHer
 import { alertsNow, refreshAlerts, spokenAlerts } from "../lib/watch";
 import { askHandler, talkSupported, typedDone, typedNow, useTyped, waitForAsk } from "../lib/talkState";
 import { openEar, type Ear } from "../voice/ear";
-import { audio, chime, jarvisSounds, loadJarvis, prepare, voiceLevel } from "../voice/jarvis";
+import { atlasVoiceSounds, audio, chime, loadAtlasVoice, prepare, voiceLevel } from "../voice/atlasVoice";
 import { readPrefs, useVoice } from "../voice/useVoice";
 import { britishVoice } from "../voice/voices";
 import { IconClose, IconExpand, IconShrink } from "./Icons";
-import { JarvisSettings } from "./JarvisSettings";
+import { AtlasVoiceSettings } from "./AtlasVoiceSettings";
 import { RealVoiceSettings } from "./RealVoiceSettings";
 import { TalkOrb } from "./TalkOrb";
 import { TalkNumbers } from "./TalkNumbers";
@@ -203,7 +203,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       return listen();
     }
     setPhase("speaking");
-    const unwatch = v.current.prefs.talkOver ? ear.current?.watch(() => mine === turn.current && talkedOver(), () => jarvisSounds() || !!window.speechSynthesis?.speaking) : undefined;
+    const unwatch = v.current.prefs.talkOver ? ear.current?.watch(() => mine === turn.current && talkedOver(), () => atlasVoiceSounds() || !!window.speechSynthesis?.speaking) : undefined;
     await aloud(text, mine);
     unwatch?.();
     if (!alive.current || mine !== turn.current) return;
@@ -955,7 +955,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     let known = false; // the AI said already that it is a question
     const same = !!cmd && ["go-on", "pause", "repeat"].includes(cmd.do);
     if (!own && !same) left.current = []; // "go on" is only for what was just said
-    if (Date.now() < goingDown.current && /^(?:(?:hey )?(?:atlas|jarvis)[, ]+)?(?:no|stop|cancel|abort|wait|don'?t|do not)\b/i.test(q)) {
+    if (Date.now() < goingDown.current && /^(?:(?:hey )?atlas[, ]+)?(?:no|stop|cancel|abort|wait|don'?t|do not)\b/i.test(q)) {
       return onComputer({ action: "cancel-shutdown", name: "" }, mine);
     }
     const waits = pendingRef.current;
@@ -1254,10 +1254,10 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   async function start(mine: number) {
     audio();
     chime();
-    if (v.current.prefs.engine === "real") void loadJarvis(false); // the second voice, if it was downloaded before
+    if (v.current.prefs.engine === "real") void loadAtlasVoice(false); // the second voice, if it was downloaded before
     const [, , brief, prs] = await Promise.all([
-      v.current.prefs.engine === "jarvis"
-        ? within(loadJarvis(false).then((ready) => ready && prepare([`${greet(who())}.`], v.current.prefs.jarvisVoice, v.current.prefs.rate)), 6000) // the greeting is made while the facts load
+      v.current.prefs.engine === "atlas"
+        ? within(loadAtlasVoice(false).then((ready) => ready && prepare([`${greet(who())}.`], v.current.prefs.atlasVoice, v.current.prefs.rate)), 6000) // the greeting is made while the facts load
         : null,
       within(refreshAlerts(api), 2000),
       within(api.ai.briefing(), 2000),
@@ -1272,7 +1272,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       prs: prs?.open ?? null,
       overdue: brief?.overdue.count ?? 0,
     }) + (kept ? ` I still have your order${kept.wish.title ? ` for ${kept.wish.title}` : " to build an app"}. Say: go on.` : ""), mine);
-    if (alive.current && v.current.prefs.engine === "jarvis") prepare([waitLine(call()), courtesy("Yes?", call())], v.current.prefs.jarvisVoice, v.current.prefs.rate);
+    if (alive.current && v.current.prefs.engine === "atlas") prepare([waitLine(call()), courtesy("Yes?", call())], v.current.prefs.atlasVoice, v.current.prefs.rate);
   }
 
   function setBig(on: boolean) {
@@ -1324,8 +1324,8 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     if (typed.current && v.current.prefs.dictation) {
       audio();
       const mine = turn.current;
-      const own = v.current.prefs.engine === "browser" ? null : loadJarvis(false); // the voice that was downloaded before
-      if (typedNow() === null) void Promise.resolve(v.current.prefs.engine === "jarvis" ? within(own!, 6000) : null).then(() => say(`${greet(who())}.`, mine));
+      const own = v.current.prefs.engine === "browser" ? null : loadAtlasVoice(false); // the voice that was downloaded before
+      if (typedNow() === null) void Promise.resolve(v.current.prefs.engine === "atlas" ? within(own!, 6000) : null).then(() => say(`${greet(who())}.`, mine));
     } else if (!typed.current) void start(turn.current);
     const hide = () => {
       if (document.hidden && !v.current.prefs.behind && !looking.current) pause();
@@ -1511,7 +1511,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       <details className="talk-more">
         <summary>Voice and commands</summary>
         <RealVoiceSettings voice={voice} />
-        <JarvisSettings voice={voice} />
+        <AtlasVoiceSettings voice={voice} />
         <label className="check">
           <input type="checkbox" checked={voice.prefs.dictation} onChange={(e) => {
             voice.setPrefs({ dictation: e.target.checked });

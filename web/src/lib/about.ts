@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 import { phraseOf } from "./steps";
 
 /**
- * What Jarvis knows about one admin: routines ("good morning" does these things) and preferences ("I prefer rupees"). Kept in this
+ * What Atlas knows about one admin: routines ("good morning" does these things) and preferences ("I prefer rupees"). Kept in this
  * browser, one book per person. Preferences are given to the AI on this computer when it builds an app; routines go nowhere.
  */
 export interface Routine {
