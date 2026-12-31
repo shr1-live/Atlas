@@ -5,6 +5,7 @@ Each version is a git tag on `main`: https://github.com/shr1-live/Atlas/tags
 
 ## Unreleased
 
+- A request that names a document ("work on a leave dashboard, the document I attached") is no longer just searched in the documents when the server's AI cannot answer: Atlas Fixer's AI decides what you meant.
 - Jarvis no longer stays silent: a quick answer to a new chat is read aloud, an answer that came back empty or cannot be read is said as such, and a server that does not answer does not leave Atlas waiting. It also no longer says that something was done when it got no confirmation: a stopped build is "stopped" only when the job says so.
 
 ## v0.12.0 (2026-12-30)
