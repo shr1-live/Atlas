@@ -42,7 +42,10 @@ describe("who decides", () => {
     "Can you fix the login bug in the shop?", "Could you add dark mode to the shop?", "add a pdf export to the shop", "the document upload in talent pool is broken, sort that out", "make the policy page load faster",
     "find and fix the login bug in the shop", "do a code review of the shop",
   ])("is work, although it looks like a question or a document: %s", (said) => expect(mayBeWork(said)).toBe(true));
-  it.each(QUESTIONS)("goes to the documents at once: %s", (said) => expect(mayBeWork(said)).toBe(false));
+  // Naming a document does not make a sentence a question: what is not plainly one is the AI's to decide
+  const NOT_ASKING = ["the code of conduct document", "my leaves based on the policy"];
+  it.each(QUESTIONS.filter((s) => !NOT_ASKING.includes(s)))("goes to the documents at once: %s", (said) => expect(mayBeWork(said)).toBe(false));
+  it.each(NOT_ASKING)("is left to the AI: %s", (said) => expect(mayBeWork(said)).toBe(true));
   it.each([...QUESTIONS, "python coding guidelines", "repository access policy", "notice period for managers", "Can you tell me how many leaves I have?", "make me a summary of the contracts", "plan my holidays in May"])(
     "is searched in the documents when there is no AI: %s", (said) => expect(soundsLikeCode(said)).toBe(false));
   it.each(["the cart in the shop adds up wrong, sort that out", "make the header smaller on phones", "add dark mode to the shop", "rename the button on the home page to Start", "the page jumps when I scroll, get rid of that"])(
