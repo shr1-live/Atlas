@@ -29,7 +29,7 @@ from starlette.middleware.cors import CORSMiddleware
 
 from ..llm import Model
 from .ask import AskOutcome, AskPipeline, _provider_of, answer_window_s, spends_daily_cap
-from . import assist, chat_apps, commands, fix_jobs, intent, mcp_http
+from . import assist, chat_apps, commands, compare, fix_jobs, intent, mcp_http, picture, tasks
 from .auth import Authenticator, Caller
 from .chunking import chunk_pages
 from .config import Settings
@@ -84,6 +84,7 @@ class Services:
     security: SecurityWatch = field(default_factory=SecurityWatch)   # refused and changed things, counted; blocked addresses
     gaps: GapStore = field(default_factory=MemoryGapStore)   # questions people asked to have covered
     runs: RunStore = field(default_factory=MemoryRunStore)   # checkpoints of the topic workflow
+    tasks: tasks.TaskStore = field(default_factory=tasks.MemoryTaskStore)   # each person's own to-do list
 
 
 def ip_of(headers, connection_host: str | None, s: Settings) -> str:
@@ -135,7 +136,9 @@ class _Middleware:
         app_doc = scope["method"] == "PUT" and scope["path"].startswith("/v1/assist/documents/")
         # the large limit only for a request that carries a bearer header of sane size (the body is read before the token is checked)
         authed = headers.get("authorization", "").lower().startswith("bearer ") and len(headers.get("authorization", "")) <= 4200
-        limit = s.max_body_bytes if upload else (s.max_file_bytes + 65_536 if app_doc and authed else s.max_json_body_bytes)
+        larger = {"/v1/compare": compare.MAX_BODY, "/v1/compare/read": s.max_file_bytes + 65_536, "/v1/ask/image": picture.MAX_BODY}
+        limit = s.max_body_bytes if upload else s.max_file_bytes + 65_536 if app_doc and authed else (
+            larger.get(scope["path"], s.max_json_body_bytes) if authed and scope["method"] == "POST" else s.max_json_body_bytes)
         info = {"status": 0, "started": False}
         spans = trace.begin()
         watch = self.svc.security
@@ -507,7 +510,9 @@ def create_app(svc: Services) -> FastAPI:
         default_id = _provider_of(svc.model)
     if svc.model is not None:
         providers.setdefault(default_id, svc.model)  # type: ignore[arg-type]
-    default_model = providers.get(default_id) if default_id else None
+    # svc.model may be the default with a backup behind it. A provider somebody chose (a person, an app, a chat channel) is used alone.
+    alone = providers.get(default_id) if default_id else None
+    default_model = svc.model if svc.model is not None else alone
     pipeline = AskPipeline(svc.store, s, default_model, svc.daily, provider=default_id, others=providers)
 
     def choose_provider(requested: str | None) -> tuple[Model | None, str | None]:
@@ -711,7 +716,7 @@ def create_app(svc: Services) -> FastAPI:
             elif getattr(m, "circuit_open", False):
                 entry.update(available=False, reason="temporarily_failing")
             out.append(entry)
-        return {"providers": out, "default": default_id or "extractive"}
+        return {"providers": out, "default": default_id or "extractive", "backup": list(getattr(default_model, "backups", ()))}
 
     # ---------- documents ----------
     @app.get("/v1/documents")
@@ -1126,7 +1131,7 @@ def create_app(svc: Services) -> FastAPI:
 
     # ---------- apps that use Atlas (P5): /v1/admin/apps, /v1/assist/*, /widget ----------
     assist.install(app, svc, admin_of=admin_of, caller_ip=client_ip, failures=failures, limited=limited,
-                   pipeline=pipeline, choice=(default_model, default_id), log_answer=log_answer, ingest_gate=ingest_gate)
+                   pipeline=pipeline, choice=(alone, default_id), log_answer=log_answer, ingest_gate=ingest_gate)
 
     @app.get("/widget/atlas-assist.js")
     def widget_script():
@@ -1135,10 +1140,15 @@ def create_app(svc: Services) -> FastAPI:
             raise ApiError(404, "not_found", "Not found.")
         return Response(data, media_type="text/javascript; charset=utf-8")
 
+    # ---------- a person's own tasks, Compare, a question about a picture ----------
+    tasks.install(app, svc, caller_of=caller_of, limited=limited, model=default_model)
+    compare.install(app, svc, caller_of=caller_of, limited=limited, model=default_model, default_id=default_id)
+    picture.install(app, svc, caller_of=caller_of, limited=limited, model=default_model, default_id=default_id, choose=choose_provider)
+
     # ---------- other ways in, each off unless its setting is there ----------
     if s.mcp_http:
         mcp_http.install(app, svc, caller_of=caller_of, limited=limited, pipeline=pipeline, log_answer=log_answer)
-    chat_apps.install(app, svc, caller_ip=client_ip, failures=failures, pipeline=pipeline, choice=(default_model, default_id),
+    chat_apps.install(app, svc, caller_ip=client_ip, failures=failures, pipeline=pipeline, choice=(alone, default_id),
                       log_answer=log_answer, fixes=fix_jobs.install(app, svc, caller_ip=client_ip, failures=failures, admin_of=admin_of))
 
     # ---------- middleware (last added = outermost) ----------

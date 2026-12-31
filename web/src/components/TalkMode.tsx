@@ -25,6 +25,8 @@ import { nextToSay, said, useNews } from "../lib/news";
 import { afterWakeWord, fromAi, maybeCommand, restOfAnswer, spokenAnswer, spokenSources, spokenStats, talkCommand, withoutLead, type TalkCommand } from "../lib/talk";
 import { askFirst, canUnderstand, serverCan, soundsLikeCode, staysHere, understand, worthAsking } from "../lib/understand";
 import { alertsNow, refreshAlerts, spokenAlerts } from "../lib/watch";
+import { deleteTasks, replyLines, tasksChanged, tasksOff, taskWords } from "../lib/tasks";
+import { todayIso } from "../lib/format";
 import { askHandler, talkSupported, typedDone, typedNow, useTyped, waitForAsk } from "../lib/talkState";
 import { openEar, type Ear } from "../voice/ear";
 import { atlasVoiceSounds, atlasVoiceSupported, audio, chime, autoLoad, loadAtlasVoice, useAtlasVoice, voiceLevel } from "../voice/atlasVoice";
@@ -169,7 +171,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   /** Something that waits for a yes. With `until` (the computer) only a clear yes as the very next words counts, for a short
    *  time. With `voice` (an app) a spoken yes is enough, and `more` takes a correction; without it
    *  (block an address, delete the notes) only the button counts. `go`: the yes leads to more questions, not to a last word. */
-  const [pending, setPendingState] = useState<{ label: string; run: () => Promise<string>; go?: (mine: number) => Promise<void>; voice?: boolean; until?: number; /** Only a clear yes counts, and only until then. */ clearUntil?: number; /** "Yes, from my leave document": yes and more words. */ yesAnd?: (words: string) => Held; /** `all`: the sentence with its "no" in front. */ more?: (words: string, all: string) => void; change?: (words: string) => Promise<void> | undefined } | null>(null);
+  const [pending, setPendingState] = useState<{ label: string; run: () => Promise<string>; go?: (mine: number) => Promise<void>; voice?: boolean; until?: number; /** Only a clear yes counts, and only until then. */ clearUntil?: number; /** Why it must be clear, when it is not code. */ clearWhy?: string; /** "Yes, from my leave document": yes and more words. */ yesAnd?: (words: string) => Held; /** `all`: the sentence with its "no" in front. */ more?: (words: string, all: string) => void; change?: (words: string) => Promise<void> | undefined } | null>(null);
   const pendingRef = useRef(pending);
   /** The ref changes at once: what runs before the next render must not see an old question. */
   const setPending = (p: typeof pending) => {
@@ -522,6 +524,33 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
         setPending({ voice: true, label: `Delete the routine “${r.phrase}”?`, run: async () => (about.remove(r.id), "Deleted.") });
         return reply(`Shall I delete the routine ${r.phrase}?`);
       }
+      case "tasks": {
+        setBusy("Working on your tasks");
+        const r = await api.ai.askTasks(cmd.text.slice(0, MAX_Q), todayIso()).catch((e: unknown) => tasksOff(e) ?? (e instanceof ApiError && e.message ? e.message : "I could not reach your tasks. Look at your list before you say it again."));
+        tasksChanged(); // the Tasks page can be open behind this window. Also after Stop and after an error: the server may have done it
+        if (mine !== turn.current || !alive.current) return;
+        setBusy("");
+        if (typeof r === "string") return sorry(r);
+        const lines = replyLines(r);
+        if (r.confirm.length) {
+          const what = r.confirm.map((t) => t.title).join(", ");
+          const n = r.confirm.length;
+          setPending({
+            voice: true,
+            clearUntil: Date.now() + 60_000,
+            clearWhy: "Deleting cannot be undone",
+            label: `Delete ${n === 1 ? "the task" : `these ${n} tasks`}: ${what}?`,
+            run: async () => {
+              await deleteTasks(api, r.confirm).finally(tasksChanged);
+              return n === 1 ? "Deleted." : `Deleted ${n} tasks.`;
+            },
+          });
+          return reply([...lines, `Shall I delete ${n === 1 ? what : `these ${n} tasks: ${what}`}?`].join(" "));
+        }
+        const shown = r.trouble ? [] : (r.tasks ?? []);
+        const more = shown.length > 5 ? [`And ${shown.length - 5} more on the Tasks page.`] : [];
+        return (r.trouble && !r.actions.length ? sorry : reply)([...lines, ...shown.slice(0, 5).map((t) => `${taskWords(t)}.`), ...more].join(" "));
+      }
       case "today": {
         const end = new Date().setHours(24, 0, 0, 0);
         const due = book.reminders.filter((r) => r.at < end);
@@ -848,7 +877,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       case "ask":
         return "ask";
       case "command": {
-        const c = fromAi(u, nav);
+        const c = fromAi(u, nav, words);
         if (!c) return "ask";
         if (forPc && c.do === "open-app") return "unknown"; // control of the computer opens it, not only the own list
         await command(c, mine);
@@ -1054,7 +1083,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       const v2 = verdict(q);
       if (v2 === "yes" && waits.clearUntil) {
         if (Date.now() > waits.clearUntil) return setPending(null), say("That was too long ago, so I did nothing. Say it again.", mine);
-        if (!clearYes(q) && !/^start(?: it)?[.!]?$/i.test(q)) return say("This runs code on your computer, so I need a clear yes. Say yes, or no.", mine); // "right" is what people say to each other
+        if (!clearYes(q) && !(!waits.clearWhy && /^start(?: it)?[.!]?$/i.test(q))) return say(`${waits.clearWhy ?? "This runs code on your computer"}, so I need a clear yes. Say yes, or no.`, mine); // "right" is what people say to each other
       }
       if (v2 === "yes") return confirmYes();
       setPending(null); // for the computer: other words mean no, and are handled as usual below
@@ -1224,7 +1253,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     setPhase("thinking");
     // Not for somebody who chose a model on this computer, and not when the AI of the server has just failed
     if (!cmd && !decided && maybeCommand(q) && !staysHere() && (!api.ai.understand || serverCan(api))) {
-      cmd = await soon(api.ai.command(q.slice(0, 200), nav.map((n) => n.label))).then((r) => fromAi(r, nav), () => null);
+      cmd = await soon(api.ai.command(q.slice(0, 200), nav.map((n) => n.label))).then((r) => fromAi(r, nav, q), () => null);
       if (mine !== turn.current || !alive.current) return;
     }
     if (cmd) return command(cmd, mine);

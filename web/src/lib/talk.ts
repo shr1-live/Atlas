@@ -76,6 +76,8 @@ export type TalkCommand =
   | { do: "open-app"; name: string }
   /** An app that exists or is being made (only the AI says this one). `name`: "" when none was named. */
   | { do: "my-app"; name: string }
+  /** The person's own to-do list (only the AI says this one). `text`: the whole sentence. */
+  | { do: "tasks"; text: string }
   | { do: "remind" | "remember" | "prefer" | "drop-routine" | "unwatch"; text: string }
   | { do: "watch"; url: string; name: string }
   | { do: "look" | "mail" | "meeting"; text: string }
@@ -274,10 +276,12 @@ export function maybeCommand(heard: string): boolean {
   return /^(open|show|take|bring|go|turn|switch|change|make|read|give|set|launch|start|close|wake|put|let|call|look|find me|i want|i need|i'd like|i would like|is (someone|anybody|anyone)|are we)\b/.test(plain(heard)) && plain(heard).split(" ").length <= 16;
 }
 
-/** The AI's choice as a command, checked again here: only known names, a page that exists. */
-export function fromAi(r: { command: string | null; text: string | null }, pages: { to: string; label: string }[]): TalkCommand | null {
+/** The AI's choice as a command, checked again here: only known names, a page that exists. `said`: the person's own sentence. */
+export function fromAi(r: { command: string | null; text: string | null }, pages: { to: string; label: string }[], said = ""): TalkCommand | null {
   const text = r.text ?? "";
   switch (r.command) {
+    case "tasks":
+      return said ? { do: "tasks", text: said } : null; // the whole sentence: "the invoice is done" has more than one word that counts
     case "go": {
       const p = pages.find((x) => x.label.toLowerCase() === text.toLowerCase());
       return p ? { do: "go", to: p.to, label: p.label } : null;

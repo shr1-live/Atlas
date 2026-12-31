@@ -71,6 +71,8 @@ import { useAlerts, useWatch } from "./lib/watch";
 import { RequestAccess } from "./pages/RequestAccess";
 import { Setup } from "./pages/Setup";
 import { SignIn } from "./pages/SignIn";
+import { Compare } from "./pages/Compare";
+import { Tasks } from "./pages/Tasks";
 
 export interface AppProps {
   auth: AuthClient;
@@ -116,7 +118,8 @@ function readTheme(): ThemeChoice {
   }
 }
 
-type NavGroup = "main" | "admin";
+/** "home": a page that is opened from the home screen, Quick actions or by voice, and is no entry of the menu (web/DESIGN.md, Shell). */
+type NavGroup = "main" | "home" | "admin";
 export interface NavItem {
   to: string;
   label: string;
@@ -127,6 +130,8 @@ export interface NavItem {
 export function navFor(me: Me): NavItem[] {
   const items: NavItem[] = [
     { to: "/documents", label: "Documents", group: "main" },
+    { to: "/tasks", label: "Tasks", group: "home" },
+    { to: "/compare", label: "Compare", group: "home" },
     { to: "/code", label: "Code", group: "main" },
   ];
   if (me.role === "admin") {
@@ -666,6 +671,8 @@ function Frame({ auth, me }: { auth: AuthClient; me: Me }) {
           <Routes>
             <Route path="/ask" element={<Ask />} />
             <Route path="/documents" element={<Documents />} />
+            <Route path="/tasks" element={<Tasks />} />
+            <Route path="/compare" element={<Compare />} />
             <Route
               path="/code"
               element={

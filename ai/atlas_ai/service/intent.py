@@ -12,7 +12,7 @@ import time
 from ..llm import CallTimeout, Model, ModelError, call_with_timeout
 from . import commands
 
-PROMPT_VERSION = "intent-v2"
+PROMPT_VERSION = "intent-v3"
 MAX_SAID = 2000           # a sentence, or an order with a question of Atlas and its answer
 MAX_APPS = 50
 STACKS = ("Angular", "React", "Vue", "Svelte", "Next.js")
@@ -69,14 +69,15 @@ def prompt(text: str, pages: list[str], apps: list[str]) -> str:
             f"SENTENCE: {json.dumps(text, ensure_ascii=False)}")
 
 
-def _object(raw: str) -> dict | None:
+def first_object(raw: str, key: str = "do") -> dict | None:
+    """The first JSON object with this key in what a model wrote. Words or a code fence around it do no harm."""
     dec = json.JSONDecoder()
     for m in re.finditer(r"\{", raw or ""):
         try:
             d, _ = dec.raw_decode(raw[m.start():])
         except (ValueError, RecursionError):
             continue
-        if isinstance(d, dict) and "do" in d:
+        if isinstance(d, dict) and key in d:
             return d
     return None
 
@@ -99,7 +100,7 @@ def nothing(reason: str) -> dict:
 
 def parse(raw: str, pages: list[str], apps: list[str]) -> dict:
     """Only the six kinds, short texts and names from the lists. Never raises."""
-    d = _object(raw)
+    d = first_object(raw)
     if d is None:
         return nothing("unclear")
 

@@ -193,7 +193,7 @@ describe("Ask", () => {
         },
       }),
     });
-    await userEvent.upload(await screen.findByLabelText("Choose a document to attach"), new File(["Team rules."], "Team rules.txt", { type: "text/plain" }));
+    await userEvent.upload(await screen.findByLabelText("Choose a document or a picture to attach"), new File(["Team rules."], "Team rules.txt", { type: "text/plain" }));
     expect(await screen.findByText(/Team rules is ready\. Questions in this chat now use it\./)).toBeInTheDocument();
     expect(upload.mock.calls[0][0]).toMatchObject({ department: "engineering", title: "Team rules", visibility: "department" });
     expect(screen.getByLabelText("Ask about your documents")).toHaveFocus();
@@ -202,7 +202,7 @@ describe("Ask", () => {
   it("attaches in one step and says why a wrong file type is refused", async () => {
     const upload = vi.fn();
     renderApp({ api: (b) => ({ ...b, ai: { ...b.ai, uploadDocument: async (i, o) => (upload(i), b.ai.uploadDocument(i, o)) } }) });
-    await userEvent.upload(await screen.findByLabelText("Choose a document to attach"), new File(["x"], "photo.png", { type: "image/png" }), { applyAccept: false });
+    await userEvent.upload(await screen.findByLabelText("Choose a document or a picture to attach"), new File(["x"], "song.mp3", { type: "audio/mpeg" }), { applyAccept: false });
     expect(await screen.findByText("Choose a .txt, .md, .pdf or .docx file.")).toBeInTheDocument();
     expect(upload).not.toHaveBeenCalled();
   });
@@ -215,7 +215,7 @@ describe("Ask", () => {
     [new ApiError({ status: 0, code: "network", message: "Network error" }), "Could not reach Atlas. The server may be waking up; try again in a minute."],
   ])("shows a failed upload in the thread in plain words (%#)", async (err, words) => {
     renderApp({ api: (b) => ({ ...b, ai: { ...b.ai, uploadDocument: async () => Promise.reject(err) } }) });
-    await userEvent.upload(await screen.findByLabelText("Choose a document to attach"), new File(["x"], "scan.pdf", { type: "application/pdf" }));
+    await userEvent.upload(await screen.findByLabelText("Choose a document or a picture to attach"), new File(["x"], "scan.pdf", { type: "application/pdf" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(words);
   });
 });

@@ -14,8 +14,11 @@ import {
   IconArrowUp,
   IconCheckSmall,
   IconClip,
+  IconCompare,
   IconCopy,
   IconPencil,
+  IconPicture,
+  IconTasks,
   IconRefresh,
   IconDoc,
   IconInfo,
@@ -45,6 +48,8 @@ import { takeOver } from "../lib/handoff";
 import { useNarrow } from "../lib/useNarrow";
 import { keepUnsent, openTalk, setAskHandler, tellAtlas, talkOpen, talkSupported, talkUser, unsentNow, useTalkOpen, type AskResult } from "../lib/talkState";
 import { ACCEPT, uploadErrorMessage, validateUpload } from "../lib/upload";
+import { isPicture, PICTURE_ACCEPT, pictureTrouble, preparePicture, type Picture } from "../lib/picture";
+import { goesTo } from "../lib/whichAi";
 
 const MIN_Q = 2;
 const MAX_Q = 500;
@@ -70,7 +75,7 @@ function validDoc(d: unknown): ChatDocument | null {
 }
 
 
-type Phase = "searching" | "writing" | "slow";
+type Phase = "searching" | "writing" | "slow" | "looking";
 interface Pending {
   chatId: string;
   phase: Phase;
@@ -97,6 +102,7 @@ const PHASE_TEXT: Record<Phase, string> = {
   searching: "Searching your documents",
   writing: "Writing the answer",
   slow: "Still working. The free AI model is slow right now.",
+  looking: "Looking at your picture",
 };
 
 
@@ -357,7 +363,7 @@ function AnswerMessage({ resp, question, onRegenerate, onAskAlone }: { resp: Ask
           {done && resp.generator === "general" && (
             <p className="msg-quiet">
               <IconInfo size={14} />
-              <span>General answer, not from your documents. Check important facts.</span>
+              <span>{resp.picture ? "From your picture, not from your documents. Atlas did not keep the picture: attach it again to ask more. Check important facts." : "General answer, not from your documents. Check important facts."}</span>
             </p>
           )}
           {done && resp.fallback_reason === "key_rejected" && me.role === "admin" && <KeyHelp />}
@@ -397,7 +403,7 @@ function AnswerMessage({ resp, question, onRegenerate, onAskAlone }: { resp: Ask
         <span role="status" className={copyState === "failed" ? "msg-actions-note" : "sr-only"}>
           {copyState === "copied" ? "Copied to the clipboard." : copyState === "failed" ? "Could not copy. Select the text instead." : ""}
         </span>
-        {vote === "sent" ? (
+        {resp.picture ? null : vote === "sent" ? (
           <span role="status" className="msg-actions-note">
             Thanks for the feedback.
           </span>
@@ -445,7 +451,7 @@ function previousQuestion(items: ThreadItem[], doc: string | undefined, answerId
   for (let i = end - 1; i >= 0; i--) {
     const it = items[i];
     if (it.kind !== "answer" || it.resp.refused) continue;
-    if (it.doc !== doc) return undefined;
+    if (it.doc !== doc || it.resp.picture) return undefined; // "what is this?" was about a picture, not about a document
     const joined = it.resp.standalone_question;
     if (joined && joined.length <= 400) return joined; // "leave days? and sick leave?" keeps the topic for the next one
     const asked = items.slice(0, i).reverse().find((x) => x.kind === "user");
@@ -903,7 +909,71 @@ export function Ask() {
     if (question.length < MIN_Q) return setQError(`Type at least ${MIN_Q} characters.`);
     if (question.length > MAX_Q) return setQError(`Keep it under ${MAX_Q} characters (you have ${question.length}).`);
     setQError(null);
+    if (opening) return setQError("Wait a moment: the picture is still being opened.");
+    // staysHere: the person chose that nothing leaves the computer. A picture is no exception
+    if (picture && staysHere()) return setQError("The model you chose cannot see pictures. Choose Auto (default) under Model. The picture then goes to an outside AI service.");
+    if (picture) return void askPicture(question, picture);
     route(question);
+  }
+
+  /** A question about the picture in the box. Only this one question: the picture is not kept, here or on the server. */
+  const [picture, setPicture] = useState<Picture | null>(null);
+  const [opening, setOpening] = useState(false);
+  async function askPicture(question: string, pic: Picture) {
+    abortPending();
+    const store = live.current.chats;
+    let chatId = store.currentId;
+    if (!chatId) {
+      chatId = store.startChat(question, true);
+      if (draftDoc) store.setDocument(chatId, draftDoc);
+      setDraftDoc(null);
+    } else if (store.current && !store.current.titled) store.setTitle(chatId, question);
+    store.add(chatId, { kind: "user", id: newId(), text: question });
+    setQ("");
+    setPicture(null);
+    const c = new AbortController();
+    ctrl.current = c;
+    const p: Pending = { chatId, phase: "looking", text: "" };
+    live.current.pending = p;
+    setPending(p);
+    const failed = (text: string) => {
+      live.current.chats.add(chatId!, { kind: "note", id: newId(), tone: "info", text });
+      // both come back, so that one press tries again. Nothing newer in the box is overwritten
+      setQ((now) => now || question);
+      setPicture((now) => now ?? pic);
+    };
+    try {
+      const r = await api.ai.askImage(pic.file, question, { signal: c.signal, provider: provider || undefined });
+      if (c.signal.aborted) return;
+      if (!r.answer) return failed(pictureTrouble(r.trouble, me.role === "admin"));
+      const resp: AskResponse = { request_id: `picture-${newId()}`, answer: r.answer, refused: false, reason: null, cited: 0, generator: "general", fallback_reason: null, sources: [], picture: true, ...(r.generation ? { generation: r.generation } : {}) };
+      markFresh(resp.request_id);
+      live.current.chats.add(chatId, { kind: "answer", id: newId(), resp });
+    } catch (e) {
+      if (isAbort(e) || c.signal.aborted) return;
+      failed(uploadErrorMessage(e) ?? (e instanceof ApiError ? e.message : "The picture could not be sent. Try again."));
+    } finally {
+      if (ctrl.current === c) {
+        ctrl.current = null;
+        live.current.pending = null;
+        setPending(null);
+      }
+    }
+  }
+  async function takePicture(file: File) {
+    setQError(null);
+    setOpening(true);
+    try {
+      const pic = await preparePicture(file);
+      if (!here.current) return;
+      setPicture(pic);
+      setQError(null);
+      inputRef.current?.focus();
+    } catch (e) {
+      if (here.current) setQError((e as Error).message);
+    } finally {
+      if (here.current) setOpening(false);
+    }
   }
 
   /** An order goes to Atlas itself, a question to the documents. When it is no fixed command, an AI decides (lib/understand.ts). */
@@ -1001,6 +1071,8 @@ export function Ask() {
    */
   function attachFile(file: File | undefined) {
     if (!file) return;
+    if (isPicture(file)) return void takePicture(file); // it waits in the box for its question
+    if (/^image\//.test(file.type) || /\.(?:heic|heif|gif|bmp|tiff?|svg|avif)$/i.test(file.name)) return setQError("Atlas can look at PNG, JPEG and WebP pictures. Save this one as JPEG first.");
     const department = me.departments[0]?.slug ?? "";
     const errs = validateUpload(file, department);
     if (errs.file) return setQError(errs.file);
@@ -1099,7 +1171,7 @@ export function Ask() {
             resp={it.resp}
             question={it.resp.standalone_question ?? question}
             onAskAlone={last && question && !runningHere ? () => void run(question, { answerId: it.id }, true) : undefined}
-            onRegenerate={last && question && !runningHere ? () => void run(question, { answerId: it.id }, it.alone) : undefined}
+            onRegenerate={last && question && !runningHere && !it.resp.picture ? () => void run(question, { answerId: it.id }, it.alone) : undefined}
           />
         );
       }
@@ -1346,16 +1418,47 @@ export function Ask() {
                 )}
               </>
             )}
+            {!code && opening && (
+              <p className="muted small" role="status">
+                Opening the picture
+              </p>
+            )}
+            {!code && picture && (
+              <div className="picture-chip">
+                <img src={picture.preview} alt="" />
+                <span role="status">
+                  <b>{picture.name}</b>
+                  <span className="muted small">{staysHere() ? "The model you chose cannot see pictures." : `Goes to ${goesTo(llm, provider)}`}</span>
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-small"
+                  aria-label={`Remove the picture ${picture.name}`}
+                  onClick={() => {
+                    setPicture(null);
+                    inputRef.current?.focus();
+                  }}
+                >
+                  Remove
+                </button>
+              </div>
+            )}
             <label htmlFor="ask-input" className="sr-only">
-              {code ? "Describe the code task" : "Ask about your documents"}
+              {code ? "Describe the code task" : picture ? "Ask about your picture" : "Ask about your documents"}
             </label>
             <textarea
               id="ask-input"
               ref={inputRef}
               rows={1}
               value={q}
-              placeholder={code ? "Describe the change you want, for example: fix the login redirect" : me.role === "admin" ? "Ask, or say what to do: build me a sales dashboard" : "Ask anything about your documents"}
+              placeholder={code ? "Describe the change you want, for example: fix the login redirect" : picture ? "What do you want to know about the picture?" : me.role === "admin" ? "Ask, or say what to do: build me a sales dashboard" : "Ask anything about your documents"}
               onChange={(e) => onQChange(e.target.value)}
+              onPaste={(e) => {
+                const shot = code ? undefined : Array.from(e.clipboardData?.files ?? []).find(isPicture);
+                if (!shot || e.clipboardData.getData("text/plain")) return; // Excel copies a table as words and as a picture: the words count
+                e.preventDefault();
+                void takePicture(shot);
+              }}
               aria-describedby="ask-hint ask-err"
               aria-invalid={qError ? true : undefined}
               onKeyDown={(e) => {
@@ -1399,8 +1502,8 @@ export function Ask() {
                       type="button"
                       ref={attachBtn}
                       className="icon-btn"
-                      aria-label="Attach a document"
-                      title="Attach a document (.txt, .md, .pdf, .docx up to 2 MB)"
+                      aria-label="Attach a document or a picture"
+                      title="Attach a document (.txt, .md, .pdf, .docx) or a picture to ask about (.png, .jpg, .webp)"
                       disabled={uploading > 0}
                       onClick={() => fileRef.current?.click()}
                     >
@@ -1409,10 +1512,10 @@ export function Ask() {
                     <input
                       ref={fileRef}
                       type="file"
-                      accept={ACCEPT}
+                      accept={`${ACCEPT},${PICTURE_ACCEPT}`}
                       className="sr-only"
                       tabIndex={-1}
-                      aria-label="Choose a document to attach"
+                      aria-label="Choose a document or a picture to attach"
                       onChange={(e) => {
                         attachFile(e.target.files?.[0]);
                         e.target.value = ""; // the same file can be chosen again
@@ -1530,6 +1633,31 @@ export function Ask() {
           </>
         )}
 
+        {empty && !code && !activeDoc && (
+          <nav className="home-more" aria-label="More that Atlas can do">
+            <Link to="/tasks">
+              <IconTasks />
+              <span>
+                <b>Tasks</b>
+                <small>Your own to-do list, in your words</small>
+              </span>
+            </Link>
+            <Link to="/compare">
+              <IconCompare />
+              <span>
+                <b>Compare</b>
+                <small>Offers or people against what you need</small>
+              </span>
+            </Link>
+            <button type="button" onClick={() => fileRef.current?.click()}>
+              <IconPicture />
+              <span>
+                <b>Ask about a picture</b>
+                <small>A photo or a screenshot</small>
+              </span>
+            </button>
+          </nav>
+        )}
         {home && <HomeBoard write={(start) => editQuestion(start)} />}
         {empty && !code && !activeDoc && library !== null && (
           <Shelf

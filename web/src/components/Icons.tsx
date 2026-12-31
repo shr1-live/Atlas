@@ -251,7 +251,25 @@ export const IconApps = ({ size = 20 }: P) => (
     <path d="M17.5 14v7M14 17.5h7" />
   </svg>
 );
-export const IconMore = ({ size = 18 }: P) => (
+export const IconTasks = ({ size = 20 }: P) => (
+  <svg {...base(size)}>
+    <path d="m3 6 2 2 3-4M3 17l2 2 3-4M12 6h9M12 17h9" />
+  </svg>
+);
+export const IconPicture = ({ size = 20 }: P) => (
+  <svg {...base(size)}>
+    <rect x="3" y="4" width="18" height="16" rx="2" />
+    <circle cx="8.5" cy="9.5" r="1.5" />
+    <path d="m4 18 5-5 3 3 4-5 4 5" />
+  </svg>
+);
+export const IconCompare =({ size = 20 }: P) => (
+  <svg {...base(size)}>
+    <rect x="3" y="4" width="7" height="16" rx="1.5" />
+    <rect x="14" y="4" width="7" height="16" rx="1.5" />
+  </svg>
+);
+export const IconMore =({ size = 18 }: P) => (
   <svg {...base(size)}>
     <circle cx="5" cy="12" r="1.2" />
     <circle cx="12" cy="12" r="1.2" />

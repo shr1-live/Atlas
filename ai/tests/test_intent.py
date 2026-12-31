@@ -43,7 +43,7 @@ def test_p9_23_the_app_that_was_named_comes_through():
 def test_p9_23_the_prompt_tells_the_model_that_asking_about_an_app_is_no_build():
     p = intent.prompt("That said, give me the live dashboard when it is ready.", PAGES, ["Dashboard (being built now)"])
     assert "- my-app:" in p and "never \"build\"" in p and "(being built now)" in p
-    assert intent.PROMPT_VERSION == "intent-v2"
+    assert intent.PROMPT_VERSION == "intent-v3" and "- tasks:" in p
 
 
 def test_odd_values_do_no_harm():
