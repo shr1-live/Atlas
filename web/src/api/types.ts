@@ -633,7 +633,7 @@ export type Work =
 /** The answer of the server's AI. It knows no repository: Atlas Fixer finds that. */
 export type Meaning = Exclude<Work, { do: "code" }> | { do: "code"; what: string } | { do: null; reason: string };
 /** `file`: the id of a found file. Only its name and its column names are given to the AI. */
-export type BuildRequest = { title: string; what: string; data: string; extra: string; file?: string; /** Text of a document the app is made from (at most 6000 characters). */ document?: string; document_title?: string; /** A real Angular or React app, built on GitHub. */ stack?: "angular" | "react"; /** The private repository the person said yes to. */ upload?: string } | { project: string; change: string; upload?: string };
+export type BuildRequest = { title: string; what: string; data: string; extra: string; file?: string; /** Text of a document the app is made from (at most 6000 characters). */ document?: string; document_title?: string; /** A real Angular or React app, built on GitHub. */ stack?: "angular" | "react"; /** The private repository the person said yes to. */ upload?: string; engine?: "claude" | "ollama" } | { project: string; change: string; upload?: string; engine?: "claude" | "ollama" };
 export interface LocalJobInfo {
   /** Only for a build. */
   title?: string;

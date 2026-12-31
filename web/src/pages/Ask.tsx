@@ -961,7 +961,7 @@ export function Ask() {
         return hit[0].title;
       },
       chosen: () => activeDoc?.id ?? null,
-      code: ({ task, repo: address, branch }) => beginCode({ task, repo: address, engine: "auto", claude_model: null, base_branch: branch, trust_repo: true, task_ref: { kind: "none", ref: "" } }, false),
+      code: ({ task, repo: address, branch }) => beginCode({ task, repo: address, engine: staysHere() ? "ollama" : "auto", claude_model: null, base_branch: branch, trust_repo: true, task_ref: { kind: "none", ref: "" } }, false),
     });
   });
   useEffect(() => () => setAskHandler(null), []);

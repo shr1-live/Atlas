@@ -2,6 +2,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { ApiError, type Api, type BuildRequest, type LocalJobInfo, type LocalProject, type TeamAgent } from "../api";
 import { useApp } from "../context";
 import { linked, useLinked } from "./linked";
+import { staysHere } from "./understand";
 import { addNews } from "./news";
 
 /**
@@ -70,8 +71,14 @@ export async function refreshProjects(api: Api): Promise<void> {
   if (r.running && state.building?.id !== r.running) set({ building: fromJob(r.running, await local.getJob(r.running)) });
 }
 
+/** The model the person chose writes the app too: a local choice must not send their words or their document to Claude. */
+function chosenEngine(): { engine?: "ollama" } {
+  // Ollama is the only model on this computer that Atlas Fixer can use. Otherwise Fixer tries Claude first by itself.
+  return staysHere() ? { engine: "ollama" } : {};
+}
+
 export async function startBuild(api: Api, body: BuildRequest, title: string): Promise<void> {
-  const { id, document } = await api.local!.startBuild!(body);
+  const { id, document } = await api.local!.startBuild!({ ...body, ...chosenEngine() });
   if ("document" in body && body.document && !document) {
     // An older Atlas Fixer would build something that has nothing to do with the document
     await api.local!.cancel(id).catch(() => {});
@@ -170,6 +177,8 @@ export async function whyNotBuild(api: Api): Promise<string> {
     if (state.building) return `I am still building ${state.building.title}. One at a time.`;
     const h = await local.health();
     if (!h.engines.some((e) => e.available)) return "There is no AI on this computer that can build. Install Claude Code or a local model first.";
+    // Said before the plan, not after the Yes
+    if (staysHere() && !h.engines.some((e) => e.id === "ollama" && e.available)) return "You chose a model on this computer, and Ollama is not running. Start Ollama, or choose another model.";
     return "";
   } catch (e) {
     if (e instanceof ApiError && (e.code === "not_you" || e.code === "phone_off")) return e.message;
