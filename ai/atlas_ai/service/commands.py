@@ -13,7 +13,7 @@ import time
 
 from ..llm import CallTimeout, Model, ModelError, call_with_timeout
 
-PROMPT_VERSION = "command-v2"
+PROMPT_VERSION = "command-v3"
 COMMANDS = {
     "briefing": "tell what is new or needs attention",
     "security": "tell about attacks, alerts or security problems",
@@ -25,6 +25,7 @@ COMMANDS = {
     "help": "tell what can be said",
     "new-chat": "leave this talk and start a new, empty chat: a fresh start",
     "my-app": "see, get, open, use or be told about an app that exists or is being made: how far it is, when it is ready, or to have it; text = its name, else empty",
+    "tasks": "see or change the person's own to-do list: add, move, finish, delete or read out tasks",
     "slower": "speak slower",
     "faster": "speak faster",
     "dark": "dark theme",

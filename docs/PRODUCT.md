@@ -1,6 +1,6 @@
 # Atlas product
 
-Owner: shr1-live. Last updated: 2026-12-18. Update when: scope, roles or success criteria change.
+Owner: shr1-live. Last updated: 2026-12-31. Update when: scope, roles or success criteria change.
 
 This document describes the product. Dated plan files under `plan/` and the evidence pages are history: an earlier design had a leave workflow, and it was removed on 2026-12-18 (see `HISTORY-NOTE.md`). Atlas is not a leave system.
 
@@ -8,13 +8,14 @@ This document describes the product. Dated plan files under `plan/` and the evid
 
 People lose time searching policy files and asking the same questions again and again. AI tools often guess. Atlas is a company assistant that answers only from documents a person is allowed to read. Each answer has a verified source, or Atlas says the documents do not say.
 
-Atlas has three parts:
+Atlas has four parts:
 
 1. **Ask your documents.** A person asks a question in plain words. Atlas searches only the documents that person may read, answers with a citation, and shows the passage. With no support it refuses honestly.
-2. **Admin tools.** Admins upload, flag and remove documents, set department access, invite users, manage users, read the audit log and see an AI quality page (counts, refusals, fallbacks, feedback).
-3. **Developer tools.** Atlas Code (a coding agent that asks permission before every edit), Atlas Fixer (opens a pull request only after a person approves), a read-only MCP server (`search_documents`) and a browser extension that asks Atlas from any page.
+2. **Daily work.** A to-do list you can talk to, a check of offers or CVs against what you need (with the sentence that proves each answer, and no score), and questions about a picture.
+3. **Admin tools.** Admins upload, flag and remove documents, set department access, invite users, manage users, read the audit log and see an AI quality page (counts, refusals, fallbacks, feedback).
+4. **Developer tools.** Atlas Code (a coding agent that asks permission before every edit), Atlas Fixer (opens a pull request only after a person approves), a read-only MCP server (`search_documents`) and a browser extension that asks Atlas from any page.
 
-The AI never takes a consequential action without a person's approval. Atlas Code asks before an edit. Atlas Fixer opens a pull request only after approval. The AI service has no route that approves or changes anything.
+The AI never takes a consequential action without a person's approval. Atlas Code asks before an edit. Atlas Fixer opens a pull request only after approval. In the AI service the model can change one thing only: the to-do list of the person who asks, and it never deletes (ADR-0080).
 
 ## Users and roles
 

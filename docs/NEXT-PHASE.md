@@ -9,10 +9,10 @@ States: **Built** = code and tests are in Atlas. **Needs you** = the code is the
 
 | Topic | Where Atlas shows it | State |
 |---|---|---|
-| W1.1 LLM basics, choosing a model | `ai/atlas_ai/llm/` (Claude, Gemini, Ollama, llama.cpp; timeout, retry, tokens, cost). **New:** `python evals/rag_quality.py --answers` runs every model that is set up on the same 94 questions and recommends one | Needs you: a key |
-| W1.2 Prompts | Versioned prompts in `ai/atlas_ai/prompts/`, `evals/compare_prompts.py`; typed words and documents are data, never orders | Needs you: a key for real numbers |
-| W1.3 Structured output, tools | Typed, checked replies in `ai/atlas_ai/agent/`; tools run only in code; Atlas Code asks before it changes a file | Built |
-| W1.4 Evaluation, guardrails | 36-case gate in CI, `evals/run_evals.py`. **New:** a model as judge, and a test of the judge itself (kappa); four checks on every AI answer with an eval of 127 cases (`docs/GUARDRAILS.md`) | Built. Judge: needs a key |
+| W1.1 LLM basics, choosing a model | `ai/atlas_ai/llm/` (Claude, Gemini, Ollama, llama.cpp; timeout, retry, tokens, cost). **New:** `python evals/rag_quality.py --answers` runs every model that is set up on the same 94 questions and recommends one. A picture as input (`service/picture.py`) | Needs you: a key |
+| W1.2 Prompts | The live prompts are versioned files in `ai/atlas_ai/prompts/`, filled by `service/prompts.py`; `evals/compare_prompts.py`; typed words and documents are data, never orders | Needs you: a key for real numbers |
+| W1.3 Structured output, tools | The task assistant (`service/tasks.py`, ADR-0080): the model chooses one of four tools, code checks each call, the result goes back to the model. Compare (`service/compare.py`): a typed reply, each quote checked. Atlas Code asks before it changes a file | Built |
+| W1.4 Evaluation, guardrails | 36-case gate in CI, `evals/run_evals.py`. **New:** a model as judge, and a test of the judge itself (kappa); four checks on every AI answer with an eval of 127 cases (`docs/GUARDRAILS.md`). 30 cases for Compare (`evals/compare_quality.py`), not run with a real model yet | Built. Judge and Compare: need a key |
 | W1.5 End-to-end app | Web, Core API, AI service, streaming, chats, limits, live on Vercel and Render | Built |
 | W2.1 RAG architecture | `docs/ARCHITECTURE.md`; upload, search and answer are separate steps; a clear refusal | Built |
 | W2.2 Chunking, embeddings | **New:** five ways to cut a document compared on the same questions (fixed, words, sentences, headings, meaning), size and overlap can be set | Built |
@@ -31,7 +31,7 @@ States: **Built** = code and tests are in Atlas. **Needs you** = the code is the
 | W4.5 Delivery | CI, Dockerfiles, health checks, live check, error reports | Needs you: one rollback and one restore, written down |
 | W5.1 Discovery, design | `docs/CAPSTONE-BRIEF.md`, the decisions in `docs/decisions/` | Needs you: mentor review |
 | W5.2 Build I | Core API, data model, web, sign-in, tests | Built |
-| W5.3 Build II | AI answers, outside services, limits, what happens when a service is down | Needs you: a key for real cost and speed |
+| W5.3 Build II | AI answers, outside services, limits, what happens when a service is down; a second AI takes over when the first fails (`llm/backup.py`) | Needs you: a key for real cost and speed |
 | W5.4 Hardening | Security watch, threat tests, runbook. **New:** where the time of a request went (one log line, and `Server-Timing` in the browser), and a load test (`perf/ask_load.py`) | Built |
 | W5.5 Final demo | `docs/evidence/w5d5.md`, `docs/HANDOVER.md` | Needs you: the recording |
 

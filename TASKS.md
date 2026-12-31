@@ -1,6 +1,6 @@
 # Atlas tasks
 
-Last updated: 2026-12-31 (Phase 15: clean start; guardrails and voice-fast merged into this branch)
+Last updated: 2026-12-31 (Phase 16: Tasks, Compare, pictures, prompts in files, a second AI)
 Task count: see `python scripts/pipeline/queue.py status` (counted from the checkboxes; recount after every change)
 
 Format: `- [ ] ID [worker] title | needs: IDs | check: command`. Workers: `claude`, `opencode`, `owner`, `any`. Detail for every ticket: `docs/plan/05-delivery-and-qa.md` and `docs/plan/00-master-plan.md` section 6. Tick a ticket only with proof written below it.
@@ -314,7 +314,7 @@ Scenarios looked at: employee and admin; 390, 820 and 1366 px; light and dark; n
 - [x] P12-3 [claude] Two faults: a question from Quick actions was lost when Ask was not open (`lib/handoff.ts`); white scrollbar in the sidebar on Windows (owner's screenshot) | check: `npx vitest run src/test/flow.test.tsx` | proof: 17 passed; pictures before and after with Windows-style scrollbars
 - [x] P12-4 [claude] Capstone topics that had no code: `evals/rag_quality.py`, `perf/ask_load.py`, `service/trace.py`, MCP resources and prompts | check: `python -m pytest ai/tests/test_rag_quality.py ai/tests/test_mcp_http.py -q` | proof: (2026-12-31) 48 passed; all of `ai/tests` and `scripts/tests`: 1604 passed, 322 skipped, 1 failed (`test_real_repo_context_paths_exist`, fails the same on `develop01`); gate `evals/run_evals.py` exit 0. Not measured: the real search model and real AI models
 - [x] P12-9 [claude] Independent review of P12-1 to P12-4 (code, security, tests; read only) | proof: (2026-12-31) 12 findings, all fixed: two about whose answer an admin sees after a crash, one topic that stayed for the next person in the tab, one recommendation that could name a broken model, and smaller ones
-- [ ] P12-5 [claude] Run `ai/atlas_ai/service/sql/010_workflow_runs.sql` on the live Supabase project (rule 11), then check deploy and `/health/ready` | needs: P12-2 merged | check: a query shows `ai.workflow_runs` and its policy
+- [x] P12-5 [claude] Run `ai/atlas_ai/service/sql/010_workflow_runs.sql` on the live Supabase project (rule 11), then check deploy and `/health/ready` | needs: P12-2 merged | check: a query shows `ai.workflow_runs` and its policy | proof (2026-12-31): table with row security and policy `atlas_ai_all`; v0.15.0 live, the new route asks for sign-in (401), `/health/ready` ok, live check passed
 - [ ] P12-6 [claude] Real numbers: `python evals/rag_quality.py --out evals/results/rag-search.md`, not on the office laptop (rule 18: it downloads a model) | needs: the owner's yes for a place
 - [ ] P12-7 [owner] The five steps in `docs/NEXT-PHASE.md`, section 2
 - [ ] P12-8 [owner] `wave/pending` (29 commits, package in `atlas-ui-rework/`) was never pushed: say if it still comes. It changes the same screens
@@ -346,3 +346,17 @@ This branch also holds `wave/guardrails` and `wave/voice-fast`: one pull request
 - [x] P15-7 [claude] Three reviewers, read only: with a refused key only the first plain question went to the documents; "find and fix the bug" was taken for a question; Talk could be squeezed on the Code page and cover the Manage tabs; one duplicate stopped all samples; samples looked like real rules | proof: fixed, with tests for the first, second, fourth and fifth; the layout ones are to be looked at after the deploy
 - [x] P15-5 [owner] Say yes to the list of old documents, chats and apps to delete; it cannot be undone | proof: owner said "proceed" (2026-12-31); deleted by id: 13 documents, 32 chats, 2 missing topics, 4 built apps. Talent Pool documents and the users stay
 - [ ] P15-6 [owner] A new Gemini key in Render, then ask one general question | needs: P15-3 live
+
+## Phase 16: the last sheet topics (branch wave/capstone-topics, planned 2026-12-31, owner: "is everything from the sheet topics implemented? if not implement here, as it is the capstone project")
+Checked against the code of v0.15.0. Missing there: the two practical tasks of Week 1, a picture as input for the model, live prompts from files, a second AI. The owner said yes on 2026-12-31, also to the new table.
+Proof for P16-1 to P16-5 (2026-12-31, laptop): web 1528 passed, 1 skipped; build and `tsc` clean; AI tests 1888 passed, 332 skipped, 1 failed only because `psycopg` is not installed on this laptop. All with stand-in models: no real model has answered yet (P16-6). Phone width and light mode were not looked at in a browser.
+
+- [x] P16-1 [claude] Task assistant (W1.3): "send the report on Friday, and the invoice is done". The model asks for one of four tools (create, list, update, delete); code checks every argument and runs it for the signed-in person only; the result goes back to the model, at most 6 tool calls; delete asks first; each call is logged without its words. A Tasks page, and by voice (ADR-0080) | check: `python -m pytest ai/tests/test_tasks.py -q` | proof: above; `ai.tasks` is in the live database, readable by the service role only
+- [x] P16-2 [claude] Compare (W1.1, W1.2, W1.4, W1.5): up to five offers or applications against one list of needs; an exact quote for each answer or "Not stated"; no score; an order hidden in a text is left out; a person decides. Only made-up examples | check: `python -m pytest ai/tests/test_compare.py -q`; 30 fixed cases in `evals/compare_cases.jsonl` (10 normal, 5 incomplete, 5 ambiguous, 5 hidden orders, 5 edge) | proof: above; the 30 cases with a real model belong to P16-6
+- [x] P16-3 [claude] Prompts (W1.2): the live prompts come from the versioned files, with variables; the comparison script can use a real model | check: `python -m pytest ai/tests/test_prompts.py -q` | proof: above; the words sent to the model are the same as before the move
+- [x] P16-4 [claude] Picture as input (W1.1): ask about a photo or screenshot, with Gemini or Claude; size and type limits; words in the picture are data, never orders | check: `python -m pytest ai/tests/test_picture.py -q` | proof: above; a real try needs a key
+- [x] P16-5 [claude] Second AI (W5.3): when the first one fails or hangs, the next one answers. Off until `ATLAS_BACKUP=1`, because the text then goes to a second company; AI quality shows it | check: `python -m pytest ai/tests/test_backup.py -q` | proof: above
+- [x] P16-8 [claude] Three reviewers, read only: Tasks, Compare, pictures and the second AI | proof: the findings and fixes are in `docs/AI-DEVELOPMENT.md`
+- [ ] P16-9 [claude] Count Tasks, Compare and pictures on the AI quality page, and in the daily limit of the service | needs: a wider check on `ai.request_log.kind`
+- [ ] P16-6 [claude] One run with real models, saved: two models, three prompts, answer quality, cost and speed | needs: P15-6, P16-3
+- [ ] P16-7 [owner] Rollback and restore once each, mentor review, demo recording

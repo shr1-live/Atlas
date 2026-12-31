@@ -64,7 +64,7 @@ const NO_SPACES = /[\u0E00-\u0E7F\u3040-\u30FF\u4E00-\u9FFF]{3}/;
 export const worthAsking = (api: Api, said: string) => (canUnderstand(api) ? said.trim().split(/\s+/).length > 1 || NO_SPACES.test(said) : soundsLikeCode(said));
 
 /** The names of the pages in navFor (App.tsx). fromAi() checks the answer against the pages this person really has. */
-const PAGES = ["Documents", "Code", "Setup", "Users", "Audit log", "AI quality", "Missing topics", "Security", "Apps"];
+const PAGES = ["Documents", "Tasks", "Compare", "Code", "Setup", "Users", "Audit log", "AI quality", "Missing topics", "Security", "Apps"];
 const MOST = 2000; // ai/atlas_ai/service/intent.py: MAX_SAID
 /** The server's AI. null: it could not decide, so the next one is asked. "code": it is code work, Atlas Fixer knows in which project. */
 async function askServer(api: Api, said: string, ms: number, short: boolean): Promise<Understood | "code" | null> {

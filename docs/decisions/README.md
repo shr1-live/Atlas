@@ -83,3 +83,4 @@ One number series. Written from the decision table in `docs/plan/00-master-plan.
 | [0077](ADR-0077-chat-history.md) | new | Chat history saved to the account | Proposed (owner to confirm) |
 | [0078](ADR-0078-atlas-code-harness.md) | new; limits the "no second agent loop" rule to the document service | Atlas Code, an interactive coding agent with free tool choice | Proposed (owner to confirm) |
 | [0079](ADR-0079-real-apps-on-github.md) | new | Angular and React apps are written here and built on GitHub | Proposed (owner to confirm) |
+| [0080](ADR-0080-task-assistant.md) | new; limits ADR-0033 for `service/tasks.py` only | A task assistant that may change the person's own to-do list | Proposed (owner to confirm) |

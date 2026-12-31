@@ -1,5 +1,6 @@
 // Built-in mock mode (VITE_MOCK=1): fake data from the seed names, example.com addresses only.
 import { ApiError } from "./errors";
+import { EXAMPLES } from "../lib/compareExamples";
 import { todayIso } from "../lib/format";
 import { createMockLocalAgent } from "./mockLocal";
 import { DOCUMENT_EXTENSIONS, MAX_DOCUMENT_BYTES, MAX_PDF_BYTES } from "./types";
@@ -29,6 +30,7 @@ import type {
   Generation,
   SetupApi,
   SetupDepartment,
+  TodoTask,
 } from "./types";
 
 const PRIYA = { id: "u-priya", display_name: "Priya Shah" };
@@ -396,6 +398,19 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
       { id: "ollama", available: false, model: null, reason: "No laptop model is connected to this server." },
     ],
     default: "extractive",
+    backup: [],
+  };
+  // Demo: the to-do list of each person, in memory
+  const todos = new Map<string, TodoTask[]>();
+  const myTodos = () => {
+    const id = me().id;
+    if (!todos.has(id)) todos.set(id, []);
+    return todos.get(id)!;
+  };
+  const addTodo = (title: string, due: string | null): TodoTask => {
+    const t = { id: `task-${++seq}`, title: title.trim(), due, done: false, created_at: new Date().toISOString() };
+    myTodos().push(t);
+    return { ...t };
   };
   const generationFor = (o?: AskOptions): Generation => {
     const id = o?.provider ?? LLM.default;
@@ -924,6 +939,64 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
         d.review_by = body.review_by;
         if (body.confirm) d.verified_at = new Date().toISOString();
         return { ...copyDocument(d), review: reviewOf(d) };
+      },
+      // The demo cannot see a picture and does not say that it can.
+      askImage: async (_file, _question, o) => {
+        await wait(delayMs, o?.signal);
+        return { answer: null, trouble: "no_picture_model", generation: null };
+      },
+      listTasks: async (o) => {
+        await wait(delayMs / 2, o?.signal);
+        return structuredClone(myTodos());
+      },
+      addTask: async (title, due, o) => {
+        await wait(delayMs / 2, o?.signal);
+        return addTodo(title, due);
+      },
+      changeTask: async (id, change, o) => {
+        await wait(delayMs / 2, o?.signal);
+        const t = myTodos().find((x) => x.id === id);
+        if (!t) throw new ApiError({ status: 404, code: "not_found", message: "Task not found." });
+        return { ...Object.assign(t, change) };
+      },
+      deleteTask: async (id, o) => {
+        await wait(delayMs / 2, o?.signal);
+        const i = myTodos().findIndex((x) => x.id === id);
+        if (i < 0) throw new ApiError({ status: 404, code: "not_found", message: "Task not found." });
+        myTodos().splice(i, 1);
+      },
+      // The demo has no AI model: "add ..." only.
+      askTasks: async (text, _today, o) => {
+        await wait(delayMs, o?.signal);
+        const add = /^\s*add (?:a task:? )?(?:to )?(.+)$/i.exec(text);
+        if (!add) return { say: null, actions: [], tasks: null, confirm: [], trouble: "no_model" };
+        return { say: null, actions: [{ what: "added", task: addTodo(add[1], null) }], tasks: null, confirm: [], trouble: null };
+      },
+      // The demo cannot read. It knows the answers for the built-in examples only, and calls everything else "unclear".
+      compare: async (_kind, requirements, items, o) => {
+        await wait(delayMs, o?.signal);
+        const list = requirements.split("\n").map((x) => x.trim()).filter(Boolean);
+        const known = Object.values(EXAMPLES).flatMap((e) => e.items.map((x) => ({ ...x, asked: e.requirements.split("\n") })));
+        return {
+          requirements: list,
+          not_checked: [],
+          items: items.map((it) => ({
+            name: it.name,
+            results: list.map((r, i) => {
+              const k = known.find((x) => x.text === it.text.trim());
+              const [met, quote] = k?.proof[k.asked.indexOf(r)] ?? (["unclear", null] as const);
+              return { n: i + 1, met, quote };
+            }),
+            left_out: [],
+            trouble: null,
+            provider: "demo",
+          })),
+          trouble: null,
+        };
+      },
+      readForCompare: async (file, o) => {
+        await wait(delayMs / 2, o?.signal);
+        return { name: file.name.replace(/\.[^.]+$/, ""), text: `Demo text of ${file.name}.`, cut: false };
       },
       addGap: async (question, o) => {
         await wait(delayMs / 2, o?.signal);

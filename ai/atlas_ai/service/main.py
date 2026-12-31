@@ -7,6 +7,7 @@ ANTHROPIC_API_KEY is set (ClaudeModel: ANTHROPIC_MODEL, default claude-haiku-5-5
 ANTHROPIC_TIMEOUT_S, ANTHROPIC_RETRIES, ANTHROPIC_BREAKER_FAILURES, ANTHROPIC_EFFORT), else Gemini if
 GEMINI_API_KEY is set (GEMINI_MODEL, GEMINI_MAX_OUTPUT_TOKENS, GEMINI_TIMEOUT_S, GEMINI_RETRIES,
 GEMINI_BREAKER_FAILURES), else no model: the extractive answer path. Keys are never logged.
+With ATLAS_BACKUP=1 and both Claude and Gemini set up, the other one answers while the default cannot (llm/backup.py).
 Uses the in-memory store (or Postgres + pgvector with ATLAS_STORE=pg and ATLAS_DB_URL) seeded with the synthetic corpus and the extractive answer path.
 The JWKS comes from SUPABASE_JWKS_URL. Role and departments come from Core (GET /me with the
 caller's token) when ATLAS_ACCESS_SOURCE=core, which is the default when ATLAS_CORE_URL is set.
@@ -29,7 +30,7 @@ from .config import Settings
 from .core_access import CoreUserAccess
 from .security import PgBackend, SecurityWatch
 from .seed import load_seed
-from ..llm import ClaudeModel, GeminiModel, LlamaCppModel, Model, OllamaModel
+from ..llm import ClaudeModel, GeminiModel, LlamaCppModel, Model, OllamaModel, with_backup
 from .gaps import MemoryGapStore
 from .limits import DailyCounter, InMemoryDailyCounter
 from .stats import MemoryStatsLog, PgStatsLog
@@ -121,6 +122,12 @@ def build_runs(s: Settings, store):
     return PgRunStore(store.pool) if s.store_backend == "pg" else MemoryRunStore()
 
 
+def build_tasks(s: Settings, store):
+    """Each person's own to-do list: ai.tasks (sql/011) in Postgres, else in memory."""
+    from .tasks import MemoryTaskStore, PgTaskStore
+    return PgTaskStore(store.pool) if s.store_backend == "pg" else MemoryTaskStore()
+
+
 def build_gaps(s: Settings, store):
     """Questions people asked to have covered: ai.knowledge_gaps (sql/005) in Postgres, else in memory."""
     if s.store_backend == "pg":
@@ -171,7 +178,9 @@ def create_app_from_env():
     audit, feedback = build_audit(s, store)
     svc = Services(settings=s, audit=audit, feedback=feedback, auth=Authenticator(JwksKeyFetcher(s.jwks_url), access,
                                                   s.jwt_issuer, s.jwt_audience), store=store, daily=daily, stats_log=build_stats_log(s, store), tenants=build_tenants(s, store), gaps=build_gaps(s, store), runs=build_runs(s, store), security=build_security(s, store),
-                   model=models.get(default_provider) if default_provider else None,  # None: extractive
+                   # None: extractive. Without ATLAS_BACKUP=1 the default model stays alone, so no text goes to a second provider
+                   model=with_backup(models, default_provider) if os.environ.get("ATLAS_BACKUP", "").strip() == "1" else models.get(default_provider or ""),
+                   tasks=build_tasks(s, store),
                    providers=models, default_provider=default_provider,
                    ready_check=(lambda: {"db": "ok" if store.ping() else "down"})
                    if s.store_backend == "pg" else (lambda: {"db": "fake"}))

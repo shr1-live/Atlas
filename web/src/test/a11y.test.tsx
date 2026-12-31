@@ -50,6 +50,26 @@ const cases: PageCase[] = [
     ],
   },
   {
+    label: "Tasks",
+    email: "sam@example.com",
+    route: "/tasks",
+    ready: "Nothing to do",
+    links: EMPLOYEE_LINKS,
+    first: [{ role: "textbox", name: "Task" }], // the demo has no AI, so only the form is there
+  },
+  {
+    label: "Compare",
+    email: "sam@example.com",
+    route: "/compare",
+    ready: "Fill in an example",
+    links: EMPLOYEE_LINKS,
+    first: [
+      { role: "button", name: "Offers or documents" },
+      { role: "button", name: "People for a job" },
+      { role: "textbox", name: /^What you need/ },
+    ],
+  },
+  {
     label: "Users",
     email: "admin@example.com",
     route: "/admin/users",

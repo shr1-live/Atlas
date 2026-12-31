@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { AiLatency, AiStats } from "../api";
 import { ErrorNotice } from "../components/ErrorNotice";
 import { useApp } from "../context";
+import { aiName, noAi, useLlmStatus } from "../lib/whichAi";
 import "../pages.css";
 import "../stats.css";
 
@@ -35,6 +36,18 @@ function Stat({ label, value, note }: { label: string; value: string | number; n
       <p className="st-big">{value}</p>
       {note && <p className="small muted">{note}</p>}
     </li>
+  );
+}
+
+/** Which AI answers, and which one takes over when it fails. Nothing is shown for a server that does not say it. */
+function WhoAnswers() {
+  const s = useLlmStatus();
+  if (!s?.backup) return null;
+  if (noAi(s)) return <p className="muted">No AI writes the answers now: Atlas quotes the documents.</p>;
+  return (
+    <p className="muted">
+      {aiName(s.default)} answers when nobody chose another model. {s.backup.length ? `When it fails, the same text goes to ${s.backup.map(aiName).join(", then ")}.` : "No backup is active: when it fails, Atlas quotes the documents."}
+    </p>
   );
 }
 
@@ -82,6 +95,7 @@ export function AiStatsPage() {
       <p className="muted">
         Counts and timings of AI requests. No question, answer or file name is ever stored here.
       </p>
+      <WhoAnswers />
       <div className="lv-toolbar">
         <label className="field">
           <span>Period</span>
