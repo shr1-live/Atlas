@@ -8,6 +8,8 @@ export interface ComputerWish {
   ask?: string;
   /** What to do with the file that is found. */
   then?: "open" | "recycle";
+  /** Only a guess from the first word: no program of that name is known. An AI, when there is one, decides instead. */
+  guess?: true;
 }
 const SITES = ["google", "youtube", "gmail", "github", "whatsapp", "linkedin", "outlook", "teams", "google drive", "google maps", "maps", "chatgpt", "claude", "supabase", "vercel", "render", "facebook", "instagram", "amazon", "wikipedia"];
 const HERE = "(?: (?:on|of|in) (?:my|this|the) (?:computer|laptop|pc|system|machine))?";
@@ -71,7 +73,8 @@ export function computerWish(said: string, info: ComputerInfo | null): ComputerW
   if (SITES.includes(name)) return { action: "open-site", name };
   if (/^(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/[\w./-]*)?$/.test(address) && !/\.(?:pdf|docx?|xlsx?|pptx?|txt|csv|zip|png|jpe?g|gif|md|mp[34]|json|html?)$/.test(address) && !(/\./.test(name) && / /.test(name))) return { action: "open-site", name: address };
   // Clearly for the computer, but not known: said here, not sent to the server
-  return here || (info?.on && verb !== "go to" && !ATLAS.test(name) && (/^(?:start|launch|run)$/.test(verb) || /\b(?:app|program|browser)$/.test(t))) ? { action: "open-program", name } : null;
+  if (here) return { action: "open-program", name };
+  return info?.on && verb !== "go to" && !ATLAS.test(name) && (/^(?:start|launch|run)$/.test(verb) || /\b(?:app|program|browser)$/.test(t)) ? { action: "open-program", name, guess: true } : null;
 }
 
 /** "Delete the second one", after Atlas read several files. The verb that is said now counts, not the one from before. */

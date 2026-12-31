@@ -14,10 +14,6 @@ import { pilotNow } from "./pilot";
 const FIX_IT = /^do (?:the|this|that|my) (?:[\w-]+ ){0,3}(?:ticket|task|issue|story)\b|\b(?:fix|repair|solve|correct|sort out|change|update|remove|hide) (?:it|this|that|them)\b|\bsort (?:it|this|that|them) out\b|\bget rid of (?:it|this|that|them)\b/i;
 /** The sentence begins with an order to change something. */
 const ACTS = /^(?:fix|repair|debug|refactor|implement|deploy|add|remove|rename|replace|improve|change(?! of\b)|update(?! me\b)|make(?! (?:me |us )?an? (?:\w+ )?(?:summary|list|overview|table|comparison)\b)|move(?! to\b)|speed up|convert|connect|turn|handle|let|hide)\b/i;
-/** Orders for the computer itself: understood in the browser, never given to an AI. */
-const FOR_PC = /^(?:open|close|start|launch|lock|mute|unmute|volume|play|shut|restart)\b/i;
-/** "Can you fix the login?" is an order, also with a question mark. */
-const POLITE = /^(?:\W*\w+\W+){0,3}?(?:can|could|would|will) (?:you|u)\b/i;
 /** Words of software work. Only used to choose what to say when no AI can be asked, and for documents about rules. */
 const CODE = /\b(?:fix|debug|refactor|implement|deploy|code(?! of\b)|coding|bugs?|unit tests?|component|endpoint|repo(?:sitory)?|code ?base|script|login page|pull request|css|html|typescript|javascript|python|sql)\b/i;
 const RULES = /\b(?:documents?|policy|policies|handbook|guidelines?|pdf)\b/i;
@@ -28,17 +24,6 @@ export function soundsLikeCode(said: string): boolean {
   if (FIX_IT.test(t)) return true;
   if (PLAIN_QUESTION.test(t)) return false;
   return ACTS.test(t) || (CODE.test(t) && !RULES.test(t)); // "python coding guidelines" is a document
-}
-
-/** Is it worth asking the AI? Not for a plain question: that goes to the documents at once, as before. */
-export function mayBeWork(said: string): boolean {
-  const t = withoutHello(said);
-  if (t.split(/\s+/).filter(Boolean).length < 3) return false;
-  if (FIX_IT.test(t)) return true;
-  if (FOR_PC.test(t) && !CODE.test(t)) return false;
-  if (/^(?:find|have|do)\b(?! (?:i|we|you)\b)/i.test(t) && CODE.test(t)) return true; // "find and fix the bug", "do a code review"
-  // Everything else is for the AI to decide, also when it speaks of a document: "work on a dashboard, the document I attached"
-  return !(PLAIN_QUESTION.test(t) || (/\?\s*$/.test(t) && !POLITE.test(said)));
 }
 
 /** The person chose a model on this computer, or no model: then the words do not go to Claude either. */
@@ -64,8 +49,11 @@ export const serverCan = (api: Api) => !staysHere() && !!api.ai?.understand && D
 export const canUnderstand = (api: Api) => serverCan(api) || fixerCan(api);
 /** Chinese, Japanese and Thai are written without spaces: some characters are a sentence. */
 const NO_SPACES = /[\u0E00-\u0E7F\u3040-\u30FF\u4E00-\u9FFF]{3}/;
-/** Should an AI decide about this sentence? The server's AI reads all of them. Atlas Fixer needs some seconds, so not for a plain question. */
-export const worthAsking = (api: Api, said: string) => (serverCan(api) ? said.trim().split(/\s+/).length > 1 || NO_SPACES.test(said) : mayBeWork(said) && (fixerCan(api) || soundsLikeCode(said)));
+/**
+ * Should an AI decide about this sentence? Every one of two words or more, with either AI: no word of it is looked at. Without any AI
+ * only an order for code goes on, so that the person hears why it cannot be done.
+ */
+export const worthAsking = (api: Api, said: string) => (canUnderstand(api) ? said.trim().split(/\s+/).length > 1 || NO_SPACES.test(said) : soundsLikeCode(said));
 
 /** The names of the pages in navFor (App.tsx). fromAi() checks the answer against the pages this person really has. */
 const PAGES = ["Documents", "Code", "Setup", "Users", "Audit log", "AI quality", "Missing topics", "Security", "Apps"];
@@ -80,7 +68,9 @@ async function askServer(api: Api, said: string, ms: number): Promise<Understood
   const t = setTimeout(() => ctrl.abort(), ms);
   try {
     const apps = buildsNow().projects ?? [];
-    const r = await api.ai.understand!(said.slice(-MOST), PAGES, apps.slice(0, 50).map((p) => p.title.slice(0, 60)), { signal: ctrl.signal });
+    const now = buildsNow().building;
+    const names = [...(now ? [`${now.title.slice(0, 40)} (being built now)`] : []), ...apps.map((p) => p.title.slice(0, 60))];
+    const r = await api.ai.understand!(said.slice(-MOST), PAGES, names.slice(0, 50), { signal: ctrl.signal });
     if (r.do === null) return r.reason === "secret" ? { no: "That looks like a password or a key, so I did not pass it on. Say it without that.", code: "secret" } : down(r.reason);
     if (r.do === "change") {
       const app = apps.find((p) => p.title === r.project);
@@ -106,22 +96,19 @@ export const forgetUnderstood = () => {
 };
 const FIXER = "Atlas Fixer, the program on your computer that writes code,";
 
-/** `quick`: the word rules know already what it is, so only the server is asked, and not for long. */
-export async function understand(api: Api, said: string, quick = false): Promise<Understood> {
+export async function understand(api: Api, said: string): Promise<Understood> {
   const here = staysHere();
   if (last?.said === said && last.here === here && Date.now() < last.until) return last.work;
-  const work = await decide(api, said, here, quick);
-  if (!quick || !("no" in work)) last = { said, here, until: Date.now() + ("no" in work ? 3_000 : 60_000), work };
+  const work = await decide(api, said, here);
+  last = { said, here, until: Date.now() + ("no" in work ? 3_000 : 60_000), work };
   return work;
 }
 
-async function decide(api: Api, said: string, here: boolean, quick: boolean): Promise<Understood> {
-  const asks = serverCan(api);
-  const u = asks ? await askServer(api, said, quick ? 6_000 : 15_000) : null;
+async function decide(api: Api, said: string, here: boolean): Promise<Understood> {
+  const u = serverCan(api) ? await askServer(api, said, 15_000) : null;
   if (u && u !== "code") return u;
   const code = u === "code";
-  // The server did not decide. A plain question or an order for the computer does not wait for Atlas Fixer after that.
-  if (!code && (quick || (asks && !mayBeWork(said)))) return { no: "The AI of Atlas did not answer. Say it again.", code: "undecided" };
+  // The server did not decide: the AI of Atlas Fixer does, whatever words the sentence has
   if (!fixerCan(api)) {
     const failed = !code && !here && api.ai?.understand ? "The AI of Atlas did not answer. " : "";
     return { no: failed + noFixer(api), code: viaServer() ? "phone" : "off", ...(code ? { sure: true as const } : {}) };

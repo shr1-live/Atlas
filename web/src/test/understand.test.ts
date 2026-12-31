@@ -4,7 +4,7 @@ import { ApiError, type Api, type Meaning, type Work } from "../api";
 import { saveProvider, saveRepo } from "../lib/localAgent";
 import { isOrder } from "../lib/order";
 import { talkCommand } from "../lib/talk";
-import { askFirst, forgetUnderstood, isWork, mayBeWork, namesProject, serverCan, soundsLikeCode, understand, worthAsking } from "../lib/understand";
+import { askFirst, forgetUnderstood, isWork, namesProject, serverCan, soundsLikeCode, understand, worthAsking } from "../lib/understand";
 
 /** Coding orders in free words. No fixed sentence knows them. */
 export const FREE = [
@@ -33,26 +33,28 @@ beforeEach(() => {
 });
 
 describe("who decides", () => {
-  it.each(FREE)("the AI is asked: %s", (said) => expect(mayBeWork(said)).toBe(true));
+  // P9-23, P9-24: no word of a sentence decides whether the AI hears it, also with only Atlas Fixer (the server's key is refused)
+  it.each([
+    ...FREE, ...QUESTIONS, "open a new chat", "atlas should open a new chat", "I want to start fresh", "new chat please", "That said, give me the live dashboard when it is ready.",
+    "open the photos app", "close all my windows",
+  ])("Atlas Fixer's AI is asked: %s", (said) => {
+    link();
+    expect(worthAsking(api(async () => ({ do: "ask" })), said)).toBe(true);
+  });
+  it("one word is not sent, and without any AI only code work goes on", () => {
+    expect(worthAsking(api(), "open a new chat")).toBe(false);
+    expect(worthAsking(api(), "fix the login bug")).toBe(true);
+    link();
+    expect(worthAsking(api(async () => ({ do: "ask" })), "help")).toBe(false);
+  });
   it.each([...FREE, "make the email field required in the shop", "add a note field to the shop"].filter((s) => !/^write a Python/.test(s)))("no fixed sentence takes it before: %s", (said) => {
     expect(talkCommand(said)).toBeNull();
     expect(isOrder(said, [], "u1")).toBe(false);
   });
-  it.each([
-    "Can you fix the login bug in the shop?", "Could you add dark mode to the shop?", "add a pdf export to the shop", "the document upload in talent pool is broken, sort that out", "make the policy page load faster",
-    "find and fix the login bug in the shop", "do a code review of the shop",
-  ])("is work, although it looks like a question or a document: %s", (said) => expect(mayBeWork(said)).toBe(true));
-  // Naming a document does not make a sentence a question: what is not plainly one is the AI's to decide
-  const NOT_ASKING = ["the code of conduct document", "my leaves based on the policy"];
-  it.each(QUESTIONS.filter((s) => !NOT_ASKING.includes(s)))("goes to the documents at once: %s", (said) => expect(mayBeWork(said)).toBe(false));
-  it.each(NOT_ASKING)("is left to the AI: %s", (said) => expect(mayBeWork(said)).toBe(true));
   it.each([...QUESTIONS, "python coding guidelines", "repository access policy", "notice period for managers", "Can you tell me how many leaves I have?", "make me a summary of the contracts", "plan my holidays in May"])(
     "is searched in the documents when there is no AI: %s", (said) => expect(soundsLikeCode(said)).toBe(false));
   it.each(["the cart in the shop adds up wrong, sort that out", "make the header smaller on phones", "add dark mode to the shop", "rename the button on the home page to Start", "the page jumps when I scroll, get rid of that"])(
     "gets the reason when there is no AI, not a line from a document: %s", (said) => expect(soundsLikeCode(said)).toBe(true));
-  it("orders for the computer are not given to an AI", () => {
-    for (const t of ["open the photos app", "close all my windows", "lock the screen now"]) expect(mayBeWork(t), t).toBe(false);
-  });
   it("asks the AI first when a new app is perhaps not meant", () => {
     for (const t of ["build a tracker in the talentpool project", "write a python program that renames my photos", "build me an Android app"]) expect(askFirst(t), t).toBe(true);
     for (const t of ["build me a sales dashboard", "build me a project tracker"]) expect(askFirst(t), t).toBe(false);
@@ -112,12 +114,12 @@ describe("asking the AI of the server", () => {
     expect(await isWork(a, "cart thik karo")).toBe(true);
     expect(await understand(a, "cart thik karo")).toMatchObject({ no: expect.stringMatching(/does not answer/), sure: true });
   });
-  it.each(["how many leaves do I have", "close all my windows"])("does not wait for Atlas Fixer when the server fails: %s", async (said) => {
+  it.each(["how many leaves do I have", "open a new chat", "I want to start fresh"])("asks Atlas Fixer when the server fails, whatever the words: %s", async (said) => {
     link();
     const fixer = vi.fn(async (): Promise<Work> => ({ do: "ask" }));
     const { api: a } = both(async () => ({ do: null, reason: "key_rejected" }), fixer);
     expect(await isWork(a, said)).toBe(false);
-    expect(fixer).not.toHaveBeenCalled();
+    expect(fixer).toHaveBeenCalledTimes(1);
   });
   it.each(["laptop", "ollama", "llamacpp", "extractive"])("nothing goes to the server's AI with the choice %s, also when storage is blocked", async (choice) => {
     const { u, api: a } = both(async () => ({ do: "ask" }));
@@ -133,12 +135,10 @@ describe("asking the AI of the server", () => {
     saveProvider("");
     expect(serverCan(a)).toBe(true);
   });
-  it("a clear order asks only the server, and names the AI that failed", async () => {
-    link();
-    const fixer = vi.fn(async (): Promise<Work> => ({ do: "ask" }));
-    const { api: a } = both(async () => ({ do: null, reason: "unclear" }), fixer);
-    expect(await understand(a, "build me a sales dashboard", true)).toMatchObject({ code: "undecided", no: expect.stringMatching(/AI of Atlas did not answer/) });
-    expect(fixer).not.toHaveBeenCalled();
+  it("sends the app that is being built to the server's AI too", async () => {
+    const { u, api: a } = both(async () => ({ do: "ask" }));
+    await understand(a, "is my board done");
+    expect((u.mock.calls[0] as unknown[])[2]).toEqual([]); // nothing is built in this test; live-build.test.tsx covers a running one
   });
   it("sends the start of a long talk too, and a sentence without spaces", async () => {
     const { u, api: a } = both(async () => ({ do: "ask" }));

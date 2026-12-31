@@ -6,6 +6,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { ApiError, isAbort, type AskResponse, type DocumentRecord, type DocumentUploadInput, type Estimate, type LocalJobRequest, type LlmProviderId, type LlmStatus } from "../api";
 import { newId, useChats, type ChatDocument, type ThreadItem } from "../chat";
 import { AnswerText, markFresh, useReveal } from "../components/AnswerText";
+import { BuildView } from "../components/BuildView";
 import { CodeJobView } from "../components/CodeJobView";
 import { ErrorNotice } from "../components/ErrorNotice";
 import { generationCaption, LiveSpeed } from "../components/Speed";
@@ -1080,6 +1081,8 @@ export function Ask() {
       }
       case "code-job":
         return <CodeJobView key={it.id} jobId={it.jobId} />;
+      case "build":
+        return <BuildView key={it.id} buildId={it.buildId} title={it.title} />;
       case "stopped":
         return (
           <p key={it.id} className="msg-system">

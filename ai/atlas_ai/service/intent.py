@@ -12,7 +12,7 @@ import time
 from ..llm import CallTimeout, Model, ModelError, call_with_timeout
 from . import commands
 
-PROMPT_VERSION = "intent-v1"
+PROMPT_VERSION = "intent-v2"
 MAX_SAID = 2000           # a sentence, or an order with a question of Atlas and its answer
 MAX_APPS = 50
 STACKS = ("Angular", "React", "Vue", "Svelte", "Next.js")
@@ -27,7 +27,7 @@ Reply with one JSON object and nothing else:
 "do" is one of:
 - "ask": the person wants to know something: about documents, rules, people, numbers, or whether and how something is allowed or done. Also small talk, a written text such as a summary, a letter or a list, and everything that fits nothing below.
 - "command": one of the COMMANDS below, in whatever words. They are about Atlas itself, this talk and its last answer. "command": its name. "text": only where the list says so.
-- "build": the person wants a NEW small app, page, dashboard, game or tool. "title": a short name for it, 2 to 4 words, in English. "what": what it shows and does, only what the person said, "" when nothing was said. "from": the words that name the document it is made from, else "". "tech": the web framework that was meant, spelled correctly, else "". "server": true when a server, a backend or a database was asked for too (.NET, Java, SQL ...).
+- "build": the person wants a NEW small app, page, dashboard, game or tool, one that does not exist and is not being made. Wanting to see, get, open or be told about an app of APPS (one marked "(being built now)" is being made at this moment) is the command my-app, never "build". "title": a short name for it, 2 to 4 words, in English. "what": what it shows and does, only what the person said, "" when nothing was said. "from": the words that name the document it is made from, else "". "tech": the web framework that was meant, spelled correctly, else "". "server": true when a server, a backend or a database was asked for too (.NET, Java, SQL ...).
 - "change": change or repair one of the APPS below. "project": its name, exactly as in the list. "what": the change.
 - "code": programming work in a software project that exists and is not in APPS. "what": the whole task, clear for a programmer who did not hear the person. Add nothing that was not said.
 - "question": it is clearly work for Atlas, but it cannot start without one more fact. "question": one short question, in the person's language.
