@@ -23,10 +23,22 @@ export function LiveSpeed({ tokensPerS, model, engine, waiting }: { tokensPerS: 
   );
 }
 
+/** The server's fallback_reason (ai/atlas_ai/service/ask.py), in plain words. */
+const WHY_NO_AI: Record<string, string> = {
+  key_rejected: "the AI key was refused; tell an admin",
+  quota: "today's AI answers are used up",
+  timeout: "the AI took too long",
+  model_error: "the AI call failed; an admin can see why in the server log",
+  unverified: "the AI's answer could not be checked against your documents",
+};
+
 /** What a finished answer says about who wrote it and how fast. Null when the server sent nothing. */
 export function generationCaption(g: Generation | undefined, generator: "llm" | "extractive" | "general", fallbackReason?: string | null): string | null {
-  if (generator === "extractive" || g?.provider === "extractive")
-    return fallbackReason === "key_rejected" ? "Quoted from your documents · no AI (the AI key was refused; tell an admin)" : "Quoted from your documents · no AI";
+  if (generator === "extractive" || g?.provider === "extractive") {
+    // The reason is said, or an admin cannot tell a full quota from a wrong key from no model at all
+    const why = fallbackReason ? WHY_NO_AI[fallbackReason] : undefined;
+    return why ? `Quoted from your documents · no AI (${why})` : "Quoted from your documents · no AI";
+  }
   if (!g) return null;
   const parts: string[] = [LONG[g.provider] ?? g.provider];
   if (g.model) parts.push(g.model);

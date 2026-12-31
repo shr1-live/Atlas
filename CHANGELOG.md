@@ -5,6 +5,9 @@ Each version is a git tag on `main`: https://github.com/shr1-live/Atlas/tags
 
 ## Unreleased
 
+- The server allows 50 AI answers per person and day, not 3. After the third, every answer was only quoted from the documents, with no reason shown.
+- An answer written without AI now says why.
+
 - The assistant has one name everywhere: Atlas. Your saved voice setting stays. A downloaded Atlas voice is moved to its new place when it is next loaded, with no new download.
 
 ## v0.13.2 (2026-12-31)
