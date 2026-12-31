@@ -79,10 +79,23 @@ export async function startBuild(api: Api, body: BuildRequest, title: string): P
   }
   set({ building: { id, title, step: "", seconds: 0, agents: [] }, failed: "" });
 }
-export async function stopBuild(api: Api): Promise<void> {
+/** Asks for a stop, then looks what became of it: the computer only takes note of the wish, and a build can be finished first. */
+export async function stopBuild(api: Api, ms = 6000): Promise<"stopped" | "finished" | "asked"> {
   const b = state.building;
-  if (!b) return;
-  await api.local!.cancel(b.id);
+  if (!b) return "finished";
+  // A computer that takes the call and never replies must not hold this up for ever
+  const inTime = <T,>(p: Promise<T>, left: number): Promise<T> => Promise.race([p, new Promise<never>((_, no) => setTimeout(() => no(new Error("late")), left))]);
+  await inTime(api.local!.cancel(b.id), ms);
+  for (const end = Date.now() + ms; ; ) {
+    const j = await inTime(api.local!.getJob(b.id), Math.max(end - Date.now(), 500)).catch(() => null);
+    if (j?.status === "cancelled") {
+      if (state.building?.id === b.id) set({ building: null });
+      return "stopped";
+    }
+    if (j?.status === "done" || j?.status === "error") return "finished";
+    if (Date.now() >= end) return "asked";
+    await new Promise((r) => setTimeout(r, 500));
+  }
 }
 
 /** "The designer and the tester are working." Empty without a team. */

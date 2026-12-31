@@ -98,6 +98,11 @@ export function useNotebook(user: string) {
     },
     remove: (id: string) => removeEntry(user, id),
     clear: () => write(user, EMPTY),
+    /** false: the browser refused to save, so the last change is gone when this page closes. */
+    kept: () => {
+      const b = read(user);
+      return cache.get(user)?.raw === JSON.stringify(b);
+    },
   };
 }
 

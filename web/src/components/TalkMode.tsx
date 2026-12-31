@@ -48,6 +48,11 @@ const MAX_SILENT = 2;
 const MAX_Q = 500;
 /** Longer than this without an answer: Atlas says "One moment". */
 const WAIT_MS = 1500;
+/** Then it says again and again that it is still looking, and after four minutes it stops and says that too. */
+export const patience = { again: 30_000, giveUp: 240_000 };
+/** A side request that takes longer than this counts as failed. */
+const SIDE_MS = 20_000;
+const soon = <T,>(p: Promise<T>): Promise<T> => Promise.race([p, new Promise<never>((_, no) => setTimeout(() => no(new Error("late")), SIDE_MS))]);
 const within = <T,>(p: Promise<T>, ms: number): Promise<T | null> => Promise.race([p.catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), ms))]);
 const HELP = "Ask me anything about your documents. You can also say: what's new. Are we safe. Remind me in ten minutes to call Raj. Remember that the audit is on Friday. Build me a sales dashboard. Are my sites up. When I say good night, lock my computer. Open Chrome, and then tell me what's new. Status report. Open documents. New chat. Search only in, and a document name. Where is that from. Read it all. Go on. Full screen. Slower, or faster. Dark mode. Or stop.";
 const round = (n: number) => Math.round(n * 10) / 10;
@@ -82,6 +87,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   };
   const [heard, setHeard] = useState("");
   const [saying, setSaying] = useState("");
+  const [unheard, setUnheard] = useState(false); // no voice could say it: then it is shown
   const [busy, setBusy] = useState("");
   const [full, setFull] = useState(false);
   const box = useRef<HTMLElement>(null);
@@ -134,15 +140,20 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   /** Something that waits for a yes. With `until` (the computer) only a clear yes as the very next words counts, for a short
    *  time. With `voice` (an app) a spoken yes is enough, and `more` takes a correction; without it
    *  (block an address, delete the notes) only the button counts. `go`: the yes leads to more questions, not to a last word. */
-  const [pending, setPending] = useState<{ label: string; run: () => Promise<string>; go?: (mine: number) => Promise<void>; voice?: boolean; until?: number; /** Only a clear yes counts, and only until then. */ clearUntil?: number; /** "Yes, from my leave document": yes and more words. */ yesAnd?: (words: string) => Held; /** `all`: the sentence with its "no" in front. */ more?: (words: string, all: string) => void; change?: (words: string) => Promise<void> | undefined } | null>(null);
+  const [pending, setPendingState] = useState<{ label: string; run: () => Promise<string>; go?: (mine: number) => Promise<void>; voice?: boolean; until?: number; /** Only a clear yes counts, and only until then. */ clearUntil?: number; /** "Yes, from my leave document": yes and more words. */ yesAnd?: (words: string) => Held; /** `all`: the sentence with its "no" in front. */ more?: (words: string, all: string) => void; change?: (words: string) => Promise<void> | undefined } | null>(null);
   const pendingRef = useRef(pending);
-  pendingRef.current = pending;
+  /** The ref changes at once: what runs before the next render must not see an old question. */
+  const setPending = (p: typeof pending) => {
+    pendingRef.current = p;
+    setPendingState(p);
+  };
   const mainBtn = useRef<HTMLButtonElement>(null);
   const path = useRef(pathname);
   path.current = pathname;
 
   const voice = useVoice({
     onFinal: (text) => void onHeard(text),
+    onUnsure: (text) => void onUnsure(text),
     real: api.local?.voiceSay && linked() ? (text, id, speed, signal) => api.local!.voiceSay!(text, id, speed, { signal }) : undefined,
     onRealWorks: () => setVoiceNote(""),
     onRealFailed: (e) => setVoiceNote(`${e instanceof ApiError && e.message && e.code !== "local_unreachable" ? e.message : "The real voice did not answer."} Atlas speaks with its other voice.`),
@@ -165,6 +176,12 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   const call = () => v.current.prefs.callMe;
   const who = () => addressOf(call(), me.display_name);
 
+  /** Says it, or shows it when no voice works: an answer never ends in silence. */
+  async function aloud(text: string, mine: number) {
+    const ok = await v.current.speak(text).catch(() => false);
+    if (!ok && alive.current && mine === turn.current) setUnheard(true);
+  }
+
   async function say(text: string, mine: number) {
     if (!alive.current || mine !== turn.current) return;
     lastSaid.current = text;
@@ -173,9 +190,10 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     const more = typed.current && !!todo.current && todo.current.at > 1;
     setSaying((was) => (more && was ? `${was}\n${text}` : text));
     setBusy("");
+    setUnheard(false);
     if (typed.current && v.current.prefs.dictation) {
       setPhase("speaking");
-      await v.current.speak(text);
+      await aloud(text, mine);
       if (!alive.current || mine !== turn.current) return;
     }
     if (typed.current) {
@@ -186,7 +204,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     }
     setPhase("speaking");
     const unwatch = v.current.prefs.talkOver ? ear.current?.watch(() => mine === turn.current && talkedOver(), () => jarvisSounds() || !!window.speechSynthesis?.speaking) : undefined;
-    await v.current.speak(text);
+    await aloud(text, mine);
     unwatch?.();
     if (!alive.current || mine !== turn.current) return;
     if (todo.current && !waiting()) return nextStep(mine);
@@ -207,7 +225,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     setPlan(todo.current);
     setHeard(step);
     setPhase("thinking");
-    return handle(step, mine, true);
+    return attend(step, mine, true);
   }
   function runSteps(steps: string[], mine: number) {
     setSaying("");
@@ -269,7 +287,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     silent.current = 0;
     setHeard(q);
     setPhase("thinking");
-    void handle(q, mine, false);
+    void attend(q, mine, false);
   }
   useEffect(() => {
     const w = typedNow();
@@ -298,7 +316,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
         setPending(null);
         return reply("Okay, I did nothing.");
       case "security": {
-        const checked = await refreshAlerts(api);
+        const checked = await within(refreshAlerts(api), SIDE_MS);
         told.current = null;
         if (!checked) return reply("I could not check the security alerts. Try again in a minute.");
         return plainly(alertsNow().length ? spokenAlerts(alertsNow()) : dry("calm", spokenAlerts([]), call()));
@@ -327,6 +345,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
           return reply(before ? "I still did not understand the time. Say the whole sentence again, starting with remind me." : "I did not understand the time. Say when, for example: in ten minutes. Or: on Friday at 9.");
         }
         if (!book.addReminder({ what: r.what, at: r.at })) return reply("Your reminder list is full. Delete some first.");
+        if (!book.kept()) return reply(`Your browser did not let me save that. I will only remind you ${formatWhen(r.at)} if this page stays open.`);
         return reply(`Okay. I will remind you ${formatWhen(r.at)}: ${r.what}. Keep Atlas open for that.${r.guessed ? ` If you mean ${r.guessed === "am" ? "the evening" : "the morning"}, delete it in the list and say the time with ${r.guessed === "am" ? "p m" : "a m"}.` : ""}`);
       }
       case "remember-or-ask":
@@ -334,13 +353,14 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       case "remember":
         if (cmd.text.length < 2) return reply("Say it in one sentence, for example: remember that the audit is on Friday.");
         if (!book.addNote(cmd.text)) return reply("Your notes are full. Delete some first.");
+        if (!book.kept()) return reply("Your browser did not let me save that. It is gone when this page closes.");
         return reply("I noted that on this device.");
       case "notes": {
         const all = [...book.notes.map((n) => n.text), ...book.reminders.map((r) => `${formatWhen(r.at)}, ${r.what}`)];
         return reply(all.length ? `You asked me to remember: ${all.slice(0, 8).join(". ")}.` : "I have no notes for you.");
       }
       case "forget":
-        setPending({ label: "Delete all your notes and reminders?", run: async () => (book.clear(), "I forgot everything.") });
+        setPending({ label: "Delete all your notes and reminders?", run: async () => (book.clear(), book.kept() ? "I forgot everything." : "Your browser did not let me delete them. They can come back when this page is opened again.") });
         return reply("Press Yes on the screen if you are sure.");
       case "open-app": {
         const local = api.local;
@@ -353,11 +373,11 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
         return no ? sorry(no) : reply(`Opening ${cmd.name}.`);
       }
       case "briefing":
-        return plainly(await api.ai.briefing().then((b) => (alertsNow().length ? `${spokenAlerts(alertsNow())} ` : "") + (spokenBriefing(b) === "Nothing needs your attention." ? dry("nothing", spokenBriefing(b), call()) : spokenBriefing(b)), () => "I could not load the briefing. Try again in a minute."));
+        return plainly(await soon(api.ai.briefing()).then((b) => (alertsNow().length ? `${spokenAlerts(alertsNow())} ` : "") + (spokenBriefing(b) === "Nothing needs your attention." ? dry("nothing", spokenBriefing(b), call()) : spokenBriefing(b)), () => "I could not load the briefing. Try again in a minute."));
       case "stats":
-        return plainly(await api.ai.adminStats(7).then(spokenStats, () => "I could not load the numbers. Try again in a minute."));
+        return plainly(await soon(api.ai.adminStats(7)).then(spokenStats, () => "I could not load the numbers. Try again in a minute."));
       case "documents":
-        return reply(await api.ai.briefing().then((b) => `Atlas answers from ${b.documents === 1 ? "1 document" : `${b.documents} documents`}.`, () => "I could not count the documents. Try again in a minute."));
+        return reply(await soon(api.ai.briefing()).then((b) => `Atlas answers from ${b.documents === 1 ? "1 document" : `${b.documents} documents`}.`, () => "I could not count the documents. Try again in a minute."));
       case "repeat":
         return plainly(lastSaid.current || "I have not said anything yet.");
       case "full":
@@ -409,7 +429,8 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       case "build-stop":
         if (!buildsNow().building) return reply("Nothing is being built.");
         afterBuild.current = null;
-        return reply(await stopBuild(api).then(() => "I stopped. Nothing was saved on this computer.", () => "I could not stop it. Try the button on the home screen."));
+        setBusy("Stopping the build");
+        return reply(await stopBuild(api).then((is) => ({ stopped: "I stopped. Nothing was saved on this computer.", finished: "It had already ended before I could stop it.", asked: "I asked it to stop. It has not confirmed that yet. Ask me again in a minute: is it ready?" })[is], () => "I got no clear answer, so I cannot say that it stopped. Try the button on the home screen."));
       case "about": {
         const l = about.likes.map((x) => x.text);
         return reply(l.length ? `You told me: ${l.slice(0, 8).join(". ")}.` : "You told me no preferences yet. Say, for example: I prefer charts in rupees.");
@@ -432,7 +453,9 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       case "unwatch": {
         const hit = siteWish(`check ${cmd.text}`, sitesNow() ?? []);
         if (!hit || hit === "all" || "unknown" in hit || !api.local?.removeSite) return reply(`I do not watch ${cmd.text}.`);
-        takeSites(await api.local.removeSite(hit.name));
+        const list = await api.local.removeSite(hit.name).catch((e: unknown) => (e instanceof ApiError && e.message && e.code !== "local_unreachable" ? e.message : "Atlas Fixer does not answer, so I still watch it."));
+        if (typeof list === "string") return sorry(list);
+        takeSites(list);
         return reply(`I stopped watching ${hit.name}.`);
       }
       case "drop-routine": {
@@ -486,7 +509,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
           label: `${d.subject}\n\n${d.text}`,
           run: async () => {
             window.open(`mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(d.subject)}&body=${encodeURIComponent(d.text.replace(/\r?\n/g, "\r\n"))}`, "_self");
-            return "It is open in your mail program. Read it, then send it yourself.";
+            return "I asked your browser to open it in your mail program. Nothing is sent: read it, then send it yourself.";
           },
         });
         if (typed.current) return plainly("Here is the mail. Shall I open it in your mail program?");
@@ -627,7 +650,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     if (viaServer()) return fail("From here I cannot send a document to your computer. Say it again at the computer.", mine);
     setBusy("Looking for the document");
     setPhase("thinking");
-    const docs = await api.ai.listDocuments().catch(() => null);
+    const docs = await soon(api.ai.listDocuments()).catch(() => null);
     if (mine !== turn.current || !alive.current) return;
     if (!docs) return fail("I could not open the list of documents, so I built nothing. Try again in a minute.", mine);
     const hit = pickDocument(docs, o.from, `${o.wish.title} ${o.wish.what}`, askHandler()?.chosen?.() ?? null);
@@ -641,7 +664,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     setBusy(`Reading ${d.title}`);
     setPhase("thinking");
     // The passages from the start of the document, in order. No model is asked for this.
-    const c = await api.ai.askContext("Summarise this document", { documentId: d.id }).catch(() => null);
+    const c = await soon(api.ai.askContext("Summarise this document", { documentId: d.id })).catch(() => null);
     if (mine !== turn.current || !alive.current) return;
     const t = c && !c.refused ? documentText(c.passages) : null;
     if (!c || c.refused || !t?.text) return fail(`I could not read ${d.title}, so I built nothing.`, mine);
@@ -712,11 +735,29 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     return say(`Here is the plan for ${d.title}: ${d.what.slice(0, 160)}${d.extra ? `. Also: ${d.extra.slice(0, 160)}` : ""}. ${d.file ? `It is made for your file ${d.file.name}. ${d.file.columns?.length ? "The A I gets only its column names. They are on the screen." : "I found no column names in it."} ` : ""}${paper ? `It is made from ${paper.part ? "the first part of " : ""}your document ${paper.title}. ` : ""}${how ? `${how}. ` : ""}Shall I build it?`, mine);
   }
 
+  /** While something takes a while, Atlas says so instead of being silent. Call the result when it is there: it ends the lines and waits for the one being said. */
+  function meanwhile(mine: number): () => Promise<unknown> {
+    let moment: Promise<unknown> = Promise.resolve();
+    const still = () => mine === turn.current && phaseRef.current === "thinking";
+    const tell = (text: string) => {
+      if (still() && !readsOnly()) moment = moment.then(() => (still() ? v.current.speak(text).catch(() => false) : undefined));
+    };
+    const slow = window.setTimeout(() => tell(waitLine(call())), WAIT_MS);
+    const again = window.setInterval(() => tell("This takes longer than usual. I am still looking."), patience.again);
+    return () => {
+      window.clearTimeout(slow);
+      window.clearInterval(again);
+      return moment;
+    };
+  }
+
   /** Free words. "done": dealt with here. "ask": a question for the documents. "unknown": no AI could tell. `reply`: the answer to a question of Atlas. */
   async function onWork(words: string, mine: number, reply?: { said: string; question: string }, quick = false): Promise<"done" | "ask" | "unknown"> {
     setBusy("Working out what you want");
     setPhase("thinking");
+    const quiet = meanwhile(mine);
     const u = await understand(api, words, quick);
+    await quiet();
     if (mine !== turn.current || !alive.current) return "done"; // stopped meanwhile
     setBusy("");
     if ("no" in u) {
@@ -853,6 +894,24 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     return waitForAsk();
   }
 
+  /** The browser stopped before it was sure of the words. A question is still answered; a yes or no must be clear. */
+  function onUnsure(text: string) {
+    if (!alive.current || !["listening", "waiting"].includes(phaseRef.current)) return;
+    if (phaseRef.current === "waiting" || !waiting()) return onHeard(text);
+    const mine = ++turn.current;
+    silent.current = 0;
+    return say(courtesy("I did not hear that to the end, so I did nothing.", call()) + " Please say it again.", mine);
+  }
+  /** Whatever goes wrong on the way, the person is told. Nothing is claimed about what was done. */
+  async function attend(q: string, mine: number, own: boolean): Promise<void> {
+    try {
+      await handle(q, mine, own);
+    } catch (e) {
+      console.error(e);
+      await fail("Something went wrong, so I cannot say that this was done. Please check, then try again.", mine);
+    }
+  }
+
   async function onHeard(text: string) {
     const from = phaseRef.current;
     if (!alive.current || (from !== "listening" && from !== "waiting")) return;
@@ -872,7 +931,10 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       if (!waiting()) noMore();
       return say(courtesy("Yes?", call()), mine);
     }
-    return handle(q, mine, false);
+    // Not "listening" any more, before anything is waited for: else the silence rule opens the microphone again, and news
+    // takes the turn, so that the question is dropped without a word.
+    setPhase("thinking");
+    return attend(q, mine, false);
   }
 
   /** One sentence of the person, or one order out of several (`own`). */
@@ -880,7 +942,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     const when = `${m.title}, ${formatWhen(m.at)}, ${m.minutes} minutes`;
     setPending({ voice: true, label: when, run: async () => {
       saveMeeting(m);
-      return "The meeting file is downloaded. Open it, and your calendar program asks you to save it.";
+      return "I gave the meeting file to your browser to download. It is not in your calendar yet: open the file, and your calendar program asks you to save it.";
     }, change: (words) => {
       const n = changeMeeting(m, words);
       return n ? onMeeting(n) : undefined;
@@ -1079,31 +1141,31 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     setPhase("thinking");
     // Not for somebody who chose a model on this computer, and not when the AI of the server has just failed
     if (!cmd && !decided && maybeCommand(q) && !staysHere() && (!api.ai.understand || serverCan(api))) {
-      cmd = await api.ai.command(q.slice(0, 200), nav.map((n) => n.label)).then((r) => fromAi(r, nav), () => null);
+      cmd = await soon(api.ai.command(q.slice(0, 200), nav.map((n) => n.label))).then((r) => fromAi(r, nav), () => null);
       if (mine !== turn.current || !alive.current) return;
     }
     if (cmd) return command(cmd, mine);
-    if (q.length < 3) return listen();
+    if (q.length < 3) return say(courtesy("I did not catch that.", call()) + " Please say it again.", mine);
     told.current = null;
     const h = await onAskPage();
     if (mine !== turn.current || !alive.current) return;
     // An answer is only spoken after its sources were checked. When that takes a while, Atlas says so instead of being silent.
-    let moment: Promise<void> | null = null;
-    const slow = window.setTimeout(() => {
-      if (mine === turn.current && phaseRef.current === "thinking" && !readsOnly()) moment = v.current.speak(waitLine(call()));
-    }, WAIT_MS);
-    const resp = h ? await h.ask(q).catch(() => "failed" as const) : ("failed" as const);
-    window.clearTimeout(slow);
-    if (mine !== turn.current) return;
-    if (moment) await moment;
+    const quiet = meanwhile(mine);
+    let giveUp = 0;
+    const late = new Promise<"late">((r) => (giveUp = window.setTimeout(() => r("late"), patience.giveUp)));
+    const resp = h ? await Promise.race([h.ask(q).catch(() => "failed" as const), late]) : ("failed" as const);
+    window.clearTimeout(giveUp);
+    if (resp === "late" && mine === turn.current) h?.cancel();
+    await quiet();
     if (mine !== turn.current) return;
     if (resp === "stopped") return pause(); // the person did something else on the page: say nothing, microphone off
+    if (resp === "late") return fail("I got no answer for a long time, so I stopped. Please ask again.", mine);
     if (resp === "failed") setBig(false);
-    if (resp === "failed") return fail("That did not work. The reason is on the screen.", mine);
+    if (resp === "failed") return fail(h ? "That did not work. The reason is on the screen." : "The page for questions did not open, so I did not ask. Please try again.", mine);
     lastResp.current = resp;
     const rest = restOfAnswer(resp);
     if (rest) setBig(false); // "The rest is on the screen"
-    await say(readsOnly() ? "The answer is on the page." : spokenAnswer(resp), mine);
+    await say(readsOnly() && (resp.refused || cleanForSpeech(resp.answer ?? "")) ? "The answer is on the page." : spokenAnswer(resp), mine);
     if (rest && !cutOff.current && lastResp.current === resp) cutOff.current = rest; // for "go on"
   }
 
@@ -1183,7 +1245,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     setPhase("thinking");
     if (p.go) return p.go(mine);
     let ok = true;
-    const text = await p.run().catch((e: unknown) => ((ok = false), e instanceof ApiError && e.message ? (e.code === "local_unreachable" ? "Atlas Fixer does not answer. Start it on this computer." : e.message) : "That did not work. Nothing was changed."));
+    const text = await p.run().catch((e: unknown) => ((ok = false), e instanceof ApiError && e.message ? (e.code === "local_unreachable" ? "Atlas Fixer does not answer. Start it on this computer." : e.message) : "I got no clear answer, so I cannot say that this was done. Please check before you try again."));
     void refreshAlerts(api);
     void (ok ? say(text, mine) : fail(text, mine));
   }
@@ -1342,7 +1404,12 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
         {(phase === "thinking" && busy) || (quiet && phase === "paused" ? "Atlas" : quiet && phase === "thinking" ? "Working on it" : LABEL[phase])}
       </p>
       <p className="talk-heard talk-more">{(phase !== "waiting" && voice.interim) || heard || "Ask a question, or say “help”."}</p>
-      {(full || quiet) && saying && <p className={full ? "talk-caption" : "talk-says"}>{saying}</p>}
+      {unheard && (
+        <p className="small" role="alert">
+          Atlas could not say this aloud, so here it is to read.
+        </p>
+      )}
+      {(full || quiet || unheard) && saying && <p className={full ? "talk-caption" : "talk-says"}>{saying}</p>}
       {plan && plan.steps.length > 1 && (
         <ol className="talk-plan talk-more" aria-label="What Atlas does now">
           {plan.steps.map((s, i) => (

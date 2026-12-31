@@ -5,6 +5,10 @@ Each version is a git tag on `main`: https://github.com/shr1-live/Atlas/tags
 
 ## Unreleased
 
+- Jarvis no longer stays silent: a quick answer to a new chat is read aloud, an answer that came back empty or cannot be read is said as such, and a server that does not answer does not leave Atlas waiting. It also no longer says that something was done when it got no confirmation: a stopped build is "stopped" only when the job says so.
+
+## v0.12.0 (2026-12-30)
+
 - Ask page: the question is one small line in place of the wide blue bar, and the answer is wider. While you talk with Atlas, the voice panel no longer covers the answer: it has its own column and the sources move under the answer. On small screens it is a low strip at the top.
 - **Ask is an assistant, not only a document search**: Atlas looks in your documents first. When they hold no answer and no single document is chosen, the AI may answer from general knowledge ("explain Docker", "write a mail"). Such an answer has no sources and says "General answer, not from your documents". The AI itself decides, by meaning, whether a question is about the company; such a question still needs a document. `evals/general_quality.py` checks that with a real model. A working AI key is needed. The laptop model, Slack, Teams, MCP and the extension stay "documents only".
 - When the AI key is refused, the page and the voice say so together with "not in your documents", and an admin sees Google's own reason code in the status route and the log.

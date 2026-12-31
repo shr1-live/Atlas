@@ -295,7 +295,7 @@ function AnswerMessage({ resp, question, onRegenerate, onAskAlone }: { resp: Ask
   }
 
   const refusal = resp.refused ? (REFUSALS[resp.reason ?? ""] ?? REFUSALS.no_evidence) : null;
-  const { shown, done } = useReveal(resp.request_id, (resp.answer ?? "").replace(BUSY_SENTENCE, ""));
+  const { shown, done } = useReveal(resp.request_id, (resp.answer ?? "").replace(BUSY_SENTENCE, "") || (resp.refused ? "" : "The answer came back empty. Please ask again."));
   const quoted = !resp.refused && (resp.generator === "extractive" || BUSY_SENTENCE.test(resp.answer ?? ""));
   const caption = !resp.refused && resp.generation ? generationCaption(resp.generation, resp.generator, resp.fallback_reason) : null;
   const withSources = !refusal && done && resp.sources.length > 0;
@@ -790,11 +790,14 @@ export function Ask() {
           },
         });
       if (c.signal.aborted) return "stopped";
+      // A reply without its sources is not one the page can show: say that, instead of crashing
+      if (!Array.isArray(resp.sources)) throw new ApiError({ status: 0, code: "bad_reply", message: "The server sent an answer that could not be read. Please ask again." });
       if (!streamed) markFresh(resp.request_id); // no stream from this server: reveal it word by word here
       if (note) live.current.chats.add(chatId, { kind: "note", id: newId(), tone: "info", text: note });
       live.current.chats.add(chatId, { kind: "answer", id: newId(), resp, ...(doc ? { doc: doc.id } : {}), ...(alone ? { alone: true } : {}) });
-      await new Promise((r) => window.setTimeout(r, 0)); // a chat that this question started is on the page after the next render
-      return live.current.chats.currentId === chatId ? resp : "stopped"; // another chat is open now: do not read this one aloud
+      // Another chat is open now: do not read this one aloud. Not `currentId`: a quick answer can be here before the render
+      // that shows the chat this question started, and was then dropped without a word (P9-1).
+      return store.openId() === chatId ? resp : "stopped";
     } catch (err) {
       if (isAbort(err) || c.signal.aborted) return "stopped"; // Stop already wrote the line
       if (doc && err instanceof ApiError && err.status === 404) {
