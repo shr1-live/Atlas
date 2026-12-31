@@ -5,7 +5,7 @@ import { ApiError } from "../api/errors";
 import type { Api, LocalAgentApi } from "../api";
 import { closeTalk } from "../lib/talkState";
 import { realParts, speakReal } from "../voice/eleven";
-import { resetJarvis, stopJarvis } from "../voice/jarvis";
+import { resetAtlasVoice, stopAtlasVoice } from "../voice/atlasVoice";
 import { readPrefs, writePrefs, DEFAULT_PREFS } from "../voice/prefs";
 import { useVoice } from "../voice/useVoice";
 import { renderApp } from "./utils";
@@ -41,7 +41,7 @@ beforeEach(() => {
     constructor(public text: string) {}
   };
   Object.defineProperty(window, "speechSynthesis", { configurable: true, writable: true, value: { speak: (u: (typeof said)[number]) => (said.push(u), setTimeout(() => act(() => u.onend?.()), 0)), cancel: () => {}, getVoices: () => [], addEventListener: () => {}, removeEventListener: () => {} } });
-  resetJarvis();
+  resetAtlasVoice();
 });
 afterEach(() => {
   act(() => closeTalk());
@@ -73,7 +73,7 @@ it("asks for nothing more after a stop: no credits for words nobody hears", asyn
   const failed = vi.fn();
   const p = speakReal("One. Two. Three.", { get, voice: "abcdefgh", speed: 1, failed });
   await tick();
-  expect(stopJarvis()).toBe("One. Two. Three.");
+  expect(stopAtlasVoice()).toBe("One. Two. Three.");
   expect(await p).toBe("");
   await tick();
   expect(asked).toEqual(["One."]);
@@ -88,11 +88,11 @@ it("buys only one piece ahead", async () => {
     decodeAudioData = async () => ({ duration: 60 });
     createBufferSource = () => ({ connect: () => {}, buffer: null, onended: null, start: () => {}, stop: () => {} });
   });
-  resetJarvis();
+  resetAtlasVoice();
   const p = speakReal(long, { get: async (t) => (asked.push(t), mp3()), voice: "abcdefgh", speed: 1 });
   await new Promise((r) => setTimeout(r, 200));
   expect(asked).toHaveLength(2);
-  stopJarvis();
+  stopAtlasVoice();
   await p;
 });
 it("does not wait for a broken voice before every sentence", async () => {
@@ -123,12 +123,19 @@ it("the browser voice says the rest when the real voice fails, and not after a s
   expect(slow.result.current.speaking).toBe(false);
 });
 it("the computer sound is off now, also for people who had the old default", () => {
-  localStorage.setItem("atlas-voice", JSON.stringify({ engine: "jarvis", robot: true }));
-  expect(readPrefs()).toMatchObject({ engine: "jarvis", robot: false });
+  localStorage.setItem("atlas-voice", JSON.stringify({ engine: "atlas", robot: true }));
+  expect(readPrefs()).toMatchObject({ engine: "atlas", robot: false });
   writePrefs({ ...readPrefs(), robot: true });
   expect(readPrefs().robot).toBe(true);
   localStorage.setItem("atlas-voice", JSON.stringify({ engine: "real" })); // no voice chosen
   expect(readPrefs().engine).toBe("browser");
+});
+it("keeps the voice a person saved under the earlier names", () => {
+  localStorage.setItem("atlas-voice", JSON.stringify({ engine: "jarvis", jarvisVoice: "fable" })); // as saved before the rename
+  expect(readPrefs()).toMatchObject({ engine: "atlas", atlasVoice: "fable" });
+  writePrefs(readPrefs());
+  expect(JSON.parse(localStorage.getItem("atlas-voice")!)).toMatchObject({ engine: "atlas", atlasVoice: "fable" });
+  expect(localStorage.getItem("atlas-voice")).not.toContain("jarvis");
 });
 
 async function open(over: Partial<LocalAgentApi>) {

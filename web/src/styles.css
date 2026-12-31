@@ -960,12 +960,12 @@ main > h1, .docs-page > h1 { font-size: clamp(30px, 3.4vw, 42px); line-height: 1
 .talk .link-btn { color: #C9D8FF; }
 @media (max-width: 760px) { .news { top: calc(var(--topbar-h) + var(--s-2)); } }
 
-/* Jarvis: rings that follow the voice, and the full screen */
+/* Voice assistant: rings that follow the voice, and the full screen */
 .talk .talk-orb.is-live path { animation: none; opacity: .95; }
 .talk > .talk-big { position: absolute; top: var(--s-2); left: var(--s-2); width: auto; }
 .talk .talk-big:hover { background: rgba(255, 255, 255, .14); }
-.jarvis { display: grid; gap: var(--s-2); justify-items: start; } .jarvis progress { width: 100%; height: 8px; accent-color: #C9D8FF; }
-.talk .jarvis p { margin: 0; }
+.atlas-voice { display: grid; gap: var(--s-2); justify-items: start; } .atlas-voice progress { width: 100%; height: 8px; accent-color: #C9D8FF; }
+.talk .atlas-voice p { margin: 0; }
 .talk.talk-full { inset: 0; width: auto; max-width: none; max-height: none; height: 100%; border-radius: 0; z-index: 60; padding: clamp(24px, 4vw, 64px); align-content: center; align-items: center; gap: var(--s-3) clamp(24px, 5vw, 88px);
   grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto auto auto auto; background: radial-gradient(circle at 64% 40%, #2C4590, #0B1230 68%); }
 .talk.talk-full > * { grid-column: 2; }

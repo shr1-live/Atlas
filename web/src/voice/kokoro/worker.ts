@@ -1,5 +1,5 @@
 /**
- * The Jarvis voice in its own thread, so the page never freezes while it works. Text comes in, sound (24,000 samples a second)
+ * The Atlas voice in its own thread, so the page never freezes while it works. Text comes in, sound (24,000 samples a second)
  * goes out. Nothing is sent anywhere: the model runs here. The one download is the model file, from a public package store; it is
  * used only when its SHA-256 is the expected one, so a changed file is refused.
  */
@@ -27,7 +27,9 @@ export type FromWorker =
   | { is: "failed"; why: string }
   | { is: "sound"; id: number; samples: Float32Array | null; ms: number };
 
-const CACHE = "atlas-jarvis-voice-1";
+const CACHE = "atlas-voice-model-1";
+/** The name before the rename: a model that was downloaded under it is moved, not downloaded again. */
+const OLD_CACHE = "atlas-jarvis-voice-1";
 const PARTS = 6;
 const SIZE = 92_361_116;
 const SHA256 = "fbae9257e1e05ffc727e951ef9b9c98418e6d79f1c9b6b13bd59f5c9028a1478";
@@ -51,6 +53,13 @@ async function model(download: boolean): Promise<Uint8Array<ArrayBuffer> | null>
   const store = await caches.open(CACHE).catch(() => null); // a private window can refuse: then it is loaded each time
   const kept = await store?.match(KEY);
   if (kept) return new Uint8Array(await kept.arrayBuffer());
+  const old = store && (await caches.match(KEY, { cacheName: OLD_CACHE }).catch(() => undefined));
+  if (old) {
+    const bytes = new Uint8Array(await old.arrayBuffer());
+    // The old copy is removed only when the new one is stored
+    await store.put(KEY, new Response(bytes.slice())).then(() => caches.delete(OLD_CACHE)).catch(() => {});
+    return bytes;
+  }
   if (!download) return null;
   const all = new Uint8Array(SIZE);
   let at = 0;

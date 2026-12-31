@@ -1,4 +1,4 @@
-"""Watches the owner's web sites from this computer, so that Jarvis can say "Talent Pool is down".
+"""Watches the owner's web sites from this computer, so that Atlas can say "Talent Pool is down".
 
 The list is sites.json in the Fixer folder; the page can add and remove an entry. One look is one GET. Only the status code and the time
 are kept, never what the page says. Because a web page can add an address, only public https addresses are allowed: nothing on this
