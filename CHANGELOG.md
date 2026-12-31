@@ -5,6 +5,8 @@ Each version is a git tag on `main`: https://github.com/shr1-live/Atlas/tags
 
 ## Unreleased
 
+## v0.15.0 (2026-12-31)
+
 - **You see what Atlas does while you talk:** Talk lists each step, the seconds of the one it is at, and the running build with its agents.
 - **Nothing important stands at the far right any more.** Talk is a band at the top of the page, on the phone too: it moves the page down and stays in sight when you scroll. The home screen is one column with your apps in a grid. A conversation without sources stands in the middle.
 - **A refused AI key says why:** an admin sees Google's reason in plain words and three steps to repair it. Quotes or spaces copied with the key no longer break it.
