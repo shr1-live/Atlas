@@ -286,7 +286,7 @@ function Sidebar({ me, narrow, theme, onTheme, onSignOut, onHide, onNewChat, clo
         onClick={() => window.dispatchEvent(new CustomEvent("atlas:open-palette"))}
       >
         <IconSearch size={20} />
-        <span>Do anything</span>
+        <span>Quick actions</span>
         <kbd className="sb-kbd">Ctrl K</kbd>
       </button>
 

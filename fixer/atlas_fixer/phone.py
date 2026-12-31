@@ -55,7 +55,7 @@ class Phone:
             return {"folder": "", "running": running, "projects": [{k: p[k] for k in ("name", "title", "at", "checks", "problems", "summary")} for p in build.projects(self.projects)[:30]]}
         if op == "build":
             self._note("App build started")
-            return {"id": m.submit_build({k: body[k] for k in ("title", "what", "data", "extra", "project", "change") if k in body}).id}
+            return {"id": m.submit_build({k: body[k] for k in ("title", "what", "data", "extra", "project", "change", "engine") if k in body}).id}
         if op in ("job", "cancel"):
             j = m.get(str(body.get("id")))
             if j is None or j.spec.get("kind") != "build":            # a code job shows code: only at the computer

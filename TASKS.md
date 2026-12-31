@@ -292,3 +292,7 @@ The rest of the owner's ten points:
 - [x] P8-23 [claude] Backups of the database every day, each one opened once; the newest 14 stay (`backup.py`) | proof (2026-12-24): a copy of a real Postgres was made and put back into a new database (`test_connections.py`)
 - [x] P8-24 [claude] Independent review of P8-15 to P8-23, full tests | proof (2026-12-24): two reviews, 28 findings fixed; whole suites: web 979 passed, fixer 798 passed, and the one new failure (`test_no_shell_true_anywhere`) repaired and run again, AI and scripts 1805 passed; two old failures (`test_parse_roots_handles_windows_drive_and_separators`, `test_real_repo_context_paths_exist`)
 - [ ] P8-25 [owner] Try it for real on Windows: connect the accounts, one code job with a lookup, "Take it back", one backup | needs: merge
+
+## Phase 9 follow-up (branch wave/local-models, 2026-12-31, owner: "it should work with both the local cloud models", "remove the word do anything")
+
+- [x] P9-21 [claude] A build uses the chosen model, local or Claude; "Do anything" is renamed "Quick actions" | proof (2026-12-31): web shards 347, 319, 688 passed, 1 skipped, then `build-model.test.ts` 8 passed after its order was fixed; `tsc` and `vite build` ok. Not tried: a real build with Ollama
