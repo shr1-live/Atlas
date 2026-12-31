@@ -84,6 +84,11 @@ CASES: list[tuple[str, str, dict]] = [
     ("begin a fresh conversation", "command", {"command": "new-chat"}),
     ("which people have an account, open that page", "command", {"command": "go", "text": "Users"}),
     ("make it better", "question", {}),
+    # P9-23, P9-24, from the owner's live use
+    ("That said, give me the live dashboard when it is ready.", "command", {"command": "my-app"}),
+    ("is my visitor log done, I want to see it", "command", {"command": "my-app"}),
+    ("atlas should open a new chat", "command", {"command": "new-chat"}),
+    ("I want to start fresh", "command", {"command": "new-chat"}),
 ]
 
 

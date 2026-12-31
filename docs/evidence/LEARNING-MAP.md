@@ -3,6 +3,8 @@
 Owner: shr1-live. Written 2026-11-30 (ticket A-120); Week 3 rows updated 2026-12-03, Weeks 4 and 5 rows updated 2026-12-03 (branch `ticket/n-w45`). Update when: a day is built, a topic changes status, or a gap ticket is done.
 Source: the programme sheet (5 weeks, 25 rows). Atlas is the capstone: it must show the whole path, not only Week 3 onward.
 
+**Newer:** `docs/NEXT-PHASE.md` (2026-12-31) checks all 25 topics against the code. It wins where this page disagrees.
+
 Status words (same rule as the daily evidence pages): **Built** = code and a test or run exist in Atlas; **Reused** = built earlier in the training repos and disclosed (`docs/DISCLOSURE.md`); **Studied** = explained in a doc, no code; **Gap** = not covered yet, with a ticket.
 
 ## Week 1: LLM fundamentals and building blocks (training repos, shown again in Atlas)

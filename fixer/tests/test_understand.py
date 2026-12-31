@@ -42,6 +42,31 @@ def test_an_unknown_kind_is_refused(d):
     assert e.value.code == "unclear"
 
 
+def test_p9_24_a_new_chat_is_a_command():
+    assert u.checked({"do": "command", "command": "new-chat", "text": "x"}, APPS, REPOS) == {"do": "command", "command": "new-chat", "text": None}
+    for name in ("approve", "", ["new-chat"], None):
+        assert u.checked({"do": "command", "command": name}, APPS, REPOS) == {"do": "ask"}
+
+
+def test_p9_23_an_app_that_exists_or_is_being_built_is_named_from_the_lists():
+    assert u.checked({"do": "command", "command": "my-app", "text": "sales  dashboard"}, APPS, []) == {"do": "command", "command": "my-app", "text": "Sales dashboard"}
+    assert u.checked({"do": "command", "command": "my-app", "text": "Dashboard"}, APPS, [], ["Dashboard"])["text"] == "Dashboard"
+    assert u.checked({"do": "command", "command": "my-app", "text": "payroll"}, APPS, [])["text"] is None
+
+
+def test_p9_23_the_ai_hears_what_is_being_built(make_api, fake_ollama, tmp_path):
+    model = fake_ollama([("raw", '{"do": "command", "command": "my-app", "text": "Dashboard"}')])
+    api = _api(make_api, tmp_path, model.url)
+    building = type("J", (), {"spec": {"kind": "build", "title": "Dashboard"}, "finished": lambda self: False})()
+    api.srv.manager.jobs["a" * 12] = building
+    said = "That said, give me the live dashboard when it is ready."
+    status, got, _ = api.call("POST", "/v1/understand", {"said": said})
+    del api.srv.manager.jobs["a" * 12]
+    assert (status, got) == (200, {"do": "command", "command": "my-app", "text": "Dashboard"})
+    sent = model.calls[0]["messages"][-1]["content"]
+    assert 'BUILDING: ["Dashboard"]' in sent and json.dumps(said) in sent and "- my-app:" in sent and "- new-chat:" in sent
+
+
 def test_finds_the_object_in_the_answer():
     assert u.first_object('Sure:\n```json\n{"do": "ask"}\n```') == {"do": "ask"}
     assert u.first_object('{broken {"x": 1} {"do": "build", "title": "A {b}"}')["title"] == "A {b}"
@@ -70,7 +95,8 @@ def test_an_excel_file_is_no_document_of_atlas():
     assert u.checked({"do": "build", "title": "Leave", "what": "x", "from": "my leave policy"}, [], [])["from"] == "my leave policy"
 
 
-@pytest.mark.parametrize("said", ["change the database password to example1 in the shop", "the shop password is example2, change it in the config"])
+@pytest.mark.parametrize("said", ["change the database password to example1 in the shop", "the shop password is example2, change it in the config",
+                                  "what if the password for the office wifi is Example2024", "my pin is 4821"])
 def test_a_password_is_not_passed_on(make_api, fake_ollama, tmp_path, said):
     model = fake_ollama([])
     assert _api(make_api, tmp_path, model.url).call("POST", "/v1/understand", {"said": said})[1]["error"]["code"] == "secret"
@@ -79,7 +105,7 @@ def test_a_password_is_not_passed_on(make_api, fake_ollama, tmp_path, said):
 
 @pytest.mark.parametrize("said", ["let people change their password on the profile page", "the token expires after 30 minutes, make it 60", "add a password field to the login page"])
 def test_talking_about_passwords_is_fine(said):
-    assert u.without_secrets(said) == said and not u.keylike(said)
+    assert u.without_secrets(said) == said and not u.keylike(said) and not u._spoken_password(said)
 
 
 def test_the_model_of_this_computer_means_nothing_goes_to_claude(make_api, tmp_path, fake_ollama, monkeypatch):

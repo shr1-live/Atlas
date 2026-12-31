@@ -13,7 +13,7 @@ import time
 
 from ..llm import CallTimeout, Model, ModelError, call_with_timeout
 
-PROMPT_VERSION = "command-v1"
+PROMPT_VERSION = "command-v2"
 COMMANDS = {
     "briefing": "tell what is new or needs attention",
     "security": "tell about attacks, alerts or security problems",
@@ -23,7 +23,8 @@ COMMANDS = {
     "full": "read the whole last answer",
     "sources": "tell which document the last answer came from",
     "help": "tell what can be said",
-    "new-chat": "start a new chat",
+    "new-chat": "leave this talk and start a new, empty chat: a fresh start",
+    "my-app": "see, get, open, use or be told about an app that exists or is being made: how far it is, when it is ready, or to have it; text = its name, else empty",
     "slower": "speak slower",
     "faster": "speak faster",
     "dark": "dark theme",
@@ -65,9 +66,11 @@ def checked(name: object, text: object, pages: list[str]) -> dict:
     none = {"command": None, "text": None}
     if not isinstance(name, str) or name not in COMMANDS:
         return none
-    if name not in WITH_TEXT:
+    if name not in WITH_TEXT and name != "my-app":
         return {"command": name, "text": None}
     text = " ".join(text.split())[:200] if isinstance(text, str) else ""
+    if name == "my-app":
+        return {"command": name, "text": text or None}      # the page looks the name up in its own list of apps
     if name == "go":
         text = next((p for p in pages if p.lower() == text.lower()), "")
     return {"command": name, "text": text} if text else none

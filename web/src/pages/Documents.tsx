@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from "react";
 import type { DocumentRecord, ReviewInput } from "../api";
-import { Link } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { DocCode } from "../components/DocCode";
+import { TopicCheck } from "../components/TopicCheck";
 import { ErrorNotice } from "../components/ErrorNotice";
 import { useApp } from "../context";
 import { canAsk } from "../lib/askable";
 import { coverOf } from "../lib/cover";
 import { formatDate, formatSize, todayIso } from "../lib/format";
+import { addSamples, missingSamples } from "../lib/samples";
 import { ACCEPT, ALLOWED_TEXT, uploadDepartments, uploadErrorMessage, validateUpload } from "../lib/upload";
 import "../documents.css";
 
@@ -79,7 +82,25 @@ function ReviewForm({ doc, onSave, onClose }: { doc: DocumentRecord; onSave: (b:
   );
 }
 
+/** A missing topic that this visit is for: the person came from "Add a document" on the Missing topics page. */
+interface Topic {
+  key: string;
+  question: string;
+}
+const needsReview = (d: DocumentRecord) => d.status === "flagged" || d.review === "overdue";
+
 export function Documents() {
+  const place = useLocation();
+  const navigate = useNavigate();
+  const [topic, setTopic] = useState<Topic | null>((place.state as { topic?: Topic } | null)?.topic ?? null);
+  // Taken once. It must not stay in the history of the tab: not for a reload, and not for the next person who signs in here.
+  useEffect(() => {
+    if (place.state) navigate({ pathname: place.pathname, search: place.search }, { replace: true, state: null });
+  }, []);
+  /** The document for the topic is in: now it can be asked again. */
+  const [topicReady, setTopicReady] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const reviewOnly = params.get("show") === "review";
   const { api, me } = useApp();
   const [docs, setDocs] = useState<DocumentRecord[] | null>(null);
   const [loadError, setLoadError] = useState<unknown>(null);
@@ -96,7 +117,9 @@ export function Documents() {
   const [dragOver, setDragOver] = useState(false);
   const [query, setQuery] = useState("");
   const [org, setOrg] = useState(false);
+  const [sampling, setSampling] = useState("");
   const isAdmin = me.role === "admin";
+  const codes = isAdmin && !!api.local?.startBuild; // building is for the admin at the computer, as by voice
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   const latestLoad = useRef(0);
@@ -124,7 +147,7 @@ export function Documents() {
   const fileProblem = file ? validateUpload(file, "x").file : undefined;
   const needle = query.trim().toLowerCase();
   const visibleDocs = (docs ?? []).filter(
-    (d) => !needle || d.title.toLowerCase().includes(needle) || d.department.toLowerCase().includes(needle),
+    (d) => (!isAdmin || !reviewOnly || needsReview(d)) && (!needle || d.title.toLowerCase().includes(needle) || d.department.toLowerCase().includes(needle)),
   );
 
   function pickFile(f: File | null) {
@@ -177,6 +200,7 @@ export function Documents() {
           ? `Uploaded ${result.title}. Flagged for review and excluded from answers.`
           : `Uploaded ${result.title}.${scanned}${unread}`,
       );
+      if (topic && result.status !== "flagged") setTopicReady(true);
       setTitle("");
       setDepartment(departments.length === 1 ? departments[0].slug : "");
       setOrg(false);
@@ -188,6 +212,22 @@ export function Documents() {
       setUploadError(e);
     } finally {
       setUploading(false);
+    }
+  }
+
+  async function fill() {
+    setRemoveError(null);
+    setNotice(null);
+    try {
+      const r = await addSamples(api, docs ?? [], departments, (i, of) => setSampling(`Adding ${i} of ${of}`));
+      setNotice(
+        `Uploaded ${r.added} sample documents.${r.flagged ? ` ${r.flagged} more wait for your review and are not in answers yet.` : ""}${r.already ? ` ${r.already} were already here under another title.` : ""}`,
+      );
+    } catch (e) {
+      setRemoveError(e);
+    } finally {
+      setSampling("");
+      await load(); // also after an error: some of them can be in
     }
   }
 
@@ -225,10 +265,34 @@ export function Documents() {
         Add a document
       </a>
 
+      {topic && isAdmin && (
+        <section className="topic-card" aria-label="Missing topic">
+          <p>
+            <small>{topicReady ? "The document is in. Does it answer the question?" : "You are adding a document for:"}</small>
+            <b>{topic.question}</b>
+          </p>
+          <div className="document-actions">
+            {topicReady && (
+              <TopicCheck
+                primary
+                topicKey={topic.key}
+                question={topic.question}
+                onCovered={() => {
+                  setNotice("Covered. The next person who asks gets the answer.");
+                  setTopic(null);
+                }}
+              />
+            )}
+            <Link className="btn btn-small" to="/admin/gaps">
+              Back to missing topics
+            </Link>
+          </div>
+        </section>
+      )}
       {notice && (
         <p className="notice notice-success" role="status">
           {notice}
-          {notice.startsWith("Uploaded") && !notice.includes("Flagged") && (
+          {!(topic && isAdmin) && notice.startsWith("Uploaded") && !notice.includes("Flagged") && (
             <>
               {" "}
               <Link to="/ask" className="btn btn-primary">
@@ -271,13 +335,28 @@ export function Documents() {
                   autoComplete="off"
                 />
               </div>
+              {isAdmin && (docs.some(needsReview) || reviewOnly) && (
+                <div className="seg" role="group" aria-label="Show">
+                  <button type="button" aria-pressed={!reviewOnly} onClick={() => setParams({}, { replace: true })}>
+                    All
+                  </button>
+                  <button type="button" aria-pressed={reviewOnly} onClick={() => setParams({ show: "review" }, { replace: true })}>
+                    Needs review ({docs.filter(needsReview).length})
+                  </button>
+                </div>
+              )}
               <p className="muted small docs-count" role="status">
                 Showing {visibleDocs.length} of {docs.length}
               </p>
             </div>
+            {codes && visibleDocs.length > 0 && (
+              <p className="muted small">
+                “Turn into code” makes a small app with tests from a document, in one click. The text of the document goes to the AI that Atlas Fixer uses: Claude gets it over the internet, a local model keeps it on this computer.
+              </p>
+            )}
             {visibleDocs.length === 0 && (
               <div className="empty-state docs-empty">
-                <p>No documents match your search. Try a different title or department.</p>
+                <p>{reviewOnly && !needle ? "Nothing needs a review." : "No documents match your search. Try a different title or department."}</p>
               </div>
             )}
             {visibleDocs.length > 0 && (
@@ -305,6 +384,8 @@ export function Documents() {
                       <p className="muted small">Review reasons: {doc.flag_reasons.join(", ")}</p>
                     )}
                     {((doc.status === "ready" && canAsk(me, doc)) || isAdmin || doc.mine) && (
+                    <DocCode doc={doc}>
+                    {(toCode) => (
                     <div className="document-actions">
                       {doc.status === "ready" && canAsk(me, doc) && (
                         <Link
@@ -315,6 +396,7 @@ export function Documents() {
                           Ask about this
                         </Link>
                       )}
+                      {codes && doc.status === "ready" && canAsk(me, doc) && toCode}
                       {isAdmin && (
                         <button
                           type="button"
@@ -340,6 +422,8 @@ export function Documents() {
                       )}
                     </div>
                     )}
+                    </DocCode>
+                    )}
                     {isAdmin && reviewing === doc.id && (
                       <ReviewForm
                         doc={doc}
@@ -360,6 +444,16 @@ export function Documents() {
         )}
       </section>
 
+      {isAdmin && docs && departments.length > 0 && missingSamples(docs, departments).length > 0 && (
+        <div className="docs-samples">
+          <p className="small">
+            <b>Want to try Atlas first?</b> Add documents of an invented company: leave, travel, holidays, prices and more. Everybody in your company can then ask about them, except the salary bands, which are for HR. Each title starts with “Sample:”. You can remove them again.
+          </p>
+          <button type="button" className="btn btn-small" disabled={sampling !== ""} onClick={() => void fill()}>
+            {sampling || `Add ${missingSamples(docs, departments).length} sample documents`}
+          </button>
+        </div>
+      )}
       <section aria-labelledby="upload-h" className="card docs-add">
         <h2 id="upload-h">Upload document</h2>
         <form onSubmit={(e) => void upload(e)} aria-label="Upload document" className="stack" noValidate>

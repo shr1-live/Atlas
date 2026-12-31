@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import logging
 import re
 import threading
 import time
@@ -31,16 +32,21 @@ from dataclasses import dataclass, field, replace
 from typing import Iterator
 
 from ..agent import sanitize
+from ..llm.ollama import SYSTEM_MESSAGE
 from ..llm import (CallTimeout, ExtractiveModel, Model, ModelError, ModelResult, Passage,
                    call_with_timeout, stream_of)
 from ..llm.ollama import SYSTEM_MESSAGE as OLLAMA_SYSTEM_MESSAGE
 from . import calc, general
+from . import guard
 from .auth import Caller
 from .config import Settings
 from .intent import keylike
 from .limits import DailyCounter
+from .trace import add as add_time
+from .trace import span
 from .store import AccessScope, DocRecord, Hit, KnowledgeStore, visible_to
 
+log = logging.getLogger("atlas_ai.service")
 PROMPT_VERSION = "ask-v1"
 SUMMARY_PROMPT_VERSION = "summary-v1"
 MULTI_PROMPT_VERSION = "ask-multi-v1"
@@ -365,6 +371,13 @@ def _summary_prompt(passages: list[tuple[int, str]]) -> str:
             f"DATA START\n{data}\nDATA END")
 
 
+# Every rule text that Atlas gives a model for an answer: none of it may come back in one
+RULES = "\n".join((_prompt("", []), _math_prompt("", []), _multi_prompt("", []), _summary_prompt([]), SYSTEM_MESSAGE))
+
+
+_LIST_NO = re.compile(r"^\s*\d{1,2}[.)]\s+", re.M)      # "1. Connect to the VPN": the number of a step is not a fact
+
+
 def _verify(text: str, passages: list[tuple[int, str]], also: str = "") -> list[int] | None:
     """`also`: numbers of the question that a calculation uses. Citations must name real passages and every number must appear in a cited passage."""
     by_n = dict(passages)
@@ -373,7 +386,7 @@ def _verify(text: str, passages: list[tuple[int, str]], also: str = "") -> list[
         return None
     evidence = " ".join(by_n[n] for n in cited)
     have = {x.replace(",", "") for x in _NUM.findall(evidence + " " + also)}
-    said = {x.replace(",", "") for x in _NUM.findall(_CITE.sub("", text))}
+    said = {x.replace(",", "") for x in _NUM.findall(_CITE.sub("", _LIST_NO.sub("", text)))}
     return cited if said <= have else None
 
 
@@ -482,6 +495,10 @@ class AskPipeline:
         self._store, self._s, self._model, self._daily = store, settings, model, daily
         self._provider = provider or (_provider_of(model) if model is not None else None)
 
+    def _search(self, *a, **kw) -> list[Hit]:
+        with span("search"):
+            return self._store.search(*a, **kw)
+
     def run(self, question: str, caller: Caller, document: DocRecord | None = None, *,
             model=_UNSET, provider: str | None = None, previous: str | None = None, fresh: bool = False,
             beyond: bool = False, before: str | None = None) -> AskOutcome:
@@ -552,9 +569,9 @@ class AskPipeline:
         if len(parts) > 1:
             return self._multi_plan(question, parts, scope, document, t0)
         kw = {"document_id": document.id} if document is not None else {}
-        hits = self._store.search(question, self._s.top_k, scope, **kw)
+        hits = self._search(question, self._s.top_k, scope, **kw)
         if alone is not None:             # two passages from each reading (measured: evals/followup_quality.py)
-            both = hits[:2] + self._store.search(alone, self._s.top_k, scope, **kw)[:2]
+            both = hits[:2] + self._search(alone, self._s.top_k, scope, **kw)[:2]
             best_of: dict[tuple[str, str], Hit] = {}
             for h in sorted(both, key=lambda h: -h.score):      # equal scores keep the joined reading first
                 best_of.setdefault((h.document_id, h.text), h)
@@ -598,7 +615,7 @@ class AskPipeline:
         plan.skipped = parts[MAX_SEARCHES:]
         for part in parts[:MAX_SEARCHES]:
             kw = {"document_id": doc_id} if doc_id else {}
-            hits = self._checked(self._store.search(part, self._s.top_k, scope, **kw), scope)
+            hits = self._checked(self._search(part, self._s.top_k, scope, **kw), scope)
             if max((h.score for h in hits), default=0.0) < self._s.min_score:
                 named = None if document is not None else self._named_document(part, scope)
                 hits = [Hit(named.id, named.title, p, self._s.min_score, named.page_of(i), named.review_state())
@@ -857,7 +874,12 @@ class AskPipeline:
             out.tokens_in, out.tokens_out, out.model_name = res.tokens_in, res.tokens_out, res.model
             out.seconds = round(time.monotonic() - t0, 2)
             if not general.refused(res.text):
-                out.text = general.clean(res.text) or None
+                stop = guard.check_general(res.text, general.prompt(""))   # only the rules: a text to rewrite may come back
+                if stop is not None:
+                    out.trouble = "guard_" + stop
+                    log.warning("general answer stopped guard=%s model=%s", stop, res.model)
+                else:
+                    out.text = general.clean(res.text) or None
         if sent and out.text is None:
             yield AskEvent("reset", {})
 
@@ -904,10 +926,11 @@ class AskPipeline:
         window = answer_window_s(model, self._s)
         if not stream:
             try:
-                res = call_with_timeout(
-                    lambda: getattr(model, "generate_text", model.generate)(prompt, prompt_version=version, passages=model_passages,
-                                                 deadline=time.monotonic() + window),
-                    window)
+                with span("model"):
+                    res = call_with_timeout(
+                        lambda: getattr(model, "generate_text", model.generate)(prompt, prompt_version=version, passages=model_passages,
+                                                                                deadline=time.monotonic() + window),
+                        window)
             except CallTimeout:
                 out.fallback = "timeout"
                 return
@@ -953,6 +976,7 @@ class AskPipeline:
         except Exception as e:   # a broken connection mid-stream may not arrive as ModelError: still fall back to the quoted answer
             out.fallback = "key_rejected" if getattr(e, "status", None) in (401, 403) else "model_error"
         finally:
+            add_time("model", (time.monotonic() - (deadline - window)) * 1000)
             gen.close()   # stops the model call (closes its HTTP stream) when we leave early
         if res is not None:
             self._judge(out, res, passages, math)
@@ -991,6 +1015,11 @@ class AskPipeline:
             cited = _verify(text, passages)
         if cited is None:
             out.fallback = "unverified"
+            return
+        stop = guard.check_answer(text, passages, RULES)
+        if stop is not None:
+            out.fallback = "guard_" + stop
+            log.warning("answer stopped guard=%s model=%s", stop, res.model)   # never the text
             return
         out.text, out.cited = text, cited
 
@@ -1105,7 +1134,7 @@ class AskPipeline:
         best_of: dict[tuple[str, str], Hit] = {}
         searches = []
         for q in [question, *phrases]:
-            found = [h for h in self._checked(self._store.search(q, self._s.top_k, scope, **kw), scope) if h.score >= floor]
+            found = [h for h in self._checked(self._search(q, self._s.top_k, scope, **kw), scope) if h.score >= floor]
             if q != question:
                 searches.append({"query": q, "found": bool(found)})
             for h in found:

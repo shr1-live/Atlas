@@ -6,6 +6,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { ApiError, isAbort, type AskResponse, type DocumentRecord, type DocumentUploadInput, type Estimate, type LocalJobRequest, type LlmProviderId, type LlmStatus } from "../api";
 import { newId, useChats, type ChatDocument, type ThreadItem } from "../chat";
 import { AnswerText, markFresh, useReveal } from "../components/AnswerText";
+import { BuildView } from "../components/BuildView";
 import { CodeJobView } from "../components/CodeJobView";
 import { ErrorNotice } from "../components/ErrorNotice";
 import { generationCaption, LiveSpeed } from "../components/Speed";
@@ -18,6 +19,7 @@ import {
   IconRefresh,
   IconDoc,
   IconInfo,
+  IconSettings,
   IconSpinner,
   IconStop,
   IconThumbDown,
@@ -36,8 +38,11 @@ import { useLocalAgent, useOnline } from "../lib/useLocalAgent";
 import { markEvidence } from "../lib/evidence";
 import { cleanForSpeech } from "../lib/speech";
 import { HomeBoard, TalkButton } from "../components/HomeBoard";
-import { KEY_REFUSED, REFUSALS, SECRET } from "../lib/refusals";
+import { KeyHelp } from "../components/KeyHelp";
+import { REFUSALS, SECRET } from "../lib/refusals";
 import { coverOf } from "../lib/cover";
+import { takeOver } from "../lib/handoff";
+import { useNarrow } from "../lib/useNarrow";
 import { keepUnsent, openTalk, setAskHandler, tellAtlas, talkOpen, talkSupported, talkUser, unsentNow, useTalkOpen, type AskResult } from "../lib/talkState";
 import { ACCEPT, uploadErrorMessage, validateUpload } from "../lib/upload";
 
@@ -259,7 +264,7 @@ function JobEstimate({ task, engine }: { task: string; engine: string }) {
 
 /** One Atlas reply: the answer with its sources, or a calm refusal. Each has its own Helpful buttons. */
 function AnswerMessage({ resp, question, onRegenerate, onAskAlone }: { resp: AskResponse; question: string | null; onRegenerate?: () => void; onAskAlone?: () => void }) {
-  const { api } = useApp();
+  const { api, me } = useApp();
   const talking = useTalkOpen(); // two voices at once would also reach the microphone
   const [openN, setOpenN] = useState<number | null>(() => (isWide() && resp.sources[0]?.excerpt ? resp.sources[0].n : null));
   const [vote, setVote] = useState<"none" | "sending" | "sent" | "failed">("none");
@@ -319,7 +324,7 @@ function AnswerMessage({ resp, question, onRegenerate, onAskAlone }: { resp: Ask
           </p>
           <p>{refusal.lead ?? "I could not find this in the documents you can read, so I will not guess."}</p>
           <p className="muted">{refusal.line}</p>
-          {resp.fallback_reason === "key_rejected" && <p className="notice notice-warning">{KEY_REFUSED}</p>}
+          {resp.fallback_reason === "key_rejected" && <KeyHelp />}
           {resp.fallback_reason === "secret" && <p className="notice notice-warning">{SECRET}</p>}
           <p className="muted small">
             {refusal.hint ??
@@ -355,6 +360,7 @@ function AnswerMessage({ resp, question, onRegenerate, onAskAlone }: { resp: Ask
               <span>General answer, not from your documents. Check important facts.</span>
             </p>
           )}
+          {done && resp.fallback_reason === "key_rejected" && me.role === "admin" && <KeyHelp />}
           {done && caption && (
             <p className="gen-caption">
               {caption}
@@ -524,6 +530,9 @@ export function Ask() {
   const [startedOllama, setStartedOllama] = useState<{ models: string[] } | null>(null);
   const [startState, setStartState] = useState<{ busy: boolean; note: string }>({ busy: false, note: "" });
   const code = mode === "code";
+  const narrow = useNarrow();
+  /** Phones: which documents, which model and the mode stand behind one button, so the box stays small. */
+  const [optsOpen, setOptsOpen] = useState(false);
   const talking = useTalkOpen();
   const agent = useLocalAgent(api);
   const online = useOnline();
@@ -931,6 +940,7 @@ export function Ask() {
   useEffect(() => {
     const onAsk = (e: Event) => {
       const text = (e as CustomEvent<string>).detail;
+      takeOver("ask");
       if (typeof text === "string" && text.trim().length >= MIN_Q) {
         setQError(null);
         route(text.trim()); // an order is an order here too
@@ -939,6 +949,20 @@ export function Ask() {
     window.addEventListener("atlas:ask", onAsk);
     return () => window.removeEventListener("atlas:ask", onAsk);
   });
+
+  // Words that were given on another page, before this one was open
+  const latestRoute = useRef(route);
+  latestRoute.current = route;
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      const write = takeOver("write");
+      const ask = takeOver("ask")?.trim();
+      if (ask || write) setMode("documents"); // the words are for the documents or for Atlas, also when Code was open last
+      if (ask && ask.length >= MIN_Q) latestRoute.current(ask);
+      else if (ask || write) editQuestion(ask ?? write ?? "");
+    });
+    return () => window.clearTimeout(t);
+  }, []);
 
   // "Talk with Atlas" (on every page, for admins) asks through this page, so a spoken question is an ordinary one.
   useEffect(() => {
@@ -1040,6 +1064,7 @@ export function Ask() {
   // "Start" in the window with everything Atlas can do: the beginning of the sentence, the person finishes it
   useEffect(() => {
     const onWrite = (e: Event) => {
+      takeOver("write");
       setMode("documents");
       editQuestion(String((e as CustomEvent).detail ?? ""));
     };
@@ -1080,6 +1105,8 @@ export function Ask() {
       }
       case "code-job":
         return <CodeJobView key={it.id} jobId={it.jobId} />;
+      case "build":
+        return <BuildView key={it.id} buildId={it.buildId} title={it.title} />;
       case "stopped":
         return (
           <p key={it.id} className="msg-system">
@@ -1343,7 +1370,14 @@ export function Ask() {
               Up to {max} characters. Enter to send, Shift+Enter for a new line.
             </p>
             <div className="composer-row">
-              <div className="pills">
+              <div className={narrow && !code ? `pills is-folded${optsOpen ? " is-open" : ""}` : "pills"} id="ask-options">
+                {narrow && !code && (
+                  <button type="button" className="opts-btn" aria-expanded={optsOpen} aria-controls="ask-options" onClick={() => setOptsOpen((v) => !v)}>
+                    <IconSettings size={18} />
+                    <span className="sr-only">Options. Search in: </span>
+                    <span className="opts-now">{activeDoc?.title ?? "All documents"}</span>
+                  </button>
+                )}
 <div className="mode-row">
               <div className="seg" role="group" aria-label="Mode">
                 <button type="button" aria-pressed={!code} onClick={() => setMode("documents")}>

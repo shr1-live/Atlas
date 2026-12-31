@@ -128,7 +128,7 @@ it("the computer sound is off now, also for people who had the old default", () 
   writePrefs({ ...readPrefs(), robot: true });
   expect(readPrefs().robot).toBe(true);
   localStorage.setItem("atlas-voice", JSON.stringify({ engine: "real" })); // no voice chosen
-  expect(readPrefs().engine).toBe("browser");
+  expect(readPrefs().engine).toBe("atlas");
 });
 it("keeps the voice a person saved under the earlier names", () => {
   localStorage.setItem("atlas-voice", JSON.stringify({ engine: "jarvis", jarvisVoice: "fable" })); // as saved before the rename

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import type { AskResponse, BuildPlace, ComputerInfo, DocumentRecord, FoundFile, Work } from "../api";
 import type { NavItem } from "../App";
+import { newId, useChats } from "../chat";
 import { useApp } from "../context";
 import { likesLine, routineFor, useAbout, whyNotRoutine } from "../lib/about";
 import { spokenDay } from "../lib/day";
@@ -11,25 +12,28 @@ import { checkSites, sitesNow, takeSites, siteWish, spokenSites } from "../lib/s
 import { phraseOf, routineWish, splitSteps } from "../lib/steps";
 import { spokenBriefing } from "../lib/briefing";
 import { answer, clearYes, meansFile, newDraft, verdict, projectWish, QUESTIONS, SIMPLE, type Draft, type ProjectWish } from "../lib/buildTalk";
-import { appOrder, correctTech, documentText, heldOrder, holdOrder, noDocument, pickDocument, readOrder, serverInTalk, STACKS, techInTalk, type Held } from "../lib/buildOrder";
+import { appOrder, correctTech, heldOrder, holdOrder, noDocument, pickDocument, readOrder, serverInTalk, STACKS, techInTalk, type Held } from "../lib/buildOrder";
 import { ATLAS, computerWish, pick, type ComputerWish } from "../lib/computer";
-import { buildsNow, checkedLine, refreshProjects, startBuild, STEPS, stopBuild, teamLine, whyNotBuild } from "../lib/builds";
+import { buildsNow, checkedLine, refreshProjects, startBuild, STEPS, stopBuild, teamLine, whyNotBuild, type Building } from "../lib/builds";
 import { addressOf, callOut, courtesy, dry, greet, startLine, waitLine } from "../lib/butler";
 import { cleanForSpeech, stopSpeaking } from "../lib/speech";
 import { ApiError } from "../api/errors";
+import { readPaper } from "../lib/docCode";
 import { linked, viaServer } from "../lib/linked";
 import { formatWhen, parseReminder, useNotebook } from "../lib/notebook";
 import { nextToSay, said, useNews } from "../lib/news";
 import { afterWakeWord, fromAi, maybeCommand, restOfAnswer, spokenAnswer, spokenSources, spokenStats, talkCommand, withoutLead, type TalkCommand } from "../lib/talk";
-import { askFirst, canUnderstand, mayBeWork, serverCan, soundsLikeCode, staysHere, understand, worthAsking } from "../lib/understand";
+import { askFirst, canUnderstand, serverCan, soundsLikeCode, staysHere, understand, worthAsking } from "../lib/understand";
 import { alertsNow, refreshAlerts, spokenAlerts } from "../lib/watch";
 import { askHandler, talkSupported, typedDone, typedNow, useTyped, waitForAsk } from "../lib/talkState";
 import { openEar, type Ear } from "../voice/ear";
-import { atlasVoiceSounds, audio, chime, loadAtlasVoice, prepare, voiceLevel } from "../voice/atlasVoice";
+import { atlasVoiceSounds, atlasVoiceSupported, audio, chime, autoLoad, loadAtlasVoice, useAtlasVoice, voiceLevel } from "../voice/atlasVoice";
+import { prepareLines } from "../voice/lines";
 import { readPrefs, useVoice } from "../voice/useVoice";
 import { britishVoice } from "../voice/voices";
 import { IconClose, IconExpand, IconShrink } from "./Icons";
 import { AtlasVoiceSettings } from "./AtlasVoiceSettings";
+import { LiveWork } from "./LiveWork";
 import { RealVoiceSettings } from "./RealVoiceSettings";
 import { TalkOrb } from "./TalkOrb";
 import { TalkNumbers } from "./TalkNumbers";
@@ -46,16 +50,20 @@ const LABEL: Record<Phase, string> = {
 /** After this many silent rounds the microphone goes off by itself (or Atlas waits for its name, when that is on). */
 const MAX_SILENT = 2;
 const MAX_Q = 500;
-/** Longer than this without an answer: Atlas says "One moment". */
-const WAIT_MS = 1500;
+/** Atlas waits this long for facts and for its own voice before it greets. */
+const GREET_MS = 1200;
+const VOICE_MS = 2000;
 /** Then it says again and again that it is still looking, and after four minutes it stops and says that too. */
-export const patience = { again: 30_000, giveUp: 240_000 };
+/** `wait`: longer than this without an answer, and Atlas says "One moment". `hold`: after Atlas spoke, the person has this long to begin before news is told. */
+export const patience = { again: 30_000, giveUp: 240_000, hold: 4_000, wait: 2_500 };
 /** A side request that takes longer than this counts as failed. */
 const SIDE_MS = 20_000;
 const soon = <T,>(p: Promise<T>): Promise<T> => Promise.race([p, new Promise<never>((_, no) => setTimeout(() => no(new Error("late")), SIDE_MS))]);
 const within = <T,>(p: Promise<T>, ms: number): Promise<T | null> => Promise.race([p.catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), ms))]);
 const HELP = "Ask me anything about your documents. You can also say: what's new. Are we safe. Remind me in ten minutes to call Raj. Remember that the audit is on Friday. Build me a sales dashboard. Are my sites up. When I say good night, lock my computer. Open Chrome, and then tell me what's new. Status report. Open documents. New chat. Search only in, and a document name. Where is that from. Read it all. Go on. Full screen. Slower, or faster. Dark mode. Or stop.";
 const round = (n: number) => Math.round(n * 10) / 10;
+/** The real step and the real minutes of the build: no time is guessed. */
+const progress = (b: Building) => `Not yet. ${STEPS[b.step] ?? "Starting"}: ${b.title}, ${Math.max(1, Math.round(b.seconds / 60))} minutes so far. ${teamLine(b.agents)}`.trim();
 
 /**
  * Hands-free talk, for admins: Atlas listens, answers aloud, then listens again, on every page. A question goes through the
@@ -65,6 +73,7 @@ const round = (n: number) => Math.round(n * 10) / 10;
  */
 export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[]; onTheme: (t: "light" | "dark") => void; onNewChat: () => void; onClose: () => void }) {
   const { api, me } = useApp();
+  const chats = useChats();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   /** Typed words are answered on the screen: no voice, no microphone, until the person presses "Start listening". */
@@ -85,10 +94,26 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     phaseRef.current = p;
     setPhaseState(p);
   };
-  const [heard, setHeard] = useState("");
+  /** Every step for the order that was heard last, so that the person sees what Atlas is doing and what it did. */
+  const [trail, setTrail] = useState<string[]>([]);
+  const step = (t: string) => setTrail((was) => (was[was.length - 1] === t ? was : [...was, t].slice(-6)));
+  const [heard, setHeardState] = useState("");
+  const setHeard = (t: string) => {
+    setHeardState(t);
+    setTrail([]);
+  };
   const [saying, setSaying] = useState("");
   const [unheard, setUnheard] = useState(false); // no voice could say it: then it is shown
-  const [busy, setBusy] = useState("");
+  const [busy, setBusyState] = useState("");
+  const setBusy = (t: string) => {
+    setBusyState(t);
+    if (t) step(t);
+  };
+  useEffect(() => {
+    if (phase !== "thinking" || busy) return;
+    const t = window.setTimeout(() => step(LABEL.thinking), 400); // not for the moment between two steps
+    return () => window.clearTimeout(t);
+  }, [phase, busy]);
   const [full, setFull] = useState(false);
   const box = useRef<HTMLElement>(null);
   const [wake, setWakeState] = useState(false);
@@ -107,6 +132,10 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   const [voiceNote, setVoiceNote] = useState("");
   const [talkOverNote, setTalkOverNote] = useState("");
   const falseStops = useRef(0);
+  const waited = useRef(-1); // the turn in which "One moment" was said
+  const hold = useRef(false);
+  const holdTimer = useRef<number>();
+  const [held, setHeld] = useState(0); // looks for news again when the moment is over
   const myTurn = useRef(false); // the person interrupted: no news until they spoke or stayed silent
   const cutIn = useRef(false); // listening because somebody talked over Atlas
   /** A meeting without a time, while Atlas waits for the time. */
@@ -158,6 +187,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     onRealWorks: () => setVoiceNote(""),
     onRealFailed: (e) => setVoiceNote(`${e instanceof ApiError && e.message && e.code !== "local_unreachable" ? e.message : "The real voice did not answer."} Atlas speaks with its other voice.`),
   });
+  const { state: atlasState } = useAtlasVoice();
   const v = useRef(voice);
   v.current = voice;
 
@@ -175,6 +205,17 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
 
   const call = () => v.current.prefs.callMe;
   const who = () => addressOf(call(), me.display_name);
+
+  /** Now the person: news waits for a moment, else they talk to a microphone that closes again. */
+  function holdNews() {
+    window.clearTimeout(holdTimer.current);
+    hold.current = patience.hold > 0;
+    if (hold.current)
+      holdTimer.current = window.setTimeout(() => {
+        hold.current = false;
+        if (alive.current) setHeld((n) => n + 1);
+      }, patience.hold);
+  }
 
   /** Says it, or shows it when no voice works: an answer never ends in silence. */
   async function aloud(text: string, mine: number) {
@@ -208,6 +249,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     unwatch?.();
     if (!alive.current || mine !== turn.current) return;
     if (todo.current && !waiting()) return nextStep(mine);
+    holdNews();
     listen();
   }
 
@@ -218,6 +260,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     if (!p || p.at >= p.steps.length) {
       todo.current = null;
       setPlan(null);
+      if (!typed.current) holdNews(); // the list is done: the person speaks first
       return listen();
     }
     const step = p.steps[p.at];
@@ -413,6 +456,21 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
         return reply("As before.");
       case "build":
         return onOrder({ user: me.id, wish: { title: cmd.title, what: cmd.what, server: cmd.server }, from: cmd.from ?? null, tech: cmd.tech ?? "" }, mine);
+      case "my-app": {
+        // Asked for an app that exists or is being made: its progress, or an offer to open it. Never a new build.
+        if (linked()) await within(refreshProjects(api), 3000);
+        if (mine !== turn.current || !alive.current) return;
+        const b = buildsNow();
+        const same = (x: string) => x.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "") === cmd.name.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+        const app = cmd.name ? b.projects?.find((p) => same(p.title) || same(p.name)) : undefined;
+        if (b.building && (!app || same(b.building.title))) return reply(`${progress(b.building)} I will tell you when it is ready.`);
+        // After a failed build "the dashboard" is that one: say why, and offer no older app in its place
+        const found = app ?? (cmd.name || b.failed ? undefined : b.projects?.[0]);
+        if (!found) return plainly(b.failed || (cmd.name ? `I found no app called ${cmd.name}. Say: my apps.` : "I have not built anything yet."));
+        told.current = { ip: null, project: found.name };
+        setPending({ voice: true, label: `Open “${found.title}”?`, run: async () => (await api.local!.openProject!(found.name), `Opening ${found.title}.`) });
+        return reply(`${found.title} is ready. Shall I open it?`);
+      }
       case "projects": {
         const no = await whyNotBuild(api);
         const all = buildsNow().projects;
@@ -421,7 +479,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       }
       case "build-status": {
         const b = buildsNow();
-        if (b.building) return reply(`Not yet. ${STEPS[b.building.step] ?? "Starting"}: ${b.building.title}, ${Math.max(1, Math.round(b.building.seconds / 60))} minutes so far. ${teamLine(b.building.agents)}`.trim());
+        if (b.building) return reply(progress(b.building));
         const last = b.failed ? null : b.projects?.[0];
         if (last) told.current = { ip: null, project: last.name };
         return plainly(b.failed || (last ? `Nothing is being built. The last one is ${last.title}. ${checkedLine(last.checks, last.problems)} Say open it.` : "Nothing is being built."));
@@ -579,6 +637,12 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
         return plainly(dry(cmd.do, "Is this better?", call()));
       }
       case "british": {
+        if (atlasVoiceSupported()) {
+          v.current.setPrefs({ engine: "atlas" });
+          void loadAtlasVoice(true);
+          await new Promise((r) => setTimeout(r, 0));
+          return reply("At your service.");
+        }
         const b = britishVoice(v.current.voices);
         if (!b) return reply("This browser has no British voice. Edge has the most voices.");
         v.current.setPrefs({ voiceURI: b.voiceURI });
@@ -614,12 +678,21 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       () => say(courtesy(`Opening ${buildsNow().projects?.find((p) => p.name === name)?.title ?? "it"}.`, call()), mine),
       (e: unknown) => fail(e instanceof ApiError && e.message ? e.message : "I could not open it.", mine),
     );
+  /** Each build gets a chat of its own, with its progress and its result in it. */
+  function buildChat(buildId: string, title: string) {
+    const chat = chats.startChat(title, true);
+    chats.add(chat, { kind: "build", id: newId(), buildId, title });
+    setBig(false); // the chat is on the page
+    navigate("/ask");
+  }
   /** What Atlas says when a build has begun. Orders that came after it wait until the app is ready. */
   function begun(text: string): string {
     const rest = dropSteps();
     left.current = [];
     afterBuild.current = rest.length ? { id: buildsNow().building?.id ?? "", steps: rest } : null;
-    return rest.length ? `${text} Then I go on with: ${rest.join(", ")}. Keep Talk open for that.` : text;
+    // Through the server (a phone) the chat gets the step and the minutes, not the files
+    const said = viaServer() ? text.replace("each step and file", "the step and the minutes") : text;
+    return rest.length ? `${said} Then I go on with: ${rest.join(", ")}. Keep Talk open for that.` : said;
   }
 
   async function onSites(w: NonNullable<ReturnType<typeof siteWish>>, mine: number): Promise<void> {
@@ -663,12 +736,10 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   async function fromDocument(o: Held, d: DocumentRecord, mine: number): Promise<void> {
     setBusy(`Reading ${d.title}`);
     setPhase("thinking");
-    // The passages from the start of the document, in order. No model is asked for this.
-    const c = await soon(api.ai.askContext("Summarise this document", { documentId: d.id })).catch(() => null);
+    const paper = await soon(readPaper(api, d)).catch(() => null);
     if (mine !== turn.current || !alive.current) return;
-    const t = c && !c.refused ? documentText(c.passages) : null;
-    if (!c || c.refused || !t?.text) return fail(`I could not read ${d.title}, so I built nothing.`, mine);
-    return toDraft(o, { title: d.title, text: t.text, part: t.cut || d.chunk_count > c.passages.length }, mine);
+    if (!paper) return fail(`I could not read ${d.title}, so I built nothing.`, mine);
+    return toDraft(o, paper, mine);
   }
   async function toDraft(o: Held, document: Draft["document"], mine: number): Promise<void> {
     // A file that was found just before: in the same sentence, or when the words point to it
@@ -728,8 +799,9 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       },
       label: `Build “${d.title}”${there ? "" : " on this computer"}? ${[d.what, how, d.data ? `Data: ${d.data}` : paper ? `Made from ${paper.part ? "the first part of " : ""}your document “${paper.title}”. That text goes to the AI that Atlas Fixer uses: Claude gets it over the internet, a local model keeps it on this computer` : d.file ? `For your file ${d.file.name}. From it the AI gets the name and ${d.file.columns?.length ? `only these words: ${d.file.columns.join("; ")}` : "nothing else"}` : "Starts with example data", d.extra, likes && "Your preferences are used too"].filter(Boolean).join(". ")}.`.replace(/\.\.$/, "."),
       run: async () => {
-        await startBuild(api, { title: d.title, what: d.what, data: d.data, extra: [d.extra, likes].filter(Boolean).join(". ").slice(0, 1000), ...(d.file ? { file: d.file.id } : {}), ...(paper ? { document: paper.text, document_title: paper.title.slice(0, 300) } : {}), ...there }, d.title);
-        return begun("I have started. It can take up to half an hour. I will tell you when it is ready.");
+        const id = await startBuild(api, { title: d.title, what: d.what, data: d.data, extra: [d.extra, likes].filter(Boolean).join(". ").slice(0, 1000), ...(d.file ? { file: d.file.id } : {}), ...(paper ? { document: paper.text, document_title: paper.title.slice(0, 300) } : {}), ...there }, d.title);
+        buildChat(id, d.title);
+        return begun("I have started. The new chat shows each step and file. I will tell you when it is ready.");
       },
     });
     return say(`Here is the plan for ${d.title}: ${d.what.slice(0, 160)}${d.extra ? `. Also: ${d.extra.slice(0, 160)}` : ""}. ${d.file ? `It is made for your file ${d.file.name}. ${d.file.columns?.length ? "The A I gets only its column names. They are on the screen." : "I found no column names in it."} ` : ""}${paper ? `It is made from ${paper.part ? "the first part of " : ""}your document ${paper.title}. ` : ""}${how ? `${how}. ` : ""}Shall I build it?`, mine);
@@ -742,7 +814,11 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     const tell = (text: string) => {
       if (still() && !readsOnly()) moment = moment.then(() => (still() ? v.current.speak(text).catch(() => false) : undefined));
     };
-    const slow = window.setTimeout(() => tell(waitLine(call())), WAIT_MS);
+    const slow = window.setTimeout(() => {
+      if (waited.current === mine) return; // said once already for this question
+      waited.current = mine;
+      tell(waitLine(call()));
+    }, patience.wait);
     const again = window.setInterval(() => tell("This takes longer than usual. I am still looking."), patience.again);
     return () => {
       window.clearTimeout(slow);
@@ -752,16 +828,17 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   }
 
   /** Free words. "done": dealt with here. "ask": a question for the documents. "unknown": no AI could tell. `reply`: the answer to a question of Atlas. */
-  async function onWork(words: string, mine: number, reply?: { said: string; question: string }, quick = false): Promise<"done" | "ask" | "unknown"> {
+  async function onWork(words: string, mine: number, reply?: { said: string; question: string }, reserve = false, forPc = false): Promise<"done" | "ask" | "unknown"> {
     setBusy("Working out what you want");
     setPhase("thinking");
     const quiet = meanwhile(mine);
-    const u = await understand(api, words, quick);
+    const u = await understand(api, words);
     await quiet();
     if (mine !== turn.current || !alive.current) return "done"; // stopped meanwhile
     setBusy("");
     if ("no" in u) {
-      if (!reply && u.code !== "secret" && !u.sure && (quick || !soundsLikeCode(words))) return "unknown";
+      // `reserve`: the word rules have an order to fall back on, when no AI could tell
+      if (!reply && u.code !== "secret" && !u.sure && (reserve || !soundsLikeCode(words))) return "unknown";
       // The order is still there and the person can answer once more. Not when the program for it is missing: then the next sentence is a new one
       if (reply && !u.sure && !["off", "phone", "old"].includes(u.code)) asked.current = reply;
       await fail(u.no, mine); // never a line from a document as the answer to a coding order
@@ -773,6 +850,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       case "command": {
         const c = fromAi(u, nav);
         if (!c) return "ask";
+        if (forPc && c.do === "open-app") return "unknown"; // control of the computer opens it, not only the own list
         await command(c, mine);
         return "done";
       }
@@ -842,7 +920,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       voice: true,
       more: (words) => void (next.current = { ...w, change: `${w.change}. ${words}`.slice(0, 2000) }),
       label: `Change “${w.project.title}”? ${w.change}.${how} The version before is kept.`,
-      run: async () => (await startBuild(api, { project: w.project.name, change: w.change, ...(place ? { upload: place.repo } : {}) }, w.project.title), begun("I have started. I will tell you when it is ready.")),
+      run: async () => (buildChat(await startBuild(api, { project: w.project.name, change: w.change, ...(place ? { upload: place.repo } : {}) }, w.project.title), w.project.title), begun("I have started. The new chat shows each step and file. I will tell you when it is ready.")),
     });
     return say(`I will change ${w.project.title}: ${w.change.slice(0, 200)}.${how} Shall I?`, mine);
   }
@@ -1094,6 +1172,11 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       // The own list (apps.json) goes first for "open X on my computer"
       const listed = cmd?.do === "open-app" && !pc.current?.on;
       if (w && !listed) {
+        // A guess ("start fresh" is no program): an AI decides first. When it has nothing else for it, it is the computer's after all
+        if (w.guess && canUnderstand(api)) {
+          if ((await onWork(q, mine, undefined, true, true)) === "done") return;
+          if (mine !== turn.current || !alive.current) return;
+        }
         files.current = null;
         return onComputer(w, mine);
       }
@@ -1103,11 +1186,11 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     // An order for this computer that cannot be done right now: said here, before any AI is asked
     const cannot = () => fail(`I cannot do “${q}” right now. Is Atlas Fixer running, and control of this computer on?`, mine);
     const forPc = own && !cmd && !ATLAS.test(q.toLowerCase()) && /^(?:open|close|start|launch|find|lock|mute|unmute|volume|turn|take|play|shut|restart|delete)\b/i.test(q);
-    if (forPc && !mayBeWork(q)) return cannot();
-    if (!cmd && !askTime.current && !known && !mayBeWork(q) && /\b(?:computer|laptop|pc)[.!?\s]*$/i.test(q) && appOrder(q)) return fail("I cannot do that on this computer. Is control of this computer switched on?", mine);
+    if (forPc && !canUnderstand(api)) return cannot();
+    if (!cmd && !askTime.current && !known && /\b(?:computer|laptop|pc)[.!?\s]*$/i.test(q) && appOrder(q)) return fail("I cannot do that on this computer. Is control of this computer switched on?", mine);
     let decided = known; // an AI said that it is a question
-    // "Build a tracker in the talent pool project", "write a Python program ...": perhaps no new page for the browser
-    if (cmd?.do === "build" && !askTime.current && (serverCan(api) || (askFirst(q) && canUnderstand(api)))) {
+    // A fixed "build me ..." too: it may be an app that exists, work in a project, or no software at all
+    if (cmd?.do === "build" && !askTime.current && canUnderstand(api)) {
       const what = await onWork(q, mine, undefined, !askFirst(q));
       if (what === "done") return;
       if (what === "ask") {
@@ -1119,7 +1202,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
       // Said here, and never sent to the documents: they would answer with a line that has nothing to do with it
       const order = readOrder(q);
       // No fixed command: an AI decides what is wanted. `order` is only used when none could
-      const what = serverCan(api) || !order?.sure ? (worthAsking(api, q) ? await onWork(q, mine, undefined, !!order?.sure && !askFirst(q)) : "unknown") : "unknown";
+      const what = (canUnderstand(api) || !order?.sure) && worthAsking(api, q) ? await onWork(q, mine, undefined, !!order?.sure && !askFirst(q)) : "unknown";
       if (what === "done") return;
       decided = what === "ask";
       if (order && what !== "ask") {
@@ -1186,14 +1269,20 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
             setTalkOverNote("Atlas stopped twice although nobody spoke. It may hear itself. Talking over it is off until you open Talk again. Headphones help.");
           }
         }
-        if (voice.error) setPhase("paused");
+        if (voice.error) {
+          hold.current = false; // no microphone: an alert is still told
+          setPhase("paused");
+        }
         else if (p === "waiting" || (wakeRef.current && silent.current >= MAX_SILENT)) {
           setPhase("waiting");
           again = window.setTimeout(() => phaseRef.current === "waiting" && listen("waiting"), 300);
         } else if (silent.current >= MAX_SILENT) setPhase("paused");
         else listen();
       }
-    } else if (!voice.listening && voice.error && phaseRef.current !== "paused" && !typed.current) setPhase("paused"); // it never started
+    } else if (!voice.listening && voice.error && phaseRef.current !== "paused" && !typed.current) {
+      hold.current = false;
+      setPhase("paused"); // it never started
+    }
     was.current = voice.listening;
     return () => window.clearTimeout(again);
   }, [voice.listening, voice.error, listen]);
@@ -1201,7 +1290,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
   // Speaks first: an alert or a due reminder is said as soon as nobody is talking. Never while paused.
   useEffect(() => {
     const idle = typed.current ? v.current.prefs.dictation && phase === "paused" && !line : phase === "listening" || phase === "waiting";
-    if (!idle || voice.interim || myTurn.current) return;
+    if (!idle || voice.interim || myTurn.current || hold.current) return;
     if (phaseRef.current === "speaking" || phaseRef.current === "thinking") return; // the screen is one step behind: do not cut in
     if (todo.current) return; // first the orders that were given
     if ((pendingRef.current?.until ?? 0) > Date.now() || pendingRef.current?.voice || draft.current || papers.current || asked.current) return; // a question is open: news waits, so that nobody says yes to the wrong thing
@@ -1220,7 +1309,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     if (rest.length && !n.project) return void say(`${callOut(who(), n.text)} So I did not go on with: ${rest.join(", ")}.`, mine);
     void say(`${callOut(who(), n.text)}${rest.length ? "" : n.project ? " Say open it." : !n.alert ? "" : n.ip ? " Say show me, or block it." : " Say show me."}`, mine);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase, voice.interim, voice.listening, news, pending, line]);
+  }, [phase, voice.interim, voice.listening, news, pending, line, held]);
 
   // A question about the computer goes away by itself, so that news can be told again
   useEffect(() => {
@@ -1244,6 +1333,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     v.current.cancelListening();
     setPhase("thinking");
     if (p.go) return p.go(mine);
+    setBusy("Working on it");
     let ok = true;
     const text = await p.run().catch((e: unknown) => ((ok = false), e instanceof ApiError && e.message ? (e.code === "local_unreachable" ? "Atlas Fixer does not answer. Start it on this computer." : e.message) : "I got no clear answer, so I cannot say that this was done. Please check before you try again."));
     void refreshAlerts(api);
@@ -1255,24 +1345,26 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     audio();
     chime();
     if (v.current.prefs.engine === "real") void loadAtlasVoice(false); // the second voice, if it was downloaded before
+    // The first time it is downloaded (92 MB, once). Nobody waits for that: until it is there a deep voice of the browser speaks.
     const [, , brief, prs] = await Promise.all([
       v.current.prefs.engine === "atlas"
-        ? within(loadAtlasVoice(false).then((ready) => ready && prepare([`${greet(who())}.`], v.current.prefs.atlasVoice, v.current.prefs.rate)), 6000) // the greeting is made while the facts load
+        ? within(autoLoad().then((ready) => ready && prepareLines(me.display_name)), VOICE_MS) // the greeting is made while the facts load
         : null,
-      within(refreshAlerts(api), 2000),
-      within(api.ai.briefing(), 2000),
-      api.local?.openPrs ? within(api.local.openPrs(), 2000) : null,
+      within(refreshAlerts(api), GREET_MS),
+      within(api.ai.briefing(), GREET_MS),
+      api.local?.openPrs ? within(api.local.openPrs(), GREET_MS) : null,
     ]);
     if (api.local?.computer && linked()) void api.local.computer().then((x) => (pc.current = x), () => {});
     const today = new Date().setHours(24, 0, 0, 0);
     const kept = heldOrder(me.id);
+    const alerts = alertsNow().length; // one that was not told yet follows in full, when nobody asks anything first
     await say(startLine(who(), {
-      alerts: nextToSay()?.alert ? 0 : alertsNow().length, // an alert that was not told yet comes next, in full
+      alerts,
       reminders: book.reminders.filter((r) => r.at > Date.now() && r.at < today).length,
-      prs: prs?.open ?? null,
-      overdue: brief?.overdue.count ?? 0,
+      // Short, so that the person can speak soon. "What's new" tells the rest.
+      prs: alerts ? null : (prs?.open ?? null),
+      overdue: alerts ? 0 : (brief?.overdue.count ?? 0),
     }) + (kept ? ` I still have your order${kept.wish.title ? ` for ${kept.wish.title}` : " to build an app"}. Say: go on.` : ""), mine);
-    if (alive.current && v.current.prefs.engine === "atlas") prepare([waitLine(call()), courtesy("Yes?", call())], v.current.prefs.atlasVoice, v.current.prefs.rate);
   }
 
   function setBig(on: boolean) {
@@ -1324,8 +1416,8 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     if (typed.current && v.current.prefs.dictation) {
       audio();
       const mine = turn.current;
-      const own = v.current.prefs.engine === "browser" ? null : loadAtlasVoice(false); // the voice that was downloaded before
-      if (typedNow() === null) void Promise.resolve(v.current.prefs.engine === "atlas" ? within(own!, 6000) : null).then(() => say(`${greet(who())}.`, mine));
+      const own = v.current.prefs.engine === "browser" ? null : v.current.prefs.engine === "atlas" ? autoLoad() : loadAtlasVoice(false);
+      if (typedNow() === null) void Promise.resolve(v.current.prefs.engine === "atlas" ? within(own!, VOICE_MS) : null).then(() => say(`${greet(who())}.`, mine));
     } else if (!typed.current) void start(turn.current);
     const hide = () => {
       if (document.hidden && !v.current.prefs.behind && !looking.current) pause();
@@ -1385,6 +1477,8 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
     if (phase === "paused" && papers.current) return void whichPaper(mine);
     if (phase === "paused" && asked.current) return void say(asked.current.question, mine);
     myTurn.current = phase === "speaking";
+    holdNews(); // they tapped to say something
+    if (v.current.prefs.engine === "atlas") void autoLoad(); // Talk was opened with typed words
     cutOff.current = v.current.stopSpeaking() || cutOff.current;
     listen();
   }
@@ -1419,6 +1513,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
           ))}
         </ol>
       )}
+      <LiveWork steps={trail} busy={phase === "thinking"} />
       {voiceNote && voice.prefs.engine === "real" && <p className="talk-more small">{voiceNote}</p>}
       {talkOverNote && <p className="talk-more small">{talkOverNote}</p>}
       {voice.error && (
@@ -1523,8 +1618,8 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
           I speak with Wispr Flow
         </label>
         <p className="muted small">Wispr Flow is your own program: it writes what you say into the box. Atlas then sends it after a second, answers aloud, and keeps its own microphone off.</p>
-        <div className="field">
-          <label htmlFor="talk-voice">{voice.prefs.engine !== "browser" ? "Browser voice, when the other voice cannot speak" : "Voice"}</label>
+        {(voice.prefs.engine === "browser" || atlasState === "failed" || !atlasVoiceSupported()) && <div className="field">
+          <label htmlFor="talk-voice">Voice</label>
           <select id="talk-voice" value={voice.prefs.voiceURI ?? ""} onChange={(e) => voice.setPrefs({ voiceURI: e.target.value || null })}>
             <option value="">Best voice of this browser</option>
             {voice.voices.map((x) => (
@@ -1533,7 +1628,7 @@ export function TalkMode({ nav, onTheme, onNewChat, onClose }: { nav: NavItem[];
               </option>
             ))}
           </select>
-        </div>
+        </div>}
         <div className="field">
           <label htmlFor="talk-rate">Speed: {voice.prefs.rate.toFixed(1)}</label>
           <input id="talk-rate" type="range" min={0.6} max={1.6} step={0.1} value={voice.prefs.rate} onChange={(e) => voice.setPrefs({ rate: Number(e.target.value) })} />

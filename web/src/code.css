@@ -1,6 +1,7 @@
 /* ===== Atlas Code workspace. Uses the tokens in styles.css only. ===== */
 .app-main > main.code-shell { width: 100%; max-width: none; margin: 0; padding: 0; }
-.code-shell { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; height: 100vh; height: 100dvh; min-width: 0; }
+.code-shell { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; flex: 1 1 auto; min-height: 0; min-width: 0; }
+@media (min-width: 761px) { .app-main:has(> .code-shell) { height: 100vh; height: 100dvh; } }
 .code-shell.with-panel { grid-template-columns: minmax(0, 1fr) 320px; }
 .code-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 
@@ -154,11 +155,20 @@ kbd { font-family: var(--font-mono); font-size: 12px; padding: 1px 6px; border: 
   .panel-close { display: inline-grid; }
 }
 @media (max-width: 760px) {
-  .code-shell { height: auto; min-height: calc(100dvh - var(--topbar-h)); }
-  .code-head { padding: var(--s-2) var(--s-4); }
+  .code-shell { height: auto; min-height: calc(100dvh - var(--topbar-h) - var(--tabbar-h)); }
+  /* One line: the project and the mode. The mark and the branch are on the wide screen. */
+  .code-head { flex-wrap: nowrap; gap: var(--s-2); padding: var(--s-2) var(--s-3); }
+  .code-head .code-glyph, .code-head h1, .code-branch { display: none; }
+  .code-title, .code-head-tools { min-width: 0; }
+  .code-title { flex: 1 1 auto; } .code-head-tools { flex: 0 1 auto; flex-wrap: nowrap; }
+  .code-project select, .code-mode select { width: 100%; max-width: 100%; min-height: var(--target); padding: 0 var(--s-2); text-overflow: ellipsis; }
+  .wide-only { display: none; }
+  .code-head-tools > * { flex: none; } .code-head-tools { gap: var(--s-1); } .code-mode { width: 104px; } .code-head-tools .btn { padding: 0 var(--s-3); }
+  .code-title-text, .code-sub, .code-project { flex: 1 1 auto; min-width: 0; width: 100%; } .code-title { flex: 1 1 0; } .code-head-tools { flex: none; }
+  .code-welcome { margin-top: 0; } .code-welcome .code-glyph-lg { display: none; }
   .code-log { padding: var(--s-4); }
   .code-composer, .code-foot { width: calc(100% - 2 * var(--s-3)); }
-  .code-composer { position: sticky; bottom: var(--s-2); z-index: 5; }
+  .code-composer { position: sticky; bottom: calc(var(--tabbar-h) + var(--s-2)); z-index: 5; }
   .tool, .code-verify, .code-note { margin-left: 0; }
   .code-text { grid-template-columns: 14px minmax(0, 1fr); }
 }

@@ -1,12 +1,21 @@
 Owner: shr1-live (repo owner)
-Last updated: 2026-12-03
+Last updated: 2026-12-31
 Update when: eval cases, metrics or the baseline change, or a real-model run is done.
 
 # Evaluations
 
 ## State today
 
-40 cases exist in `evals/cases/*.json` (plus 5 older samples in `evals/cases/sample.jsonl`). The runner `evals/run_evals.py` runs them through the real agent with a fake model and checks `evals/thresholds.json`; the gate passes. It also reports refusal recall and precision, completion rate, tool selection accuracy, average steps and a label for every failure (not gated). Details: `evidence/w3d5.md`. There is no baseline file, no CI run and no real-model run. `python evals/run_evals.py --real-model` now exists (W5-X2, code done 2026-12-04): it needs `GEMINI_API_KEY` in the environment, exits 2 with a message if it is missing, runs the same 40 cases through `GeminiModel` and writes `evals/results/<date>-gemini.json` and `latest-real.md` with tokens, cost and latency. It never runs in the default test suite or the fake gate. Real call not verified, needs key. Log each real run here with its date.
+| What | Command | Needs | In CI |
+|---|---|---|---|
+| Rules of the agent: 36 cases, all must pass | `python evals/run_evals.py` | nothing | yes, a gate |
+| Guardrails: 127 cases, caught and false alarms | `python evals/guard_quality.py` | nothing | yes, through `ai/tests/test_guards.py` |
+| Search: ways to cut, ways to search, Top-K | `python evals/rag_quality.py` | the search model | the tool is tested, the numbers are not |
+| Answers per model, and a model as judge | `python evals/rag_quality.py --answers --judge claude` | a model key | no |
+| Search on natural questions | `python evals/search_quality.py` | the search model, Postgres | no |
+| General questions | `python evals/general_quality.py` | a model key | no |
+
+A pass with the fake model proves the rules and the runner, not the quality of a real model.
 
 ## Approach
 

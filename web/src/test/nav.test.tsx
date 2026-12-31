@@ -12,13 +12,13 @@ describe("role-based navigation", () => {
     expect(within(nav).queryByRole("link", { name: /Manage/ })).not.toBeInTheDocument();
   });
 
-  it("gives an admin one place with tabs, Setup first", async () => {
+  it("gives an admin one place with tabs, the overview first", async () => {
     renderApp({ email: "admin@example.com" });
     const nav = await screen.findByRole("navigation", { name: "Main" });
     expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["Documents", "Code", expect.stringMatching(/^Manage/)]);
     await userEvent.click(within(nav).getByRole("link", { name: /^Manage/ }));
     const tabs = await screen.findByRole("navigation", { name: "Manage" });
-    expect(within(tabs).getAllByRole("link").map((a) => a.textContent)).toEqual(["Setup", "Users", "Audit log", "AI quality", "Missing topics", expect.stringMatching(/^Security/), "Apps"]);
+    expect(within(tabs).getAllByRole("link").map((a) => a.textContent)).toEqual(["Overview", "Setup", "Users", "Audit log", "AI quality", "Missing topics", expect.stringMatching(/^Security/), "Apps"]);
   });
 
   it("an employee who opens /admin/users by URL gets a not-allowed notice (the API is the real guard)", async () => {

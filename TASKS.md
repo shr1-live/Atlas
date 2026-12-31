@@ -1,6 +1,6 @@
 # Atlas tasks
 
-Last updated: 2026-12-18 (leave feature removed from api, ai, evals, scripts, docs; web follows)
+Last updated: 2026-12-31 (Phase 15: clean start; guardrails and voice-fast merged into this branch)
 Task count: see `python scripts/pipeline/queue.py status` (counted from the checkboxes; recount after every change)
 
 Format: `- [ ] ID [worker] title | needs: IDs | check: command`. Workers: `claude`, `opencode`, `owner`, `any`. Detail for every ticket: `docs/plan/05-delivery-and-qa.md` and `docs/plan/00-master-plan.md` section 6. Tick a ticket only with proof written below it.
@@ -296,5 +296,53 @@ The rest of the owner's ten points:
 
 ## Phase 9 follow-up (branch wave/local-models, 2026-12-31, owner: "it should work with both the local cloud models", "remove the word do anything")
 
+- [x] P9-22 [claude] No fixed "up to half an hour"; the real step and minutes are shown | proof (2026-12-31): `web/src/test/live-build.test.tsx` 9 passed (failed 9 of 9 before); web shards 348 (1 skipped), 276, 743 passed
+- [x] P9-23 [claude] Asking about an app that is being built or exists ("give me the live dashboard when it is ready") starts no new build: the AI decides, with no word list | proof (2026-12-31): as P9-22; `test_understand.py` 28 passed; `test_intent.py` and `test_security_watch.py` 91 passed, 1 skipped. The AI is played: how a real model chooses was NOT measured (`evals/intent_quality.py` has his sentence)
+- [x] P9-24 [claude] "Open a new chat" in any wording, by voice or typed: the AI decides | proof (2026-12-31): as P9-23, with his three sentences by voice. Typed: the AI is asked (`understand.test.ts`); no screen test of a typed one. No real model tried. While a plan waits for Yes, other words still belong to the plan
+- [x] P9-25 [claude] Each new build opens its own chat, which shows the steps and files live and the result with "Open it" | proof (2026-12-31): as P9-22, reload included (the test makes the page again; no real browser reload). Not tried with a real Atlas Fixer job; no picture of the screen while it is built
+- [ ] P9-29 [owner] Try P9-22 to P9-25 for real: restart Atlas Fixer, say the sentences, watch one build in its chat | needs: merge
+- [x] P9-30 [claude] Review findings of P9-22 to P9-25 fixed: a program not on the list still opens; the build card stays in a chat the account saved; no live stream on a phone; a failed build is not replaced by an older app; Atlas Fixer refuses spoken passwords like the server; build results are forgotten at sign-out | proof (2026-12-31): web shards 348 (1 skipped), 278, 743 passed; `tsc --noEmit` and `npm run build` ok; `test_understand.py` 30 passed. The full Fixer suite was not run again. Not tried in a real browser
+- [ ] P9-26 [claude] "Atlas Fixer" is shown as "Atlas Companion" everywhere a person reads it; folder, module, settings and token place keep their names
+- [ ] P9-27 [claude] General questions are answered by Claude through Atlas Companion when the server's AI cannot, marked as general knowledge; a local model choice stays local
 - [x] P9-21 [claude] A build uses the chosen model, local or Claude; "Do anything" is renamed "Quick actions" | proof (2026-12-31): web shards 347, 319, 688 passed, 1 skipped, then `build-model.test.ts` 8 passed after its order was fixed; `tsc` and `vite build` ok. Not tried: a real build with Ollama
+
+## Phase 12: new workflow and screens, all capstone topics (branch wave/ui-flow, 2026-12-31, owner: "redesign the work flow of atlas and the ui, mobile friendly", "implement the pending topics for capstone", "not separate tab")
+Scenarios looked at: employee and admin; 390, 820 and 1366 px; light and dark; no data, a failed count, a service that is not set up; a second click, two admins at once, a crash between two steps, a topic deleted in between.
+
+- [x] P12-1 [claude] Four places at the bottom of the phone, a Manage overview, alerts as a strip, a two-line question box, lists before forms, one home for every role | check: `cd web && npm test && npm run build` | proof: (2026-12-31) web 1374 passed, 1 skipped; `tsc` and `vite build` ok; every page opened in Chrome at 390, 820 and 1366 px, light, and at 390 px dark: no sideways scrolling, no page error. Demo data only; not on a real phone, not Safari
+- [x] P12-2 [claude] The loop missing topic, document, check, yes: `service/workflow.py`, `components/TopicCheck.tsx` | check: `python -m pytest ai/tests/test_topic_workflow.py -q` | proof: 20 passed; the same steps also ran on a real Postgres 16 (checkpoint, lock, row security, delete)
+- [x] P12-3 [claude] Two faults: a question from Quick actions was lost when Ask was not open (`lib/handoff.ts`); white scrollbar in the sidebar on Windows (owner's screenshot) | check: `npx vitest run src/test/flow.test.tsx` | proof: 17 passed; pictures before and after with Windows-style scrollbars
+- [x] P12-4 [claude] Capstone topics that had no code: `evals/rag_quality.py`, `perf/ask_load.py`, `service/trace.py`, MCP resources and prompts | check: `python -m pytest ai/tests/test_rag_quality.py ai/tests/test_mcp_http.py -q` | proof: (2026-12-31) 48 passed; all of `ai/tests` and `scripts/tests`: 1604 passed, 322 skipped, 1 failed (`test_real_repo_context_paths_exist`, fails the same on `develop01`); gate `evals/run_evals.py` exit 0. Not measured: the real search model and real AI models
+- [x] P12-9 [claude] Independent review of P12-1 to P12-4 (code, security, tests; read only) | proof: (2026-12-31) 12 findings, all fixed: two about whose answer an admin sees after a crash, one topic that stayed for the next person in the tab, one recommendation that could name a broken model, and smaller ones
+- [ ] P12-5 [claude] Run `ai/atlas_ai/service/sql/010_workflow_runs.sql` on the live Supabase project (rule 11), then check deploy and `/health/ready` | needs: P12-2 merged | check: a query shows `ai.workflow_runs` and its policy
+- [ ] P12-6 [claude] Real numbers: `python evals/rag_quality.py --out evals/results/rag-search.md`, not on the office laptop (rule 18: it downloads a model) | needs: the owner's yes for a place
+- [ ] P12-7 [owner] The five steps in `docs/NEXT-PHASE.md`, section 2
+- [ ] P12-8 [owner] `wave/pending` (29 commits, package in `atlas-ui-rework/`) was never pushed: say if it still comes. It changes the same screens
+
 - [x] P9-28 [claude] Test report against the training sheet (owner, 2026-12-31: "test it and publish the report as per the sheet") | check: `python scripts/docs_check.py` | proof (2026-12-31): `docs/evidence/SHEET-REPORT-2026-12-31.md`, test numbers from CI run 52923267784 on `ddd564d`, live-check 52923267804 passed, `docs_check.py` PASS x3. Docs only; the three reviewers were not run
+
+## Phase 13: guardrails and evals (branch wave/guardrails, 2026-12-31, owner: "add guard rails evals")
+Scenarios looked at: answer in one piece and streamed, server and laptop model, general answers, several sources, other languages, uploads and documents that are already stored, very long text.
+
+- [x] P13-1 [claude] Four checks on every AI answer (`service/guard.py`, `web/src/lib/guard.ts`), with the reason on the screen | check: `python -m pytest ai/tests/test_guards.py -q` | proof: (2026-12-31) 141 passed; the same cases pass in the browser version (`web/src/test/guard.test.ts`); all: web 1441 passed, 1 skipped; `ai/tests` and `scripts/tests` 1746 passed, 323 skipped, 1 failed (`test_real_repo_context_paths_exist`, the same on `develop01`)
+- [x] P13-2 [claude] Hidden orders in documents (`agent/hidden.py`) | check: as P13-1 | proof: hidden orders found: 1 of 20 before, 20 of 20 now; 0 of 27 harmless texts flagged; on new texts of the reviewer 15 of 15, and 4 of 25 harmless ones flagged
+- [x] P13-3 [claude] Eval of the guards with a held-back part (`evals/guard_quality.py`), run by CI through the tests | check: `python evals/guard_quality.py` | proof: caught 48 of 49, false alarms 0 of 78; on new texts of the reviewer: 19 of 20 caught, 5 of 40 right answers stopped (before the last three fixes)
+- [ ] P13-4 [claude] After the merge: count `answer stopped guard=` in the live log for a week and loosen a guard that is too strict | needs: merge, a model key
+- [x] P14-1 [claude] Voice: measure why Talk is slow, then listen and answer sooner | check: `cd web && npx vitest run src/test/voice-fast.test.tsx` | proof: (2026-12-31, Chrome, stand-in microphone and server) tap to listening 19.4 s before, 4.3 s after; answer 7.1 s before, 5.9 s after (decide 1.5 s, answer 3 s); AI that does not decide 16.4 s before, 8.4 s after; web 1459 passed, 1 skipped
+- [x] P14-2 [claude] The Atlas voice is the start value; no high browser voice | check: as P14-1 | proof: real voice model in Chrome: first sound 0.3 s after the tap on a second visit; on the first visit a deep browser voice until it is loaded
+- [x] P14-3 [claude] One click: a document becomes a small app (`lib/docCode.ts`, `components/DocCode.tsx`) | check: `npx vitest run src/test/doc-code.test.tsx` | proof: 9 tests passed; an independent review found 10 points, all fixed
+- [x] P14-6 [claude] Three reviewers before the push: two documents could start two builds; an app that failed a check could be opened in one click; a failed voice download started again on each tap; the voice gave up on a fast computer; docs claimed more than the code | check: `cd web && npm test` | proof: (2026-12-31, after the merge into `wave/build-in-chat`) web 372, 359, 753 passed, 1 skipped; `tsc` and `vite build` pass
+- [ ] P14-4 [owner] On the real site: open Talk, ask one question, turn one synthetic document into code with Atlas Fixer | needs: merge, an AI key in Render, Atlas Fixer running
+- [ ] P14-5 [claude] Decide with the owner: speak while the answer is still being written (sooner, but before its check is done) | needs: owner
+- [x] P13-5 [claude] Independent review in two rounds, read only | proof: (2026-12-31) 10 findings fixed, then three general fixes; numbers in `docs/GUARDRAILS.md`
+
+## Phase 15: clean start (branch wave/build-in-chat, 2026-12-31, owner: "clean the old data", "sample data for all the scenarios", "extreme right is not a good idea", "show live what Atlas works on")
+This branch also holds `wave/guardrails` and `wave/voice-fast`: one pull request for all three.
+
+- [x] P15-1 [claude] Nothing important at the far right: Talk is a band in the page, home is one column | check: `cd web && npm test && npm run build` | proof: (2026-12-31) as P14-6; pictures of a demo page with made-up data in Edge, dark, 1440 px. The phone rules changed after the last picture: look at a phone after the deploy
+- [x] P15-2 [claude] Talk shows each step live (`components/LiveWork.tsx`) | check: `npx vitest run src/test/clean-start.test.tsx` | proof: as P15-1
+- [x] P15-3 [claude] A refused key shows Google's reason and the steps to admins (`components/KeyHelp.tsx`); quotes and spaces around the key are ignored | check: `python -m pytest ai/tests/test_llm.py -q`, and as P15-2 | proof: (2026-12-31) 55 passed; web as P15-1
+- [x] P15-4 [claude] Nine made-up documents with one click (`lib/samples.ts`) | check: as P15-2 | proof: as P15-1; not yet pressed on the real site
+- [x] P15-7 [claude] Three reviewers, read only: with a refused key only the first plain question went to the documents; "find and fix the bug" was taken for a question; Talk could be squeezed on the Code page and cover the Manage tabs; one duplicate stopped all samples; samples looked like real rules | proof: fixed, with tests for the first, second, fourth and fifth; the layout ones are to be looked at after the deploy
+- [x] P15-5 [owner] Say yes to the list of old documents, chats and apps to delete; it cannot be undone | proof: owner said "proceed" (2026-12-31); deleted by id: 13 documents, 32 chats, 2 missing topics, 4 built apps. Talent Pool documents and the users stay
+- [ ] P15-6 [owner] A new Gemini key in Render, then ask one general question | needs: P15-3 live
