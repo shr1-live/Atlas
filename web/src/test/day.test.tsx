@@ -112,7 +112,7 @@ it("asks when, takes a correction, and tells the server nothing of a meeting", a
   expect(await screen.findByText(/Meeting with Raj, tomorrow at 5:00.*Shall I make it/)).toBeInTheDocument();
   expect(click).not.toHaveBeenCalled();
   await more("yes");
-  expect(await screen.findByText(/meeting file is downloaded/)).toBeInTheDocument();
+  expect(await screen.findByText(/gave the meeting file to your browser/)).toBeInTheDocument();
   expect(click).toHaveBeenCalledTimes(1);
   expect([s.ask.mock.calls, s.command.mock.calls]).toEqual([[], []]);
   click.mockRestore();
