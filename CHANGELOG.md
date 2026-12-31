@@ -5,8 +5,16 @@ Each version is a git tag on `main`: https://github.com/shr1-live/Atlas/tags
 
 ## Unreleased
 
+## v0.14.2 (2026-12-31)
+
+- A test report against the 25 rows of the training sheet, with what is missing: `docs/evidence/SHEET-REPORT-2026-12-31.md`.
+
+## v0.14.1 (2026-12-31)
+
 - The server allows 50 AI answers per person and day, not 3. After the third, every answer was only quoted from the documents, with no reason shown.
 - An answer written without AI now says why.
+
+## v0.14.0 (2026-12-31)
 
 - The assistant has one name everywhere: Atlas. Your saved voice setting stays. A downloaded Atlas voice is moved to its new place when it is next loaded, with no new download.
 

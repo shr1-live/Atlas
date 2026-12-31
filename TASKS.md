@@ -297,3 +297,4 @@ The rest of the owner's ten points:
 ## Phase 9 follow-up (branch wave/local-models, 2026-12-31, owner: "it should work with both the local cloud models", "remove the word do anything")
 
 - [x] P9-21 [claude] A build uses the chosen model, local or Claude; "Do anything" is renamed "Quick actions" | proof (2026-12-31): web shards 347, 319, 688 passed, 1 skipped, then `build-model.test.ts` 8 passed after its order was fixed; `tsc` and `vite build` ok. Not tried: a real build with Ollama
+- [x] P9-28 [claude] Test report against the training sheet (owner, 2026-12-31: "test it and publish the report as per the sheet") | check: `python scripts/docs_check.py` | proof (2026-12-31): `docs/evidence/SHEET-REPORT-2026-12-31.md`, test numbers from CI run 52923267784 on `ddd564d`, live-check 52923267804 passed, `docs_check.py` PASS x3. Docs only; the three reviewers were not run
