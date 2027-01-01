@@ -144,6 +144,31 @@ Full description: `docs/ASSIST-PLATFORM.md`. The Core OpenAPI file (`contracts/a
 | DELETE | `/v1/assist/documents/{external_id}` | app token, scope `ingest` | 204, also when missing | 401, 403 |
 | GET | `/widget/atlas-assist.js` | none | The `<atlas-assist>` widget (`text/javascript`, cached 5 minutes) | none |
 
+### Team tasks, notices and Quality (Phase 17, additive, ADR-0081)
+
+The shapes are in `web/src/api/teamTypes.ts`. Every route answers 503 `team_not_ready` until `sql/012` has run. What a person may not see is a 404.
+
+| Method | Path | Who | What it does | Errors besides the common ones |
+|---|---|---|---|---|
+| GET | `/v1/people` | any | Active colleagues of the own company from Core: id, name, "reports to me". No e-mail | 503 `core_unavailable` |
+| GET, POST | `/v1/team/tasks` | any | GET: tasks I gave or got, those of my direct reports, all for an admin; finished ones for 30 days. POST `{title, details, due, assignee}` -> 201 and a notice | 409 `tasks_full`, 422 `unknown_person` |
+| GET, PATCH, DELETE | `/v1/team/tasks/{id}` | giver, admin; receiver: the status | GET has the `history`. PATCH needs `rev`, the version the person saw. The task of a defect ends, and changes its person, only with the defect | 403, 404, 409 `changed`, `on_defect` |
+| POST | `/v1/team/tasks/{id}/comments` | who sees it | `{text}` -> 201 `{history}` | 404, 422 |
+| GET | `/v1/notices` | any | Own notices, newest first, and how many are new | none |
+| POST | `/v1/notices/seen` | any | Marks own notices as seen. 204 | none |
+| GET | `/v1/quality` | any | `{computer, connected, projects, offers, refused}`. `computer`: `ready`, `busy`, `limit`, `claude` (it gives no answers now), `off`. For admins: `offers`, repositories that can be added, and `refused`, `{repo, why}` for those the computer cannot use. A project has `watched`: false when the computer is there but does not have it in its list | none |
+| POST | `/v1/quality/projects` | admin | `{repo, name, qa_user, members}`. Only a repository that the computer offers | 409 `not_offered`, `exists`, `full` |
+| GET, PATCH, DELETE | `/v1/quality/projects/{id}` | people of the project; change: admin | The project with its reviews and defects | 404 |
+| POST | `/v1/quality/projects/{id}/read` | QA, admin | Reads the project again. 202 | 403 |
+| GET, POST | `/v1/quality/projects/{id}/questions` | people of the project | Ask about the code; the answer comes later in GET. 20 an hour | 409 `offline`, `limit`, 429 |
+| POST | `/v1/quality/projects/{id}/defects` | people of the project | A defect that a person saw. 201 | 422 |
+| GET | `/v1/quality/reviews/{id}` | people of the project | One merged pull request: summary, things to try, defects | 404 |
+| POST | `/v1/quality/reviews/{id}/again` | QA, admin | Only for a review that failed. 202 | 409 `wrong_state` |
+| GET | `/v1/quality/defects/{id}` | people of the project | The defect, its `history`, `can`: the steps this person may do now, and `atlas_fix`: `yes`, `no` (the owner of the computer did not allow it), `off` | 404 |
+| POST | `/v1/quality/defects/{id}/step` | by step, see `STEPS` in `quality.py` | `fix`, `assign`, `fixed`, `reject`, `close`, `reopen`, with the `rev` the person saw. `fix`: 10 an hour for everybody together | 403, 409 `changed`, `wrong_state`, `offline`, `fix_off`, 422 `note_needed`, `not_a_member`, 429 |
+| POST | `/v1/quality/defects/{id}/comments` | people of the project | `{text}` -> 201 `{history}` | 404, 422 |
+| POST | `/v1/fixer/quality/next`, `/looked`, `/jobs/{id}` | `X-Atlas-Fixer-Key` | The computer: which repositories to watch and the next job; merged pull requests it saw, with fixes that were `closed` or merged `elsewhere` (`more`: another part follows); the result of a job (`later`: `wait` or `retry` puts it back). Only when `ATLAS_FIXER_KEY` is set | 401, 404, 413, 422 |
+
 App token: RS256 JWT, `iss` = app id, `aud` = `atlas-assist`, `sub`, `iat`, `exp` (at most 10 minutes ahead), `labels` (up to 50 of `[a-z0-9_-]{1,40}`), `scope`. CORS on `/v1/assist/*` is per app origin (never `*`).
 
 ## Open gaps

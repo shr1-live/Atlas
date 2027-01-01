@@ -36,6 +36,7 @@ export const ABILITIES: AbilityGroup[] = [
       { name: "Build an app", line: "Describe it. A team of agents plans, writes and tests it, then opens it for you.", write: "Build me a ", needs: ["fixer", "claude"] },
       { name: "Change an app", line: "Use the name of one of your apps: \u201cAdd a filter to the sales dashboard\u201d. You can undo it.", write: "Add a filter to the ", needs: ["fixer", "claude"] },
       { name: "Change code in a project", line: "Watch each change live, also in VS Code. You approve it before anything is pushed.", go: "/code", needs: ["fixer", "github"] },
+      { name: "Review every merge", line: "Atlas reads each merged pull request, tells QA what to test, and follows a defect until QA closes it.", go: "/quality", needs: ["fixer", "github", "claude"] },
       { name: "Take a change back", line: "Before you approve: \u201cOne step back\u201d. After it: \u201cTake it back\u201d in the log, also when it was merged.", tab: "log", needs: ["fixer", "github"] },
       { name: "Self-repair", line: "Red checks, issues with the label \u201catlas\u201d, server errors and your review comments are worked on by themselves.", tab: "repair", needs: ["fixer", "github", "claude"] },
       { name: "Tasks at a fixed time", line: "\u201cEvery Monday at 9, look for old packages.\u201d You hear only what matters.", tab: "repair", needs: ["fixer", "github", "claude"] },
@@ -46,6 +47,7 @@ export const ABILITIES: AbilityGroup[] = [
     items: [
       { name: "What is on today", line: "Meetings and reminders in one answer.", say: "What is on today", needs: ["fixer", "calendar"] },
       { name: "Your to-do list", line: "Say it in your words: \u201cSend the report on Friday, and the invoice is done.\u201d Only you see the list.", go: "/tasks" },
+      { name: "Team tasks", line: "Give a task to a colleague and see what is late.", go: "/team" },
       { name: "Plan a meeting", line: "Makes a meeting file that your calendar opens.", write: "Put a meeting with " },
       { name: "Reminders and notes", line: "They stay in this browser.", write: "Remind me in ten minutes to " },
       { name: "Write a mail", line: "It opens in your mail program. You send it.", write: "Write a mail to ", needs: ["fixer", "claude"] },

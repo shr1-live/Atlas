@@ -1,5 +1,5 @@
 Owner: shr1-live (repo owner)
-Last updated: 2026-12-31
+Last updated: 2027-01-01
 Update when: eval cases, metrics or the baseline change, or a real-model run is done.
 
 # Evaluations
@@ -14,6 +14,7 @@ Update when: eval cases, metrics or the baseline change, or a real-model run is 
 | Answers per model, and a model as judge | `python evals/rag_quality.py --answers --judge claude` | a model key | no |
 | Search on natural questions | `python evals/search_quality.py` | the search model, Postgres | no |
 | General questions | `python evals/general_quality.py` | a model key | no |
+| Review of merged changes: 20 planted faults, 10 clean changes. 2027-01-01 with the real Claude: 20 of 20 found, 0 false alarms (`evals/results/review-quality-2027-01-01.md`) | `python evals/review_quality.py` | a Claude login | the cases are tested, the numbers are not |
 
 A pass with the fake model proves the rules and the runner, not the quality of a real model.
 

@@ -11,6 +11,7 @@ import asyncio
 import json
 import threading
 import hashlib
+import hmac
 import logging
 import re
 import time
@@ -29,7 +30,7 @@ from starlette.middleware.cors import CORSMiddleware
 
 from ..llm import Model
 from .ask import AskOutcome, AskPipeline, _provider_of, answer_window_s, spends_daily_cap
-from . import assist, chat_apps, commands, compare, fix_jobs, intent, mcp_http, picture, tasks
+from . import assist, chat_apps, commands, compare, fix_jobs, intent, mcp_http, picture, quality, tasks, team
 from .auth import Authenticator, Caller
 from .chunking import chunk_pages
 from .config import Settings
@@ -37,6 +38,8 @@ from .errors import ApiError, error_body
 from .extract import ALLOWED, extract_document, file_kind, join_pages
 from .gaps import GapStore, MemoryGapStore
 from . import trace
+from .people import FakePeople, People
+from .rows import MemoryRows, Rows
 from .workflow import MemoryRunStore, RunStore, TopicCheck
 from .workflow import body as run_body
 from .injection import scan
@@ -85,6 +88,8 @@ class Services:
     gaps: GapStore = field(default_factory=MemoryGapStore)   # questions people asked to have covered
     runs: RunStore = field(default_factory=MemoryRunStore)   # checkpoints of the topic workflow
     tasks: tasks.TaskStore = field(default_factory=tasks.MemoryTaskStore)   # each person's own to-do list
+    rows: Rows = field(default_factory=MemoryRows)           # Team tasks and Quality (sql/012)
+    people: People = field(default_factory=FakePeople)       # the colleagues of a caller: Core in production
 
 
 def ip_of(headers, connection_host: str | None, s: Settings) -> str:
@@ -139,6 +144,9 @@ class _Middleware:
         larger = {"/v1/compare": compare.MAX_BODY, "/v1/compare/read": s.max_file_bytes + 65_536, "/v1/ask/image": picture.MAX_BODY}
         limit = s.max_body_bytes if upload else s.max_file_bytes + 65_536 if app_doc and authed else (
             larger.get(scope["path"], s.max_json_body_bytes) if authed and scope["method"] == "POST" else s.max_json_body_bytes)
+        # The owner's computer sends whole reviews and answers: larger only with the right key.
+        if s.fixer_key and scope["path"].startswith("/v1/fixer/") and hmac.compare_digest(headers.get("x-atlas-fixer-key", "").encode("utf-8", "replace"), s.fixer_key.encode()):
+            limit = max(limit, quality.MAX_BODY)
         info = {"status": 0, "started": False}
         spans = trace.begin()
         watch = self.svc.security
@@ -1148,8 +1156,13 @@ def create_app(svc: Services) -> FastAPI:
     # ---------- other ways in, each off unless its setting is there ----------
     if s.mcp_http:
         mcp_http.install(app, svc, caller_of=caller_of, limited=limited, pipeline=pipeline, log_answer=log_answer)
+    fixes = fix_jobs.install(app, svc, caller_ip=client_ip, failures=failures, admin_of=admin_of)
     chat_apps.install(app, svc, caller_ip=client_ip, failures=failures, pipeline=pipeline, choice=(alone, default_id),
-                      log_answer=log_answer, fixes=fix_jobs.install(app, svc, caller_ip=client_ip, failures=failures, admin_of=admin_of))
+                      log_answer=log_answer, fixes=fixes)
+
+    # ---------- shared tasks, and the review of merged pull requests ----------
+    team.install(app, svc, caller_of=caller_of, limited=limited)
+    app.state.quality = quality.install(app, svc, caller_of=caller_of, limited=limited, check=fixes.check)
 
     # ---------- middleware (last added = outermost) ----------
     app.add_middleware(_Middleware, svc=svc)
