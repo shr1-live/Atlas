@@ -15,7 +15,7 @@ describe("role-based navigation", () => {
   it("gives an admin one place with tabs, the overview first", async () => {
     renderApp({ email: "admin@example.com" });
     const nav = await screen.findByRole("navigation", { name: "Main" });
-    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["Documents", "Code", expect.stringMatching(/^Manage/)]);
+    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["Documents", "Team tasks", "Quality", "Code", expect.stringMatching(/^Manage/)]);
     await userEvent.click(within(nav).getByRole("link", { name: /^Manage/ }));
     const tabs = await screen.findByRole("navigation", { name: "Manage" });
     expect(within(tabs).getAllByRole("link").map((a) => a.textContent)).toEqual(["Overview", "Setup", "Users", "Audit log", "AI quality", "Missing topics", expect.stringMatching(/^Security/), "Apps"]);

@@ -128,6 +128,23 @@ def build_tasks(s: Settings, store):
     return PgTaskStore(store.pool) if s.store_backend == "pg" else MemoryTaskStore()
 
 
+def build_rows(s: Settings, store):
+    """Team tasks and Quality: the tables of sql/012 in Postgres, else in memory."""
+    from .rows import MemoryRows, PgRows
+    return PgRows(store.pool) if s.store_backend == "pg" else MemoryRows()
+
+
+def build_people(s: Settings, dev_users_path: str | None):
+    """The colleagues of a person: from Core, or the same dev file as build_access ("name" and "manager" are optional there)."""
+    from .people import CorePeople, FakePeople
+    if s.access_source == "core":
+        return CorePeople(s.core_url)
+    if not dev_users_path:
+        return FakePeople()
+    with open(dev_users_path, encoding="utf-8") as f:
+        return FakePeople({u["user_id"]: (u.get("name", u["user_id"]), u.get("active", True), u.get("manager")) for u in json.load(f)})
+
+
 def build_gaps(s: Settings, store):
     """Questions people asked to have covered: ai.knowledge_gaps (sql/005) in Postgres, else in memory."""
     if s.store_backend == "pg":
@@ -180,7 +197,7 @@ def create_app_from_env():
                                                   s.jwt_issuer, s.jwt_audience), store=store, daily=daily, stats_log=build_stats_log(s, store), tenants=build_tenants(s, store), gaps=build_gaps(s, store), runs=build_runs(s, store), security=build_security(s, store),
                    # None: extractive. Without ATLAS_BACKUP=1 the default model stays alone, so no text goes to a second provider
                    model=with_backup(models, default_provider) if os.environ.get("ATLAS_BACKUP", "").strip() == "1" else models.get(default_provider or ""),
-                   tasks=build_tasks(s, store),
+                   tasks=build_tasks(s, store), rows=build_rows(s, store), people=build_people(s, os.environ.get("ATLAS_DEV_USERS")),
                    providers=models, default_provider=default_provider,
                    ready_check=(lambda: {"db": "ok" if store.ping() else "down"})
                    if s.store_backend == "pg" else (lambda: {"db": "fake"}))

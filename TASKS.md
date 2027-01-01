@@ -1,6 +1,6 @@
 # Atlas tasks
 
-Last updated: 2026-12-31 (Phase 16: Tasks, Compare, pictures, prompts in files, a second AI)
+Last updated: 2027-01-01 (Phase 17: Team tasks and Quality are built and tested; a real round on a real pull request is open)
 Task count: see `python scripts/pipeline/queue.py status` (counted from the checkboxes; recount after every change)
 
 Format: `- [ ] ID [worker] title | needs: IDs | check: command`. Workers: `claude`, `opencode`, `owner`, `any`. Detail for every ticket: `docs/plan/05-delivery-and-qa.md` and `docs/plan/00-master-plan.md` section 6. Tick a ticket only with proof written below it.
@@ -360,3 +360,48 @@ Proof for P16-1 to P16-5 (2026-12-31, laptop): web 1528 passed, 1 skipped; build
 - [ ] P16-9 [claude] Count Tasks, Compare and pictures on the AI quality page, and in the daily limit of the service | needs: a wider check on `ai.request_log.kind`
 - [ ] P16-6 [claude] One run with real models, saved: two models, three prompts, answer quality, cost and speed | needs: P15-6, P16-3
 - [ ] P16-7 [owner] Rollback and restore once each, mentor review, demo recording
+
+## Phase 17: Team tasks, and Quality (branch wave/team-qa, planned 2027-01-01, owner: "give a task to a colleague and see what is late", "any PR merged, the system automatically finds the defects and lets QA know, end to end", "both a new feature in the left panel", "after onboarding it should know everything in the project")
+Board: 🟢 done 7 | 🟡 working 5 | 🔴 pending 1 (owner)
+
+**Two new entries in the left panel** (replaces the rule of 2026-12-24 for these two only): **Team tasks** and **Quality**.
+
+**How Team tasks works.** Give a task to a colleague with a date. They get a notice in Atlas. States: to do, doing, done. Views: mine, given by me, late. The giver and the receiver see it; a manager also sees the tasks of the own direct reports; an admin sees all. Only the giver (or an admin) changes the words, the date or the person, or deletes. The personal list at /tasks stays private and separate.
+
+**How Quality works.**
+1. An admin adds a project (a GitHub repository that Atlas Fixer already knows) and picks its QA person and its developers.
+2. Atlas Fixer, on the owner's computer, reads the project once: areas, main files, how it is tested. Afterwards a member asks anything about the project; the answer is read from the current code and names file and line.
+3. Every two minutes it looks for newly merged pull requests. Each one is reviewed once: the change, the files around it, the project's notes. Every defect has a file, a line, a reason, a severity and steps for QA. A second pass must confirm a defect, or it is marked "not sure".
+4. QA gets a notice at once, also when nothing was found ("merged, nothing found, here is what to try").
+5. QA decides: a defect, or not a defect with a reason. "Fix it" gives it to Atlas Fixer (which opens a pull request) or to a developer (a team task).
+6. A person merges the fix on GitHub. Atlas sees the merge, checks the same defect again, and tells QA "fixed, ready for you" or "still there".
+7. QA tests and closes it, or opens it again with a note. Every step is in the history with who and when.
+
+**Limits, said openly.** Code is read on the owner's computer with the owner's Claude login and is not sent to the free Gemini key; only the defects, the short notes and the answers are stored in Atlas. When that computer is off, reviews wait and are caught up later, and the page says so. Atlas never merges. The review is an AI's opinion: it can miss a defect, so QA always has the last word.
+
+Scenarios to test: employee, manager, admin, QA, developer, outsider; a person of another company; a person who left; two people change one item at the same time; due today, yesterday, no date; empty lists; 200 items; computer off; GitHub down; AI limit reached; a very large pull request; a pull request with only text or lock files; many merges at once; the same merge seen twice; a merge into a side branch; orders hidden in a title, a description or the code; a secret in the change; a fix that does not fix; a restart in the middle; phone, light and dark.
+
+- [x] P17-1 [claude] People: `GET /api/v1/people` in Core, for every signed-in person: id, name and "reports to me" of active colleagues of the same company, no e-mail | check: `dotnet test api`
+  - Proof (2027-01-01): 241 passed, 0 failed, 16 skipped (they need an own Postgres; GitHub runs them).
+- [x] P17-2 [claude] Tables `ai.team_tasks`, `ai.team_events` (history), `ai.notices`, `ai.qa_projects`, `ai.qa_reviews`, `ai.qa_defects`, `ai.qa_jobs` in `sql/012`, service role only | check: run on the live database, then a query for columns, policies and rights
+  - Proof (2027-01-01): ran on the live database; a query shows 7 tables with row security, no rights for anon, authenticated and Core, and only insert and select on the history.
+- [x] P17-3 [claude] Team tasks in the service: rules above, late by the person's own day, history, notices | needs: P17-1, P17-2 | check: `python -m pytest ai/tests/test_team_tasks.py -q`
+  - Proof (2027-01-01): together with P17-6 the whole service suite: 2,002 passed, 332 skipped, 1 failed only here (no psycopg on this laptop).
+- [x] P17-4 [claude] Team tasks page: board and list, late first, filter by person, comments; left panel (on a phone under More), voice and Quick actions | needs: P17-3 | check: vitest, a11y test
+  - Proof (2027-01-01): whole web suite 1,594 passed, 1 skipped, 0 failed; build fine. NOT checked by eye (no browser check on this laptop).
+- [x] P17-5 [claude] Notices: one bell for both features, unread count, opens the item | needs: P17-2 | check: vitest and pytest
+  - Proof (2027-01-01): in the two suites above.
+- [x] P17-6 [claude] Quality in the service: projects, members, reviews, defects with fixed steps from found to closed, who may do which step | needs: P17-2 | check: `python -m pytest ai/tests/test_quality.py -q`
+  - Proof (2027-01-01): in the service suite above, with 17 more tests for what the three reviews found.
+- [ ] P17-7 [claude] Atlas Fixer: see merged pull requests, review once, second pass, send the result; catch up after being off | needs: P17-6 | check: fixer tests, then one real merged pull request
+  - So far (2027-01-01): built; its tests pass with a real git and stand-ins for GitHub and the model. Open: one real merged pull request (needs P17-13).
+- [ ] P17-8 [claude] Atlas Fixer: read a new project, and answer questions about it from the current code with file and line | needs: P17-6 | check: fixer tests, then 10 real questions on Atlas itself
+  - So far (2027-01-01): built and tested the same way. Open: the 10 real questions (needs P17-13).
+- [ ] P17-9 [claude] The fix: from a defect to a pull request, see its merge, check the defect again, tell QA | needs: P17-7 | check: fixer tests, then one real round
+  - So far (2027-01-01): built and tested the same way; off until the owner allows it for a project. Open: one real round (needs P17-13).
+- [ ] P17-10 [claude] Quality pages: projects with their state, reviews, defect board, one defect with proof and history, ask the project | needs: P17-6 | check: vitest, a11y test, phone width, light and dark
+  - So far (2027-01-01): built, in the web suite above with the a11y test. Open: a look by eye on a phone, in light and dark.
+- [x] P17-11 [claude] 20 small changes with known faults and 10 clean ones: how many faults are found, how many false alarms | needs: P17-7 | check: saved result with a real model
+  - Proof (2027-01-01): real Claude, one run: 20 of 20 faults found, 0 of 10 clean changes with a finding (`evals/results/review-quality-2027-01-01.md`). Small changes in a small made-up app. Key files and secrets are taken out since then; the prompts are the same.
+- [ ] P17-12 [claude] ADR-0081, guide for QA, `web/DESIGN.md`, three reviewers, release v0.17.0, live check | needs: P17-1 to P17-11
+- [ ] P17-13 [owner] Restart Atlas Fixer, write the project into its settings page (and allow fixes, if wanted), add it under Quality, pick the QA person | needs: P17-12 live

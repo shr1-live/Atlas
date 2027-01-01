@@ -102,6 +102,8 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 class ChatLink:
+    waits = True                     # a person in the chat can say "open pr" when the tests did not pass
+
     def __init__(self, cfg: dict, key: str, manager, every: float = EVERY_S, look: float = 1.0, phone=None) -> None:
         self.cfg, self.key, self.manager, self.every, self.look = cfg, key, manager, every, look
         self.may_open: set[str] = set()
@@ -187,11 +189,13 @@ class ChatLink:
         if name is None:
             return self.tell(jid, "failed", "Say which project: " + ", ".join(sorted(self.cfg["projects"])) + ". For example: fix "
                              + sorted(self.cfg["projects"])[0] + ": and then the error.")
-        p = self.cfg["projects"][name]
-        job = self.manager.submit({"task": text[:3000] + RULES, "repo": p["repo"], "engine": p.get("engine", "auto"),
-                                   "base_branch": p.get("base_branch"), "trust_repo": True},
-                                  second=True, title=f"Fix from chat {jid} ({name})",
-                                  asked_in=f"Asked for in a team chat by `{re.sub(r'[^A-Za-z0-9_-]', '', by)[:60]}`. **No person has read this change yet.**")
+        self.repair(jid, name, self.cfg["projects"][name], text[:3000] + RULES, f"Fix from chat {jid} ({name})",
+                    f"Asked for in a team chat by `{re.sub(r'[^A-Za-z0-9_-]', '', by)[:60]}`. **No person has read this change yet.**")
+
+    def repair(self, jid: str, name: str, p: dict, task: str, title: str, asked_in: str) -> None:
+        """One fix in one project of this computer's own list: change, tests, second opinion, pull request. Every end is told with `tell`."""
+        job = self.manager.submit({"task": task, "repo": p["repo"], "engine": p.get("engine", "auto"), "base_branch": p.get("base_branch"), "trust_repo": True},
+                                  second=True, title=title, asked_in=asked_in)
         self.tell(jid, "working", f"Project {name}.")
         self._until(job, ("queued", "running"))
         if job.status == "awaiting_approval":
@@ -202,7 +206,11 @@ class ChatLink:
                 return self.tell(jid, "failed", why + ". Nothing was pushed. Start it on the Code page in Atlas to read it first.")
             test = job.test_result or {}
             passed = bool(test.get("ran") and test.get("passed"))
-            if not passed and p.get("open_pr", "tests") != "always":
+            if not passed and not self.waits:            # nobody is there to answer (quality.py)
+                if test.get("ran"):
+                    self.manager.cancel(job)
+                    return self.tell(jid, "failed", f"The tests did not pass after my change to {_files(job)}. Nothing was pushed.")
+            elif not passed and p.get("open_pr", "tests") != "always":
                 self.tell(jid, "waiting", ("The tests did not pass" if test.get("ran") else "No tests were run") + f" after my change to {_files(job)} in {name}. "
                           f"To see it anyway, say: open pr {jid}. I throw it away after 2 hours.")
                 while job.status == "awaiting_approval" and jid not in self.may_open and time.time() - job.created < 2 * 3600 and not self.stop.is_set():

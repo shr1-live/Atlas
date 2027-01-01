@@ -1,5 +1,7 @@
 // Shapes follow docs/plan/02-architecture-and-security.md sections 3.2 to 3.5. snake_case on the wire.
+import type { QualityApi, TeamApi } from "./teamTypes";
 
+export * from "./teamTypes";
 export type Role = "employee" | "manager" | "admin";
 
 export interface Me {
@@ -599,6 +601,10 @@ export interface AiApi {
   compare(kind: CompareKind, requirements: string, items: CompareItemInput[], o?: CallOptions): Promise<CompareResult>;
   /** The words of a file, for compare(). The file is not kept. `cut`: it was longer than Atlas reads. */
   readForCompare(file: File, o?: CallOptions): Promise<{ name: string; text: string; cut: boolean }>;
+  /** Tasks between colleagues, and the notices of both features below. */
+  team: TeamApi;
+  /** Reviews of merged pull requests, and their defects. */
+  quality: QualityApi;
   /** The person asks for a topic to be covered. This is the only way a question is kept. */
   addGap(question: string, o?: CallOptions): Promise<void>;
   /** Admin only. */

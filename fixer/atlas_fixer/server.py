@@ -21,6 +21,7 @@ from .backup import Backups
 from .connections import ConnectionFailed, Connections
 from .journal import Journal
 from .chat import KEY_FILE, ChatError, ChatLink, read_config
+from .quality import QualityLink
 from . import build, frameworks
 from . import columns
 from . import computer
@@ -130,6 +131,8 @@ class FixerServer(ThreadingHTTPServer):
             add_live_secret(key)
             self.chat = ChatLink(c, key, self.manager, phone=Phone(c["phone"], self.manager, self.computer, self.sites, self.agenda, self.cfg.projects))
             self.chat.start()
+            self.quality = QualityLink(self.chat, self.cfg)        # ends with the link it belongs to
+            self.quality.start()
 
     def start_parts(self) -> None:
         self.start_chat()

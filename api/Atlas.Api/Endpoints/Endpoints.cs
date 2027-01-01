@@ -28,6 +28,7 @@ public static class AtlasEndpoints
         api.MapAdmin();
         api.MapSetup();
         api.MapChats();
+        api.MapPeople();
         app.MapInviteAccept();
         app.MapAccessRequests();
     }

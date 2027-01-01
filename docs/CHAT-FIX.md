@@ -41,7 +41,7 @@ Atlas answers at once. Atlas Fixer on your computer copies the project, changes 
 }
 ```
 
-   Writing a project here means you trust its code to run on your computer. `"open_pr": "always"` inside a project opens the pull request also when tests fail; the pull request says so.
+   Writing a project here means you trust its code to run on your computer. `"open_pr": "always"` inside a project opens the pull request also when tests fail; the pull request says so. `"quality_fix": true` inside a project lets the QA person of the Quality page ask for a fix too (`docs/QUALITY.md`); without it, Quality only reads. There a pull request is never opened when tests fail.
 3. Restart Atlas Fixer. It makes a key in `.atlas-fixer/chat-key` and prints where it is.
 4. In Render, AI service, Environment: `ATLAS_FIXER_KEY` = the text in that file. Type it in Render only.
 5. Write `@Atlas fix status` in the channel. Atlas says you are not on the list and shows your id. Put that id into Render as `ATLAS_FIX_USERS`. More people: separate with a comma.

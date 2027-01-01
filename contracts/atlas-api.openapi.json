@@ -895,6 +895,40 @@
         ]
       }
     },
+    "/api/v1/people": {
+      "get": {
+        "tags": [
+          "people"
+        ],
+        "operationId": "ListPeople",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PersonDto"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or a token that is expired, has the wrong issuer or audience, or a bad signature (code unauthorized)."
+          },
+          "403": {
+            "description": "Signed in but not allowed: no Atlas account (no_account), disabled account (account_disabled), or the role lacks the action (forbidden)."
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/chats": {
       "get": {
         "tags": [
@@ -1406,6 +1440,33 @@
         }
       },
       "JsonElement": {},
+      "PersonDto": {
+        "required": [
+          "id",
+          "name",
+          "active",
+          "reports_to_me"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "active": {
+            "type": "boolean",
+            "description": "False for somebody who left: only so that old work still shows a name. Nobody can give them new work."
+          },
+          "reports_to_me": {
+            "type": "boolean",
+            "description": "True when the caller is this person's manager."
+          }
+        },
+        "description": "A colleague, as every signed-in person may see them. No e-mail, role or department: those stay with the admins."
+      },
       "ManagerDto": {
         "required": [
           "id",

@@ -201,7 +201,8 @@ def clean_env(extra: dict[str, str] | None = None, home: str | None = None) -> d
     env = {k: os.environ[k] for k in keep if k in os.environ}
     if home:
         env.update(HOME=home, USERPROFILE=home)
-    env.update(CI="1", GIT_TERMINAL_PROMPT="0", PYTHONDONTWRITEBYTECODE="1", NO_COLOR="1")
+    # GCM: Git for Windows opens its own "choose an account" window, also when the terminal may not ask. Nobody sits in front of this program.
+    env.update(CI="1", GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never", PYTHONDONTWRITEBYTECODE="1", NO_COLOR="1")
     if extra:
         env.update(extra)
     return env
@@ -214,5 +215,5 @@ def push_env() -> dict[str, str]:
     """The user's real environment for the single push (gh needs the real profile to find its login),
     minus anything that looks like a secret and minus GIT_* switches (hooks, ssh commands, config injection)."""
     env = {k: v for k, v in os.environ.items() if not _SECRET_ENV.search(k) and not k.upper().startswith("GIT_")}
-    env.update(GIT_TERMINAL_PROMPT="0", GH_PROMPT_DISABLED="1")
+    env.update(GIT_TERMINAL_PROMPT="0", GH_PROMPT_DISABLED="1", GCM_INTERACTIVE="never")
     return env

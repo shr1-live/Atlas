@@ -5,6 +5,18 @@ Each version is a git tag on `main`: https://github.com/shr1-live/Atlas/tags
 
 ## Unreleased
 
+## v0.17.0 (2027-01-01)
+
+- **Team tasks** (left panel): give a task to a colleague with a date. They get a message at the new bell. See what is late, who has what, what you gave and what is for you. Move a task by button or by dragging. The giver, the receiver, the receiver's manager and admins see it.
+- **Quality** (left panel): Atlas looks at every merged pull request, finds what may be broken and tells QA, also when nothing was found. QA lets Atlas write the fix, gives it to a developer, or says that it is no defect. After a person has merged the fix, Atlas checks the same defect again and tells QA. Atlas never merges and never closes a defect.
+- **Ask the project:** after a project is added, its people ask about the code and get file and line.
+- **Measured with the real Claude:** 20 of 20 planted faults found, no false alarm on 10 clean changes. Small made-up app, one run (`evals/results/review-quality-2027-01-01.md`).
+- The code is read on the owner's computer and goes to Claude with that login. Atlas stores only the results. When the computer is off, or Claude gives no answers, reviews wait.
+- **Atlas writes a fix only where you allow it:** on the settings page of Atlas Fixer, for each project. Empty means that Quality only reads.
+- Atlas Fixer never opens the "choose a GitHub account" window of Git for Windows any more.
+- Needs `sql/012_team_quality.sql` (done on the live database) and the new version of Atlas Fixer: restart it. Guide: `docs/QUALITY.md`.
+- Not done yet: a whole round on a real merged pull request, and a look at the new pages on a phone.
+
 ## v0.16.0 (2026-12-31)
 
 Tested with stand-in models only: no real AI has answered in these new parts yet.
