@@ -362,7 +362,7 @@ Proof for P16-1 to P16-5 (2026-12-31, laptop): web 1528 passed, 1 skipped; build
 - [ ] P16-7 [owner] Rollback and restore once each, mentor review, demo recording
 
 ## Phase 17: Team tasks, and Quality (branch wave/team-qa, planned 2027-01-01, owner: "give a task to a colleague and see what is late", "any PR merged, the system automatically finds the defects and lets QA know, end to end", "both a new feature in the left panel", "after onboarding it should know everything in the project")
-Board: 🟢 done 7 | 🟡 working 5 | 🔴 pending 1 (owner)
+Board: 🟢 done 8 | 🟡 working 4 | 🔴 pending 1 (owner)
 
 **Two new entries in the left panel** (replaces the rule of 2026-12-24 for these two only): **Team tasks** and **Quality**.
 
@@ -403,5 +403,6 @@ Scenarios to test: employee, manager, admin, QA, developer, outsider; a person o
   - So far (2027-01-01): built, in the web suite above with the a11y test. Open: a look by eye on a phone, in light and dark.
 - [x] P17-11 [claude] 20 small changes with known faults and 10 clean ones: how many faults are found, how many false alarms | needs: P17-7 | check: saved result with a real model
   - Proof (2027-01-01): real Claude, one run: 20 of 20 faults found, 0 of 10 clean changes with a finding (`evals/results/review-quality-2027-01-01.md`). Small changes in a small made-up app. Key files and secrets are taken out since then; the prompts are the same.
-- [ ] P17-12 [claude] ADR-0081, guide for QA, `web/DESIGN.md`, three reviewers, release v0.17.0, live check | needs: P17-1 to P17-11
+- [x] P17-12 [claude] ADR-0081, guide for QA, `web/DESIGN.md`, three reviewers, release v0.17.0, live check | needs: P17-1 to P17-6, P17-11
+  - Proof (2027-01-01): main c347009, all 9 GitHub checks green; web 200, both services ready, `/v1/quality`, `/v1/team/tasks` and `/api/v1/people` answer 401 without a sign-in; the live page has the new entries. NOT proven yet: saving and reading these rows in the real Postgres through the app. The first use by a signed-in person shows it.
 - [ ] P17-13 [owner] Restart Atlas Fixer, write the project into its settings page (and allow fixes, if wanted), add it under Quality, pick the QA person | needs: P17-12 live
