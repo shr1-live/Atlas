@@ -51,6 +51,17 @@ def test_push_runs_with_real_profile_minus_secrets(monkeypatch, tmp_path):
     assert a[i + 2] == "credential.helper=!gh auth git-credential" and "push" in a
 
 
+def test_git_never_opens_a_window_to_sign_in(monkeypatch, tmp_path):
+    """Seen on 2027-01-01: "choose a GitHub account" came up on the owner's screen again and again."""
+    seen = []
+    monkeypatch.setattr(gitops, "run", lambda args, cwd, env, *a, **kw: seen.append(env) or (0, "", False))
+    monkeypatch.setattr(gitops.shutil, "which", lambda *a, **kw: "gh")
+    gitops.far(["ls-remote", "https://github.com/acme/demo.git"], tmp_path, tmp_path)
+    gitops.git_push("acme/demo", "atlas-fixer/x-1", tmp_path, tmp_path)
+    gitops.gh(["api", "user"], tmp_path, tmp_path)
+    assert len(seen) == 3 and all(e["GCM_INTERACTIVE"] == "never" and e["GIT_TERMINAL_PROMPT"] == "0" for e in seen)
+
+
 # ---- 2. trust gate, risky files
 def test_trust_repo_gate(make_api, monkeypatch):
     api = make_api(trusted_owners={"acme"})

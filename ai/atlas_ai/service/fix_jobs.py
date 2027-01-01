@@ -207,6 +207,7 @@ class FixChat:
         self.svc, self.queue = svc, FixQueue()
         s = svc.settings
         self.on, self.people, self.team_url = bool(s.fixer_key), s.fix_users, s.teams_post_url
+        self.check: Callable[[Request], None] | None = None      # the key check, also for the routes of quality.py; None: no key is set
 
     def answer(self, words: str, c: Caller, quoted: str = "", reply=None, request_id: str = "", copy: bool = False) -> str | None:
         """`copy`: this exact signed message was already received."""
@@ -285,6 +286,7 @@ def install(app: FastAPI, svc, *, caller_ip, failures, admin_of=None) -> FixChat
         failures.record(who)
         raise ApiError(401, "unauthorized", "The key is not right.")
 
+    chat.check = check
     if admin_of is not None:
         remote.install(app, svc, admin_of=admin_of, queue=chat.queue, check=check)      # before /v1/fixer/{job_id}
 

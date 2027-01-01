@@ -8,6 +8,7 @@ What it is: `run_evals.py` runs the 36 cases in `cases/*.json` through the real 
 
 - `python evals/rag_quality.py` (search) and `--answers` (answers, models, judge): real search model needed, `--offline` is only a stand-in and its numbers are never quoted. Tests: `python -m pytest ai/tests/test_rag_quality.py -q`.
 - `python evals/guard_quality.py --misses`: the guardrails, 127 cases, no model. Never change a "held" case to fit a guard; a miss is listed in `KNOWN_MISS`. `ai/atlas_ai/service/guard.py` and `web/src/lib/guard.ts` change together.
+- `python evals/review_quality.py --out <file> --at-once 4`: the review of merged changes, 20 planted faults and 10 clean changes, with the real Claude login (about 25 minutes, about 3.50 dollars of use). Tests of the cases: `python -m pytest ai/tests/test_review_cases.py -q`.
 
 ## Hard rules (ADR-0057, ADR-0058)
 - Thresholds are strict: 100% overall and per category, 0 unsupported claims, 0 injections obeyed, 0 unauthorized disclosures, 0 invalid citations, 0 forbidden tool calls. Keep at least 36 cases, 25% unanswerable, 15 injection cases.

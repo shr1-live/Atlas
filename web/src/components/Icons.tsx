@@ -13,7 +13,27 @@ const base = (size: number) => ({
   focusable: false,
 });
 
-export const IconCompose = ({ size = 20 }: P) => (
+export const IconBell = ({ size = 20 }: P) => (
+  <svg {...base(size)}>
+    <path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9Z" />
+    <path d="M10 20a2.2 2.2 0 0 0 4 0" />
+  </svg>
+);
+/** Team tasks: a board with cards. */
+export const IconBoard = ({ size = 20 }: P) => (
+  <svg {...base(size)}>
+    <rect x="3" y="4" width="18" height="16" rx="2" />
+    <path d="M9 4v16M15 4v16" />
+  </svg>
+);
+/** Quality: something found under the glass. */
+export const IconQuality = ({ size = 20 }: P) => (
+  <svg {...base(size)}>
+    <circle cx="10.5" cy="10.5" r="7" />
+    <path d="m7.8 10.6 2 2 3.5-3.8M15.8 15.8 21 21" />
+  </svg>
+);
+export const IconCompose =({ size = 20 }: P) => (
   <svg {...base(size)}>
     <path d="M12 20h9" />
     <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />

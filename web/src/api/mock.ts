@@ -3,6 +3,7 @@ import { ApiError } from "./errors";
 import { EXAMPLES } from "../lib/compareExamples";
 import { todayIso } from "../lib/format";
 import { createMockLocalAgent } from "./mockLocal";
+import { createMockTeam } from "./mockTeam";
 import { DOCUMENT_EXTENSIONS, MAX_DOCUMENT_BYTES, MAX_PDF_BYTES } from "./types";
 import type {
   AiStats,
@@ -998,6 +999,7 @@ export function createMockApi(getEmail: () => string | null, delayMs = 350): Api
         await wait(delayMs / 2, o?.signal);
         return { name: file.name.replace(/\.[^.]+$/, ""), text: `Demo text of ${file.name}.`, cut: false };
       },
+      ...createMockTeam({ me, wait, delayMs, people: adminUsers.map((u) => ({ id: u.id, name: u.display_name, active: u.status === "active", manager: u.manager_id })) }),
       addGap: async (question, o) => {
         await wait(delayMs / 2, o?.signal);
         const same = gaps.find((g) => mockNorm(g.question) === mockNorm(question));

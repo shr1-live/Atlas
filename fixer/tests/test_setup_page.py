@@ -12,7 +12,8 @@ from conftest import ORIGIN
 
 
 @pytest.fixture
-def s(make_api):
+def s(make_api, monkeypatch):
+    monkeypatch.setattr("atlas_fixer.server.QualityLink.start", lambda self: None)          # it would ask the real GitHub
     api = make_api()
 
     def ask(form=None, origin="self", host=None, **headers):
@@ -85,6 +86,19 @@ def test_chat_is_saved_shown_and_started(s, monkeypatch):
     first = s.srv.chat
     s.ask({**CHAT, "word": s.word, "phone": ""})
     assert json.loads((s.home / "chat.json").read_text())["projects"]["shop"]["open_pr"] == "always" and first.stop.is_set() and len(started) == 2
+
+
+def test_fixes_from_the_quality_page_are_off_until_the_owner_names_the_project(s, monkeypatch):
+    monkeypatch.setattr("atlas_fixer.server.ChatLink.start", lambda self: None)
+    allowed = lambda: {n for n, p in json.loads((s.home / "chat.json").read_text())["projects"].items() if p.get("quality_fix") is True}  # noqa: E731
+    s.ask({**CHAT, "word": s.word})
+    assert allowed() == set()
+    st, body, _ = s.ask({**CHAT, "word": s.word, "fixes": "Shop\n"})
+    assert st == 200 and allowed() == {"shop"} and "placeholder=\"shop\">shop</textarea>" in body
+    st, body, _ = s.ask({**CHAT, "word": s.word, "fixes": "shop\nother"})
+    assert st == 400 and "other" in body and allowed() == {"shop"}            # a wrong name changes nothing
+    s.ask({**CHAT, "word": s.word, "fixes": ""})
+    assert allowed() == set()
 
 
 @pytest.mark.parametrize("bad", [{"projects": "shop https://github.com/me/shop"}, {"projects": "shop = C:/x"}, {"projects": "", "phone": ""}, {"server": "http://ai.example.com"}, {"projects": "<b>x</b> = <script>"}])

@@ -15,7 +15,7 @@ from pathlib import Path
 from urllib.parse import parse_qs
 
 from . import agenda, computer, connections, store, voice
-from .chat import FILE as CHAT_FILE, KEY_FILE, ChatError, read_config
+from .chat import FILE as CHAT_FILE, KEY_FILE, ChatError, _key, read_config
 from .security import ValidationError, validate_repo
 
 MAX_FORM = 20_000
@@ -58,9 +58,11 @@ class SetupPage:
 <section><h2>Your calendar</h2><p>{'Your calendar is connected. Atlas can read it, not change it.' if has_cal else 'In Google Calendar or Outlook, copy the private address in iCal (ICS) form.'}</p>
 {form('calendar-remove', '<button class=quiet>Remove the calendar</button>') if has_cal else form('calendar', '<label for=c>Private ICS address</label><input id=c name=ics type=password required><button>Connect the calendar</button>')}</section>
 {self._accounts(form)}
-<section><h2>Teams, Slack and your phone</h2><p>{e(chat['say'])}</p>
+<section><h2>Quality, Teams, Slack and your phone</h2><p>{e(chat['say'])}</p>
 {form('chat', f'''<label for=s>Address of the Atlas AI service (on Render)</label><input id=s name=server value="{e(chat['server'], quote=True)}" placeholder="https://your-ai-service.onrender.com" required>
-<label for=r>Projects Atlas may repair from a chat, one per line</label><textarea id=r name=projects placeholder="shop = https://github.com/you/shop">{e(chat['projects'])}</textarea>
+<label for=r>Projects for Quality and for repairs from a chat, one per line</label><textarea id=r name=projects placeholder="shop = https://github.com/you/shop">{e(chat['projects'])}</textarea>
+<label for=q>Names of the projects where the QA person may say “Let Atlas fix it”, one per line</label><textarea id=q name=fixes placeholder="shop">{e(chat['fixes'])}</textarea>
+<p class=soft>Empty: Quality only reads. With a name here, an AI changes a copy of the code and the tests of that project run on this computer. So write only projects here whose QA person you trust with that. Atlas opens a pull request and never merges it.</p>
 <label for=f>Atlas user ids that may use the phone, one per line</label><textarea id=f name=phone>{e(chat['phone'])}</textarea><button>Save</button>''')}{key}</section>
 {f'<p><a href="{e(back, quote=True)}">Back to Atlas</a></p>' if back else ''}"""
         return f'<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Atlas on this computer</title><style>{_STYLE}</style><main>{body}</main></html>'.encode()
@@ -83,11 +85,12 @@ class SetupPage:
         try:
             c = read_config(self.home)
         except ChatError as e:
-            return {"say": str(e), "server": "", "projects": "", "phone": ""}
+            return {"say": str(e), "server": "", "projects": "", "fixes": "", "phone": ""}
         if not c:
-            return {"say": "Not set up yet. Atlas then takes orders like “@Atlas fix this” and orders from your phone.", "server": "", "projects": "", "phone": ""}
+            return {"say": "Not set up yet. Atlas then takes orders like “@Atlas fix this” and orders from your phone, and reviews merged pull requests on the Quality page.", "server": "", "projects": "", "fixes": "", "phone": ""}
         state = self.srv.chat.state if self.srv.chat else "not started"
-        return {"say": f"Set up. Now: {state}.", "server": c["server"], "projects": "\n".join(f"{n} = {p['repo']}" for n, p in c["projects"].items()), "phone": "\n".join(c["phone"])}
+        return {"say": f"Set up. Now: {state}.", "server": c["server"], "projects": "\n".join(f"{n} = {p['repo']}" for n, p in c["projects"].items()),
+                "fixes": "\n".join(n for n, p in c["projects"].items() if p.get("quality_fix") is True), "phone": "\n".join(c["phone"])}
 
     # ---- what is saved
     def take(self, raw: bytes) -> tuple[str, bool]:
@@ -134,6 +137,8 @@ class SetupPage:
         except (OSError, ValueError):
             old = {}
         had = old.get("projects") if isinstance(old, dict) and isinstance(old.get("projects"), dict) else {}
+        had = {_key(n): p for n, p in had.items() if isinstance(p, dict)}          # the page shows "Talent Pool" as "talentpool"
+        fixes = {_key(x) for x in f.get("fixes", "").splitlines() if x.strip()}
         projects = {}
         for line in f.get("projects", "").splitlines():
             if not line.strip():
@@ -144,7 +149,9 @@ class SetupPage:
                     raise ValidationError("bad_repo", "")
             except ValidationError:
                 return f"I do not understand the line “{line.strip()[:80]}”. Write it like: shop = https://github.com/you/shop", True
-            projects[name] = {**(had.get(name) if isinstance(had.get(name), dict) else {}), "repo": repo}         # other settings of a project stay
+            projects[name] = {**had.get(_key(name), {}), "repo": repo, "quality_fix": _key(name) in fixes}         # other settings of a project stay
+        if unknown := fixes - {_key(n) for n in projects}:
+            return f"“{sorted(unknown)[0][:40]}” may be fixed by Atlas, but it is not in the list of projects above. Nothing was changed.", True
         new = {**(old if isinstance(old, dict) else {}), "server": f.get("server", "").strip().rstrip("/"), "projects": projects, "phone": [x.strip() for x in f.get("phone", "").splitlines() if x.strip()]}
         if new.get("default") not in projects:
             new.pop("default", None)

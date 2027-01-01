@@ -94,6 +94,7 @@ def gh(args: list[str], cwd: Path, home: Path, timeout: float = 90, stdin_text: 
     env = {k: v for k, v in os.environ.items()}  # gh reads its own config/keyring; we never inspect it
     env["GIT_TERMINAL_PROMPT"] = "0"
     env["GH_PROMPT_DISABLED"] = "1"
+    env["GCM_INTERACTIVE"] = "never"
     if not shutil.which("gh", path=env.get("PATH")):
         raise GitError("gh_missing", "the gh CLI is not installed")
     rc, out, to = run(["gh", *args], cwd, env, timeout, stdin_text=stdin_text)
@@ -134,7 +135,7 @@ def fork_repo(slug: str, cwd: Path, home: Path, tries: int = 10, wait: float = 3
     return login
 
 
-_SIGN_IN = re.compile(r"could not read Username|Authentication failed|Repository not found|terminal prompts disabled|HTTP Basic", re.IGNORECASE)
+_SIGN_IN = re.compile(r"could not read Username|Authentication failed|Repository not found|terminal prompts disabled|interactivity has been disabled|HTTP Basic", re.IGNORECASE)
 
 
 def far(args: list[str], cwd: Path, home: Path, timeout: float = 120, cancelled: Callable[[], bool] = lambda: False, again: Callable[[], None] = lambda: None) -> str:

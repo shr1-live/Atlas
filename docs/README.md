@@ -50,6 +50,7 @@ From `CLAUDE.md`. Details are in `docs/plan/00-master-plan.md` section 4.
 | [PRODUCT.md](PRODUCT.md) | Users, stories, scope, proposal and success criteria |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Study notes on RAG, reranking, multimodal and streaming |
 | [QA.md](QA.md) | Test plan and honest test state |
+| [QUALITY.md](QUALITY.md) | Quality: the guide for QA, developers and admins |
 | [EVALS.md](EVALS.md) | Evaluation sets and results |
 | [AI-DEVELOPMENT.md](AI-DEVELOPMENT.md) | How AI was used, including the failure log |
 | [DISCLOSURE.md](DISCLOSURE.md) | Earlier work and third-party material |

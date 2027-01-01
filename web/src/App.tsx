@@ -18,6 +18,8 @@ import { AppContext } from "./context";
 import { ChatProvider, clearChatStorage, useChats } from "./chat";
 import { resetCodeJobs } from "./lib/codeJobs";
 import {
+  IconBoard,
+  IconQuality,
   IconChat,
   IconCode,
   IconApps,
@@ -49,6 +51,23 @@ import type { CodeClient } from "./code/types";
 
 // The Code page loads only when opened, so the rest of Atlas starts faster.
 const Code = lazy(() => import("./pages/Code").then((m) => ({ default: m.Code })));
+const Team = lazy(() => import("./pages/Team").then((m) => ({ default: m.Team })));
+const TeamTaskPage = lazy(() => import("./pages/Team").then((m) => ({ default: m.TeamTaskPage })));
+const Quality = lazy(() => import("./pages/Quality").then((m) => ({ default: m.Quality })));
+const QualityProject = lazy(() => import("./pages/Quality").then((m) => ({ default: m.QualityProject })));
+const QualityReview = lazy(() => import("./pages/Quality").then((m) => ({ default: m.QualityReview })));
+const QualityDefect = lazy(() => import("./pages/Quality").then((m) => ({ default: m.QualityDefect })));
+const later = (page: ReactNode, what: string) => (
+  <Suspense
+    fallback={
+      <main id="main" className="center" aria-busy="true">
+        <p role="status">Loading {what}</p>
+      </main>
+    }
+  >
+    {page}
+  </Suspense>
+);
 import { Documents } from "./pages/Documents";
 import { Gaps } from "./pages/Gaps";
 import { Security } from "./pages/Security";
@@ -57,6 +76,8 @@ import { useSiteWatch } from "./lib/sites";
 import { useDayWatch } from "./lib/day";
 import { openHub, usePilotWatch, type HubTab } from "./lib/pilot";
 import { Hub } from "./components/Hub";
+import { Bell } from "./components/Bell";
+import { useNotices, type Notices } from "./lib/notices";
 import { setRemote } from "./lib/linked";
 import { readLocalConfig } from "./lib/localAgent";
 import { useApp } from "./context";
@@ -132,6 +153,8 @@ export function navFor(me: Me): NavItem[] {
     { to: "/documents", label: "Documents", group: "main" },
     { to: "/tasks", label: "Tasks", group: "home" },
     { to: "/compare", label: "Compare", group: "home" },
+    { to: "/team", label: "Team tasks", group: "main" },
+    { to: "/quality", label: "Quality", group: "main" },
     { to: "/code", label: "Code", group: "main" },
   ];
   if (me.role === "admin") {
@@ -149,6 +172,8 @@ export function navFor(me: Me): NavItem[] {
 const NAV_ICON: Record<string, ReactNode> = {
   "/ask": <IconChat />,
   "/documents": <IconDoc />,
+  "/team": <IconBoard />,
+  "/quality": <IconQuality />,
   "/code": <IconCode />,
   "/admin/setup": <IconSettings />,
   "/admin/users": <IconUsers />,
@@ -202,9 +227,10 @@ interface SidebarProps {
   onHide: () => void;
   onNewChat: () => void;
   closeRef: RefObject<HTMLButtonElement>;
+  notices: Notices;
 }
 
-function Sidebar({ me, narrow, theme, onTheme, onSignOut, onHide, onNewChat, closeRef }: SidebarProps) {
+function Sidebar({ me, narrow, theme, onTheme, onSignOut, onHide, onNewChat, closeRef, notices }: SidebarProps) {
   const chats = useChats();
   const navigate = useNavigate();
   const { pathname } = useLocation();
@@ -258,6 +284,8 @@ function Sidebar({ me, narrow, theme, onTheme, onSignOut, onHide, onNewChat, clo
     <>
       <div className="sb-top">
         <Brand />
+        {/* On a phone the bell is in the bar at the top, always in sight */}
+        {!narrow && <Bell notices={notices} />}
         <button
           type="button"
           ref={closeRef}
@@ -549,6 +577,7 @@ function Frame({ auth, me }: { auth: AuthClient; me: Me }) {
     writeCollapsed(false);
     window.setTimeout(() => closeBtn.current?.focus(), 0);
   };
+  const notices = useNotices(); // Team tasks and Quality
   const talking = useTalkOpen();
   useBuildWatch(me.role === "admin"); // apps that are being built on this computer
   const { api } = useApp();
@@ -609,9 +638,12 @@ function Frame({ auth, me }: { auth: AuthClient; me: Me }) {
         {narrow && (
           <header className="mobilebar">
             <Brand />
-            <button type="button" className="icon-btn" aria-label="New chat" title="New chat" onClick={newChat}>
-              <IconCompose />
-            </button>
+            <span className="mobilebar-end">
+              <Bell notices={notices} />
+              <button type="button" className="icon-btn" aria-label="New chat" title="New chat" onClick={newChat}>
+                <IconCompose />
+              </button>
+            </span>
           </header>
         )}
         {!narrow && collapsed && (
@@ -631,6 +663,7 @@ function Frame({ auth, me }: { auth: AuthClient; me: Me }) {
             <button type="button" className="icon-btn" aria-label="New chat" title="New chat" onClick={newChat}>
               <IconCompose />
             </button>
+            <Bell notices={notices} />
           </div>
         )}
         <Palette
@@ -660,6 +693,7 @@ function Frame({ auth, me }: { auth: AuthClient; me: Me }) {
             onHide={hide}
             onNewChat={newChat}
             closeRef={closeBtn}
+            notices={notices}
           />
         </aside>
         <div className="app-main">
@@ -675,18 +709,14 @@ function Frame({ auth, me }: { auth: AuthClient; me: Me }) {
             <Route path="/compare" element={<Compare />} />
             <Route
               path="/code"
-              element={
-                <Suspense
-                  fallback={
-                    <main id="main" className="center" aria-busy="true">
-                      <p role="status">Loading Atlas Code</p>
-                    </main>
-                  }
-                >
-                  <Code />
-                </Suspense>
-              }
+              element={later(<Code />, "Atlas Code")}
             />
+            <Route path="/team" element={later(<Team />, "Team tasks")} />
+            <Route path="/team/:id" element={later(<TeamTaskPage />, "the task")} />
+            <Route path="/quality" element={later(<Quality />, "Quality")} />
+            <Route path="/quality/project/:id" element={later(<QualityProject />, "the project")} />
+            <Route path="/quality/review/:id" element={later(<QualityReview />, "the review")} />
+            <Route path="/quality/defect/:id" element={later(<QualityDefect />, "the defect")} />
             <Route path="/manage" element={<Manage />} />
             <Route path="/admin/setup" element={<Setup />} />
             <Route path="/admin/users" element={<AdminUsers />} />

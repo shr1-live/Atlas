@@ -6,6 +6,7 @@ type Stop = { role: string; name: string | RegExp };
 
 const SHELL_STOPS = (links: string[]): Stop[] => [
   { role: "link", name: "Skip to content" },
+  { role: "button", name: /^Notices/ },
   { role: "button", name: "Hide sidebar" },
   { role: "button", name: "New chat" },
   { role: "button", name: /Quick actions/ },
@@ -23,7 +24,7 @@ interface PageCase {
   first: Stop[]; // first controls inside the page, after the shell
 }
 
-const EMPLOYEE_LINKS = ["Documents", "Code"];
+const EMPLOYEE_LINKS = ["Documents", "Team tasks", "Quality", "Code"];
 /** The admin pages are tabs of one place; the tabs come before the page. */
 const TABS: Stop[] = ["Overview", "Setup", "Users", "Audit log", "AI quality", "Missing topics", "Security 2 alerts", "Apps"].map((name) => ({ role: "link", name }));
 /** The strip with the newest alert stands above the page, after the tabs. */
@@ -68,6 +69,54 @@ const cases: PageCase[] = [
       { role: "button", name: "People for a job" },
       { role: "textbox", name: /^What you need/ },
     ],
+  },
+  {
+    label: "Team tasks",
+    email: "priya@example.com",
+    route: "/team",
+    ready: "Who has what",
+    links: EMPLOYEE_LINKS,
+    first: [{ role: "textbox", name: "What is to do?" }, { role: "combobox", name: "Who does it?" }],
+  },
+  {
+    label: "One team task",
+    email: "priya@example.com",
+    route: "/team/t-report",
+    ready: "The numbers are in the shared folder.",
+    links: EMPLOYEE_LINKS,
+    first: [{ role: "link", name: "Back to Team tasks" }],
+  },
+  {
+    label: "Quality",
+    email: "priya@example.com",
+    route: "/quality",
+    ready: "Leave app",
+    links: EMPLOYEE_LINKS,
+    first: [{ role: "link", name: "Leave app" }],
+  },
+  {
+    label: "A project in Quality",
+    email: "priya@example.com",
+    route: "/quality/project/p-leave",
+    ready: "An employee can approve their own request",
+    links: EMPLOYEE_LINKS,
+    first: [{ role: "link", name: "Back to Quality" }, { role: "link", name: /example-org\/leave-app/ }, { role: "button", name: "Report a defect" }],
+  },
+  {
+    label: "A review",
+    email: "priya@example.com",
+    route: "/quality/review/r-41",
+    ready: "What to try",
+    links: EMPLOYEE_LINKS,
+    first: [{ role: "link", name: "Back to Leave app" }, { role: "link", name: /^Open the pull request/ }],
+  },
+  {
+    label: "A defect",
+    email: "priya@example.com",
+    route: "/quality/defect/d-approve",
+    ready: "What is wrong",
+    links: EMPLOYEE_LINKS,
+    first: [{ role: "link", name: "Back to Leave app" }, { role: "link", name: /^From #41/ }],
   },
   {
     label: "Users",
